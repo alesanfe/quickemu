@@ -480,6 +480,7 @@ d-i pkgsel/upgrade select safe-upgrade
 popularity-contest popularity-contest/participate boolean false
 d-i grub-installer/only_debian boolean true
 d-i grub-installer/with_other_os boolean true
+d-i grub-installer/force-efi-removable boolean true
 d-i finish-install/reboot_in_progress note
 d-i debian-installer/exit/poweroff boolean true
 d-i preseed/late_command string in-target sh -c 'echo "` + user + ` ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/` + user + ` && chmod 440 /etc/sudoers.d/` + user + ` && mkdir -p /home/` + user + `/.ssh && echo "` + strings.TrimSpace(k.String()) + `" > /home/` + user + `/.ssh/authorized_keys && chmod 700 /home/` + user + `/.ssh && chmod 600 /home/` + user + `/.ssh/authorized_keys && chown -R ` + user + `:` + user + ` /home/` + user + `/.ssh'

@@ -561,6 +561,9 @@ func TestRenderPreseed(t *testing.T) {
 	if !strings.Contains(cfg, "popularity-contest/participate boolean false") {
 		t.Fatalf("preseed must answer the popcon question or d-i stops:\n%s", cfg)
 	}
+	if !strings.Contains(cfg, "grub-installer/force-efi-removable boolean true") {
+		t.Fatalf("preseed must force the removable EFI path — efibootmgr entries alone leave OVMF with nothing to boot:\n%s", cfg)
+	}
 	// trisquel: numeric release → codename + trisquel mirror.
 	p.System.OS, p.System.Release = "trisquel", "12.0"
 	cfg = renderPreseed(&p, "$6$x", nil)
