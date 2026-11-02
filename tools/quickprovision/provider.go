@@ -621,7 +621,7 @@ func (m *mageiaAutoinst) prepare(r *runCtx) error {
 	edits["kernel"] = got["vmlinuz"]
 	edits["initrd"] = got["all.rdz"]
 	edits["boot_args"] = fmt.Sprintf(
-		"automatic=met:cdrom,int:eth0,netw:dhcp kickstart=http://10.0.2.2:%d/auto_inst.cfg.pl console=ttyS0", port)
+		"automatic=met:cdrom,int:eth0,netw:dhcp kickstart=http://10.0.2.2:%d/auto_inst.cfg.pl console=ttyS0 net.ifnames=0", port)
 	return confSet(r.confPath, edits)
 }
 
