@@ -287,6 +287,23 @@ func TestRunPathWithFakeQEMU(t *testing.T) {
 	}
 }
 
+func TestRunMemoryGuard(t *testing.T) {
+	// A guest bigger than MemAvailable would thrash the host — --run
+	// must refuse before touching QEMU, even on hosts without VT-x.
+	stub := t.TempDir()
+	os.WriteFile(filepath.Join(stub, "qemu-system-x86_64"),
+		[]byte("#!/bin/sh\nsleep 2\n"), 0o755)
+	conf := richConf(t, "ram=\"64G\"\n")
+	env := []string{
+		"QE_HOST_FREE_MEM_MB=256",
+		"PATH=" + stub + string(os.PathListSeparator) + os.Getenv("PATH"),
+	}
+	out, rc := launch(t, env, conf, "--run")
+	if rc != 1 || !strings.Contains(out, "exceeds available memory") {
+		t.Fatalf("memory guard rc=%d %s", rc, out)
+	}
+}
+
 func TestDotdirParseToml(t *testing.T) {
 	if got := dotdir("/vmdir"); !strings.HasSuffix(got, "/") {
 		t.Fatalf("dotdir noslash %q", got)

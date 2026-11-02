@@ -264,7 +264,7 @@ var provisionMatrix = []provisionCase{
 		name: "windows", os: "windows", release: "11", needsFw: "efi",
 		wantProvide: "windows-autounattend",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  120, sshMin: 45, minRAM: "6G", minDisk: "64G",
+		installMin:  120, sshMin: 45, minRAM: "4G", minDisk: "64G",
 		notes: "autounattend.iso on a second cdrom; TPM2+EFI required",
 	},
 	{

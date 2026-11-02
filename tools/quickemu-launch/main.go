@@ -645,6 +645,21 @@ func (p *launchPlan) launch(args []string) {
 		fmt.Println(strings.Join(args, " "))
 		return
 	}
+	// Memory guard: a guest whose -m exceeds MemAvailable cannot fit —
+	// QEMU will swap-thrash the host into a hard freeze (observed
+	// twice on a 15G host running a 6G windows guest beside a desktop:
+	// UI dead, power-key recovery). validateConf only warns because
+	// --validate is advisory; the --run gate refuses to spawn. Runs
+	// before the VT-x gate so the error stays reachable on TCG hosts.
+	if want := memMB(effectiveRAM(p.conf)); want > 0 {
+		if free := hostFreeMemMB(); free > 0 && want > free {
+			fmt.Fprintf(os.Stderr,
+				"ERROR! ram=%s exceeds available memory (%dM free) — refusing to launch a guest that would thrash the host.\n",
+				effectiveRAM(p.conf), free)
+			fmt.Fprintln(os.Stderr, "        Lower ram= in the conf or free host memory first.")
+			os.Exit(1)
+		}
+	}
 	// Hardware-virtualisation gate (configure_cpu): only enforced on
 	// a real launch — argv printing is the --dry-run equivalent and
 	// must not hard-fail on hosts without VT-x/SVM.

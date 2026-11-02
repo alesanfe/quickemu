@@ -120,23 +120,30 @@ func cpuArgs(c Conf, osName, arch string, t OsTuning) []string {
 	return a
 }
 
-func ramArgs(c Conf, osName, vm string) []string {
-	ram := c.get("ram", "")
-	if ram == "" {
-		// configure_ram tiering on host GiB: ≥128→32G, ≥64→16G,
-		// ≥16→8G, ≥8→4G, else 2G.
-		ram = "2G"
-		switch gb := hostTotalMemMB() / 1024; {
-		case gb >= 128:
-			ram = "32G"
-		case gb >= 64:
-			ram = "16G"
-		case gb >= 16:
-			ram = "8G"
-		case gb >= 8:
-			ram = "4G"
-		}
+// effectiveRAM resolves the -m value ramArgs will emit: the conf's
+// ram= or the host-tiered default. Shared with the pre-spawn memory
+// guard so the check tests the same number QEMU gets.
+func effectiveRAM(c Conf) string {
+	if ram := c.get("ram", ""); ram != "" {
+		return ram
 	}
+	// configure_ram tiering on host GiB: ≥128→32G, ≥64→16G,
+	// ≥16→8G, ≥8→4G, else 2G.
+	switch gb := hostTotalMemMB() / 1024; {
+	case gb >= 128:
+		return "32G"
+	case gb >= 64:
+		return "16G"
+	case gb >= 16:
+		return "8G"
+	case gb >= 8:
+		return "4G"
+	}
+	return "2G"
+}
+
+func ramArgs(c Conf, osName, vm string) []string {
+	ram := effectiveRAM(c)
 	a := []string{"-m", ram}
 	if c.get("balloon", "") == "true" {
 		a = append(a, "-device", "virtio-balloon")
