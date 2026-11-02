@@ -36,7 +36,8 @@ func registryLock(reg string) bool {
 	for tries := 0; tries < 25; tries++ {
 		if err := os.Mkdir(lock, 0755); err == nil {
 			if os.WriteFile(filepath.Join(lock, "pid"),
-				[]byte(fmt.Sprint(os.Getpid())), 0644) != nil {
+				[]byte(fmt.Sprintf("%d %s", os.Getpid(),
+					procStartTime(os.Getpid()))), 0644) != nil {
 				os.RemoveAll(lock) // no anonymous locks — they are
 				continue           // reclaimable by the next acquirer
 			}
@@ -44,9 +45,17 @@ func registryLock(reg string) bool {
 		}
 		if b, err := os.ReadFile(filepath.Join(lock, "pid")); err == nil {
 			pid := 0
-			fmt.Sscanf(string(b), "%d", &pid)
-			// EPERM-aware: a foreign user's lock is alive, never stolen.
-			if pid > 0 && !qelib.Alive(pid) {
+			var st string
+			fmt.Sscanf(string(b), "%d %s", &pid, &st)
+			// EPERM-aware: a foreign user's lock is alive, never
+			// stolen. Alive alone is not enough — a dead owner's
+			// pid is recycled quickly on busy hosts, so the check
+			// also compares /proc start-time when the lock records
+			// it (new-style "pid starttime"); locks without the
+			// fingerprint keep the permissive legacy behaviour.
+			stale := pid > 0 && (!qelib.Alive(pid) ||
+				(st != "" && procStartTime(pid) != st))
+			if stale {
 				os.RemoveAll(lock) // stale lock owner — reclaim
 				continue
 			}
@@ -62,7 +71,10 @@ func portRegistryLock() bool { return registryLock(portRegistry()) }
 func portRegistryUnlock()    { registryUnlock(portRegistry()) }
 
 // registryTaken: reservation file exists AND owner alive; stale
-// reservations are removed, matching _port_registry_taken.
+// reservations are removed, matching _port_registry_taken. Owner
+// liveness also compares /proc start-time when the marker records
+// it — pid reuse made a dead run's reservation look alive and kept
+// every SSH-forward port in range hostage.
 func registryTaken(reg string, key int) bool {
 	f := filepath.Join(reg, fmt.Sprint(key))
 	b, err := os.ReadFile(f)
@@ -70,8 +82,13 @@ func registryTaken(reg string, key int) bool {
 		return false
 	}
 	pid := 0
-	fmt.Sscanf(string(b), "%d", &pid)
-	if pid > 0 && qelib.Alive(pid) {
+	st := ""
+	fmt.Sscanf(string(b), "%d %*d %*s %*s %s", &pid, &st)
+	if pid <= 0 {
+		os.Remove(f)
+		return false
+	}
+	if qelib.Alive(pid) && (st == "" || procStartTime(pid) == st) {
 		return true
 	}
 	os.Remove(f)
@@ -89,7 +106,8 @@ func registryReserve(reg string, key, vmPid int, instance, vmname string) {
 	// An unrecorded reservation is a double-allocation waiting to
 	// happen — never report success silently.
 	if err := os.WriteFile(filepath.Join(reg, fmt.Sprint(key)),
-		[]byte(fmt.Sprintf("%d %d %s %s\n", vmPid, time.Now().Unix(), instance, vmname)), 0644); err != nil {
+		[]byte(fmt.Sprintf("%d %d %s %s %s\n", vmPid, time.Now().Unix(),
+			instance, vmname, procStartTime(vmPid))), 0644); err != nil {
 		fmt.Fprintln(os.Stderr, "registry: cannot record "+fmt.Sprint(key)+":", err)
 	}
 }
