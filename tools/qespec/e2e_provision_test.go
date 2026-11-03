@@ -596,6 +596,48 @@ var provisionMatrix = []provisionCase{
 		installMin:  90, sshMin: 30, minRAM: "6G",
 		notes: "release-gate modern side — kylin migrated with xubuntu/mate",
 	},
+	{
+		name: "ubuntu-budgie-legacy", os: "ubuntu-budgie", release: "22.04.5",
+		wantProvide: "ubiquity-preseed",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  90, sshMin: 30, minDisk: "25G",
+		notes: "release-gate legacy side — ≤23.04 still ships ubiquity",
+	},
+	{
+		name: "ubuntu-budgie-current", os: "ubuntu-budgie", release: "24.04",
+		wantProvide: "ubuntu-desktop-autoinstall",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  90, sshMin: 30, minRAM: "6G",
+		notes: "release-gate modern side — flutter/subiquity from 23.10",
+	},
+	{
+		name: "ubuntustudio-legacy", os: "ubuntustudio", release: "22.04.5",
+		wantProvide: "ubiquity-preseed",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  90, sshMin: 30, minDisk: "25G",
+		notes: "release-gate legacy side — ≤23.04 still ships ubiquity",
+	},
+	{
+		name: "ubuntustudio-current", os: "ubuntustudio", release: "24.04",
+		wantProvide: "ubuntu-desktop-autoinstall",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  90, sshMin: 30, minRAM: "6G",
+		notes: "release-gate modern side — flutter/subiquity from 23.10",
+	},
+	{
+		name: "edubuntu", os: "edubuntu", release: "24.04",
+		wantProvide: "ubuntu-desktop-autoinstall",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  90, sshMin: 30, minRAM: "6G",
+		notes: "all catalog releases ≥24.04 — shared flutter installer",
+	},
+	{
+		name: "ubuntudde", os: "ubuntudde", release: "latest",
+		wantProvide: "ubuntu-desktop-autoinstall",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  90, sshMin: 30, minRAM: "6G",
+		notes: "catalog ships only 'latest' — DDE respin on the flutter installer",
+	},
 
 	// --- anaconda family: Fedora/CentOS-derived ISOs ---
 	{
