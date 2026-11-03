@@ -381,8 +381,22 @@ func (r *runCtx) waitSerialPattern(ctx context.Context, pattern string, timeout 
 	log := filepath.Join(r.artDir, "serial.log")
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		if b, err := os.ReadFile(log); err == nil && re.Match(b) {
-			return nil
+		if b, err := os.ReadFile(log); err == nil {
+			if loc := re.FindIndex(b); loc != nil {
+				// report the matching line — a premature marker is
+				// otherwise indistinguishable from a real finish.
+				start := loc[0]
+				for start > 0 && b[start-1] != '\n' {
+					start--
+				}
+				end := loc[1]
+				for end < len(b) && b[end] != '\n' {
+					end++
+				}
+				r.e.progress("await-install",
+					"serial marker matched: "+strings.TrimSpace(string(b[start:end])))
+				return nil
+			}
 		}
 		select {
 		case <-ctx.Done():
