@@ -504,9 +504,13 @@ func (d *debianPreseed) prepare(r *runCtx) error {
 	delete(edits, "seed") // preseed travels over HTTP, not a cidata ISO
 	edits["kernel"] = got[names[0]]
 	edits["initrd"] = got[names[1]]
+	// hostname=/domain= ride on the cmdline because auto=true fetches
+	// the preseed only after netcfg: a get_hostname in the file lands
+	// too late and slirp's DHCP hostname (the VM name) wins instead.
 	edits["boot_args"] = fmt.Sprintf(
 		"auto=true priority=critical preseed/url=http://10.0.2.2:%d/preseed.cfg "+
-			"interface=auto console=ttyS0 net.ifnames=0", port)
+			"hostname=%s domain=local interface=auto console=ttyS0 net.ifnames=0",
+		port, r.p.Identity.Hostname)
 	return confSet(r.confPath, edits)
 }
 
@@ -1489,7 +1493,8 @@ func (u *ubiquityPreseed) prepare(r *runCtx) error {
 	edits["initrd"] = firstOf(got, "initrd", "initrd.gz", "initrd.lz")
 	edits["boot_args"] = fmt.Sprintf(
 		"boot=casper automatic-ubiquity console=ttyS0 "+
-			"preseed/url=http://10.0.2.2:%d/preseed.cfg", port)
+			"hostname=%s preseed/url=http://10.0.2.2:%d/preseed.cfg",
+		r.p.Identity.Hostname, port)
 	return confSet(r.confPath, edits)
 }
 
