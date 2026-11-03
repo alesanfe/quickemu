@@ -1236,6 +1236,8 @@ func renderUbiquityPreseed(p *Profile, hash string, keys []string) string {
 	}
 	return `d-i debian-installer/locale string ` + lang + `
 d-i keyboard-configuration/xkb-keymap select ` + kbd + `
+d-i keyboard-configuration/layoutcode string ` + kbd + `
+d-i console-setup/ask_detect boolean false
 ubiquity language/language string ` + strings.SplitN(lang, ".", 2)[0] + `
 ubiquity localechooser/shortlist select ` + lang + `
 d-i netcfg/get_hostname string ` + host + `

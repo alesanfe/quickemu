@@ -202,6 +202,61 @@ func commonConfEdits(r *runCtx) map[string]string {
 	return m
 }
 
+// seedBootSpec describes a DVD-boot answer-file provider: the loader
+// kernel+initrd live inside the install ISO, the rendered answer file
+// is served to the guest over slirp's 10.0.2.2 HTTP and the kernel
+// cmdline points at it.
+type seedBootSpec struct {
+	noISO    string // error suffix when the conf has no iso=
+	isoDir   string // ISO directory holding the loader pair
+	kernel   string // loader kernel filename → conf kernel=
+	initrd   string // loader initrd filename → conf initrd=
+	bootErr  string // extractBootfiles error prefix
+	answer   string // answer-file name written into the artifacts dir
+	label    string // progress label for the served file
+	render   func(p *Profile, hash string, keys []string) string
+	bootArgs func(url string) string
+}
+
+// prepareSeedBoot is the shared prepare() for ISO-boot answer-file
+// providers (kickstart, drakx auto_inst, autoyast): extract the loader
+// pair off the DVD, render+serve the answer file and point boot_args
+// at it.
+func prepareSeedBoot(r *runCtx, s seedBootSpec) error {
+	iso := confGet(r.confPath, "iso")
+	if iso == "" {
+		return fmt.Errorf("conf %s has no iso= — %s", r.confPath, s.noISO)
+	}
+	iso = resolveConfPath(r.confPath, iso)
+	got, err := extractBootfiles(iso, s.isoDir, r.vmDir,
+		[]string{s.kernel, s.initrd})
+	if err != nil {
+		return fmt.Errorf("%s: %w", s.bootErr, err)
+	}
+	hash, err := pwHash(r.p)
+	if err != nil {
+		return fmt.Errorf("password hash: %w", err)
+	}
+	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	if err := os.WriteFile(filepath.Join(r.artDir, s.answer),
+		[]byte(s.render(r.p, hash, keys)), 0o644); err != nil {
+		return err
+	}
+	port, srv, err := startSeedHTTPServer(r.artDir)
+	if err != nil {
+		return err
+	}
+	r.seedSrv = srv
+	url := fmt.Sprintf("http://10.0.2.2:%d/%s", port, s.answer)
+	r.e.progress("prepare", fmt.Sprintf("%s served at %s", s.label, url))
+	edits := commonConfEdits(r)
+	delete(edits, "seed")
+	edits["kernel"] = got[s.kernel]
+	edits["initrd"] = got[s.initrd]
+	edits["boot_args"] = s.bootArgs(url)
+	return confSet(r.confPath, edits)
+}
+
 // --- ubuntu-server autoinstall ------------------------------------------
 
 // ubuntuAutoinstall drives the subiquity installer: casper kernel +
@@ -543,43 +598,22 @@ func (a *anacondaKickstart) dropConfKeys() []string {
 func (a *anacondaKickstart) sshUser(p *Profile) string { return p.Identity.Username }
 
 func (a *anacondaKickstart) prepare(r *runCtx) error {
-	iso := confGet(r.confPath, "iso")
-	if iso == "" {
-		return fmt.Errorf("conf %s has no iso= — is this a DVD/netinst ISO VM?", r.confPath)
-	}
-	iso = resolveConfPath(r.confPath, iso)
-	got, err := extractBootfiles(iso, "images/pxeboot", r.vmDir,
-		[]string{"vmlinuz", "initrd.img"})
-	if err != nil {
-		return fmt.Errorf("anaconda boot files: %w", err)
-	}
-	hash, err := pwHash(r.p)
-	if err != nil {
-		return fmt.Errorf("password hash: %w", err)
-	}
-	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
-	ks := renderKickstart(r.p, hash, keys)
-	if err := os.WriteFile(filepath.Join(r.artDir, "ks.cfg"),
-		[]byte(ks), 0o644); err != nil {
-		return err
-	}
-	port, srv, err := startSeedHTTPServer(r.artDir)
-	if err != nil {
-		return err
-	}
-	r.seedSrv = srv
-	r.e.progress("prepare",
-		fmt.Sprintf("kickstart served at http://10.0.2.2:%d/ks.cfg", port))
-	edits := commonConfEdits(r)
-	delete(edits, "seed")
-	edits["kernel"] = got["vmlinuz"]
-	edits["initrd"] = got["initrd.img"]
-	// inst.stage2=cdrom: the DVD carries LiveOS/squashfs so anaconda
-	// finds it on the install media itself; `cdrom` in the ks file
-	// then makes the same media the package source.
-	edits["boot_args"] = fmt.Sprintf(
-		"inst.ks=http://10.0.2.2:%d/ks.cfg inst.stage2=cdrom console=ttyS0", port)
-	return confSet(r.confPath, edits)
+	return prepareSeedBoot(r, seedBootSpec{
+		noISO:   "is this a DVD/netinst ISO VM?",
+		isoDir:  "images/pxeboot",
+		kernel:  "vmlinuz",
+		initrd:  "initrd.img",
+		bootErr: "anaconda boot files",
+		answer:  "ks.cfg",
+		label:   "kickstart",
+		render:  renderKickstart,
+		// inst.stage2=cdrom: the DVD carries LiveOS/squashfs so anaconda
+		// finds it on the install media itself; `cdrom` in the ks file
+		// then makes the same media the package source.
+		bootArgs: func(url string) string {
+			return url + " inst.stage2=cdrom console=ttyS0"
+		},
+	})
 }
 
 // --- Mageia drakx auto_inst (mageia DVD) --------------------------------
@@ -602,38 +636,22 @@ func (m *mageiaAutoinst) dropConfKeys() []string {
 func (m *mageiaAutoinst) sshUser(p *Profile) string { return p.Identity.Username }
 
 func (m *mageiaAutoinst) prepare(r *runCtx) error {
-	iso := confGet(r.confPath, "iso")
-	if iso == "" {
-		return fmt.Errorf("conf %s has no iso= — is this the mageia DVD VM?", r.confPath)
-	}
-	iso = resolveConfPath(r.confPath, iso)
-	got, err := extractBootfiles(iso, "isolinux/x86_64", r.vmDir,
-		[]string{"vmlinuz", "all.rdz"})
-	if err != nil {
-		return fmt.Errorf("drakx boot files: %w", err)
-	}
-	hash, err := pwHash(r.p)
-	if err != nil {
-		return fmt.Errorf("password hash: %w", err)
-	}
-	if err := os.WriteFile(filepath.Join(r.artDir, "auto_inst.cfg.pl"),
-		[]byte(renderAutoInst(r.p, hash)), 0o644); err != nil {
-		return err
-	}
-	port, srv, err := startSeedHTTPServer(r.artDir)
-	if err != nil {
-		return err
-	}
-	r.seedSrv = srv
-	r.e.progress("prepare",
-		fmt.Sprintf("auto_inst served at http://10.0.2.2:%d/auto_inst.cfg.pl", port))
-	edits := commonConfEdits(r)
-	delete(edits, "seed")
-	edits["kernel"] = got["vmlinuz"]
-	edits["initrd"] = got["all.rdz"]
-	edits["boot_args"] = fmt.Sprintf(
-		"automatic=met:cdrom,int:eth0,netw:dhcp kickstart=http://10.0.2.2:%d/auto_inst.cfg.pl console=ttyS0 net.ifnames=0", port)
-	return confSet(r.confPath, edits)
+	return prepareSeedBoot(r, seedBootSpec{
+		noISO:   "is this the mageia DVD VM?",
+		isoDir:  "isolinux/x86_64",
+		kernel:  "vmlinuz",
+		initrd:  "all.rdz",
+		bootErr: "drakx boot files",
+		answer:  "auto_inst.cfg.pl",
+		label:   "auto_inst",
+		render: func(p *Profile, hash string, _ []string) string {
+			return renderAutoInst(p, hash)
+		},
+		bootArgs: func(url string) string {
+			return "automatic=met:cdrom,int:eth0,netw:dhcp kickstart=" +
+				url + " console=ttyS0 net.ifnames=0"
+		},
+	})
 }
 
 // --- openSUSE AutoYaST (leap/tumbleweed/slowroll) --------------------
@@ -657,40 +675,19 @@ func (o *opensuseAutoyast) dropConfKeys() []string {
 func (o *opensuseAutoyast) sshUser(p *Profile) string { return p.Identity.Username }
 
 func (o *opensuseAutoyast) prepare(r *runCtx) error {
-	iso := confGet(r.confPath, "iso")
-	if iso == "" {
-		return fmt.Errorf("conf %s has no iso= — is this an openSUSE DVD VM?", r.confPath)
-	}
-	iso = resolveConfPath(r.confPath, iso)
-	got, err := extractBootfiles(iso, "boot/x86_64/loader", r.vmDir,
-		[]string{"linux", "initrd"})
-	if err != nil {
-		return fmt.Errorf("autoyast boot files: %w", err)
-	}
-	hash, err := pwHash(r.p)
-	if err != nil {
-		return fmt.Errorf("password hash: %w", err)
-	}
-	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
-	xml := renderAutoyast(r.p, hash, keys)
-	if err := os.WriteFile(filepath.Join(r.artDir, "autoinst.xml"),
-		[]byte(xml), 0o644); err != nil {
-		return err
-	}
-	port, srv, err := startSeedHTTPServer(r.artDir)
-	if err != nil {
-		return err
-	}
-	r.seedSrv = srv
-	r.e.progress("prepare",
-		fmt.Sprintf("autoyast served at http://10.0.2.2:%d/autoinst.xml", port))
-	edits := commonConfEdits(r)
-	delete(edits, "seed")
-	edits["kernel"] = got["linux"]
-	edits["initrd"] = got["initrd"]
-	edits["boot_args"] = fmt.Sprintf(
-		"autoyast=http://10.0.2.2:%d/autoinst.xml install=cdrom console=ttyS0", port)
-	return confSet(r.confPath, edits)
+	return prepareSeedBoot(r, seedBootSpec{
+		noISO:   "is this an openSUSE DVD VM?",
+		isoDir:  "boot/x86_64/loader",
+		kernel:  "linux",
+		initrd:  "initrd",
+		bootErr: "autoyast boot files",
+		answer:  "autoinst.xml",
+		label:   "autoyast",
+		render:  renderAutoyast,
+		bootArgs: func(url string) string {
+			return "autoyast=" + url + " install=cdrom console=ttyS0"
+		},
+	})
 }
 
 // --- Alpine ISO unattended setup-alpine --------------------------------
@@ -1499,7 +1496,7 @@ func (u *ubiquityPreseed) prepare(r *runCtx) error {
 	edits["kernel"] = firstOf(got, "vmlinuz")
 	edits["initrd"] = firstOf(got, "initrd", "initrd.gz", "initrd.lz")
 	edits["boot_args"] = fmt.Sprintf(
-		"boot=casper automatic-ubiquity console=ttyS0 "+
+		"boot=casper automatic-ubiquity only-ubiquity console=ttyS0 "+
 			"hostname=%s url=http://10.0.2.2:%d/preseed.cfg",
 		r.p.Identity.Hostname, port)
 	return confSet(r.confPath, edits)
