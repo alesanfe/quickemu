@@ -44,23 +44,25 @@ func main() {
 		os.Exit(cmdFlatten(os.Args[2:]))
 	case "cache":
 		os.Exit(cmdCache(os.Args[2:]))
-	}
-	if os.Args[1] == "fetch" {
+	case "fetch":
 		runFetch()
-	}
-	if os.Args[1] == "get" {
+	case "get":
 		runGet()
-	}
-	if os.Args[1] == "customconf" {
+	case "customconf":
 		runCustomconf()
-	}
-	if os.Args[1] == "chunkcheck" {
+	case "chunkcheck":
 		runChunkcheck()
-	}
-	if os.Args[1] != "mkconf" {
+	case "mkconf":
+		runMkconf()
+	default:
 		fmt.Println("usage: quickget-vm <get|mkconf|fetch|customconf|chunkcheck|seed|overlay|checkbase|rebase|flatten|cache> ...")
 		os.Exit(2)
 	}
+}
+
+// runMkconf parses the mkconf flags and builds the conf — each
+// run*/cmd* sibling calls os.Exit, so dispatch ends here.
+func runMkconf() {
 	var osName, release, edition, image, iso, dir, arch string
 	cloudInit := false
 	for i := 2; i < len(os.Args); i++ {
@@ -270,19 +272,8 @@ func runChunkcheck() {
 func getOS(osName, release, edition, dir, arch string) int {
 	// Custom pipelines that bypass create_vm in Bash (cli/main.sh):
 	// macos recovery flow, ubuntu SHA256SUMS flow, windows Mido flow.
-	switch {
-	case osName == "macos":
-		return getMacos(release, dir, arch)
-	case osName == "ubuntu-server":
-		return getUbuntu(osName, release, dir, arch)
-	case strings.Contains(osName, "ubuntu") && osName != "ubuntu-cloud":
-		// Every *buntu desktop flavour lives on cdimage/releases —
-		// ubuntu-cloud is a qcow2 cloud image resolved by the catalog
-		// scraper, not a cdimage ISO.
-		return getUbuntu(osName, release, dir, arch)
-	case osName == "windows" || osName == "windows-server":
-		// For windows, the positional 'edition' is the I18N language.
-		return getWindows(osName, release, edition, dir, arch)
+	if rc, hit := customPipeline(osName, release, edition, dir, arch); hit {
+		return rc
 	}
 	cat, err := qelib.FindTool("quickget-catalog")
 	if err != nil {
@@ -346,6 +337,26 @@ func getOS(osName, release, edition, dir, arch string) int {
 		fmt.Println("WARNING! --unattended is only supported for ubuntu-server; ignoring.")
 	}
 	return 0
+}
+
+// customPipeline dispatches the OSes with bespoke download flows —
+// hit=false falls through to the generic catalog pipeline.
+func customPipeline(osName, release, edition, dir, arch string) (rc int, hit bool) {
+	switch {
+	case osName == "macos":
+		return getMacos(release, dir, arch), true
+	case osName == "ubuntu-server":
+		return getUbuntu(osName, release, dir, arch), true
+	case strings.Contains(osName, "ubuntu") && osName != "ubuntu-cloud":
+		// Every *buntu desktop flavour lives on cdimage/releases —
+		// ubuntu-cloud is a qcow2 cloud image resolved by the catalog
+		// scraper, not a cdimage ISO.
+		return getUbuntu(osName, release, dir, arch), true
+	case osName == "windows" || osName == "windows-server":
+		// For windows, the positional 'edition' is the I18N language.
+		return getWindows(osName, release, edition, dir, arch), true
+	}
+	return 0, false
 }
 
 // resolveImageURL asks quickget-catalog for the image URL plus its
@@ -428,6 +439,14 @@ func downloadImage(url, sha, image, dir, osName, release, edition string) (strin
 	}
 	if strings.HasSuffix(url, ".zsync") && !offlineFlag {
 		if z, err := exec.LookPath("zsync"); err == nil {
+			// A staged seed doubles as the zsync delta basis: an
+			// existing output file is read as the block source, so
+			// only missing/changed ranges hit the wire.
+			if d := os.Getenv("QE_FETCH_SEED"); d != "" {
+				if src := filepath.Join(d, filepath.Base(image)); seedStage(src, image) {
+					fmt.Println(" - Staged " + filepath.Base(image) + " from seed")
+				}
+			}
 			cmd := execCommand(z, "-o", image, url)
 			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 			if cmd.Run() != nil {
