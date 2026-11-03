@@ -1,0 +1,234 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// --- Anaconda kickstart (fedora Server, alma, rocky, centos, oracle, tencentos) ---
+
+// renderKickstart writes a minimal-but-complete anaconda answer file.
+// The `poweroff` directive gives the same completion contract as the
+// other providers: end of install is a qemu exit. The wheel group is
+// the sudo mechanism across the RHEL family; the run user gets it
+// plus NOPASSWD via %post.
+// renderCombustion builds the MicroOS combustion script: `# combustion:
+// network` is the documented flag that lets the dracut module bring the
+// network up. The script runs inside transactional-update on first
+// boot — /etc and /home are the mutable sides of the atomic system, so
+// user/sshd/hostname changes persist without a snapshot reboot.
+// renderAutoInst emits a drakx auto_inst.cfg.pl — a perl hashref.
+// `useless_thing_accepted` is drakx's own flag that lets it continue
+// past non-fatal cfg errors instead of dropping into the interactive
+// wizard; `autoExitInstall` skips the end-of-install prompt and the
+// postInstall shell hook powers the VM off for an observable exit.
+func renderAutoInst(p *Profile, hash string) string {
+	user := p.Identity.Username
+	host := p.Identity.Hostname
+	if host == "" {
+		host = "mageia"
+	}
+	var sb strings.Builder
+	sb.WriteString("#!/usr/bin/perl -cw\n$o = {\n")
+	sb.WriteString(" 'useless_thing_accepted' => 1,\n 'autoExitInstall' => 1,\n 'isUpgrade' => 0,\n")
+	sb.WriteString(" 'interactiveSteps' => [],\n 'toDelete' => [],\n 'compssUsersChoice' => {},\n")
+	fmt.Fprintf(&sb, " 'timezone' => { 'timezone' => 'UTC', 'UTC' => 1 },\n")
+	fmt.Fprintf(&sb, " 'locale' => { 'lang' => 'en_US', 'langs' => { 'en_US' => 1 } },\n")
+	fmt.Fprintf(&sb, " 'keyboard' => { 'KEYBOARD' => 'us', 'unsafe' => 1 },\n")
+	sb.WriteString(" 'partitioning' => { 'auto_allocate' => 1, 'clearall' => 1 },\n")
+	sb.WriteString(" 'authentication' => { 'shadow' => 1, 'blowfish' => 1 },\n")
+	sb.WriteString(" 'netc' => { 'type' => 'lan', 'dhcp' => 1, 'NET_DEV' => 'eth0', 'NET_INTERFACE' => 'eth0' },\n")
+	fmt.Fprintf(&sb, " 'hostname' => '%s',\n", host)
+	fmt.Fprintf(&sb, " 'superuser' => { 'name' => 'root', 'pw' => '%s', 'shell' => '/bin/bash', 'home' => '/root', 'realname' => 'root', 'icon' => 'default' },\n", hash)
+	fmt.Fprintf(&sb, " 'users' => [ { 'name' => '%s', 'pw' => '%s', 'shell' => '/bin/bash', 'home' => '/home/%s', 'realname' => '%s', 'icon' => 'default', 'groups' => [] } ],\n", user, hash, user, user)
+	sb.WriteString(" 'default_packages' => [ 'basesystem', 'kernel-server-latest', 'openssh-server', 'sudo', 'qemu-guest-agent' ],\n")
+	sb.WriteString(" 'services' => [ 'sshd' ],\n 'security' => 2,\n 'mkbootdisk' => 0,\n 'X' => { 'disabled' => 1 },\n")
+	fmt.Fprintf(&sb, " 'postInstall' => 'mkdir -p /mnt/etc/sudoers.d && echo \"%s ALL=(ALL) NOPASSWD:ALL\" > /mnt/etc/sudoers.d/%s && systemctl --root=/mnt enable sshd 2>/dev/null; poweroff',\n", user, user)
+	sb.WriteString("};\n")
+	return sb.String()
+}
+
+func renderCombustion(p *Profile, hash string, keys []string) string {
+	user := p.Identity.Username
+	host := p.Identity.Hostname
+	if host == "" {
+		host = "microos"
+	}
+	var sb strings.Builder
+	// Every step is guarded — combustion aborts the boot into dracut
+	// emergency when the script exits non-zero, so nothing here may
+	// fail (no set -e, || true everywhere, exit 0 at the end).
+	sb.WriteString("#!/bin/sh\n# combustion: network\n")
+	fmt.Fprintf(&sb, "hostnamectl set-hostname %s 2>/dev/null || echo '%s' > /etc/hostname || true\n", host, host)
+	fmt.Fprintf(&sb, "useradd -m -G wheel -s /bin/bash %s 2>/dev/null || true\n", user)
+	fmt.Fprintf(&sb, "echo '%s:%s' | chpasswd -e 2>/dev/null || true\n", user, hash)
+	sb.WriteString("mkdir -p /etc/sudoers.d\necho 'wheel ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/wheel 2>/dev/null || true\nchmod 440 /etc/sudoers.d/wheel 2>/dev/null || true\n")
+	fmt.Fprintf(&sb, "mkdir -p -m700 /home/%s/.ssh 2>/dev/null || true\n", user)
+	for _, k := range keys {
+		if k = strings.TrimSpace(k); k != "" {
+			fmt.Fprintf(&sb, "echo '%s' >> /home/%s/.ssh/authorized_keys 2>/dev/null || true\n", k, user)
+		}
+	}
+	fmt.Fprintf(&sb, "chown -R %s /home/%s/.ssh 2>/dev/null || true\nchmod 700 /home/%s/.ssh 2>/dev/null || true\nchmod 600 /home/%s/.ssh/authorized_keys 2>/dev/null || true\n", user, user, user, user)
+	sb.WriteString("systemctl enable sshd.service 2>/dev/null || true\nexit 0\n")
+	return sb.String()
+}
+
+func renderKickstart(p *Profile, hash string, keys []string) string {
+	user := p.Identity.Username
+	host := p.Identity.Hostname
+	lang := p.Locale.Lang
+	if lang == "" {
+		lang = "en_US.UTF-8"
+	}
+	kbd := p.Locale.Keyboard
+	if kbd == "" {
+		kbd = "us"
+	}
+	tz := p.Locale.Timezone
+	if tz == "" {
+		tz = "UTC"
+	}
+	var sb strings.Builder
+	sb.WriteString("text\n")
+	fmt.Fprintf(&sb, "lang %s\nkeyboard %s\ntimezone %s --utc\n", lang, kbd, tz)
+	fmt.Fprintf(&sb, "network --bootproto=dhcp --device=link --activate --hostname=%s\n", host)
+	// `cdrom` sources packages from the media — only DVDs carry them.
+	// Netinst editions (boot/netinst/everything ISOs) omit the source
+	// command so anaconda falls back to the product's default remote
+	// mirror.
+	switch strings.ToLower(p.System.Edition) {
+	case "boot", "netinst", "netboot", "network", "everything":
+	default:
+		sb.WriteString("cdrom\n")
+	}
+	sb.WriteString("zerombr\nclearpart --all --initlabel\nautopart --type=plain\n")
+	sb.WriteString("bootloader --location=mbr\n")
+	sb.WriteString("rootpw --lock\n")
+	fmt.Fprintf(&sb, "user --name=%s --password=%s --iscrypted --groups=wheel\n", user, hash)
+	for _, k := range keys {
+		fmt.Fprintf(&sb, "sshkey --username=%s %s\n", user, yamlQ(strings.TrimSpace(k)))
+	}
+	sb.WriteString("selinux --permissive\n") // qemu-guest-agent + NOPASSWD sudo stay simple
+	sb.WriteString("firewall --service=ssh\n")
+	// --enabled takes a comma-separated list; a space-joined string is
+	// parsed as ONE service name and anaconda aborts with
+	// "Error enabling service sshd qemu-guest-agent" (seen on the
+	// Everything netinst).
+	sb.WriteString("services --enabled=sshd,qemu-guest-agent\n")
+	sb.WriteString("poweroff\n")
+	sb.WriteString("%packages\n@core\nopenssh-server\nsudo\nqemu-guest-agent\ncurl\n%end\n")
+	fmt.Fprintf(&sb, "%%post --nochroot\nmkdir -p /mnt/sysimage/etc/sudoers.d\n"+
+		"echo '%s ALL=(ALL) NOPASSWD:ALL' > /mnt/sysimage/etc/sudoers.d/%s\n"+
+		"chmod 440 /mnt/sysimage/etc/sudoers.d/%s\n%%end\n", user, user, user)
+	return sb.String()
+}
+
+// --- openSUSE AutoYaST ----------------------------------------------
+
+// renderAutoyast writes a minimal AutoYaST profile. <final_halt>
+// gives the same poweroff completion contract as the other providers
+// (supported since SLE 15 SP3 / Leap 15.3 — all cataloged releases).
+// The firewall is disabled outright rather than punched for ssh —
+// these are throwaway automation VMs on slirp.
+func renderAutoyast(p *Profile, hash string, keys []string) string {
+	user := p.Identity.Username
+	host := p.Identity.Hostname
+	// YaST wants "es_ES" not "es_ES.UTF-8".
+	lang := strings.SplitN(p.Locale.Lang, ".", 2)[0]
+	if lang == "" {
+		lang = "en_US"
+	}
+	kbd := p.Locale.Keyboard
+	if kbd == "" {
+		kbd = "us"
+	}
+	tz := p.Locale.Timezone
+	if tz == "" {
+		tz = "UTC"
+	}
+	var keysXML strings.Builder
+	for _, k := range keys {
+		fmt.Fprintf(&keysXML, "        <listentry>%s</listentry>\n",
+			strings.TrimSpace(k))
+	}
+	return `<?xml version="1.0"?>
+<!DOCTYPE profile>
+<profile xmlns="http://www.suse.com/1.0/yast2ns" xmlns:config="http://www.suse.com/1.0/configns">
+  <general>
+    <mode>
+      <confirm config:type="boolean">false</confirm>
+      <final_halt config:type="boolean">true</final_halt>
+      <second_stage config:type="boolean">true</second_stage>
+    </mode>
+  </general>
+  <keyboard><keymap>` + kbd + `</keymap></keyboard>
+  <language><language>` + lang + `</language></language>
+  <timezone><timezone>` + tz + `</timezone><hwclock>UTC</hwclock></timezone>
+  <networking>
+    <keep_install_network config:type="boolean">true</keep_install_network>
+    <hostname>` + host + `</hostname>
+  </networking>
+  <partitioning config:type="list">
+    <drive>
+      <device>/dev/vda</device>
+      <initialize config:type="boolean">true</initialize>
+      <use>all</use>
+    </drive>
+  </partitioning>
+  <software>
+    <patterns config:type="list">
+      <pattern>base</pattern>
+      <pattern>minimal_base</pattern>
+    </patterns>
+    <packages config:type="list">
+      <package>openssh</package>
+      <package>sudo</package>
+      <package>qemu-guest-agent</package>
+      <package>curl</package>
+    </packages>
+  </software>
+  <users config:type="list">
+    <user>
+      <username>root</username>
+      <user_password>!</user_password>
+      <encrypted config:type="boolean">true</encrypted>
+    </user>
+    <user>
+      <username>` + user + `</username>
+      <user_password>` + hash + `</user_password>
+      <encrypted config:type="boolean">true</encrypted>
+      <fullname>` + user + `</fullname>
+      <shell>/bin/bash</shell>
+      <authorized_keys config:type="list">
+` + keysXML.String() + `      </authorized_keys>
+    </user>
+  </users>
+  <services-manager>
+    <default_target>multi-user</default_target>
+    <services>
+      <enable config:type="list">
+        <service>sshd</service>
+        <service>qemu-guest-agent</service>
+      </enable>
+    </services>
+  </services-manager>
+  <firewall>
+    <enable_firewall config:type="boolean">false</enable_firewall>
+    <start_firewall config:type="boolean">false</start_firewall>
+  </firewall>
+  <scripts>
+    <post-scripts config:type="list">
+      <script>
+        <filename>sudo.sh</filename>
+        <interpreter>shell</interpreter>
+        <source><![CDATA[#!/bin/sh
+echo '` + user + ` ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/` + user + `
+chmod 440 /etc/sudoers.d/` + user + `
+]]></source>
+      </script>
+    </post-scripts>
+  </scripts>
+</profile>
+`
+}

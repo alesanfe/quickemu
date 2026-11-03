@@ -1,0 +1,254 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// --- ubuntu-server autoinstall ------------------------------------------
+
+// ubuntuAutoinstall drives the subiquity installer: casper kernel +
+// initrd extracted from the ISO, an autoinstall answer file on the
+// cidata seed, and `shutdown: poweroff` so the end of the install is
+// an observable qemu exit rather than a serial-regex guess.
+type ubuntuAutoinstall struct{}
+
+func (u *ubuntuAutoinstall) id() string                 { return "ubuntu-autoinstall" }
+func (u *ubuntuAutoinstall) needsSecondBoot() bool      { return true }
+func (u *ubuntuAutoinstall) interactive() bool          { return false }
+func (u *ubuntuAutoinstall) completionMode() string     { return "poweroff" }
+func (u *ubuntuAutoinstall) postInstallFiles() []string { return nil }
+
+func (u *ubuntuAutoinstall) dropConfKeys() []string {
+	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso", "seed"}
+}
+
+func (u *ubuntuAutoinstall) sshUser(p *Profile) string { return p.Identity.Username }
+
+func (u *ubuntuAutoinstall) prepare(r *runCtx) error {
+	iso := confGet(r.confPath, "iso")
+	if iso == "" {
+		return fmt.Errorf("conf %s has no iso= — is this a server ISO VM?", r.confPath)
+	}
+	iso = resolveConfPath(r.confPath, iso)
+	got, err := extractBootfiles(iso, "casper", r.vmDir, []string{"vmlinuz", "initrd"})
+	if err != nil {
+		return err
+	}
+	hash, err := pwHash(r.p)
+	if err != nil {
+		return fmt.Errorf("password hash: %w", err)
+	}
+	p := r.p
+	user := p.Identity.Username
+	var sb strings.Builder
+	sb.WriteString("#cloud-config\nautoinstall:\n  version: 1\n  identity:\n")
+	fmt.Fprintf(&sb, "    hostname: %s\n    username: %s\n    password: %s\n",
+		p.Identity.Hostname, user, yamlQ(hash))
+	if p.Locale.Lang != "" {
+		fmt.Fprintf(&sb, "  locale: %s\n", p.Locale.Lang)
+	}
+	if p.Locale.Keyboard != "" {
+		fmt.Fprintf(&sb, "  keyboard:\n    layout: %s\n", p.Locale.Keyboard)
+	}
+	if p.Locale.Timezone != "" {
+		fmt.Fprintf(&sb, "  timezone: %s\n", p.Locale.Timezone)
+	}
+	sb.WriteString("  ssh:\n    install-server: true\n")
+	fmt.Fprintf(&sb, "    allow-pw: %v\n", p.Identity.AllowPwAuth || p.Identity.Password != "")
+	sb.WriteString("    authorized-keys:\n")
+	sb.WriteString(authKeysYAML(p, r.kp))
+	sb.WriteString("  storage:\n    layout:\n      name: direct\n")
+	sb.WriteString("  late-commands:\n")
+	fmt.Fprintf(&sb, "    - 'echo \"%s ALL=(ALL) NOPASSWD:ALL\" > /target/etc/sudoers.d/%s'\n", user, user)
+	fmt.Fprintf(&sb, "    - 'chmod 440 /target/etc/sudoers.d/%s'\n", user)
+	sb.WriteString("  shutdown: poweroff\n")
+	if _, err := buildSeed(r.vmDir, sb.String(), baseMetaData(p, r), ""); err != nil {
+		return err
+	}
+	edits := commonConfEdits(r)
+	edits["kernel"] = got["vmlinuz"]
+	edits["initrd"] = got["initrd"]
+	edits["boot_args"] = "autoinstall ds=nocloud console=ttyS0"
+	return confSet(r.confPath, edits)
+}
+
+// --- generic NoCloud disk image ------------------------------------------
+
+// noCloudImage covers pre-imaged systems (CirrOS today, cloud images
+// when the catalog gains them): nothing to install — the seed carries
+// identity + SSH keys and the first boot IS the final system.
+type noCloudImage struct{}
+
+func (n *noCloudImage) id() string                 { return "nocloud-image" }
+func (n *noCloudImage) needsSecondBoot() bool      { return false }
+func (n *noCloudImage) interactive() bool          { return false }
+func (n *noCloudImage) completionMode() string     { return "poweroff" }
+func (n *noCloudImage) postInstallFiles() []string { return nil }
+func (n *noCloudImage) dropConfKeys() []string {
+	return []string{"seed"}
+}
+
+func (n *noCloudImage) sshUser(p *Profile) string {
+	// Guests with a fixed built-in user must override via profile;
+	// cirros ignores user-data users entirely.
+	return p.Identity.Username
+}
+
+func (n *noCloudImage) prepare(r *runCtx) error {
+	hash, err := pwHash(r.p)
+	if err != nil {
+		return fmt.Errorf("password hash: %w", err)
+	}
+	p := r.p
+	user := p.Identity.Username
+	var sb strings.Builder
+	sb.WriteString("#cloud-config\n")
+	fmt.Fprintf(&sb, "hostname: %s\nfqdn: %s\npreserve_hostname: false\n",
+		p.Identity.Hostname, p.Identity.Hostname)
+	fmt.Fprintf(&sb, "ssh_pwauth: %v\n", p.Identity.AllowPwAuth)
+	if p.Locale.Timezone != "" {
+		fmt.Fprintf(&sb, "timezone: %s\n", p.Locale.Timezone)
+	}
+	if p.Locale.Lang != "" {
+		fmt.Fprintf(&sb, "locale: %s\n", p.Locale.Lang)
+	}
+	sb.WriteString("users:\n")
+	fmt.Fprintf(&sb, "  - name: %s\n    groups: [sudo]\n    shell: /bin/sh\n", user)
+	sb.WriteString("    sudo: ALL=(ALL) NOPASSWD:ALL\n    lock_passwd: false\n")
+	fmt.Fprintf(&sb, "    passwd: %s\n", yamlQ(hash))
+	sb.WriteString("    ssh_authorized_keys:\n")
+	for _, k := range append([]string{r.kp.pub}, p.Identity.SSHAuthorizedKeys...) {
+		fmt.Fprintf(&sb, "      - %s\n", strings.TrimSpace(k))
+	}
+	// sudo is not guaranteed on the base image (Alpine ships doas);
+	// every provision/verify step goes through it, so ask cloud-init
+	// to install it during first boot on whichever PM the guest has.
+	sb.WriteString("packages: [sudo]\n")
+	if _, err := buildSeed(r.vmDir, sb.String(), baseMetaData(p, r), ""); err != nil {
+		return err
+	}
+	return confSet(r.confPath, commonConfEdits(r))
+}
+
+// --- ubuntu desktop (ubuntu-desktop-bootstrap) ----------------------
+
+// ubuntuDesktopAutoinstall reuses the subiquity machinery — same
+// casper kernel/initrd extraction and cidata seed — but the desktop
+// installer's schema is narrower (no late-commands, no shutdown key)
+// and it reboots instead of powering off. Completion is therefore a
+// serial marker: curtin's "Installation finished" reaches ttyS0 via
+// console=ttyS0 + journald forwarding, then the run kills the guest
+// itself (the conf still points at the installer kernel — a guest
+// reboot would re-enter the installer and wipe again).
+type ubuntuDesktopAutoinstall struct{}
+
+func (u *ubuntuDesktopAutoinstall) id() string            { return "ubuntu-desktop-autoinstall" }
+func (u *ubuntuDesktopAutoinstall) needsSecondBoot() bool { return true }
+func (u *ubuntuDesktopAutoinstall) interactive() bool     { return false }
+func (u *ubuntuDesktopAutoinstall) completionMode() string {
+	return `serial:Installation (finished|complete)|curtin.*[Ff]inish|finish:.*curtin`
+}
+func (u *ubuntuDesktopAutoinstall) postInstallFiles() []string { return nil }
+
+func (u *ubuntuDesktopAutoinstall) dropConfKeys() []string {
+	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso", "seed"}
+}
+
+func (u *ubuntuDesktopAutoinstall) sshUser(p *Profile) string { return p.Identity.Username }
+
+func (u *ubuntuDesktopAutoinstall) prepare(r *runCtx) error {
+	iso := confGet(r.confPath, "iso")
+	if iso == "" {
+		return fmt.Errorf("conf %s has no iso= — is this a desktop ISO VM?", r.confPath)
+	}
+	iso = resolveConfPath(r.confPath, iso)
+	got, err := extractBootfiles(iso, "casper", r.vmDir, []string{"vmlinuz", "initrd"})
+	if err != nil {
+		return err
+	}
+	hash, err := pwHash(r.p)
+	if err != nil {
+		return fmt.Errorf("password hash: %w", err)
+	}
+	ud := renderDesktopAutoinstall(r.p, hash, authKeysYAML(r.p, r.kp))
+	if _, err := buildSeed(r.vmDir, ud, baseMetaData(r.p, r), ""); err != nil {
+		return err
+	}
+	edits := commonConfEdits(r)
+	edits["kernel"] = got["vmlinuz"]
+	edits["initrd"] = got["initrd"]
+	// journald forwarding guarantees the install-finished line lands
+	// on ttyS0 even when the desktop installer skips kernel logging.
+	edits["boot_args"] = "autoinstall ds=nocloud console=ttyS0 " +
+		"systemd.journald.forward_to_console=1"
+	return confSet(r.confPath, edits)
+}
+
+// --- Fedora CoreOS fw_cfg ignition -------------------------------------
+//
+// coreosIgnition: the qcow2 image needs no install boot at all — an
+// Ignition config passed via -fw_cfg on first boot creates the user,
+// keys and hostname (the documented opt/com.coreos/config channel).
+// extra_args is the launcher's escape hatch — zero launcher changes.
+// combustionConfig: openSUSE MicroOS ships a prebuilt kvm-and-xen
+// qcow2 — the combustion dracut module reads the script passed via
+// QEMU fw_cfg on first boot and applies it in a transactional-update
+// shell. Same single-boot shape as coreos-ignition.
+type combustionConfig struct{}
+
+func (c *combustionConfig) id() string                 { return "combustion" }
+func (c *combustionConfig) needsSecondBoot() bool      { return false }
+func (c *combustionConfig) interactive() bool          { return false }
+func (c *combustionConfig) completionMode() string     { return "poweroff" }
+func (c *combustionConfig) postInstallFiles() []string { return nil }
+func (c *combustionConfig) dropConfKeys() []string     { return []string{"extra_args"} }
+func (c *combustionConfig) sshUser(p *Profile) string  { return p.Identity.Username }
+
+func (c *combustionConfig) prepare(r *runCtx) error {
+	hash, err := pwHash(r.p)
+	if err != nil {
+		return fmt.Errorf("password hash: %w", err)
+	}
+	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	script := filepath.Join(r.vmDir, "combustion-script")
+	if err := os.WriteFile(script,
+		[]byte(renderCombustion(r.p, hash, keys)), 0o644); err != nil {
+		return err
+	}
+	edits := commonConfEdits(r)
+	delete(edits, "seed")
+	edits["extra_args"] = fmt.Sprintf(
+		"-fw_cfg name=opt/org.opensuse.combustion/script,file=%s", script)
+	return confSet(r.confPath, edits)
+}
+
+type coreosIgnition struct{}
+
+func (c *coreosIgnition) id() string                 { return "coreos-ignition" }
+func (c *coreosIgnition) needsSecondBoot() bool      { return false }
+func (c *coreosIgnition) interactive() bool          { return false }
+func (c *coreosIgnition) completionMode() string     { return "poweroff" }
+func (c *coreosIgnition) postInstallFiles() []string { return nil }
+func (c *coreosIgnition) dropConfKeys() []string     { return []string{"extra_args"} }
+func (c *coreosIgnition) sshUser(p *Profile) string  { return p.Identity.Username }
+
+func (c *coreosIgnition) prepare(r *runCtx) error {
+	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	hash, err := pwHash(r.p)
+	if err != nil {
+		return fmt.Errorf("password hash: %w", err)
+	}
+	ign := filepath.Join(r.vmDir, "ignition.json")
+	if err := os.WriteFile(ign,
+		[]byte(renderCoreOSIgnition(r.p, hash, keys)), 0o644); err != nil {
+		return err
+	}
+	edits := commonConfEdits(r)
+	delete(edits, "seed")
+	edits["extra_args"] = fmt.Sprintf(
+		"-fw_cfg name=opt/com.coreos/config,file=%s", ign)
+	return confSet(r.confPath, edits)
+}

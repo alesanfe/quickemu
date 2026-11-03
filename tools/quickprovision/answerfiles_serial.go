@@ -1,0 +1,544 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// --- Arch Linux pacstrap script -------------------------------------
+
+// renderArchInstall writes the script the serial console fetches and
+// runs inside the live ISO. pacstrap rather than archinstall: no
+// config schema to chase across releases. Boot firmware is detected
+// at runtime — bootctl for EFI guests, grub+msdos for SeaBIOS. The
+// trailing poweroff is the completion signal; a failure before it
+// leaves the run to time out with the serial log as evidence.
+func renderArchInstall(p *Profile, hash string, keys []string) string {
+	user := p.Identity.Username
+	host := p.Identity.Hostname
+	tz := p.Locale.Timezone
+	if tz == "" {
+		tz = "UTC"
+	}
+	locale := p.Locale.Lang
+	if locale == "" {
+		locale = "en_US.UTF-8"
+	}
+	return `#!/bin/sh
+set -e
+# one bootable ext4 partition across the disk
+printf 'label: dos\n, , L, *\n' | sfdisk /dev/vda
+mkfs.ext4 -F /dev/vda1
+mount /dev/vda1 /mnt
+pacstrap -K /mnt base linux linux-firmware openssh sudo dhcpcd grub
+genfstab -U /mnt >> /mnt/etc/fstab
+# firmware-aware bootloader: bootctl on EFI, grub on SeaBIOS
+if [ -d /sys/firmware/efi ]; then
+  arch-chroot /mnt bootctl --path=/boot install
+  printf 'default arch\ntimeout 3\n' > /mnt/boot/loader/loader.conf
+else
+  arch-chroot /mnt grub-install --target=i386-pc /dev/vda
+  arch-chroot /mnt grub-mkconfig -o /boot/grub/grub.cfg
+fi
+echo ` + host + ` > /mnt/etc/hostname
+ln -sf /usr/share/zoneinfo/` + tz + ` /mnt/etc/localtime
+sed -i 's/^#\(` + locale + `\)/\1/' /mnt/etc/locale.gen
+arch-chroot /mnt locale-gen
+echo 'LANG=` + locale + `' > /mnt/etc/locale.conf
+arch-chroot /mnt useradd -m -G wheel -s /bin/bash ` + user + `
+arch-chroot /mnt usermod -p '` + hash + `' ` + user + `
+mkdir -p /mnt/etc/sudoers.d /mnt/home/` + user + `/.ssh
+echo '` + user + ` ALL=(ALL) NOPASSWD:ALL' > /mnt/etc/sudoers.d/` + user + `
+chmod 440 /mnt/etc/sudoers.d/` + user + `
+cat > /mnt/home/` + user + `/.ssh/authorized_keys <<'KEYS'
+` + joinKeys(keys) + `KEYS
+chmod 700 /mnt/home/` + user + `/.ssh
+chmod 600 /mnt/home/` + user + `/.ssh/authorized_keys
+arch-chroot /mnt chown -R ` + user + `:` + user + ` /home/` + user + `/.ssh
+systemctl --root=/mnt enable sshd dhcpcd
+poweroff
+`
+}
+
+// joinKeys renders authorized_keys content for the heredoc.
+func joinKeys(keys []string) string {
+	var b strings.Builder
+	for _, k := range keys {
+		b.WriteString(strings.TrimSpace(k) + "\n")
+	}
+	return b.String()
+}
+
+// --- Proxmox unattended (VE, PBS, PMG, PDM) ---------------------------
+
+// renderProxmoxAnswer writes the answer.toml the proxmox installer
+// scans for on a PROXMOX_ANSWER-labelled volume — no kernel override
+// needed, the ISO's own bootloader finds it. Completion is the
+// post-installation-webhook POST to /done; reboot-mode=poweroff is
+// the fallback for versions that honour it.
+func renderProxmoxAnswer(p *Profile, hash string, keys []string, port int) string {
+	kbd := p.Locale.Keyboard
+	if kbd == "" {
+		kbd = "us"
+	}
+	tz := p.Locale.Timezone
+	if tz == "" {
+		tz = "UTC"
+	}
+	// country steers the debian mirror pool — take it from the locale.
+	country := "us"
+	if parts := strings.SplitN(p.Locale.Lang, "_", 2); len(parts) == 2 {
+		country = strings.ToLower(strings.SplitN(parts[1], ".", 2)[0])
+	}
+	var sb strings.Builder
+	sb.WriteString("[global]\n")
+	fmt.Fprintf(&sb, "keyboard = %q\ncountry = %q\ntimezone = %q\n", kbd, country, tz)
+	sb.WriteString("mailto = \"root@localhost\"\n")
+	fmt.Fprintf(&sb, "root-password-hashed = %q\n", hash)
+	sb.WriteString("root-ssh-keys = [\n")
+	for _, k := range keys {
+		fmt.Fprintf(&sb, "  %q,\n", strings.TrimSpace(k))
+	}
+	sb.WriteString("]\n")
+	sb.WriteString("reboot-mode = \"poweroff\"\n")
+	sb.WriteString("\n[network]\nsource = \"from-dhcp\"\n")
+	sb.WriteString("\n[disk-setup]\nfilesystem = \"ext4\"\ndisk-list = [\"vda\"]\n")
+	sb.WriteString("\n[first-boot]\n")
+	sb.WriteString("source = \"from-url\"\nordering = \"after-network\"\n")
+	fmt.Fprintf(&sb, "url = \"http://10.0.2.2:%d/firstboot.sh\"\n", port)
+	sb.WriteString("\n[post-installation-webhook]\n")
+	fmt.Fprintf(&sb, "url = \"http://10.0.2.2:%d/done\"\n", port)
+	return sb.String()
+}
+
+// renderProxmoxFirstboot is the script fetched by the [first-boot]
+// hook: root is the login, so it plants the run key (belt and braces
+// with root-ssh-keys, which older answer-file versions may ignore),
+// sets the hostname and makes sure sshd is up for wait-ssh.
+func renderProxmoxFirstboot(p *Profile, keys []string) string {
+	return `#!/bin/sh
+mkdir -p /root/.ssh
+cat > /root/.ssh/authorized_keys <<'KEYS'
+` + joinKeys(keys) + `KEYS
+chmod 700 /root/.ssh
+chmod 600 /root/.ssh/authorized_keys
+hostnamectl set-hostname ` + p.Identity.Hostname + ` 2>/dev/null || echo ` + p.Identity.Hostname + ` > /etc/hostname
+systemctl enable --now ssh 2>/dev/null || systemctl enable --now sshd 2>/dev/null || true
+`
+}
+
+// --- NixOS serial-driven nixos-install --------------------------------
+
+// renderNixosConfig writes the target configuration.nix fetched into
+// the installed system before nixos-install: declarative user, sudo,
+// sshd and qemu-guest in one file — NixOS is the one distro where the
+// answer file IS the whole system definition.
+func renderNixosConfig(p *Profile, hash string, keys []string) string {
+	user := p.Identity.Username
+	host := p.Identity.Hostname
+	tz := p.Locale.Timezone
+	if tz == "" {
+		tz = "UTC"
+	}
+	locale := p.Locale.Lang
+	if locale == "" {
+		locale = "en_US.UTF-8"
+	}
+	var sb strings.Builder
+	for _, k := range keys {
+		fmt.Fprintf(&sb, "      %q\n", strings.TrimSpace(k))
+	}
+	return `{ config, pkgs, ... }:
+{
+  imports = [ ./hardware-configuration.nix ];
+  boot.loader.grub.device = "/dev/vda";
+  networking.hostName = "` + host + `";
+  networking.networkmanager.enable = true;
+  time.timeZone = "` + tz + `";
+  i18n.defaultLocale = "` + locale + `";
+  users.users.` + user + ` = {
+    isNormalUser = true;
+    extraGroups = [ "wheel" ];
+    hashedPassword = "` + hash + `";
+    openssh.authorizedKeys.keys = [
+` + sb.String() + `    ];
+  };
+  security.sudo.wheelNeedsPassword = false;
+  services.openssh.enable = true;
+  services.qemuGuest.enable = true;
+  system.stateVersion = "24.11";
+}
+`
+}
+
+// renderNixosInstall is the script typed-into the live ISO: partition,
+// mount, generate the hardware config, pull the declarative
+// configuration from the embedded server and nixos-install. The
+// trailing poweroff is the completion signal.
+func renderNixosInstall(p *Profile, port int) string {
+	return `#!/bin/sh
+set -e
+parted -s /dev/vda mklabel msdos
+parted -s /dev/vda mkpart primary ext4 1MiB 100%
+mkfs.ext4 -F /dev/vda1
+mount /dev/vda1 /mnt
+nixos-generate-config --root /mnt
+curl -sf -o /mnt/etc/nixos/configuration.nix http://10.0.2.2:` + itoa(port) + `/configuration.nix
+nixos-install --no-root-passwd --no-channel-copy
+poweroff
+`
+}
+
+// itoa avoids importing strconv for the two spots that need it.
+func itoa(n int) string { return fmt.Sprintf("%d", n) }
+
+// --- OpenBSD install.conf ------------------------------------------
+
+// renderOpenBSDConf writes the response file OpenBSD's autoinstall
+// fetches over HTTP. Answers key on the installer's question text —
+// the documented autoinstall(8) format. Keys land via the "Public
+// ssh key" answers; root password is left locked (bcrypt $2b$ hashes
+// aren't what we generate, and sshd only takes keys for root anyway).
+func renderOpenBSDConf(p *Profile, keys []string) string {
+	user := p.Identity.Username
+	tz := p.Locale.Timezone
+	if tz == "" {
+		tz = "UTC"
+	}
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "System hostname = %s\n", p.Identity.Hostname)
+	sb.WriteString("Which network interface = vio0\n")
+	sb.WriteString("IPv4 address for vio0 = dhcp\n")
+	fmt.Fprintf(&sb, "Password for root = %s\n", strings.Repeat("*", 13))
+	fmt.Fprintf(&sb, "Setup a user = %s\n", user)
+	fmt.Fprintf(&sb, "Password for user %s = %s\n", user, strings.Repeat("*", 13))
+	for _, k := range keys {
+		fmt.Fprintf(&sb, "Public ssh key for user %s = %s\n", user, strings.TrimSpace(k))
+	}
+	fmt.Fprintf(&sb, "Public ssh key for root = %s\n", strings.TrimSpace(keys[0]))
+	fmt.Fprintf(&sb, "What timezone = %s\n", tz)
+	sb.WriteString("Which disk is the root disk = sd0\n")
+	sb.WriteString("Use (W)hole disk or (E)dit the MBR = whole\n")
+	sb.WriteString("Use (A)uto layout, (E)dit auto layout, or create (C)ustom layout = a\n")
+	sb.WriteString("Location of sets = cd0\n")
+	sb.WriteString("Set name(s) = -game*\n")
+	sb.WriteString("Directory does not exist. Continue anyway = yes\n")
+	sb.WriteString("Continue without verification = yes\n")
+	return sb.String()
+}
+
+// --- FreeBSD Live-CD install script ----------------------------------
+
+// renderFreeBSDInstall writes the script run inside the Live CD:
+// gpart partition (BIOS/UEFI detected via machdep.bootmethod), the
+// ISO's own dist tarballs extracted to /mnt, rc.conf for sshd+dhcp,
+// pw for the run user, and pkg-installed sudo so provision works.
+func renderFreeBSDInstall(p *Profile, hash string, keys []string) string {
+	user := p.Identity.Username
+	host := p.Identity.Hostname
+	return `#!/bin/sh
+set -e
+DISK=vtbd0
+dhclient vtnet0 2>/dev/null || true
+gpart destroy -F $DISK 2>/dev/null || true
+gpart create -s gpt $DISK
+if [ "$(sysctl -n machdep.bootmethod)" = "UEFI" ]; then
+  gpart add -t efi -s 260m -l efisys $DISK
+  gpart add -t freebsd-ufs -l rootfs $DISK
+  newfs_msdos -F 32 /dev/${DISK}p1
+  newfs -U /dev/${DISK}p2
+  mount /dev/${DISK}p2 /mnt
+  mkdir -p /mnt/boot/efi
+  mount -t msdosfs /dev/${DISK}p1 /mnt/boot/efi
+  mkdir -p /mnt/boot/efi/efi/boot
+  cp /boot/loader.efi /mnt/boot/efi/efi/boot/bootx64.efi
+  ROOT=/dev/${DISK}p2
+  EFIFS="/dev/${DISK}p1 /boot/efi msdosfs rw 2 2"
+else
+  gpart add -t freebsd-boot -s 512k -l gptboot $DISK
+  gpart add -t freebsd-ufs -l rootfs $DISK
+  gpart bootcode -b /boot/pmbr -p /boot/gptboot -i 1 $DISK
+  newfs -U /dev/${DISK}p2
+  mount /dev/${DISK}p2 /mnt
+  ROOT=/dev/${DISK}p2
+  EFIFS=""
+fi
+cd /usr/freebsd-dist
+for f in kernel.txz base.txz; do tar -xJf "$f" -C /mnt; done
+echo "$ROOT / ufs rw 1 1" > /mnt/etc/fstab
+[ -n "$EFIFS" ] && echo "$EFIFS" >> /mnt/etc/fstab
+echo 'hostname="` + host + `"' >> /mnt/etc/rc.conf
+echo 'sshd_enable="YES"' >> /mnt/etc/rc.conf
+echo 'ifconfig_DEFAULT="DHCP"' >> /mnt/etc/rc.conf
+echo 'qemu_guest_agent_enable="YES"' >> /mnt/etc/rc.conf
+ln -sf /usr/share/zoneinfo/` + p.Locale.Timezone + ` /mnt/etc/localtime
+pw -R /mnt useradd -n ` + user + ` -m -s /bin/sh -G wheel
+echo '` + hash + `' | pw -R /mnt usermod -n ` + user + ` -H 0
+mkdir -p /mnt/home/` + user + `/.ssh
+cat > /mnt/home/` + user + `/.ssh/authorized_keys <<'KEYS'
+` + joinKeys(keys) + `KEYS
+chmod 700 /mnt/home/` + user + `/.ssh
+chmod 600 /mnt/home/` + user + `/.ssh/authorized_keys
+pw -R /mnt groupmod wheel -m ` + user + `
+pw -R /mnt chown -R ` + user + ` /home/` + user + `/.ssh
+# sudo is not in base — provision needs it; pkg pulls it into /mnt.
+env ASSUME_ALWAYS_YES=yes pkg -r /mnt install -y sudo qemu-guest-agent 2>/dev/null || true
+mkdir -p /mnt/usr/local/etc/sudoers.d
+echo '` + user + ` ALL=(ALL) NOPASSWD: ALL' > /mnt/usr/local/etc/sudoers.d/` + user + `
+chmod 440 /mnt/usr/local/etc/sudoers.d/` + user + `
+poweroff
+`
+}
+
+// --- Void Linux xbps install script -----------------------------------
+
+// renderVoidInstall writes the script run inside the live ISO:
+// partition + xbps-install -r /mnt base-system straight off the void
+// mirror (musl editions use the musl repo dir), then xchroot for the
+// user/grub bits.
+func renderVoidInstall(p *Profile, hash string, keys []string, musl bool) string {
+	user := p.Identity.Username
+	host := p.Identity.Hostname
+	tz := p.Locale.Timezone
+	if tz == "" {
+		tz = "UTC"
+	}
+	repo := "https://repo-default.voidlinux.org/current"
+	if musl {
+		repo += "/musl"
+	}
+	return `#!/bin/sh
+set -e
+REPO=` + repo + `
+printf 'label: dos\n, , L, *\n' | sfdisk /dev/vda
+mkfs.ext4 -F /dev/vda1
+mount /dev/vda1 /mnt
+mkdir -p /mnt/var/db/xbps/keys
+cp -a /var/db/xbps/keys/* /mnt/var/db/xbps/keys/
+xbps-install -Sy -R $REPO -r /mnt base-system openssh sudo dhcpcd grub
+for d in dev proc sys run; do mount --rbind /$d /mnt/$d; done
+cp /etc/resolv.conf /mnt/etc/
+chroot /mnt xbps-reconfigure -fa
+echo 'hostname=` + host + `' >> /mnt/etc/rc.conf
+ln -sf /usr/share/zoneinfo/` + tz + ` /mnt/etc/localtime
+chroot /mnt useradd -m -G wheel -s /bin/bash ` + user + `
+chroot /mnt usermod -p '` + hash + `' ` + user + `
+mkdir -p /mnt/etc/sudoers.d /mnt/home/` + user + `/.ssh
+echo '` + user + ` ALL=(ALL) NOPASSWD:ALL' > /mnt/etc/sudoers.d/` + user + `
+chmod 440 /mnt/etc/sudoers.d/` + user + `
+cat > /mnt/home/` + user + `/.ssh/authorized_keys <<'KEYS'
+` + joinKeys(keys) + `KEYS
+chmod 700 /mnt/home/` + user + `/.ssh
+chmod 600 /mnt/home/` + user + `/.ssh/authorized_keys
+chroot /mnt chown -R ` + user + `:` + user + ` /home/` + user + `/.ssh
+for s in sshd dhcpcd; do ln -sf /etc/sv/$s /mnt/etc/runit/runsvdir/default/; done
+grub-install --target=i386-pc --boot-directory=/mnt/boot /dev/vda
+chroot /mnt grub-mkconfig -o /boot/grub/grub.cfg
+poweroff
+`
+}
+
+// --- Gentoo stage3 install script -------------------------------------
+
+// renderGentooInstall writes the manual-install script: partition,
+// stage3 tarball fetch from the distfiles mirror, chroot with binary
+// kernel + grub. emerge --getbinpkg keeps it minutes not hours.
+func renderGentooInstall(p *Profile, hash string, keys []string) string {
+	user := p.Identity.Username
+	host := p.Identity.Hostname
+	tz := p.Locale.Timezone
+	if tz == "" {
+		tz = "UTC"
+	}
+	locale := p.Locale.Lang
+	if locale == "" {
+		locale = "en_US.UTF-8"
+	}
+	return `#!/bin/sh
+set -e
+STAGE3=https://distfiles.gentoo.org/releases/amd64/autobuilds/current-stage3-amd64-systemd/stage3-amd64-systemd-latest.tar.xz
+printf 'label: dos\n, , L, *\n' | sfdisk /dev/vda
+mkfs.ext4 -F /dev/vda1
+mount /dev/vda1 /mnt
+cd /mnt
+curl -fLO $STAGE3
+tar xpf stage3-*.tar.xz --xattrs-include='*.*' --numeric-owner
+rm stage3-*.tar.xz
+for d in proc sys dev run; do mount --rbind /$d /mnt/$d; done
+cp /etc/resolv.conf /mnt/etc/
+cat > /mnt/root/setup.sh <<'CHROOT'
+set -e
+emerge-webrsync -q || true
+echo 'GRUB_PLATFORMS="pc"' >> /etc/portage/make.conf
+echo 'USE="getbinpkg"' >> /etc/portage/make.conf
+emerge --getbinpkg -q sys-kernel/gentoo-kernel-bin sys-boot/grub net-misc/openssh app-admin/sudo net-misc/dhcpcd app-emulation/qemu-guest-agent
+useradd -m -G wheel -s /bin/bash ` + user + `
+usermod -p '` + hash + `' ` + user + `
+mkdir -p /etc/sudoers.d /home/` + user + `/.ssh
+echo '` + user + ` ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/` + user + `
+chmod 440 /etc/sudoers.d/` + user + `
+cat > /home/` + user + `/.ssh/authorized_keys <<'KEYS'
+` + joinKeys(keys) + `KEYS
+chmod 700 /home/` + user + `/.ssh
+chmod 600 /home/` + user + `/.ssh/authorized_keys
+chown -R ` + user + `:` + user + ` /home/` + user + `/.ssh
+grub-install --target=i386-pc /dev/vda
+grub-mkconfig -o /boot/grub/grub.cfg
+systemctl enable sshd dhcpcd qemu-guest-agent
+CHROOT
+chroot /mnt /bin/bash /root/setup.sh
+echo '` + host + `' > /mnt/etc/hostname
+ln -sf ../usr/share/zoneinfo/` + tz + ` /mnt/etc/localtime
+echo 'LANG=` + locale + `' > /mnt/etc/env.d/02locale
+echo '/dev/vda1 / ext4 defaults 0 1' > /mnt/etc/fstab
+poweroff
+`
+}
+
+// --- Flatcar: ignition + install script -------------------------------
+// --- Slackware install script -----------------------------------------
+
+// renderSlackwareInstall writes the typed-in script for the install
+// media's root shell: partition, installpkg every series from the CD
+// (full install — Slackware's own recommendation), then lilo/elilo,
+// fstab, HOSTNAME, DHCP, sshd and the run user — none of the dialog
+// tools (setup, liloconfig, netconfig) are needed when the config
+// files are written directly.
+func renderSlackwareInstall(p *Profile, hash string, keys []string) string {
+	user := p.Identity.Username
+	host := p.Identity.Hostname
+	return `#!/bin/sh
+set -e
+mkdir -p /cdrom /mnt
+mount /dev/sr0 /cdrom
+SERIES=slackware64
+[ -d /cdrom/slackware ] && SERIES=slackware
+[ -d /cdrom/slackware64 ] && SERIES=slackware64
+printf 'label: dos\n, , L, *\n' | sfdisk /dev/vda
+mkfs.ext4 -F /dev/vda1
+mount /dev/vda1 /mnt
+for d in /cdrom/$SERIES/*/; do
+  installpkg --root /mnt --terse "$d"*.t?z
+done
+mkdir -p /mnt/etc
+echo '/dev/vda1 / ext4 defaults 1 1' > /mnt/etc/fstab
+echo '` + host + `' > /mnt/etc/HOSTNAME
+# DHCP on the virtio nic via rc.inet1.
+sed -i 's/^USE_DHCP\[0\]=""/USE_DHCP[0]="yes"/' /mnt/etc/rc.d/rc.inet1.conf
+chmod +x /mnt/etc/rc.d/rc.sshd
+mkdir -p /mnt/etc/sudoers.d /mnt/home/` + user + `/.ssh
+useradd --root /mnt -m -g users -G wheel -s /bin/bash ` + user + ` || \
+  chroot /mnt useradd -m -g users -G wheel -s /bin/bash ` + user + `
+echo '` + user + `:` + hash + `' | chpasswd --root /mnt -e || \
+  chroot /mnt sh -c 'echo "` + user + `:` + hash + `" | chpasswd -e'
+echo '` + user + ` ALL=(ALL) NOPASSWD: ALL' > /mnt/etc/sudoers.d/` + user + `
+chmod 440 /mnt/etc/sudoers.d/` + user + `
+cat > /mnt/home/` + user + `/.ssh/authorized_keys <<'KEYS'
+` + joinKeys(keys) + `KEYS
+chmod 700 /mnt/home/` + user + `/.ssh
+chmod 600 /mnt/home/` + user + `/.ssh/authorized_keys
+chroot /mnt chown -R ` + user + `:users /home/` + user + `/.ssh
+if [ -d /sys/firmware/efi ]; then
+  mkdir -p /mnt/boot/efi/EFI/Slackware
+  cp /mnt/boot/vmlinuz-huge-* /mnt/boot/efi/EFI/Slackware/vmlinuz 2>/dev/null || \
+    cp /mnt/boot/vmlinuz /mnt/boot/efi/EFI/Slackware/
+  cat > /mnt/boot/efi/EFI/Slackware/elilo.conf <<'ELILO'
+image=vmlinuz
+label=slackware
+root=/dev/vda1
+read-only
+ELILO
+else
+  KIMG=$(basename /mnt/boot/vmlinuz-huge-* 2>/dev/null | head -1)
+  [ -z "$KIMG" ] && KIMG=vmlinuz
+  cat > /mnt/etc/lilo.conf <<LILO
+boot = /dev/vda
+image = /boot/$KIMG
+root = /dev/vda1
+label = slackware
+read-only
+LILO
+  chroot /mnt /sbin/lilo
+fi
+poweroff
+`
+}
+
+// --- Artix basestrap script -------------------------------------------
+
+// renderArtixInstall mirrors the arch script with artix's basestrap:
+// openrc stack (ISOs ship per-init editions but the base repos carry
+// all init pkgs), fstabgen, artix-chroot for user/grub/rc-update.
+func renderArtixInstall(p *Profile, hash string, keys []string) string {
+	user := p.Identity.Username
+	host := p.Identity.Hostname
+	locale := p.Locale.Lang
+	if locale == "" {
+		locale = "en_US.UTF-8"
+	}
+	return `#!/bin/sh
+set -e
+printf 'label: dos\n, , L, *\n' | sfdisk /dev/vda
+mkfs.ext4 -F /dev/vda1
+mount /dev/vda1 /mnt
+pacman-key --init 2>/dev/null || true
+pacman-key --populate artix 2>/dev/null || true
+basestrap /mnt base base-devel openrc elogind-openrc linux linux-firmware \
+  openssh openssh-openrc dhcpcd dhcpcd-openrc sudo grub os-prober
+fstabgen -U /mnt >> /mnt/etc/fstab
+echo '` + host + `' > /mnt/etc/hostname
+sed -i 's/^#\(` + locale + `\)/\1/' /mnt/etc/locale.gen
+artix-chroot /mnt locale-gen
+echo 'LANG=` + locale + `' > /mnt/etc/locale.conf
+artix-chroot /mnt useradd -m -G wheel -s /bin/bash ` + user + `
+artix-chroot /mnt usermod -p '` + hash + `' ` + user + `
+mkdir -p /mnt/etc/sudoers.d /mnt/home/` + user + `/.ssh
+echo '` + user + ` ALL=(ALL) NOPASSWD:ALL' > /mnt/etc/sudoers.d/` + user + `
+chmod 440 /mnt/etc/sudoers.d/` + user + `
+cat > /mnt/home/` + user + `/.ssh/authorized_keys <<'KEYS'
+` + joinKeys(keys) + `KEYS
+chmod 700 /mnt/home/` + user + `/.ssh
+chmod 600 /mnt/home/` + user + `/.ssh/authorized_keys
+artix-chroot /mnt chown -R ` + user + `:` + user + ` /home/` + user + `/.ssh
+for s in sshd dhcpcd; do artix-chroot /mnt rc-update add $s default; done
+if [ -d /sys/firmware/efi ]; then
+  artix-chroot /mnt grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=artix --removable
+else
+  artix-chroot /mnt grub-install --target=i386-pc /dev/vda
+fi
+artix-chroot /mnt grub-mkconfig -o /boot/grub/grub.cfg
+poweroff
+`
+}
+
+// --- Calculate cl-install script ---------------------------------------
+
+// renderCalculateInstall drives Calculate's scriptable installer:
+// `cl-install -d` does a whole-disk install from the live image, then
+// the script chroots for user/sshd/network defaults.
+func renderCalculateInstall(p *Profile, hash string, keys []string) string {
+	user := p.Identity.Username
+	host := p.Identity.Hostname
+	return `#!/bin/sh
+set -e
+cl-install -d /dev/vda -u root || cl-install --disk /dev/vda
+mount /dev/vda1 /mnt 2>/dev/null || mount /dev/vda3 /mnt
+for d in proc sys dev run; do mount --rbind /$d /mnt/$d; done
+cp /etc/resolv.conf /mnt/etc/
+chroot /mnt useradd -m -G wheel -s /bin/bash ` + user + ` || true
+chroot /mnt usermod -p '` + hash + `' ` + user + `
+mkdir -p /mnt/etc/sudoers.d /mnt/home/` + user + `/.ssh
+echo '` + user + ` ALL=(ALL) NOPASSWD:ALL' > /mnt/etc/sudoers.d/` + user + `
+chmod 440 /mnt/etc/sudoers.d/` + user + `
+cat > /mnt/home/` + user + `/.ssh/authorized_keys <<'KEYS'
+` + joinKeys(keys) + `KEYS
+chmod 700 /mnt/home/` + user + `/.ssh
+chmod 600 /mnt/home/` + user + `/.ssh/authorized_keys
+chroot /mnt chown -R ` + user + `:` + user + ` /home/` + user + `/.ssh
+echo 'hostname="` + host + `"' >> /mnt/etc/conf.d/hostname 2>/dev/null || \
+  echo '` + host + `' > /mnt/etc/hostname
+chroot /mnt rc-update add sshd default 2>/dev/null || true
+chroot /mnt rc-update add dhcpcd default 2>/dev/null || true
+poweroff
+`
+}

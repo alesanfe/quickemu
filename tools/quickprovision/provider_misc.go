@@ -1,0 +1,245 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// --- Proxmox unattended (VE, PBS, PMG, PDM) ---------------------------
+//
+// proxmoxAutoInstall is the one provider that needs no kernel
+// override: the installer itself scans attached media for a
+// PROXMOX_ANSWER-labelled volume holding answer.toml. Completion is
+// the post-installation-webhook POST to /done (or a guest poweroff
+// when reboot-mode is honoured) — the "webhook" completion mode.
+// sshUser is root: the answer file has no user section.
+type proxmoxAutoInstall struct{}
+
+func (p *proxmoxAutoInstall) id() string             { return "proxmox-autoinstall" }
+func (p *proxmoxAutoInstall) needsSecondBoot() bool  { return true }
+func (p *proxmoxAutoInstall) interactive() bool      { return false }
+func (p *proxmoxAutoInstall) completionMode() string { return "webhook" }
+func (p *proxmoxAutoInstall) postInstallFiles() []string {
+	return []string{"proxmox-answer.iso"}
+}
+func (p *proxmoxAutoInstall) dropConfKeys() []string {
+	return []string{"iso", "fixed_iso"}
+}
+func (p *proxmoxAutoInstall) sshUser(pr *Profile) string { return "root" }
+
+func (p *proxmoxAutoInstall) prepare(r *runCtx) error {
+	if confGet(r.confPath, "iso") == "" {
+		return fmt.Errorf("conf %s has no iso= — is this a Proxmox ISO VM?", r.confPath)
+	}
+	hash, err := pwHash(r.p)
+	if err != nil {
+		return fmt.Errorf("password hash: %w", err)
+	}
+	port, srv, err := startSeedHTTPServer(r.artDir)
+	if err != nil {
+		return err
+	}
+	r.seedSrv = srv
+	r.artPort = port
+	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	ans := filepath.Join(r.artDir, "answer.toml")
+	if err := os.WriteFile(ans,
+		[]byte(renderProxmoxAnswer(r.p, hash, keys, port)), 0o644); err != nil {
+		return err
+	}
+	fb := filepath.Join(r.artDir, "firstboot.sh")
+	if err := os.WriteFile(fb,
+		[]byte(renderProxmoxFirstboot(r.p, keys)), 0o644); err != nil {
+		return err
+	}
+	// PROXMOX_ANSWER label is what the installer scans for.
+	ansISO := filepath.Join(r.vmDir, "proxmox-answer.iso")
+	if err := writeFilesISO(ansISO, "PROXMOX_ANSWER", map[string]string{
+		"/answer.toml": ans,
+	}); err != nil {
+		return err
+	}
+	r.e.progress("prepare",
+		fmt.Sprintf("answer media + firstboot at http://10.0.2.2:%d", port))
+	edits := commonConfEdits(r)
+	delete(edits, "seed")
+	edits["fixed_iso"] = ansISO
+	return confSet(r.confPath, edits)
+}
+
+// --- OpenBSD native autoinstall ----------------------------------------
+//
+// openbsdAutoinstall rides OpenBSD's own mechanism: with no VGA the
+// kernel picks com0, the ISO's autoboot countdown lands on the
+// (I)nstall/(A)utoinstall prompt, "a" then the install.conf URL runs
+// a fully unattended install fetched over slirp. graphics=off goes in
+// through the launcher's extra_args escape hatch — no QEMU flag
+// support needed. Completion is the installer's reboot message.
+type openbsdAutoinstall struct{}
+
+func (o *openbsdAutoinstall) id() string            { return "openbsd-autoinstall" }
+func (o *openbsdAutoinstall) needsSecondBoot() bool { return true }
+func (o *openbsdAutoinstall) interactive() bool     { return false }
+func (o *openbsdAutoinstall) completionMode() string {
+	return `serial:rebooting|install.*(done|complete)|CONGRATULATIONS`
+}
+func (o *openbsdAutoinstall) postInstallFiles() []string { return nil }
+func (o *openbsdAutoinstall) dropConfKeys() []string {
+	return []string{"iso", "fixed_iso", "extra_args"}
+}
+func (o *openbsdAutoinstall) sshUser(p *Profile) string { return p.Identity.Username }
+
+func (o *openbsdAutoinstall) prepare(r *runCtx) error {
+	if confGet(r.confPath, "iso") == "" {
+		return fmt.Errorf("conf %s has no iso= — is this an OpenBSD ISO VM?", r.confPath)
+	}
+	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	conf := renderOpenBSDConf(r.p, keys)
+	if err := os.WriteFile(filepath.Join(r.artDir, "install.conf"),
+		[]byte(conf), 0o644); err != nil {
+		return err
+	}
+	port, srv, err := startSeedHTTPServer(r.artDir)
+	if err != nil {
+		return err
+	}
+	r.seedSrv = srv
+	r.artPort = port
+	r.e.progress("prepare",
+		fmt.Sprintf("install.conf at http://10.0.2.2:%d/install.conf", port))
+	edits := commonConfEdits(r)
+	delete(edits, "seed")
+	// No VGA → com0: the documented way to get OpenBSD's installer on
+	// serial. extra_args lands after -machine, so last-wins merges.
+	edits["extra_args"] = "-machine graphics=off"
+	return confSet(r.confPath, edits)
+}
+
+// driveInstall answers the ramdisk's two questions: autoinstall then
+// the response-file URL. The install itself is fully unattended once
+// install.conf is fetched — the serial marker catches its reboot.
+func (o *openbsdAutoinstall) driveInstall(ctx context.Context, r *runCtx) error {
+	if err := r.waitSerialPattern(ctx,
+		`\(A\)utoinstall|\(I\)nstall`, 15*time.Minute); err != nil {
+		return err
+	}
+	if err := r.ser.write("a\n"); err != nil {
+		return fmt.Errorf("serial send autoinstall: %w", err)
+	}
+	if err := r.waitSerialPattern(ctx,
+		`[Rr]esponse file|install\.conf|[Ll]ocation`, 3*time.Minute); err != nil {
+		return err
+	}
+	if err := r.ser.write(fmt.Sprintf(
+		"http://10.0.2.2:%d/install.conf\n", r.artPort)); err != nil {
+		return fmt.Errorf("serial send url: %w", err)
+	}
+	r.e.progress("await-install", "install.conf fetched — unattended install running")
+	return nil
+}
+
+// --- Flatcar serial flatcar-install -------------------------------------
+//
+// flatcarIgnition: ISO live env autologins `core`; the typed command
+// fetches ignition.json over slirp and flatcar-install dd's the image
+// to disk with it embedded. Reboot is the completion marker.
+type flatcarIgnition struct{}
+
+func (f *flatcarIgnition) id() string            { return "flatcar-ignition" }
+func (f *flatcarIgnition) needsSecondBoot() bool { return true }
+func (f *flatcarIgnition) interactive() bool     { return false }
+func (f *flatcarIgnition) completionMode() string {
+	return `serial:reboot|Restarting|Powering`
+}
+func (f *flatcarIgnition) postInstallFiles() []string { return nil }
+func (f *flatcarIgnition) dropConfKeys() []string {
+	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}
+}
+func (f *flatcarIgnition) sshUser(p *Profile) string { return p.Identity.Username }
+
+func (f *flatcarIgnition) prepare(r *runCtx) error {
+	iso := confGet(r.confPath, "iso")
+	if iso == "" {
+		return fmt.Errorf("conf %s has no iso= — is this a Flatcar ISO VM?", r.confPath)
+	}
+	iso = resolveConfPath(r.confPath, iso)
+	got, err := extractCandidates(iso, r.vmDir, [][]string{
+		{"flatcar", "vmlinuz-a", "initrd"},
+		{"flatcar", "vmlinuz-a", "initrd.gz"},
+		{"boot", "vmlinuz", "initrd"},
+	})
+	if err != nil {
+		return fmt.Errorf("flatcar boot files: %w", err)
+	}
+	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	hash, err := pwHash(r.p)
+	if err != nil {
+		return fmt.Errorf("password hash: %w", err)
+	}
+	port, srv, err := startSeedHTTPServer(r.artDir)
+	if err != nil {
+		return err
+	}
+	r.seedSrv = srv
+	r.artPort = port
+	if err := os.WriteFile(filepath.Join(r.artDir, "ignition.json"),
+		[]byte(renderFlatcarIgnition(r.p, hash, keys)), 0o644); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(r.artDir, "install.sh"),
+		[]byte(renderFlatcarInstall(port)), 0o644); err != nil {
+		return err
+	}
+	r.e.progress("prepare",
+		fmt.Sprintf("ignition+script at http://10.0.2.2:%d/", port))
+	edits := commonConfEdits(r)
+	delete(edits, "seed")
+	edits["kernel"] = firstOf(got, "vmlinuz-a", "vmlinuz")
+	edits["initrd"] = firstOf(got, "initrd", "initrd.gz")
+	edits["boot_args"] = "console=ttyS0"
+	return confSet(r.confPath, edits)
+}
+
+func (f *flatcarIgnition) driveInstall(ctx context.Context, r *runCtx) error {
+	// flatcar live autologins `core` — sudo is passwordless inside.
+	return driveSerialScript(ctx, r, serialPrompt{
+		loginHint: `login:`, loginReply: "",
+		prompt: `core@|flatcar.*\$`})
+}
+
+// --- visual / manual install ----------------------------------------
+
+// visualProvider covers OSes with no unattended-install answer file
+// (macOS above all): the run obtains the image, prepares the VM and
+// launches it with a window — the user drives the installer. The run
+// completes at launch; provisioning a manually-installed guest is a
+// later phase.
+type visualProvider struct{}
+
+func (v *visualProvider) id() string                 { return "visual" }
+func (v *visualProvider) needsSecondBoot() bool      { return false }
+func (v *visualProvider) interactive() bool          { return true }
+func (v *visualProvider) completionMode() string     { return "poweroff" }
+func (v *visualProvider) postInstallFiles() []string { return nil }
+func (v *visualProvider) dropConfKeys() []string     { return nil }
+func (v *visualProvider) sshUser(p *Profile) string  { return p.Identity.Username }
+
+func (v *visualProvider) prepare(r *runCtx) error {
+	edits := map[string]string{
+		"monitor":       "socket",
+		"serial":        "socket",
+		"ram":           r.p.Machine.RAM,
+		"cpu_cores":     fmt.Sprint(r.p.Machine.CPUs),
+		"port_forwards": fmt.Sprintf("%d:22", r.sshPort),
+	}
+	if r.p.Machine.Boot != "" {
+		edits["boot"] = r.p.Machine.Boot
+	}
+	r.e.progress("prepare",
+		"visual install — complete the setup in the VM window; "+
+			"the run finishes once the VM is launched")
+	return confSet(r.confPath, edits)
+}
