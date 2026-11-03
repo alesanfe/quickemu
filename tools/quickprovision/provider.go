@@ -1500,7 +1500,7 @@ func (u *ubiquityPreseed) prepare(r *runCtx) error {
 	edits["initrd"] = firstOf(got, "initrd", "initrd.gz", "initrd.lz")
 	edits["boot_args"] = fmt.Sprintf(
 		"boot=casper automatic-ubiquity console=ttyS0 "+
-			"hostname=%s preseed/url=http://10.0.2.2:%d/preseed.cfg",
+			"hostname=%s url=http://10.0.2.2:%d/preseed.cfg",
 		r.p.Identity.Hostname, port)
 	return confSet(r.confPath, edits)
 }
