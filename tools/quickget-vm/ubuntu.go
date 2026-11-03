@@ -110,51 +110,15 @@ func getUbuntu(osName, release, dir, arch string) int {
 	}
 	isServer := osName == "ubuntu-server"
 	isDaily := strings.HasPrefix(release, "daily") || release == "dvd"
-	var url string
-	switch {
-	case isDaily:
-		codename := ubuntuDailyCodename(osName)
-		if codename == "" {
-			fmt.Printf("%s %s is currently unavailable. Please select other OS/Release combination\n", osName, release)
-			return 1
-		}
-		url = "https://cdimage.ubuntu.com/" + osName + "/" + codename + "/daily-live/current"
-		// keep the caller's dir — the dir=="" fallback below already
-		// derives osName-release when none was given.
-	case osName == "ubuntu" && arch == "arm64":
-		url = "https://cdimage.ubuntu.com/releases/" + release + "/release"
-	case osName == "ubuntu":
-		url = "https://releases.ubuntu.com/" + release
-	default:
-		url = "https://cdimage.ubuntu.com/" + osName + "/releases/" + release + "/release"
+	url, ok := ubuntuReleaseURL(osName, release, arch, isDaily, isServer)
+	if !ok {
+		fmt.Printf("%s %s is currently unavailable. Please select other OS/Release combination\n", osName, release)
+		return 1
 	}
 	if dir == "" {
 		dir = osName + "-" + release
 	}
-	if isServer {
-		if arch == "arm64" {
-			url = "https://cdimage.ubuntu.com/releases/" + release + "/release"
-		} else if !isDaily {
-			url = "https://releases.ubuntu.com/" + release
-		}
-	}
-	// SUMS parsing — desktop picks desktop|dvd|install lines, server
-	// picks live-server (or server for 14*/16*).
-	namePats := []string{"desktop", "dvd", "install"}
-	md5Field := 2
-	if isServer {
-		namePats = []string{"live-server"}
-		md5Field = 3
-		if strings.HasPrefix(release, "14") || strings.HasPrefix(release, "16") {
-			namePats = []string{"server"}
-		}
-	}
-	var iso, hash string
-	if body, err := fetchString(url + "/SHA256SUMS"); err == nil {
-		iso, hash = sumsPick(body, namePats, arch, 0)
-	} else if body, err := fetchString(url + "/MD5SUMS"); err == nil {
-		iso, hash = sumsPick(body, namePats, arch, md5Field)
-	}
+	iso, hash := ubuntuSumsPick(url, isServer, release, arch)
 	if iso == "" || hash == "" {
 		fmt.Printf("%s %s is currently unavailable. Please select other OS/Release combination\n", osName, release)
 		return 1
@@ -179,4 +143,57 @@ func getUbuntu(osName, release, dir, arch string) int {
 		return 1
 	}
 	return mkconf(osName, release, "", iso, "", dir, arch, cloudInitFlag)
+}
+
+// ubuntuReleaseURL resolves the download base URL for the flavour —
+// dailies live under codename/daily-live, ubuntu desktop arm64 and
+// all flavours pull cdimage releases, x86 desktop and server pull
+// releases.ubuntu.com. ok=false means the release is unavailable.
+func ubuntuReleaseURL(osName, release, arch string, isDaily, isServer bool) (string, bool) {
+	var url string
+	switch {
+	case isDaily:
+		codename := ubuntuDailyCodename(osName)
+		if codename == "" {
+			return "", false
+		}
+		url = "https://cdimage.ubuntu.com/" + osName + "/" + codename + "/daily-live/current"
+		// keep the caller's dir — the dir=="" fallback in getUbuntu
+		// already derives osName-release when none was given.
+	case osName == "ubuntu" && arch == "arm64":
+		url = "https://cdimage.ubuntu.com/releases/" + release + "/release"
+	case osName == "ubuntu":
+		url = "https://releases.ubuntu.com/" + release
+	default:
+		url = "https://cdimage.ubuntu.com/" + osName + "/releases/" + release + "/release"
+	}
+	if isServer {
+		if arch == "arm64" {
+			url = "https://cdimage.ubuntu.com/releases/" + release + "/release"
+		} else if !isDaily {
+			url = "https://releases.ubuntu.com/" + release
+		}
+	}
+	return url, true
+}
+
+// ubuntuSumsPick fetches SHA256SUMS (MD5SUMS fallback) and picks the
+// ISO name + hash for the arch — desktop matches desktop|dvd|install
+// lines, server matches live-server (or server for 14*/16*).
+func ubuntuSumsPick(url string, isServer bool, release, arch string) (iso, hash string) {
+	namePats := []string{"desktop", "dvd", "install"}
+	md5Field := 2
+	if isServer {
+		namePats = []string{"live-server"}
+		md5Field = 3
+		if strings.HasPrefix(release, "14") || strings.HasPrefix(release, "16") {
+			namePats = []string{"server"}
+		}
+	}
+	if body, err := fetchString(url + "/SHA256SUMS"); err == nil {
+		return sumsPick(body, namePats, arch, 0)
+	} else if body, err := fetchString(url + "/MD5SUMS"); err == nil {
+		return sumsPick(body, namePats, arch, md5Field)
+	}
+	return "", ""
 }
