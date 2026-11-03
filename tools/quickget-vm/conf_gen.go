@@ -13,27 +13,31 @@ import (
 )
 
 // guestFor: the OS -> guest_os/IMAGE_TYPE case table.
+// guestTypes maps OSes with a fixed guest_os/media-type pair;
+// release-dependent OSes are resolved in guestFor directly.
+var guestTypes = map[string][2]string{
+	"batocera":       {"batocera", "img"},
+	"custom":         {"custom", "iso"},
+	"dragonflybsd":   {"dragonflybsd", "iso"},
+	"easyos":         {"linux", "img"},
+	"openfyde":       {"linux", "img"},
+	"freebsd":        {"freebsd", "iso"},
+	"ghostbsd":       {"freebsd", "iso"},
+	"haiku":          {"haiku", "iso"},
+	"freedos":        {"freedos", "iso"},
+	"kolibrios":      {"kolibrios", "iso"},
+	"netbsd":         {"netbsd", "iso"},
+	"openbsd":        {"openbsd", "iso"},
+	"reactos":        {"reactos", "iso"},
+	"templeos":       {"templeos", "iso"},
+	"macos":          {"macos", "img"},
+	"openindiana":    {"solaris", "iso"},
+	"windows":        {"windows", "iso"},
+	"windows-server": {"windows-server", "iso"},
+}
+
 func guestFor(osName, release string) (guest, imgType string) {
-	switch {
-	case osName == "batocera":
-		return "batocera", "img"
-	case osName == "custom":
-		return osName, "iso"
-	case osName == "dragonflybsd":
-		return "dragonflybsd", "iso"
-	case osName == "easyos" || osName == "openfyde":
-		return "linux", "img"
-	case osName == "freebsd" || osName == "ghostbsd":
-		return "freebsd", "iso"
-	case osName == "haiku" || osName == "freedos" || osName == "kolibrios" ||
-		osName == "netbsd" || osName == "openbsd" || osName == "reactos" ||
-		osName == "templeos":
-		return osName, "iso"
-	case osName == "macos":
-		return "macos", "img"
-	case osName == "openindiana":
-		return "solaris", "iso"
-	case strings.HasPrefix(osName, "ubuntu"):
+	if strings.HasPrefix(osName, "ubuntu") {
 		if !strings.Contains(release, "daily") {
 			num := strings.ReplaceAll(release, ".", "")
 			n := 0
@@ -43,13 +47,11 @@ func guestFor(osName, release string) (guest, imgType string) {
 			}
 		}
 		return "linux", "iso"
-	case osName == "windows":
-		return "windows", "iso"
-	case osName == "windows-server":
-		return "windows-server", "iso"
-	default:
-		return "linux", "iso"
 	}
+	if g, ok := guestTypes[osName]; ok {
+		return g[0], g[1]
+	}
+	return "linux", "iso"
 }
 
 // osTweaks: the per-OS conf append block (config.sh case ${OS}).

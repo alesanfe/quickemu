@@ -31,49 +31,64 @@ func customConf(vmPath, input, flag string) int {
 		fmt.Printf("ERROR! Could not create directory: %s. Please verify that it does not already exist\n", vmPath)
 		return 1
 	}
+	input, rc := stageCustomInput(input, vmPath)
+	if rc != 0 {
+		return rc
+	}
+	fmt.Println("Creating custom VM config for " + input + ".")
+	customOS, fixedISO, rc := customOSFor(strings.ToLower(input), input, flag, vmPath)
+	if rc != 0 {
+		return rc
+	}
+	fmt.Printf("Selecting OS: %s. If this is incorrect, please modify the config file to include the correct OS.\n\n", customOS)
+	return mkconf(customOS, "", "", input, fixedISO, vmPath, "")
+}
+
+// stageCustomInput lands the image inside vmPath — fetched for URLs,
+// moved for local paths (extension decides before the move, so
+// unsupported types are rejected without touching the file).
+func stageCustomInput(input, vmPath string) (string, int) {
 	if strings.HasPrefix(input, "http://") || strings.HasPrefix(input, "https://") {
 		input = finalURL(input)
-		if strings.HasSuffix(input, ".iso") || strings.HasSuffix(input, ".img") {
-			if fetch(input, filepath.Join(vmPath, filepath.Base(input)), "") != 0 {
-				return 1
-			}
-			input = filepath.Base(input)
-		} else {
+		if !strings.HasSuffix(input, ".iso") && !strings.HasSuffix(input, ".img") {
 			fmt.Println("ERROR! Only ISO,IMG and QCOW2 file types are supported for --create-config")
-			return 1
+			return "", 1
 		}
-	} else {
-		// create_config parity: extension decides before the move —
-		// unsupported types are rejected without touching the file.
-		low := strings.ToLower(input)
-		switch {
-		case strings.HasSuffix(low, ".iso"), strings.HasSuffix(low, ".img"),
-			strings.HasSuffix(low, ".qcow2"), strings.HasSuffix(low, ".vmdk"),
-			strings.HasSuffix(low, ".raw"), strings.HasSuffix(low, ".vdi"):
-		default:
-			if _, err := os.Stat(input); err != nil {
-				fmt.Println("ERROR! The input must be a valid URL or path to an ISO, IMG, or QCOW2 file.")
-				return 1
-			}
-			fmt.Println("ERROR! Only ISO,IMG and QCOW2 file types are supported for --create-config")
-			return 1
+		if fetch(input, filepath.Join(vmPath, filepath.Base(input)), "") != 0 {
+			return "", 1
 		}
-		if _, err := os.Stat(input); err != nil {
-			fmt.Println("ERROR! The input must be a valid URL or path to an ISO, IMG, or QCOW2 file.")
-			return 1
-		}
-		fmt.Println("Moving image to VM dir")
-		base := filepath.Base(input)
-		if err := qelib.MoveFile(input, filepath.Join(vmPath, base)); err != nil {
-			fmt.Println(err)
-			return 1
-		}
-		input = base
+		return filepath.Base(input), 0
 	}
 	low := strings.ToLower(input)
-	fmt.Println("Creating custom VM config for " + input + ".")
-	customOS := "linux"
-	fixedISO := ""
+	supported := strings.HasSuffix(low, ".iso") || strings.HasSuffix(low, ".img") ||
+		strings.HasSuffix(low, ".qcow2") || strings.HasSuffix(low, ".vmdk") ||
+		strings.HasSuffix(low, ".raw") || strings.HasSuffix(low, ".vdi")
+	if !supported {
+		if _, err := os.Stat(input); err != nil {
+			fmt.Println("ERROR! The input must be a valid URL or path to an ISO, IMG, or QCOW2 file.")
+			return "", 1
+		}
+		fmt.Println("ERROR! Only ISO,IMG and QCOW2 file types are supported for --create-config")
+		return "", 1
+	}
+	if _, err := os.Stat(input); err != nil {
+		fmt.Println("ERROR! The input must be a valid URL or path to an ISO, IMG, or QCOW2 file.")
+		return "", 1
+	}
+	fmt.Println("Moving image to VM dir")
+	base := filepath.Base(input)
+	if err := qelib.MoveFile(input, filepath.Join(vmPath, base)); err != nil {
+		fmt.Println(err)
+		return "", 1
+	}
+	return base, 0
+}
+
+// customOSFor guesses the guest OS from the image name — windows
+// also fetches virtio-win + builds the unattended media when the
+// flag/ISO name asks for it.
+func customOSFor(low, input, flag, vmPath string) (customOS, fixedISO string, rc int) {
+	customOS = "linux"
 	switch {
 	case strings.Contains(low, "freebsd"):
 		customOS = "freebsd"
@@ -94,7 +109,7 @@ func customConf(vmPath, input, flag string) int {
 			// pointing at a missing ISO.
 			if fetch("https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/virtio-win.iso",
 				filepath.Join(vmPath, "virtio-win.iso"), "") != 0 {
-				return 1
+				return "", "", 1
 			}
 			fixedISO = "virtio-win.iso"
 			os.Remove(filepath.Join(vmPath, "unattended.iso"))
@@ -104,12 +119,11 @@ func customConf(vmPath, input, flag string) int {
 				drv = "w10"
 			}
 			if unattendedWindows(vmPath, drv, "") != 0 {
-				return 1
+				return "", "", 1
 			}
 		}
 	}
-	fmt.Printf("Selecting OS: %s. If this is incorrect, please modify the config file to include the correct OS.\n\n", customOS)
-	return mkconf(customOS, "", "", input, fixedISO, vmPath, "")
+	return customOS, fixedISO, 0
 }
 
 // genUbuntuAutoinstall: subiquity unattended install — extract casper
