@@ -304,36 +304,9 @@ func TomlSet(path, key, val string, o *SetOptions) error {
 func patchTOML(src []byte, sec, key, newLine string) []byte {
 	keyRe := regexp.MustCompile(`^\s*` + regexp.QuoteMeta(key) + `\s*=\s*`)
 	lines := strings.Split(string(src), "\n")
-	secStart, secEnd := -1, len(lines)
 	// Locate the target section's line range first. Root (sec=="")
 	// ends at the first table header.
-	if sec != "" {
-		inSec := false
-		for i, raw := range lines {
-			l := strings.TrimSpace(raw)
-			if strings.HasPrefix(l, "[") {
-				if inSec {
-					secEnd = i
-					break
-				}
-				name := l[1:]
-				if end := strings.Index(name, "]"); end >= 0 {
-					name = strings.TrimSpace(name[:end])
-					if name == sec {
-						inSec = true
-						secStart = i
-					}
-				}
-			}
-		}
-	} else {
-		for i, raw := range lines {
-			if strings.HasPrefix(strings.TrimSpace(raw), "[") {
-				secEnd = i
-				break
-			}
-		}
-	}
+	secStart, secEnd := sectionRange(lines, sec)
 	// Patch in place when the key exists in-range.
 	lo := 0
 	if secStart >= 0 {
@@ -386,4 +359,39 @@ func patchTOML(src []byte, sec, key, newLine string) []byte {
 		s += "\n"
 	}
 	return []byte(s + "\n[" + sec + "]\n" + newLine + "\n")
+}
+
+// sectionRange returns the [start, end) line range for a TOML
+// section; root (sec=="") ends at the first table header.
+func sectionRange(lines []string, sec string) (int, int) {
+	secStart, secEnd := -1, len(lines)
+	if sec == "" {
+		for i, raw := range lines {
+			if strings.HasPrefix(strings.TrimSpace(raw), "[") {
+				secEnd = i
+				break
+			}
+		}
+		return secStart, secEnd
+	}
+	inSec := false
+	for i, raw := range lines {
+		l := strings.TrimSpace(raw)
+		if !strings.HasPrefix(l, "[") {
+			continue
+		}
+		if inSec {
+			secEnd = i
+			break
+		}
+		name := l[1:]
+		if end := strings.Index(name, "]"); end >= 0 {
+			name = strings.TrimSpace(name[:end])
+			if name == sec {
+				inSec = true
+				secStart = i
+			}
+		}
+	}
+	return secStart, secEnd
 }

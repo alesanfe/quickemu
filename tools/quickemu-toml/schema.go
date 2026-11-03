@@ -177,29 +177,7 @@ func checkValue(key string, spec keySpec, v any) string {
 		return "" // non-scalar containers validate in the launch layer
 	}
 	if spec.kind == kindFwdList || spec.kind == kindStrList {
-		var items []string
-		switch t := v.(type) {
-		case string:
-			items = strings.Fields(t)
-		case []any:
-			for _, e := range t {
-				s, ok := e.(string)
-				if !ok {
-					return fmt.Sprintf("%s: list elements must be strings", key)
-				}
-				items = append(items, s)
-			}
-		default:
-			return fmt.Sprintf("%s: expected a string or list of strings, got %T", key, v)
-		}
-		if spec.kind == kindFwdList {
-			for _, it := range items {
-				if !fwdRe.MatchString(it) {
-					return fmt.Sprintf("%s: %q is not a valid port forward (expected host:guest port numbers)", key, it)
-				}
-			}
-		}
-		return ""
+		return checkList(key, spec, v)
 	}
 	s, ok := strVal(v)
 	if !ok {
@@ -208,44 +186,89 @@ func checkValue(key string, spec keySpec, v any) string {
 	if s == "" {
 		return fmt.Sprintf("%s: value must not be empty", key)
 	}
-	switch spec.kind {
-	case kindStr:
-		return ""
-	case kindInt:
+	if f := scalarValidators[spec.kind]; f != nil {
+		return f(key, s, spec)
+	}
+	return ""
+}
+
+// checkList validates kindStrList/kindFwdList values.
+func checkList(key string, spec keySpec, v any) string {
+	var items []string
+	switch t := v.(type) {
+	case string:
+		items = strings.Fields(t)
+	case []any:
+		for _, e := range t {
+			s, ok := e.(string)
+			if !ok {
+				return fmt.Sprintf("%s: list elements must be strings", key)
+			}
+			items = append(items, s)
+		}
+	default:
+		return fmt.Sprintf("%s: expected a string or list of strings, got %T", key, v)
+	}
+	if spec.kind == kindFwdList {
+		for _, it := range items {
+			if !fwdRe.MatchString(it) {
+				return fmt.Sprintf("%s: %q is not a valid port forward (expected host:guest port numbers)", key, it)
+			}
+		}
+	}
+	return ""
+}
+
+// scalarValidators maps each scalar kind to its value check.
+var scalarValidators = map[valKind]func(key, s string, spec keySpec) string{
+	kindStr: func(key, s string, spec keySpec) string { return "" },
+	kindInt: func(key, s string, spec keySpec) string {
 		if !digitsOnly(s) {
 			return fmt.Sprintf("%s: expected an integer, got %q", key, s)
 		}
-	case kindPort:
+		return ""
+	},
+	kindPort: func(key, s string, spec keySpec) string {
 		n, err := strconv.Atoi(s)
 		if err != nil || n < 1 || n > 65535 {
 			return fmt.Sprintf("%s: expected a port number in 1-65535, got %q", key, s)
 		}
-	case kindSize:
+		return ""
+	},
+	kindSize: func(key, s string, spec keySpec) string {
 		if !sizeRe.MatchString(s) && !digitsOnly(s) {
 			return fmt.Sprintf("%s: expected a size like \"4G\" or \"512M\", got %q", key, s)
 		}
-	case kindBool:
+		return ""
+	},
+	kindBool: func(key, s string, spec keySpec) string {
 		switch strings.ToLower(s) {
 		case "on", "off", "true", "false", "yes", "no":
-		default:
-			return fmt.Sprintf("%s: expected on|off, got %q", key, s)
+			return ""
 		}
-	case kindMAC:
+		return fmt.Sprintf("%s: expected on|off, got %q", key, s)
+	},
+	kindMAC: func(key, s string, spec keySpec) string {
 		if !macRe.MatchString(s) {
 			return fmt.Sprintf("%s: %q is not a valid MAC address", key, s)
 		}
-	case kindPath:
+		return ""
+	},
+	kindPath: func(key, s string, spec keySpec) string {
 		if strings.ContainsRune(s, 0) || strings.ContainsAny(s, "\r\n") {
 			return fmt.Sprintf("%s: path contains control characters", key)
 		}
-	case kindEnum:
+		return ""
+	},
+	kindEnum: func(key, s string, spec keySpec) string {
 		for _, e := range spec.enum {
 			if s == e {
 				return ""
 			}
 		}
 		return fmt.Sprintf("%s: %q is not recognised (want one of %s)", key, s, strings.Join(spec.enum, ", "))
-	case kindNet:
+	},
+	kindNet: func(key, s string, spec keySpec) string {
 		switch s {
 		case "none", "user", "restrict", "passt", "slirp", "bridge":
 			return ""
@@ -253,8 +276,8 @@ func checkValue(key string, spec keySpec, v any) string {
 		if !ifRe.MatchString(s) {
 			return fmt.Sprintf("%s: %q is not a network mode or interface name", key, s)
 		}
-	}
-	return ""
+		return ""
+	},
 }
 
 // knownKey reports whether key is declarative (root-level conf key).

@@ -395,48 +395,60 @@ func tomlToConf(src []byte) (string, []string) {
 				}
 				valText = strings.TrimSpace(valText[:c])
 			}
-			if section == "runtime" || (skip && section != "extra" && section != "") {
+			if skipAssign(section, skip, key) {
 				pending = nil
 				continue
 			}
-			if key == "schema_version" || key == legacyVersionKey {
-				pending = nil
-				continue // schema metadata is not a conf key
+			line, warn := confValueLine(key, valText, i)
+			if warn != "" {
+				warns = append(warns, warn)
+				continue
 			}
-			var frag map[string]any
-			if _, err := toml.Decode("x = "+valText, &frag); err != nil {
-				warns = append(warns, fmt.Sprintf("line %d: %q has an unparseable value — skipped", i+1, key))
+			if line == "" {
 				continue
 			}
 			emitComments()
-			switch v := frag["x"].(type) {
-			case []any:
-				var parts []string
-				okAll := true
-				for _, e := range v {
-					s, ok := strVal(e)
-					if !ok {
-						okAll = false
-						break
-					}
-					parts = append(parts, escapeConf(s))
-				}
-				if !okAll {
-					warns = append(warns, fmt.Sprintf("line %d: %q array has non-scalar elements — skipped", i+1, key))
-					continue
-				}
-				fmt.Fprintf(&b, "%s=(%s)\n", key, strings.Join(parts, " "))
-			default:
-				s, ok := strVal(v)
-				if !ok {
-					warns = append(warns, fmt.Sprintf("line %d: %q value cannot be represented in .conf — skipped", i+1, key))
-					continue
-				}
-				fmt.Fprintf(&b, "%s=%s\n", key, escapeConf(s))
-			}
+			b.WriteString(line)
 		}
 	}
 	// Trailing comments survive too.
 	emitComments()
 	return b.String(), warns
+}
+
+// confValueLine decodes a TOML value and formats the .conf line it
+// maps to — "" when the value is unrepresentable (warn explains why).
+func confValueLine(key, valText string, i int) (string, string) {
+	var frag map[string]any
+	if _, err := toml.Decode("x = "+valText, &frag); err != nil {
+		return "", fmt.Sprintf("line %d: %q has an unparseable value — skipped", i+1, key)
+	}
+	switch v := frag["x"].(type) {
+	case []any:
+		var parts []string
+		for _, e := range v {
+			s, ok := strVal(e)
+			if !ok {
+				return "", fmt.Sprintf("line %d: %q array has non-scalar elements — skipped", i+1, key)
+			}
+			parts = append(parts, escapeConf(s))
+		}
+		return fmt.Sprintf("%s=(%s)\n", key, strings.Join(parts, " ")), ""
+	default:
+		s, ok := strVal(v)
+		if !ok {
+			return "", fmt.Sprintf("line %d: %q value cannot be represented in .conf — skipped", i+1, key)
+		}
+		return fmt.Sprintf("%s=%s\n", key, escapeConf(s)), ""
+	}
+}
+
+// skipAssign reports whether an assignment in this section context is
+// dropped — runtime section, non-extra nested tables, and schema
+// metadata keys never reach the .conf output.
+func skipAssign(section string, skip bool, key string) bool {
+	if section == "runtime" || (skip && section != "extra" && section != "") {
+		return true
+	}
+	return key == "schema_version" || key == legacyVersionKey
 }

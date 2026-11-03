@@ -93,51 +93,9 @@ func unifiedDiff(name string, old, new []byte) string {
 			i++
 			continue
 		}
-		start := i - ctx
-		if start < 0 {
-			start = 0
-		}
-		end := i
-		// extend the hunk while changes sit within ctx of each other
-		for end < len(ops) {
-			if ops[end].kind != ' ' {
-				end++
-				continue
-			}
-			// count the run of context
-			j := end
-			for j < len(ops) && ops[j].kind == ' ' {
-				j++
-			}
-			if j >= len(ops) || j-end > 2*ctx {
-				break
-			}
-			end = j
-		}
-		if end+ctx < len(ops) {
-			end += ctx
-		} else {
-			end = len(ops)
-		}
-		var oldN, newN int
-		for _, o := range ops[:start] {
-			if o.kind != '+' {
-				oldN++
-			}
-			if o.kind != '-' {
-				newN++
-			}
-		}
-		hOldN, hNewN := oldN+1, newN+1
-		var oldCnt, newCnt int
-		for _, o := range ops[start:end] {
-			if o.kind != '+' {
-				oldCnt++
-			}
-			if o.kind != '-' {
-				newCnt++
-			}
-		}
+		start, end := hunkRange(ops, i, ctx)
+		hOldN, hNewN := lineNums(ops[:start])+1, lineNumsNew(ops[:start])+1
+		oldCnt, newCnt := countKinds(ops[start:end])
 		fmt.Fprintf(&out, "@@ -%d,%d +%d,%d @@\n", hOldN, oldCnt, hNewN, newCnt)
 		for _, o := range ops[start:end] {
 			out.WriteByte(o.kind)
@@ -147,4 +105,61 @@ func unifiedDiff(name string, old, new []byte) string {
 		i = end
 	}
 	return out.String()
+}
+
+// hunkRange computes the [start, end) op range for a hunk opening at
+// change index i: ctx lines before, extended while later changes sit
+// within 2*ctx of each other, ctx after.
+func hunkRange(ops []diffOp, i, ctx int) (int, int) {
+	start := i - ctx
+	if start < 0 {
+		start = 0
+	}
+	end := i
+	// extend the hunk while changes sit within ctx of each other
+	for end < len(ops) {
+		if ops[end].kind != ' ' {
+			end++
+			continue
+		}
+		// count the run of context
+		j := end
+		for j < len(ops) && ops[j].kind == ' ' {
+			j++
+		}
+		if j >= len(ops) || j-end > 2*ctx {
+			break
+		}
+		end = j
+	}
+	if end+ctx < len(ops) {
+		return start, end + ctx
+	}
+	return start, len(ops)
+}
+
+// lineNums/lineNumsNew count old/new-side lines in an op slice.
+func lineNums(ops []diffOp) int {
+	n := 0
+	for _, o := range ops {
+		if o.kind != '+' {
+			n++
+		}
+	}
+	return n
+}
+
+func lineNumsNew(ops []diffOp) int {
+	n := 0
+	for _, o := range ops {
+		if o.kind != '-' {
+			n++
+		}
+	}
+	return n
+}
+
+// countKinds returns (old, new) line counts for a hunk's ops.
+func countKinds(ops []diffOp) (int, int) {
+	return lineNums(ops), lineNumsNew(ops)
 }

@@ -187,23 +187,16 @@ func run() int {
 	sub := os.Args[1]
 	var file, key, val string
 	dryRun, history := false, 0
+	strFlags := map[string]*string{"--file": &file, "--key": &key, "--value": &val}
 	for i := 2; i < len(os.Args); i++ {
+		if i+1 < len(os.Args) {
+			if p, ok := strFlags[os.Args[i]]; ok {
+				*p = os.Args[i+1]
+				i++
+				continue
+			}
+		}
 		switch os.Args[i] {
-		case "--file":
-			if i+1 < len(os.Args) {
-				file = os.Args[i+1]
-				i++
-			}
-		case "--key":
-			if i+1 < len(os.Args) {
-				key = os.Args[i+1]
-				i++
-			}
-		case "--value":
-			if i+1 < len(os.Args) {
-				val = os.Args[i+1]
-				i++
-			}
 		case "--history":
 			if i+1 < len(os.Args) {
 				fmt.Sscan(os.Args[i+1], &history)
@@ -234,6 +227,13 @@ func run() int {
 		fmt.Fprintf(os.Stderr, "unknown subcommand %q\n", sub)
 		return 2
 	}
+	return runParseGet(sub, file, key)
+}
+
+// runParseGet decodes the TOML doc and runs parse/get against the
+// flattened map — strict-key diagnostics live in the validate path
+// (diagnose.go).
+func runParseGet(sub, file, key string) int {
 	if sub == "validate" {
 		return validate(file)
 	}
@@ -241,8 +241,6 @@ func run() int {
 	if _, err := toml.DecodeFile(file, &doc); err != nil {
 		return die("TOML_PARSE", err.Error())
 	}
-	// map[string]any accepts every key; strict-key diagnostics live in
-	// the validate path (diagnose.go).
 	out := map[string]any{}
 	flat("", doc, out)
 	switch sub {
