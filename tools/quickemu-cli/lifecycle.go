@@ -18,17 +18,7 @@ import (
 // artefact a boot can leave behind plus stale op locks, and record a
 // vm.stopped event. Runs before actions and before boot, like Bash's
 // main flow.
-// requireRunning: the shared " - <vm> is not running." guard
-// used by the lifecycle actions (vm_running parity).
-func requireRunning() bool {
-	if !vmRunning() {
-		fmt.Println(" - " + vmname() + " is not running.")
-		return false
-	}
-	return true
-}
-
-// requireRunningEmit: requireRunning for structured callers — the
+// requireRunningEmit: the shared " - <vm> is not running." guard — the
 // v1 contract needs a typed failure envelope, not a bare text line
 // (stdout text would read as EMPTY_RESPONSE → legacy double-run).
 func requireRunningEmit(cmd string) bool {

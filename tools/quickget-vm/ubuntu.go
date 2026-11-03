@@ -73,7 +73,11 @@ func zsyncURL(url string) string {
 // the forced-http .zsync URL, fall back to plain fetch when absent.
 // label is the "Downloading <label> from <url>" subject
 // ("${PRETTY_OS_NAME} ${RELEASE} ${EDITION}" in Bash).
-func zsyncGet(url, dir, out, label string) int {
+//
+// wantSHA is the digest parsed from the HTTPS-fetched SUMS file: the
+// .zsync control travels over plain HTTP so its embedded checksum is
+// not a trust anchor — the assembled ISO must match the SUMS hash.
+func zsyncGet(url, dir, out, label, wantSHA string) int {
 	if out == "" {
 		out = filepath.Base(url)
 	}
@@ -91,10 +95,10 @@ func zsyncGet(url, dir, out, label string) int {
 			return 1
 		}
 		os.Remove(filepath.Join(dir, out) + ".zs-old")
-		return 0
+		return fetchVerify(filepath.Join(dir, out), wantSHA)
 	}
 	fmt.Println("INFO: zsync not found, falling back to curl")
-	return fetch(url, filepath.Join(dir, out), "")
+	return fetch(url, filepath.Join(dir, out), wantSHA)
 }
 
 // getUbuntu covers get_ubuntu + get_ubuntu-server: resolution of the
@@ -163,7 +167,7 @@ func getUbuntu(osName, release, dir, arch string) int {
 		return 1
 	}
 	if isDaily {
-		if zsyncGet(url+"/"+iso, dir, osName+"-devel.iso", prettyNameFor(osName)+" "+release+" ") != 0 {
+		if zsyncGet(url+"/"+iso, dir, osName+"-devel.iso", prettyNameFor(osName)+" "+release+" ", hash) != 0 {
 			return 1
 		}
 		return mkconf(osName, release, "", osName+"-devel.iso", "", dir, arch, cloudInitFlag)

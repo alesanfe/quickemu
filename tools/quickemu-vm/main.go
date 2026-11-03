@@ -53,354 +53,450 @@ func run() int {
 	if opCmd == "" {
 		opCmd = "vm." + op
 	}
-	switch op {
-	case "delete-plan":
-		// delete_plan: enumerate what --delete-vm would remove (runtime
-		// artifacts excluded), sha256 planId over canonical entries,
-		// backing-chain dependents. Never deletes anything.
-		name := filepath.Base(dir)
-		conf := vmConfPath(dir)
-		if conf != "" {
-			name = strings.TrimSuffix(filepath.Base(conf), ".conf")
-		}
-		items := deletePlanItems(dir)
-		planID := deletePlanID(name, items)
-		dependents := deletePlanDependents(dir)
-		if outputJSON {
-			arr, _ := json.Marshal(items)
-			d := map[string]any{"vm": name, "planId": planID,
-				"delete": json.RawMessage(arr)}
-			if len(dependents) > 0 {
-				dep, _ := json.Marshal(dependents)
-				d["dependents"] = json.RawMessage(dep)
-			}
-			okMap(d)
-			return 0
-		}
-		fmt.Println("Delete plan for " + name + ":")
-		if len(items) == 0 {
-			fmt.Println(" - nothing to delete")
-		}
-		for _, it := range items {
-			fmt.Println(" - " + it)
-		}
-		for _, d := range dependents {
-			fmt.Println(" - dependent: " + d)
-		}
-		fmt.Printf("Plan id: %s (required by --delete-vm --plan-id)\n", planID)
-	case "backup":
+	if f, ok := vmOps[op]; ok {
+		return f(dir, args)
+	}
+	fmt.Fprintf(os.Stderr, "unknown op %q\n", op)
+	return 2
+}
+
+// vmOps: op dispatch — each handler gets the VM dir (args[1]) and the
+// full arg vector; op-specific flags live at args[2:]. Handlers share
+// the naming op<Camel> for the multi-line cases; one-liners stay
+// inline closures so this table reads as the full op surface.
+var vmOps = map[string]func(dir string, args []string) int{
+	"delete-plan": opDeletePlan,
+	"backup": func(dir string, _ []string) int {
 		// backup_vm: export into <vmdir>/backups/<utc>-<vm>.quickvm.tar.gz
 		return backupVm(dir)
-	case "backup-list":
+	},
+	"backup-list": func(dir string, _ []string) int {
 		return backupList(dir)
-	case "backup-verify":
+	},
+	"backup-verify": func(_ string, args []string) int {
 		if len(args) < 3 {
 			die("INVALID_ARGS", "backup-verify needs a file")
 		}
 		return backupVerify(args[2])
-	case "backup-restore":
-		// DEST="${2:-${RESTORE_DIR:-.}}" — env supplies the default
-		// when no positional dest is given.
-		f, dest := "", "."
-		if v := os.Getenv("RESTORE_DIR"); v != "" {
-			dest = v
-		}
-		if len(args) > 2 {
-			f = args[2]
-		}
-		if len(args) > 3 {
-			dest = args[3]
-		}
-		if f == "" {
-			die("INVALID_ARGS", "backup-restore needs a file")
-		}
-		return backupRestore(f, dest, dir)
-	case "backup-prune":
-		keep := 5
-		if len(args) > 2 {
-			fmt.Sscanf(args[2], "%d", &keep)
-		}
-		if k := os.Getenv("BACKUP_KEEP"); k != "" {
-			fmt.Sscanf(k, "%d", &keep)
-		}
-		return backupPrune(dir, keep)
-	case "export":
+	},
+	"backup-restore": opBackupRestore,
+	"backup-prune":   opBackupPrune,
+	"export": func(dir string, args []string) int {
 		out := ""
 		if len(args) > 2 {
 			out = args[2]
 		}
 		return exportVm(dir, out)
-	case "import":
+	},
+	"import": func(dir string, args []string) int {
 		if len(args) < 3 {
 			die("INVALID_ARGS", "import needs a .quickvm.tar.gz file")
 		}
 		return importVm(args[2], ".", dir)
-	case "autostart":
-		name := filepath.Base(dir)
-		conf := vmConfPath(dir)
-		if conf != "" {
-			name = strings.TrimSuffix(filepath.Base(conf), ".conf")
-		}
-		return autostartCreate(name, conf)
-	case "shortcut":
-		name := filepath.Base(dir)
-		if conf := vmConfPath(dir); conf != "" {
-			name = strings.TrimSuffix(filepath.Base(conf), ".conf")
-		}
-		opts := ""
-		if len(args) > 2 {
-			opts = strings.Join(args[2:], " ")
-		}
-		return shortcutCreate(name, vmConfPath(dir), opts)
-	case "shortcut-delete":
-		name := filepath.Base(dir)
-		if conf := vmConfPath(dir); conf != "" {
-			name = strings.TrimSuffix(filepath.Base(conf), ".conf")
-		}
-		shortcutDelete(name)
-		info(" - Shortcut removed for " + name)
-		okMap(map[string]any{"shortcutDeleted": name})
-	case "trash-list":
+	},
+	"autostart":       opAutostart,
+	"shortcut":        opShortcut,
+	"shortcut-delete": opShortcutDelete,
+	"trash-list": func(string, []string) int {
 		return trashList()
-	case "trash-empty":
+	},
+	"trash-empty": func(string, []string) int {
 		return trashEmpty()
-	case "trash-restore":
-		// NAME="${RESTORE_VM:-${1}}" — env wins over the positional.
-		name := filepath.Base(dir)
-		if len(args) > 2 {
-			name = args[2]
-		}
-		if v := os.Getenv("RESTORE_VM"); v != "" {
-			name = v
-		}
-		// The name lands in filepath.Join for BOTH the slot source
-		// and the restore destination — "../x" moves a crafted
-		// slot's files outside the conf dir.
-		if !validVMName(name) {
-			die("INVALID_ARGS", "trash-restore needs a valid VM name")
-		}
-		return trashRestore(name)
-	case "vfio-scan":
+	},
+	"trash-restore": opTrashRestore,
+	"vfio-scan": func(string, []string) int {
 		return vfioScan("")
-	case "snapshot-info":
+	},
+	"snapshot-info": func(dir string, _ []string) int {
 		return snapshotInfo(dir)
-	case "snapshot-list-json":
+	},
+	"snapshot-list-json": func(dir string, _ []string) int {
 		return snapshotListJSON(dir, filepath.Base(dir))
-	case "delete-disk":
-		pidFile := ""
-		if len(args) > 2 {
-			pidFile = args[2]
-		}
-		return deleteDisk(dir, pidFile)
-	case "resize":
-		// disk_resize: qemu-img resize, VM stopped, size arg required.
-		if len(args) < 3 || args[2] == "" {
-			fmt.Fprintln(os.Stderr, "ERROR! '--disk-resize' needs a size (e.g. 32G).")
-			return 1
-		}
-		vmStoppedOrDie(dir, "resizing")
-		disk := confDisk(dir)
-		if _, err := os.Stat(disk); err != nil {
-			fmt.Fprintf(os.Stderr, "ERROR! %s not found.\n", disk)
-			return 1
-		}
-		if err := execCommand("qemu-img", "resize", disk, args[2]).Run(); err != nil {
-			fmt.Fprintln(os.Stderr, "ERROR! Failed to resize "+disk+".")
-			return 1
-		}
-		info(" - Resized " + disk + " to " + args[2] + ".")
-		info("             Remember to grow the partition and filesystem inside the guest.")
-		okMap(map[string]any{"resized": disk, "size": args[2]})
-	case "resize-commit":
-		// qemu-img commit — merge the disk's changes back into its
-		// backing file (external-snapshot commit). VM must be stopped.
-		vmStoppedOrDie(dir, "committing its disk")
-		disk := confDisk(dir)
-		if _, err := os.Stat(disk); err != nil {
-			fmt.Fprintf(os.Stderr, "ERROR! %s not found.\n", disk)
-			return 1
-		}
-		if out, err := execCommand("qemu-img", "info", "--output=json", disk).Output(); err == nil {
-			var qi struct {
-				BackingFilename string `json:"backing-filename"`
-			}
-			if json.Unmarshal(out, &qi) == nil && qi.BackingFilename == "" {
-				die("NO_BACKING", disk+" has no backing file to commit.")
-			}
-		}
-		if err := execCommand("qemu-img", "commit", disk).Run(); err != nil {
-			die("COMMIT_FAILED", "qemu-img commit failed for "+disk+".")
-		}
-		info(" - Committed " + disk + " into its backing file.")
-		okMap(map[string]any{"committed": disk})
-	case "compact":
-		// disk_compact: qemu-img convert to .compact then atomic swap.
-		vmStoppedOrDie(dir, "compacting its disk")
-		disk := confDisk(dir)
-		// ${disk_img:-disk_img} — an unset key reports the literal name.
-		shown := disk
-		if shown == "" {
-			shown = "disk_img"
-		}
-		if _, err := os.Stat(disk); err != nil {
-			fmt.Fprintf(os.Stderr, "ERROR! %s not found.\n", shown)
-			return 1
-		}
-		fmt_ := confGet(dir, "disk_format")
-		if fmt_ == "" {
-			fmt_ = "qcow2"
-		}
-		out := disk + ".compact"
-		if err := execCommand("qemu-img", "convert", "-O", fmt_, disk, out).Run(); err != nil {
-			os.Remove(out)
-			fmt.Fprintln(os.Stderr, "ERROR! Failed to compact "+disk+".")
-			return 1
-		}
-		if err := os.Rename(out, disk); err != nil {
-			os.Remove(out)
-			fmt.Fprintln(os.Stderr, "ERROR! Failed to replace "+disk+".")
-			return 1
-		}
-		info(" - Compacted " + disk)
-		cname := filepath.Base(dir)
-		if c := vmConfPath(dir); c != "" {
-			cname = strings.TrimSuffix(filepath.Base(c), ".conf")
-		}
-		vmEvent(dir, cname, "vm.disk-compacted", nil)
-		okMap(map[string]any{"compacted": disk})
-	case "clone":
-		// clone_vm parity: sibling conf rewrite + linked backing disk
-		// (default) or full disk copy (--full). Runtime artifacts,
-		// snapshots metadata, ops and backups are not copied.
-		name := ""
-		full := false
-		for _, a := range args[2:] {
-			if a == "--full" {
-				full = true
-			} else {
-				name = a
-			}
-		}
-		if !validVMName(name) {
-			die("INVALID_ARGS", "clone needs a valid new name")
-		}
-		return cloneVm(dir, name, full)
-	case "delete":
+	},
+	"delete-disk":   opDeleteDisk,
+	"resize":        opResize,
+	"resize-commit": opResizeCommit,
+	"compact":       opCompact,
+	"clone":         opClone,
+	"delete": func(dir string, args []string) int {
 		runDelete(dir, args[2:])
-	case "rename":
+		return 0
+	},
+	"rename": func(dir string, args []string) int {
 		runRename(dir, args[2:])
-	case "move":
+		return 0
+	},
+	"move": func(dir string, args []string) int {
 		runMove(dir, args[2:])
-	case "profile":
-		if len(args) < 3 {
-			die("INVALID_ARGS", "profile needs a name")
-		}
-		p, err := ProfileDefaults(args[2])
-		if err != nil {
-			die("UNKNOWN_PROFILE", err.Error())
-		}
-		j, _ := json.Marshal(p)
-		ok(string(j))
-	case "network-preset":
-		if len(args) < 3 {
-			die("INVALID_ARGS", "network-preset needs a name")
-		}
-		v, err := NetworkPreset(args[2])
-		if err != nil {
-			die("UNKNOWN_PRESET", err.Error())
-		}
-		okMap(map[string]any{"network": v})
-	case "linked-clone":
-		if len(args) < 4 {
-			die("INVALID_ARGS", "linked-clone needs src dst")
-		}
-		// clone_vm_linked: [ -f SRC ] check, then qemu-img create -b —
-		// its output goes to the user (Bash's `2>&1`), failure is a
-		// fixed message, not the raw exec error.
-		if _, err := os.Stat(args[2]); err != nil {
-			fmt.Fprintf(os.Stderr, "ERROR! source not found: %s\n", args[2])
-			return 1
-		}
-		cmd := execCommand("qemu-img", "create", "-f", "qcow2", "-b", args[2], "-F", "qcow2", args[3])
-		if out, err := cmd.CombinedOutput(); err != nil {
-			fmt.Print(string(out))
-			fmt.Fprintln(os.Stderr, "ERROR! linked clone failed.")
-			return 1
-		}
-		okMap(map[string]any{"linkedClone": args[3]})
-	case "snapshot-create", "snapshot-apply", "snapshot-delete":
-		return runSnapshotOp(op, dir, args)
-	case "snapshot-register":
-		// QE-021: record a monitor-created snapshot (savevm) — the
-		// CLI does the monitor work; the sidecar lives here.
-		if len(args) < 3 {
-			die("INVALID_ARGS", "snapshot-register needs a tag")
-		}
-		typ, desc := "vmstate", ""
-		if len(args) > 3 {
-			typ = args[3]
-		}
-		if len(args) > 4 {
-			desc = args[4]
-		}
-		return snapshotRegister(dir, args[2], typ, desc)
-	case "snapshot-unregister":
+		return 0
+	},
+	"profile":        opProfile,
+	"network-preset": opNetworkPreset,
+	"linked-clone":   opLinkedClone,
+	"snapshot-create": func(dir string, args []string) int {
+		return runSnapshotOp("snapshot-create", dir, args)
+	},
+	"snapshot-apply": func(dir string, args []string) int {
+		return runSnapshotOp("snapshot-apply", dir, args)
+	},
+	"snapshot-delete": func(dir string, args []string) int {
+		return runSnapshotOp("snapshot-delete", dir, args)
+	},
+	"snapshot-register": opSnapshotRegister,
+	"snapshot-unregister": func(dir string, args []string) int {
 		if len(args) < 3 {
 			die("INVALID_ARGS", "snapshot-unregister needs a tag")
 		}
 		return snapshotUnregister(dir, args[2])
-	case "snapshot-policy":
-		verb, dry := "run", false
-		for _, a := range args[2:] {
-			if a == "--dry" {
-				dry = true
-			} else {
-				verb = a
-			}
-		}
-		return snapshotPolicy(dir, verb, dry)
-	case "snapshot-tree":
+	},
+	"snapshot-policy": opSnapshotPolicy,
+	"snapshot-tree": func(dir string, _ []string) int {
 		return snapshotTree(dir)
-	case "snapshot-verify":
+	},
+	"snapshot-verify": func(dir string, _ []string) int {
 		return snapshotVerify(dir)
-	case "snapshot-consolidate":
+	},
+	"snapshot-consolidate": func(dir string, args []string) int {
 		if len(args) < 3 {
 			die("INVALID_ARGS", "snapshot-consolidate needs a tag")
 		}
 		return snapshotConsolidate(dir, args[2])
-	case "snapshot-list":
-		sdir := filepath.Join(dir, ".snapshots")
-		ents, _ := filepath.Glob(filepath.Join(sdir, "*.json"))
-		var snaps []map[string]any
+	},
+	"snapshot-list": opSnapshotList,
+}
+
+// opDeletePlan — delete_plan: enumerate what --delete-vm would remove
+// (runtime artifacts excluded), sha256 planId over canonical entries,
+// backing-chain dependents. Never deletes anything.
+func opDeletePlan(dir string, _ []string) int {
+	name := filepath.Base(dir)
+	conf := vmConfPath(dir)
+	if conf != "" {
+		name = strings.TrimSuffix(filepath.Base(conf), ".conf")
+	}
+	items := deletePlanItems(dir)
+	planID := deletePlanID(name, items)
+	dependents := deletePlanDependents(dir)
+	if outputJSON {
+		arr, _ := json.Marshal(items)
+		d := map[string]any{"vm": name, "planId": planID,
+			"delete": json.RawMessage(arr)}
+		if len(dependents) > 0 {
+			dep, _ := json.Marshal(dependents)
+			d["dependents"] = json.RawMessage(dep)
+		}
+		okMap(d)
+		return 0
+	}
+	fmt.Println("Delete plan for " + name + ":")
+	if len(items) == 0 {
+		fmt.Println(" - nothing to delete")
+	}
+	for _, it := range items {
+		fmt.Println(" - " + it)
+	}
+	for _, d := range dependents {
+		fmt.Println(" - dependent: " + d)
+	}
+	fmt.Printf("Plan id: %s (required by --delete-vm --plan-id)\n", planID)
+	return 0
+}
+
+func opBackupRestore(dir string, args []string) int {
+	// DEST="${2:-${RESTORE_DIR:-.}}" — env supplies the default
+	// when no positional dest is given.
+	f, dest := "", "."
+	if v := os.Getenv("RESTORE_DIR"); v != "" {
+		dest = v
+	}
+	if len(args) > 2 {
+		f = args[2]
+	}
+	if len(args) > 3 {
+		dest = args[3]
+	}
+	if f == "" {
+		die("INVALID_ARGS", "backup-restore needs a file")
+	}
+	return backupRestore(f, dest, dir)
+}
+
+func opBackupPrune(dir string, args []string) int {
+	keep := 5
+	if len(args) > 2 {
+		fmt.Sscanf(args[2], "%d", &keep)
+	}
+	if k := os.Getenv("BACKUP_KEEP"); k != "" {
+		fmt.Sscanf(k, "%d", &keep)
+	}
+	return backupPrune(dir, keep)
+}
+
+func opAutostart(dir string, _ []string) int {
+	name := filepath.Base(dir)
+	conf := vmConfPath(dir)
+	if conf != "" {
+		name = strings.TrimSuffix(filepath.Base(conf), ".conf")
+	}
+	return autostartCreate(name, conf)
+}
+
+func opShortcut(dir string, args []string) int {
+	name := filepath.Base(dir)
+	if conf := vmConfPath(dir); conf != "" {
+		name = strings.TrimSuffix(filepath.Base(conf), ".conf")
+	}
+	opts := ""
+	if len(args) > 2 {
+		opts = strings.Join(args[2:], " ")
+	}
+	return shortcutCreate(name, vmConfPath(dir), opts)
+}
+
+func opShortcutDelete(dir string, _ []string) int {
+	name := filepath.Base(dir)
+	if conf := vmConfPath(dir); conf != "" {
+		name = strings.TrimSuffix(filepath.Base(conf), ".conf")
+	}
+	shortcutDelete(name)
+	info(" - Shortcut removed for " + name)
+	okMap(map[string]any{"shortcutDeleted": name})
+	return 0
+}
+
+func opTrashRestore(dir string, args []string) int {
+	// NAME="${RESTORE_VM:-${1}}" — env wins over the positional.
+	name := filepath.Base(dir)
+	if len(args) > 2 {
+		name = args[2]
+	}
+	if v := os.Getenv("RESTORE_VM"); v != "" {
+		name = v
+	}
+	// The name lands in filepath.Join for BOTH the slot source
+	// and the restore destination — "../x" moves a crafted
+	// slot's files outside the conf dir.
+	if !validVMName(name) {
+		die("INVALID_ARGS", "trash-restore needs a valid VM name")
+	}
+	return trashRestore(name)
+}
+
+func opDeleteDisk(dir string, args []string) int {
+	pidFile := ""
+	if len(args) > 2 {
+		pidFile = args[2]
+	}
+	return deleteDisk(dir, pidFile)
+}
+
+// opResize — disk_resize: qemu-img resize, VM stopped, size required.
+func opResize(dir string, args []string) int {
+	if len(args) < 3 || args[2] == "" {
+		fmt.Fprintln(os.Stderr, "ERROR! '--disk-resize' needs a size (e.g. 32G).")
+		return 1
+	}
+	vmStoppedOrDie(dir, "resizing")
+	disk := confDisk(dir)
+	if _, err := os.Stat(disk); err != nil {
+		fmt.Fprintf(os.Stderr, "ERROR! %s not found.\n", disk)
+		return 1
+	}
+	if err := execCommand("qemu-img", "resize", disk, args[2]).Run(); err != nil {
+		fmt.Fprintln(os.Stderr, "ERROR! Failed to resize "+disk+".")
+		return 1
+	}
+	info(" - Resized " + disk + " to " + args[2] + ".")
+	info("             Remember to grow the partition and filesystem inside the guest.")
+	okMap(map[string]any{"resized": disk, "size": args[2]})
+	return 0
+}
+
+// opResizeCommit — qemu-img commit: merge the disk's changes back into
+// its backing file (external-snapshot commit). VM must be stopped.
+func opResizeCommit(dir string, _ []string) int {
+	vmStoppedOrDie(dir, "committing its disk")
+	disk := confDisk(dir)
+	if _, err := os.Stat(disk); err != nil {
+		fmt.Fprintf(os.Stderr, "ERROR! %s not found.\n", disk)
+		return 1
+	}
+	if out, err := execCommand("qemu-img", "info", "--output=json", disk).Output(); err == nil {
+		var qi struct {
+			BackingFilename string `json:"backing-filename"`
+		}
+		if json.Unmarshal(out, &qi) == nil && qi.BackingFilename == "" {
+			die("NO_BACKING", disk+" has no backing file to commit.")
+		}
+	}
+	if err := execCommand("qemu-img", "commit", disk).Run(); err != nil {
+		die("COMMIT_FAILED", "qemu-img commit failed for "+disk+".")
+	}
+	info(" - Committed " + disk + " into its backing file.")
+	okMap(map[string]any{"committed": disk})
+	return 0
+}
+
+// opCompact — disk_compact: qemu-img convert to .compact then atomic swap.
+func opCompact(dir string, _ []string) int {
+	vmStoppedOrDie(dir, "compacting its disk")
+	disk := confDisk(dir)
+	// ${disk_img:-disk_img} — an unset key reports the literal name.
+	shown := disk
+	if shown == "" {
+		shown = "disk_img"
+	}
+	if _, err := os.Stat(disk); err != nil {
+		fmt.Fprintf(os.Stderr, "ERROR! %s not found.\n", shown)
+		return 1
+	}
+	fmt_ := confGet(dir, "disk_format")
+	if fmt_ == "" {
+		fmt_ = "qcow2"
+	}
+	out := disk + ".compact"
+	if err := execCommand("qemu-img", "convert", "-O", fmt_, disk, out).Run(); err != nil {
+		os.Remove(out)
+		fmt.Fprintln(os.Stderr, "ERROR! Failed to compact "+disk+".")
+		return 1
+	}
+	if err := os.Rename(out, disk); err != nil {
+		os.Remove(out)
+		fmt.Fprintln(os.Stderr, "ERROR! Failed to replace "+disk+".")
+		return 1
+	}
+	info(" - Compacted " + disk)
+	cname := filepath.Base(dir)
+	if c := vmConfPath(dir); c != "" {
+		cname = strings.TrimSuffix(filepath.Base(c), ".conf")
+	}
+	vmEvent(dir, cname, "vm.disk-compacted", nil)
+	okMap(map[string]any{"compacted": disk})
+	return 0
+}
+
+// opClone — clone_vm parity: sibling conf rewrite + linked backing
+// disk (default) or full disk copy (--full). Runtime artifacts,
+// snapshots metadata, ops and backups are not copied.
+func opClone(dir string, args []string) int {
+	name := ""
+	full := false
+	for _, a := range args[2:] {
+		if a == "--full" {
+			full = true
+		} else {
+			name = a
+		}
+	}
+	if !validVMName(name) {
+		die("INVALID_ARGS", "clone needs a valid new name")
+	}
+	return cloneVm(dir, name, full)
+}
+
+func opProfile(_ string, args []string) int {
+	if len(args) < 3 {
+		die("INVALID_ARGS", "profile needs a name")
+	}
+	p, err := ProfileDefaults(args[2])
+	if err != nil {
+		die("UNKNOWN_PROFILE", err.Error())
+	}
+	j, _ := json.Marshal(p)
+	ok(string(j))
+	return 0
+}
+
+func opNetworkPreset(_ string, args []string) int {
+	if len(args) < 3 {
+		die("INVALID_ARGS", "network-preset needs a name")
+	}
+	v, err := NetworkPreset(args[2])
+	if err != nil {
+		die("UNKNOWN_PRESET", err.Error())
+	}
+	okMap(map[string]any{"network": v})
+	return 0
+}
+
+func opLinkedClone(_ string, args []string) int {
+	if len(args) < 4 {
+		die("INVALID_ARGS", "linked-clone needs src dst")
+	}
+	// clone_vm_linked: [ -f SRC ] check, then qemu-img create -b —
+	// its output goes to the user (Bash's `2>&1`), failure is a
+	// fixed message, not the raw exec error.
+	if _, err := os.Stat(args[2]); err != nil {
+		fmt.Fprintf(os.Stderr, "ERROR! source not found: %s\n", args[2])
+		return 1
+	}
+	cmd := execCommand("qemu-img", "create", "-f", "qcow2", "-b", args[2], "-F", "qcow2", args[3])
+	if out, err := cmd.CombinedOutput(); err != nil {
+		fmt.Print(string(out))
+		fmt.Fprintln(os.Stderr, "ERROR! linked clone failed.")
+		return 1
+	}
+	okMap(map[string]any{"linkedClone": args[3]})
+	return 0
+}
+
+// opSnapshotRegister — QE-021: record a monitor-created snapshot
+// (savevm) — the CLI does the monitor work; the sidecar lives here.
+func opSnapshotRegister(dir string, args []string) int {
+	if len(args) < 3 {
+		die("INVALID_ARGS", "snapshot-register needs a tag")
+	}
+	typ, desc := "vmstate", ""
+	if len(args) > 3 {
+		typ = args[3]
+	}
+	if len(args) > 4 {
+		desc = args[4]
+	}
+	return snapshotRegister(dir, args[2], typ, desc)
+}
+
+func opSnapshotPolicy(dir string, args []string) int {
+	verb, dry := "run", false
+	for _, a := range args[2:] {
+		if a == "--dry" {
+			dry = true
+		} else {
+			verb = a
+		}
+	}
+	return snapshotPolicy(dir, verb, dry)
+}
+
+func opSnapshotList(dir string, _ []string) int {
+	sdir := filepath.Join(dir, ".snapshots")
+	ents, _ := filepath.Glob(filepath.Join(sdir, "*.json"))
+	var snaps []map[string]any
+	for _, e := range ents {
+		var s map[string]any
+		if b, err := os.ReadFile(e); err == nil && json.Unmarshal(b, &s) == nil {
+			snaps = append(snaps, s)
+		}
+	}
+	snaps = append(snaps, internalSnapshots(dir)...)
+	j, _ := json.Marshal(snaps)
+	ok(string(j))
+	if !outputJSON {
+		// Text mode mirrors vm.sh: qemu-img's own table for the
+		// internal snapshots, one line per external sidecar.
+		if disk := confDisk(dir); disk != "" {
+			if qi, err := exec.LookPath("qemu-img"); err == nil {
+				if out, err := execCommand(qi, "snapshot", "-l", disk).Output(); err == nil {
+					info(strings.TrimRight(string(out), "\n"))
+				}
+			}
+		}
 		for _, e := range ents {
 			var s map[string]any
 			if b, err := os.ReadFile(e); err == nil && json.Unmarshal(b, &s) == nil {
-				snaps = append(snaps, s)
+				infof("%v\t%s\n", s["id"], s["tag"])
 			}
 		}
-		snaps = append(snaps, internalSnapshots(dir)...)
-		j, _ := json.Marshal(snaps)
-		ok(string(j))
-		if !outputJSON {
-			// Text mode mirrors vm.sh: qemu-img's own table for the
-			// internal snapshots, one line per external sidecar.
-			if disk := confDisk(dir); disk != "" {
-				if qi, err := exec.LookPath("qemu-img"); err == nil {
-					if out, err := execCommand(qi, "snapshot", "-l", disk).Output(); err == nil {
-						info(strings.TrimRight(string(out), "\n"))
-					}
-				}
-			}
-			for _, e := range ents {
-				var s map[string]any
-				if b, err := os.ReadFile(e); err == nil && json.Unmarshal(b, &s) == nil {
-					infof("%v\t%s\n", s["id"], s["tag"])
-				}
-			}
-		}
-	default:
-		fmt.Fprintf(os.Stderr, "unknown op %q\n", op)
-		return 2
 	}
 	return 0
 }

@@ -85,7 +85,11 @@ func TestGetUbuntu(t *testing.T) {
 	oldFs := fetchString
 	fetchString = func(url string) (string, error) {
 		if strings.Contains(url, "SHA256SUMS") || strings.Contains(url, "MD5SUMS") {
-			return strings.Repeat("a", 64) + " *ubuntu-24.04-desktop-amd64.iso\n" +
+			// The daily/dvd cases exercise the zsync path whose stub
+			// writes an EMPTY file — the desktop-amd64 line (picked
+			// first for desktop|dvd|install) must carry the empty
+			// sha256 so fetchVerify accepts what the stub produced.
+			return "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" + " *ubuntu-24.04-desktop-amd64.iso\n" +
 				strings.Repeat("b", 64) + " *ubuntu-24.04-live-server-amd64.iso\n" +
 				strings.Repeat("c", 64) + " *ubuntu-24.04-desktop-arm64.iso\n" +
 				strings.Repeat("d", 64) + " *ubuntu-24.04-live-server-arm64.iso\n", nil
@@ -173,7 +177,7 @@ func TestZsyncGet(t *testing.T) {
 	// minimal PATH: no zsync → falls back to (stubbed) fetch.
 	empty := t.TempDir()
 	t.Setenv("PATH", empty)
-	if rc := zsyncGet("https://x/f.iso", dir, "f.iso", "lbl"); rc != 0 {
+	if rc := zsyncGet("https://x/f.iso", dir, "f.iso", "lbl", ""); rc != 0 {
 		t.Fatalf("zsyncGet fallback rc=%d", rc)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "f.iso")); err != nil {
@@ -184,16 +188,29 @@ func TestZsyncGet(t *testing.T) {
 	os.WriteFile(filepath.Join(zdir, "zsync"),
 		[]byte("#!/bin/sh\nwhile [ $# -gt 0 ]; do case \"$1\" in -o) shift; touch \"$1\";; esac; shift; done\nexit 0\n"), 0o755)
 	t.Setenv("PATH", zdir+string(os.PathListSeparator)+"/bin:/usr/bin")
-	if rc := zsyncGet("https://x/f2.iso", dir, "f2.iso", "lbl"); rc != 0 {
+	if rc := zsyncGet("https://x/f2.iso", dir, "f2.iso", "lbl", ""); rc != 0 {
 		t.Fatalf("zsyncGet zsync-branch rc=%d", rc)
+	}
+	// The HTTP .zsync is not a trust anchor: the assembled ISO must
+	// match the SUMS hash — the empty file our stub writes has a known
+	// sha256, so a wrong digest must fail AND drop the file.
+	emptySHA := "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+	if rc := zsyncGet("https://x/f2b.iso", dir, "f2b.iso", "lbl", emptySHA); rc != 0 {
+		t.Fatalf("zsyncGet with matching sha256 rc=%d", rc)
+	}
+	if rc := zsyncGet("https://x/f2c.iso", dir, "f2c.iso", "lbl", strings.Repeat("0", 64)); rc != 1 {
+		t.Fatal("zsyncGet with wrong sha256 must fail")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "f2c.iso")); err == nil {
+		t.Fatal("mismatched download must be removed")
 	}
 	// failing zsync → error.
 	os.WriteFile(filepath.Join(zdir, "zsync"), []byte("#!/bin/sh\nexit 1\n"), 0o755)
-	if rc := zsyncGet("https://x/f3.iso", dir, "f3.iso", "lbl"); rc != 1 {
+	if rc := zsyncGet("https://x/f3.iso", dir, "f3.iso", "lbl", ""); rc != 1 {
 		t.Fatal("zsync failure should fail")
 	}
 	t.Setenv("PATH", empty)
-	if rc := zsyncGet("https://x/missing", dir, "m.iso", "lbl"); rc != 1 {
+	if rc := zsyncGet("https://x/missing", dir, "m.iso", "lbl", ""); rc != 1 {
 		t.Fatal("fetch failure should fail")
 	}
 }
