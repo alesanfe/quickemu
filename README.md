@@ -95,6 +95,12 @@ are in the wiki:
 
 - [**Installation**](https://github.com/quickemu-project/quickemu/wiki/01-Installation) 💾
 
+Every [release](https://github.com/quickemu-project/quickemu/releases) also
+publishes `.deb` packages (amd64/arm64) and self-contained tarballs
+(`linux`/`darwin` × `amd64`/`arm64`) that install under any prefix —
+`sudo tar -C /usr/local -xzf quickemu-*.tar.gz` gives you `bin/`, the
+`libexec/quickemu` tools, and `share/quickemu` data wired to find each other.
+
 Prefer a graphical interface? Try [**Quickgui**](https://github.com/quickemu-project/quickgui), the desktop frontend for Quickemu.
 
 # Quick start

@@ -5,30 +5,220 @@ on:
 permissions:
   contents: read
 jobs:
-  release:
-    runs-on: ubuntu-latest
+  version-check:
+    # The git tag (sans a leading 'v') must equal qelib.QEVersion —
+    # the version the binaries themselves report.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - name: Compare tag and QEVersion
+        run: |
+          QE_VER=$(grep 'QEVersion = "' tools/qelib/qelib.go | cut -d'"' -f2)
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          echo "QEVersion: ${QE_VER}"
+          echo "Tag: ${TAG_VER}"
+          [ "${TAG_VER}" = "${QE_VER}" ]
+
+  publish-binaries:
+    needs: [version-check]
+    name: "Binaries (${{ matrix.goos }}/${{ matrix.goarch }})"
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+            runner: ubuntu-22.04
+          - goos: linux
+            goarch: arm64
+            runner: ubuntu-22.04-arm
+          # CGO_ENABLED=0 + vendored deps make darwin cross-compiles
+          # from the linux runner byte-identical to native builds.
+          - goos: darwin
+            goarch: amd64
+            runner: ubuntu-22.04
+          - goos: darwin
+            goarch: arm64
+            runner: ubuntu-22.04
+    env:
+      GOOS: ${{ matrix.goos }}
+      GOARCH: ${{ matrix.goarch }}
+      CGO_ENABLED: '0'
+      GOFLAGS: '-mod=vendor'
     permissions:
-      contents: write
+      contents: write      # create the GitHub release
+      id-token: write      # keyless cosign + provenance
+      attestations: write  # GitHub artifact attestations
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
       - uses: actions/setup-go@4b73464bb391e405a14327b7d613ca9d90898b08  # v5
         with:
           go-version: '1.25'
-      - name: Build binaries
-        run: go run ./tools/dev build
-      - name: Generate SBOM
-        run: go run ./tools/dev sbom "${GITHUB_REF_NAME}" > sbom.json
-      - name: Build tarball + checksums
+      # Self-contained prefix layout: bin/<entry> resolves its tools
+      # via ../libexec/quickemu/<name> and data via ../share/quickemu,
+      # so `sudo tar -C /usr/local -xzf ...` works at any prefix.
+      - name: Build tools
         run: |
-          tar -czf "quickemu-${GITHUB_REF_NAME}.tar.gz" bin schemas catalog docs AGENTS.md
-          sha256sum "quickemu-${GITHUB_REF_NAME}.tar.gz" sbom.json > SHA256SUMS
+          set -eu
+          mkdir -p stage/bin stage/libexec/quickemu
+          for d in tools/*/; do
+            name=$(basename "$d")
+            [ -f "$d/go.mod" ] || continue
+            case "$name" in dev|qelib|qespec) continue ;; esac
+            [ "$(cd "$d" && go list -f '{{.Name}}' .)" = "main" ] || continue
+            (cd "$d" && go build -trimpath -ldflags "-s -w" \
+              -o "../../stage/libexec/quickemu/$name" .)
+            case "$name" in
+              quickemu-cli)   pub=quickemu ;;
+              quickemu-env)   pub=quickemu-env ;;
+              quickget-cli)   pub=quickget ;;
+              quickgetc)      pub=quickgetc ;;
+              quickprovision) pub=quickprovision ;;
+              quickreport)    pub=quickreport ;;
+              *) pub="" ;;
+            esac
+            [ -z "$pub" ] || cp "stage/libexec/quickemu/$name" "stage/bin/$pub"
+          done
+          mkdir -p stage/share/quickemu \
+            stage/share/bash-completion/completions \
+            stage/share/fish/vendor_completions.d \
+            stage/share/zsh/site-functions
+          cp -a schemas catalog stage/share/quickemu/
+          cp -a completions/*.bash stage/share/bash-completion/completions/
+          cp -a completions/*.fish stage/share/fish/vendor_completions.d/
+          for f in completions/*.zsh; do
+            cp -a "$f" "stage/share/zsh/site-functions/_$(basename "$f" .zsh)"
+          done
+          cp -a README.md LICENSE docs stage/share/quickemu/
+          tar -czf "quickemu-${GITHUB_REF_NAME}-${GOOS}-${GOARCH}.tar.gz" \
+            -C stage bin libexec share
+      - name: Smoke test
+        if: matrix.goos == 'linux'
+        run: |
+          stage/bin/quickemu --help >/dev/null
+          stage/bin/quickget --help >/dev/null
+          stage/bin/quickreport >/dev/null
+      - name: Generate SBOM
+        if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
+        run: go run ./tools/dev sbom "${GITHUB_REF_NAME}" > sbom.json
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Sign artifacts (keyless)
+        run: |
+          sha256sum quickemu-*.tar.gz > "SHA256SUMS-${GOOS}-${GOARCH}"
+          for f in quickemu-*.tar.gz "SHA256SUMS-${GOOS}-${GOARCH}"; do
+            cosign sign-blob --yes --bundle "${f}.sigstore.json" "${f}"
+          done
+          if [ -f sbom.json ]; then
+            cosign sign-blob --yes --bundle sbom.json.sigstore.json sbom.json
+          fi
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: quickemu-*.tar.gz
+      # All release jobs share one draft — the first to arrive creates
+      # it, the rest upload, and finalize-release publishes it whole.
       - name: Publish release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65  # v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release create "${GITHUB_REF_NAME}" --draft --generate-notes || \
+              gh release view "${GITHUB_REF_NAME}" >/dev/null
+          fi
+          gh release upload "${GITHUB_REF_NAME}" \
+            quickemu-*.tar.gz quickemu-*.tar.gz.sigstore.json \
+            "SHA256SUMS-${GOOS}-${GOARCH}" \
+            "SHA256SUMS-${GOOS}-${GOARCH}.sigstore.json" --clobber
+          if [ -f sbom.json ]; then
+            gh release upload "${GITHUB_REF_NAME}" \
+              sbom.json sbom.json.sigstore.json --clobber
+          fi
+
+  publish-deb:
+    needs: [version-check]
+    name: "Debian package (${{ matrix.debarch }})"
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            debarch: amd64
+          - runner: ubuntu-22.04-arm
+            debarch: arm64
+    permissions:
+      contents: write      # create the GitHub release
+      id-token: write      # keyless cosign + provenance
+      attestations: write  # GitHub artifact attestations
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: actions/setup-go@4b73464bb391e405a14327b7d613ca9d90898b08  # v5
         with:
-          files: |
-            quickemu-${{ github.ref_name }}.tar.gz
-            sbom.json
-            SHA256SUMS
-          generate_release_notes: true
+          go-version: '1.25'
+      - name: Build .deb
+        run: |
+          sudo apt-get -y update
+          sudo apt-get -y install debhelper devscripts
+          cp -a packaging/debian debian
+          # debhelper treats EXECUTABLE debian/* config files as dh-exec
+          # programs — normalize so a too-broad +x (e.g. copied from a
+          # non-ext4 checkout) can never make dh run them as scripts.
+          find debian -type f ! -name rules -exec chmod 644 {} +
+          REL_VER=$(grep 'QEVersion = "' tools/qelib/qelib.go | cut -d'"' -f2)
+          rm debian/changelog
+          dch --package quickemu --newversion="${REL_VER}-1" \
+            --distribution=unstable "New upstream release." --create
+          # -us -uc: no GPG signature on .changes/.buildinfo — release
+          # assets are signed keylessly with cosign instead.
+          dpkg-buildpackage -us -uc --build=binary --no-check-builddeps --compression=gzip
+          mkdir -p dist
+          mv ../quickemu_"${REL_VER}-1_"*.deb dist/
+          dpkg-deb -f dist/quickemu_*.deb Package Version Architecture
+      - name: Install and smoke test
+        run: |
+          sudo apt-get -y install ./dist/quickemu_*.deb
+          quickemu --help >/dev/null
+          quickget --help >/dev/null
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Sign artifacts (keyless)
+        run: |
+          (cd dist && sha256sum quickemu_*.deb > "SHA256SUMS-deb-${{ matrix.debarch }}")
+          for f in dist/quickemu_*.deb "dist/SHA256SUMS-deb-${{ matrix.debarch }}"; do
+            cosign sign-blob --yes --bundle "${f}.sigstore.json" "${f}"
+          done
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/quickemu_*.deb
+      - name: Publish release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release create "${GITHUB_REF_NAME}" --draft --generate-notes || \
+              gh release view "${GITHUB_REF_NAME}" >/dev/null
+          fi
+          gh release upload "${GITHUB_REF_NAME}" \
+            dist/quickemu_*.deb dist/quickemu_*.deb.sigstore.json \
+            "dist/SHA256SUMS-deb-${{ matrix.debarch }}" \
+            "dist/SHA256SUMS-deb-${{ matrix.debarch }}.sigstore.json" --clobber
+
+  # Publish the draft only after every job has uploaded — otherwise
+  # the first job to finish would go live with assets still missing.
+  finalize-release:
+    needs: [publish-binaries, publish-deb]
+    name: Finalize release
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Publish draft
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ASSETS=$(gh release view "${GITHUB_REF_NAME}" --json assets \
+            --template '{{len .assets}}')
+          echo "release assets: ${ASSETS}"
+          [ "${ASSETS}" -gt 0 ]
+          gh release edit "${GITHUB_REF_NAME}" --draft=false --latest

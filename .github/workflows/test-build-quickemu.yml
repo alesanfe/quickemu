@@ -21,14 +21,20 @@ on:
       - 'flake.lock'
   workflow_dispatch:
 
-# TODO: arm64 runner
-# https://github.blog/changelog/2024-06-03-actions-arm-based-linux-and-windows-runners-are-now-in-public-beta/
-
 permissions:
   contents: read
 jobs:
   test-deb-build:
-    runs-on: ubuntu-22.04
+    name: "Test .deb build (${{ matrix.debarch }})"
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            debarch: amd64
+          - runner: ubuntu-22.04-arm
+            debarch: arm64
     steps:
     - name: "Checkout 🥡"
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
@@ -46,7 +52,7 @@ jobs:
         REL_VER=$(grep 'QEVersion = "' tools/qelib/qelib.go | cut -d'"' -f2)
         rm debian/changelog
         dch --package quickemu --newversion="${REL_VER}-1" --distribution=unstable "New upstream release." --create
-        dpkg-buildpackage --build=binary --no-check-builddeps --compression=gzip
+        dpkg-buildpackage -us -uc --build=binary --no-check-builddeps --compression=gzip
         sudo apt-get -y install ../quickemu_"${REL_VER}-1_"*.deb
         quickemu --help
         quickget --help

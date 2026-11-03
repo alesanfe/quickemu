@@ -6,26 +6,51 @@ export CGO_ENABLED := 0
 %:
 	dh $@
 
-# Build the Go tools in-place; debian/install ships each binary to
-# /usr/libexec/quickemu and the four bin/ entries to /usr/bin.
+# Build every main-package tool in-place as tools/<name>/<name>; the
+# bin/ entry points are the same modules built a second time under
+# their public names. The main-package check keeps new tools from
+# needing edits here — anything shipped is discovered, not listed.
 override_dh_auto_build:
 	mkdir -p bin
 	for d in tools/*/; do \
 		name=$$(basename "$$d"); \
 		[ -f "$$d/go.mod" ] || continue; \
-		case "$$name" in qelib|dev|qespec) continue;; esac; \
+		case "$$name" in dev) continue;; esac; \
+		[ "$$(cd "$$d" && go list -f '{{.Name}}' .)" = "main" ] || continue; \
 		(cd "$$d" && go build -trimpath -ldflags "-s -w" -o "$$name" .); \
+		case "$$name" in \
+			quickemu-cli)   pub=quickemu;; \
+			quickemu-env)   pub=quickemu-env;; \
+			quickget-cli)   pub=quickget;; \
+			quickgetc)      pub=quickgetc;; \
+			quickprovision) pub=quickprovision;; \
+			quickreport)    pub=quickreport;; \
+			*) pub="";; \
+		esac; \
+		[ -z "$$pub" ] || (cd "$$d" && go build -trimpath -ldflags "-s -w" -o "../../bin/$$pub" .); \
 	done
-	(cd tools/quickemu-cli && go build -trimpath -ldflags "-s -w" -o ../../bin/quickemu .)
-	(cd tools/quickget-cli && go build -trimpath -ldflags "-s -w" -o ../../bin/quickget .)
-	(cd tools/quickgetc && go build -trimpath -ldflags "-s -w" -o ../../bin/quickgetc .)
-	(cd tools/quickreport && go build -trimpath -ldflags "-s -w" -o ../../bin/quickreport .)
 
-# zsh completions must land as _<cmd>; debian/install cannot rename.
+# Binaries are installed dynamically: whatever override_dh_auto_build
+# produced lands in /usr/bin + /usr/libexec/quickemu — the package can
+# never drift behind the tool set again. Static data stays in
+# debian/install; zsh completions must land as _<cmd>.
 override_dh_install:
 	dh_install
+	for f in bin/*; do \
+		[ -x "$$f" ] || continue; \
+		install -Dm755 "$$f" "debian/quickemu/usr/bin/$$(basename "$$f")"; \
+	done
+	for d in tools/*/; do \
+		name=$$(basename "$$d"); \
+		[ -f "$$d/$$name" ] || continue; \
+		install -Dm755 "$$d/$$name" "debian/quickemu/usr/libexec/quickemu/$$name"; \
+	done
 	install -Dm644 completions/quickemu.zsh debian/quickemu/usr/share/zsh/site-functions/_quickemu
 	install -Dm644 completions/quickget.zsh debian/quickemu/usr/share/zsh/site-functions/_quickget
+
+# Go binaries are built stripped (-s -w) — there is no .debug_info
+# for dwz to deduplicate, and dwz exits non-zero on its absence.
+override_dh_dwz:
 
 override_dh_builddeb:
 	dh_builddeb -- -Zgzip
