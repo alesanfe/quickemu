@@ -15,18 +15,10 @@ override_dh_auto_build:
 	for d in tools/*/; do \
 		name=$$(basename "$$d"); \
 		[ -f "$$d/go.mod" ] || continue; \
-		case "$$name" in dev) continue;; esac; \
+		pub=$$(awk -v m="$$name" '$$1==m {print $$2; exit}' tools/entries); \
+		[ "$$pub" = "-" ] && continue; \
 		[ "$$(cd "$$d" && go list -f '{{.Name}}' .)" = "main" ] || continue; \
 		(cd "$$d" && go build -trimpath -ldflags "-s -w" -o "$$name" .); \
-		case "$$name" in \
-			quickemu-cli)   pub=quickemu;; \
-			quickemu-env)   pub=quickemu-env;; \
-			quickget-cli)   pub=quickget;; \
-			quickgetc)      pub=quickgetc;; \
-			quickprovision) pub=quickprovision;; \
-			quickreport)    pub=quickreport;; \
-			*) pub="";; \
-		esac; \
 		[ -z "$$pub" ] || (cd "$$d" && go build -trimpath -ldflags "-s -w" -o "../../bin/$$pub" .); \
 	done
 

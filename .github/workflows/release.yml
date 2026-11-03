@@ -65,19 +65,11 @@ jobs:
           for d in tools/*/; do
             name=$(basename "$d")
             [ -f "$d/go.mod" ] || continue
-            case "$name" in dev|qelib|qespec) continue ;; esac
+            pub=$(awk -v m="$name" '$1==m {print $2; exit}' tools/entries)
+            [ "$pub" = "-" ] && continue
             [ "$(cd "$d" && go list -f '{{.Name}}' .)" = "main" ] || continue
             (cd "$d" && go build -trimpath -ldflags "-s -w" \
               -o "../../stage/libexec/quickemu/$name" .)
-            case "$name" in
-              quickemu-cli)   pub=quickemu ;;
-              quickemu-env)   pub=quickemu-env ;;
-              quickget-cli)   pub=quickget ;;
-              quickgetc)      pub=quickgetc ;;
-              quickprovision) pub=quickprovision ;;
-              quickreport)    pub=quickreport ;;
-              *) pub="" ;;
-            esac
             [ -z "$pub" ] || cp "stage/libexec/quickemu/$name" "stage/bin/$pub"
           done
           mkdir -p stage/share/quickemu \

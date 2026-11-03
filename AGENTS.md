@@ -95,6 +95,14 @@ Follow the [guide in the wiki](https://github.com/quickemu-project/quickemu/wiki
 3. Guest-OS quirks in `tools/quickget-vm` (guestFor/osTweaks) if it
    needs non-default hardware or post-download fixups
 
+## Versioning
+
+`tools/qelib/qelib.go` `QEVersion` is the single source of truth —
+packaging/nix reads it at build time and release.yml refuses to
+publish a tag that disagrees. Before every commit, decide whether the
+version should move: patch for fixes, minor for new features, major
+only when the conf/CLI/contract surface breaks compatibility.
+
 ## Commit message format
 
 Commits must follow [Conventional Commits](https://www.conventionalcommits.org/). PR titles are validated against this format.

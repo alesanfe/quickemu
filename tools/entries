@@ -1,0 +1,19 @@
+# Shipping manifest — the single source for what each tools/<module>
+# builds into. Consumed by tools/dev (qedev build), packaging/debian/
+# rules and .github/workflows/release.yml, so the ship set cannot
+# drift the way a hard-coded list can.
+#
+#   <module dir> <public name>  → built AND shipped to bin/<public name>
+#                                  (plus libexec/quickemu/<module>)
+#   <module dir> -              → never shipped
+#
+# Any other main package discovered under tools/ ships to
+# libexec/quickemu/ automatically — it needs no line here.
+dev               -
+qespec            -
+quickemu-cli      quickemu
+quickemu-env      quickemu-env
+quickget-cli      quickget
+quickgetc         quickgetc
+quickprovision    quickprovision
+quickreport       quickreport

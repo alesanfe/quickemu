@@ -19,6 +19,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -29,18 +30,31 @@ import (
 	"time"
 )
 
-// entries maps cli modules to their public bin/ name.
-var entries = map[string]string{
-	"quickemu-cli":   "quickemu",
-	"quickemu-env":   "quickemu-env",
-	"quickget-cli":   "quickget",
-	"quickgetc":      "quickgetc",
-	"quickreport":    "quickreport",
-	"quickprovision": "quickprovision",
+// loadManifest reads tools/entries — the single shipping manifest
+// shared with debian/rules and the release workflow: "<module> <name>"
+// ships a bin/<name> copy, "<module> -" never ships.
+func loadManifest(r string) (entries map[string]string, noBin map[string]bool, err error) {
+	entries = map[string]string{}
+	noBin = map[string]bool{}
+	f, err := os.Open(filepath.Join(r, "tools", "entries"))
+	if err != nil {
+		return nil, nil, err
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		fields := strings.Fields(sc.Text())
+		if len(fields) < 2 || strings.HasPrefix(fields[0], "#") {
+			continue
+		}
+		if fields[1] == "-" {
+			noBin[fields[0]] = true
+		} else {
+			entries[fields[0]] = fields[1]
+		}
+	}
+	return entries, noBin, sc.Err()
 }
-
-// noBin are modules whose binaries never ship to bin/.
-var noBin = map[string]bool{"dev": true, "qespec": true}
 
 // execCommand is the subprocess seam — tests substitute fake
 // quickget/git/go executables via PATH or stub commands.
@@ -181,6 +195,11 @@ func run(dir, name string, env []string, args ...string) error {
 
 func cmdBuild() int {
 	r := root()
+	entries, noBin, err := loadManifest(r)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "qedev: read tools/entries: %v\n", err)
+		return 1
+	}
 	rc := 0
 	for _, d := range modules(r) {
 		name := filepath.Base(d)
