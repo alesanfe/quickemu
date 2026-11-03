@@ -200,27 +200,7 @@ func mkconf(osName, release, edition, imageFile, isoFile, dir, arch string, clou
 		}
 	}
 	guest, imgType := guestFor(osName, release)
-
-	// Disk-image downloads override the media type: the file becomes the
-	// VM disk itself rather than installer media.
-	diskLine := `disk_img="` + dir + `/disk.qcow2"`
-	typeLine := imgType + `="` + dir + `/` + imageFile + `"`
-	diskFormat := "qcow2"
-	switch strings.ToLower(imageFile) {
-	case "":
-		typeLine = ""
-	default:
-		switch {
-		case strings.HasSuffix(strings.ToLower(imageFile), ".qcow2"),
-			strings.HasSuffix(strings.ToLower(imageFile), ".vmdk"),
-			strings.HasSuffix(strings.ToLower(imageFile), ".raw"),
-			strings.HasSuffix(strings.ToLower(imageFile), ".img"),
-			strings.HasSuffix(strings.ToLower(imageFile), ".vdi"):
-			diskFormat = diskFormatFor(dir, imageFile)
-			diskLine = `disk_img="` + dir + `/` + imageFile + `"`
-			typeLine = ""
-		}
-	}
+	diskLine, typeLine, diskFormat := mediaLines(dir, imageFile, imgType)
 
 	confFile := dir + ".conf"
 	if _, err := os.Stat(confFile); err == nil {
@@ -228,30 +208,7 @@ func mkconf(osName, release, edition, imageFile, isoFile, dir, arch string, clou
 		return 0
 	}
 	var b strings.Builder
-	// resolve_quickemu parity: sibling/dev-tree quickemu wins, PATH is
-	// checked inside FindTool, QG_BINDIR is the packaging override.
-	qe := ""
-	if p, err := qelib.FindTool("quickemu"); err == nil {
-		qe = p
-	}
-	if qe == "" {
-		// ./quickemu then $QG_BINDIR — the resolve_quickemu fallbacks
-		// for running from a source tree or a custom install dir.
-		if st, err := os.Stat("./quickemu"); err == nil && !st.IsDir() {
-			qe, _ = filepath.Abs("./quickemu")
-		}
-	}
-	if qe == "" {
-		if bd := os.Getenv("QG_BINDIR"); bd != "" {
-			if st, err := os.Stat(filepath.Join(bd, "quickemu")); err == nil && !st.IsDir() {
-				qe = filepath.Join(bd, "quickemu")
-			}
-		}
-	}
-	if qe == "" {
-		qe = "quickemu"
-	}
-	b.WriteString("#!" + qe + " --vm\n")
+	b.WriteString("#!" + resolveQuickemu() + " --vm\n")
 	b.WriteString("guest_os=\"" + guest + "\"\n")
 	if arch != "" && arch != hostArch() {
 		if arch == "arm64" {
@@ -304,4 +261,49 @@ func mkconf(osName, release, edition, imageFile, isoFile, dir, arch string, clou
 		fmt.Println("    quickemu --vm " + confFile)
 	}
 	return 0
+}
+
+// mediaLines resolves the conf's disk lines: disk-image downloads
+// (qcow2/vmdk/raw/img/vdi) override the media type — the file becomes
+// the VM disk itself rather than installer media.
+func mediaLines(dir, imageFile, imgType string) (diskLine, typeLine, diskFormat string) {
+	diskLine = `disk_img="` + dir + `/disk.qcow2"`
+	typeLine = imgType + `="` + dir + `/` + imageFile + `"`
+	diskFormat = "qcow2"
+	lower := strings.ToLower(imageFile)
+	if lower == "" {
+		return diskLine, "", diskFormat
+	}
+	switch {
+	case strings.HasSuffix(lower, ".qcow2"),
+		strings.HasSuffix(lower, ".vmdk"),
+		strings.HasSuffix(lower, ".raw"),
+		strings.HasSuffix(lower, ".img"),
+		strings.HasSuffix(lower, ".vdi"):
+		diskFormat = diskFormatFor(dir, imageFile)
+		diskLine = `disk_img="` + dir + `/` + imageFile + `"`
+		return diskLine, "", diskFormat
+	}
+	return diskLine, typeLine, diskFormat
+}
+
+// resolveQuickemu mirrors resolve_quickemu: sibling/dev-tree quickemu
+// wins, PATH is checked inside FindTool, QG_BINDIR is the packaging
+// override — falling back to a bare "quickemu" name.
+func resolveQuickemu() string {
+	if p, err := qelib.FindTool("quickemu"); err == nil {
+		return p
+	}
+	// ./quickemu then $QG_BINDIR — the resolve_quickemu fallbacks
+	// for running from a source tree or a custom install dir.
+	if st, err := os.Stat("./quickemu"); err == nil && !st.IsDir() {
+		qe, _ := filepath.Abs("./quickemu")
+		return qe
+	}
+	if bd := os.Getenv("QG_BINDIR"); bd != "" {
+		if st, err := os.Stat(filepath.Join(bd, "quickemu")); err == nil && !st.IsDir() {
+			return filepath.Join(bd, "quickemu")
+		}
+	}
+	return "quickemu"
 }
