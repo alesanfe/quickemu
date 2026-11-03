@@ -266,7 +266,7 @@ func (u *ubuntuAutoinstall) prepare(r *runCtx) error {
 	edits := commonConfEdits(r)
 	edits["kernel"] = got["vmlinuz"]
 	edits["initrd"] = got["initrd"]
-	edits["boot_args"] = "autoinstall ds=nocloud;s=/cdrom/ console=ttyS0"
+	edits["boot_args"] = "autoinstall ds=nocloud console=ttyS0"
 	return confSet(r.confPath, edits)
 }
 
@@ -377,7 +377,7 @@ func (u *ubuntuDesktopAutoinstall) prepare(r *runCtx) error {
 	edits["initrd"] = got["initrd"]
 	// journald forwarding guarantees the install-finished line lands
 	// on ttyS0 even when the desktop installer skips kernel logging.
-	edits["boot_args"] = "autoinstall ds=nocloud;s=/cdrom/ console=ttyS0 " +
+	edits["boot_args"] = "autoinstall ds=nocloud console=ttyS0 " +
 		"systemd.journald.forward_to_console=1"
 	return confSet(r.confPath, edits)
 }
