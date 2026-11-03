@@ -192,6 +192,9 @@ func commonConfEdits(r *runCtx) map[string]string {
 		"cpu_cores":     fmt.Sprint(r.p.Machine.CPUs),
 		"port_forwards": fmt.Sprintf("%d:22", r.sshPort),
 		"seed":          filepath.Join(r.vmDir, "seed.iso"),
+		// slirp advertises this hostname over DHCP — without it the
+		// guest gets the VM name and verify's uname -n check fails.
+		"hostname": r.p.Identity.Hostname,
 	}
 	if r.p.Machine.Boot != "" {
 		m["boot"] = r.p.Machine.Boot
@@ -504,13 +507,17 @@ func (d *debianPreseed) prepare(r *runCtx) error {
 	delete(edits, "seed") // preseed travels over HTTP, not a cidata ISO
 	edits["kernel"] = got[names[0]]
 	edits["initrd"] = got[names[1]]
-	// hostname=/domain= ride on the cmdline because auto=true fetches
-	// the preseed only after netcfg: a get_hostname in the file lands
+	// The hostname must ride on the cmdline: auto=true fetches the
+	// preseed only after netcfg, so a get_hostname in the file lands
 	// too late and slirp's DHCP hostname (the VM name) wins instead.
+	// Emit the explicit debconf keys — env2debconf registers them as
+	// seen before DHCP runs — plus the documented hostname=/domain=
+	// shorthands for belt and braces.
 	edits["boot_args"] = fmt.Sprintf(
 		"auto=true priority=critical preseed/url=http://10.0.2.2:%d/preseed.cfg "+
+			"netcfg/get_hostname=%s netcfg/get_domain=local "+
 			"hostname=%s domain=local interface=auto console=ttyS0 net.ifnames=0",
-		port, r.p.Identity.Hostname)
+		port, r.p.Identity.Hostname, r.p.Identity.Hostname)
 	return confSet(r.confPath, edits)
 }
 

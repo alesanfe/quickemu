@@ -412,6 +412,13 @@ func networkArgs(c Conf, t OsTuning) []string {
 		} else {
 			fmt.Printf(" - Network:  User (%s)\n", t.NetDevice)
 		}
+		// hostname= conf key overrides the DHCP hostname slirp
+		// advertises: provisioned guests want the profile identity, not
+		// the <os>-<release>-<edition> VM name, or their in-guest
+		// hostname ends up wrong for verify checks.
+		if h := c.get("hostname", ""); h != "" {
+			vm = h
+		}
 		a = []string{"-device", t.NetDevice + ",netdev=nic" + mac,
 			"-netdev", "user,hostname=" + qemuOptEsc(vm) + fwd + ",id=nic"}
 	case "passt":
