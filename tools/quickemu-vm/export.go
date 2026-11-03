@@ -182,16 +182,58 @@ func importVm(in, destDir, opVmdir string) int {
 		return 1
 	}
 	// Pass 1: enumerate + validate members (same limits as Bash).
-	tr := tar.NewReader(gz)
-	var members []string
+	base := scanImportArchive(tar.NewReader(gz))
+	if rc := checkImportTarget(in, base, destDir); rc != 0 {
+		return rc
+	}
+	// op_new "import" — op_dir resolves on the --vm context's VMDIR
+	// (the dir arg), same as Bash.
+	opID := opNew(opVmdir, "import", base)
+	opSet(opVmdir, opID, "running", 10)
+	// Pass 2: extract to a private staging dir — same fd as pass 1
+	// (reopening the path would let a swapped file bypass validation).
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		die("IMPORT_FAILED", err.Error())
+	}
+	gz2, err := gzip.NewReader(f)
+	if err != nil {
+		die("IMPORT_FAILED", err.Error())
+	}
+	tmp, err := os.MkdirTemp("", "quickemu-import.")
+	if err != nil {
+		die("IMPORT_FAILED", err.Error())
+	}
+	defer os.RemoveAll(tmp)
+	opSet(opVmdir, opID, "running", 30)
+	if rc := extractImportArchive(tar.NewReader(gz2), tmp, in); rc != 0 {
+		return rc
+	}
+	// Manifest + checksum verification.
+	verifyImport(tmp, in, base)
+	// Install: move staged entries into destDir.
+	if rc := installStaged(tmp, destDir); rc != 0 {
+		return rc
+	}
+	opDone(opVmdir, opID)
+	infof(" - Imported %s from %s (operation %s)\n", base, in, opTag(opID))
+	fmt.Fprintf(os.Stderr, " - WARNING! %s.conf is executed as code on launch; review it before running the VM.\n", base)
+	okMap(map[string]any{"import": base})
+	return 0
+}
+
+// scanImportArchive enumerates members, enforcing the anti-bomb
+// limits and the path/type whitelist; returns the VM base name taken
+// from the first .conf member (empty when absent).
+func scanImportArchive(tr *tar.Reader) string {
+	nMembers := 0
 	base := ""
 	for {
 		h, err := tr.Next()
 		if err != nil {
 			break
 		}
-		members = append(members, h.Name)
-		if len(members) > 100000 {
+		nMembers++
+		if nMembers > 100000 {
 			die("UNSAFE_ARCHIVE", "Archive has >100000 members.")
 		}
 		if strings.HasPrefix(h.Name, "/") || h.Name == ".." ||
@@ -208,6 +250,12 @@ func importVm(in, destDir, opVmdir string) int {
 			base = strings.TrimSuffix(filepath.Base(h.Name), ".conf")
 		}
 	}
+	return base
+}
+
+// checkImportTarget rejects a missing/unsafe VM name and any
+// collision with existing entries in destDir.
+func checkImportTarget(in, base, destDir string) int {
 	if base == "" {
 		fmt.Fprintln(os.Stderr, "ERROR! No .conf found inside "+in+".")
 		return 1
@@ -224,28 +272,16 @@ func importVm(in, destDir, opVmdir string) int {
 		fmt.Fprintf(os.Stderr, "ERROR! %s already exists.\n", base)
 		return 1
 	}
-	// op_new "import" — op_dir resolves on the --vm context's VMDIR
-	// (the dir arg), same as Bash.
-	opID := opNew(opVmdir, "import", base)
-	opSet(opVmdir, opID, "running", 10)
-	// Pass 2: extract to a private staging dir — same fd as pass 1
-	// (reopening the path would let a swapped file bypass validation).
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		die("IMPORT_FAILED", err.Error())
-	}
-	gz2, err := gzip.NewReader(f)
-	if err != nil {
-		die("IMPORT_FAILED", err.Error())
-	}
-	tr2 := tar.NewReader(gz2)
-	tmp, err := os.MkdirTemp("", "quickemu-import.")
-	if err != nil {
-		die("IMPORT_FAILED", err.Error())
-	}
-	defer os.RemoveAll(tmp)
-	opSet(opVmdir, opID, "running", 30)
+	return 0
+}
+
+// extractImportArchive streams members into the private staging dir.
+// A truncated/corrupt member aborts the import — a short io.Copy
+// lands a partial file that only a checksum entry would catch, and
+// unlisted members have none.
+func extractImportArchive(tr *tar.Reader, tmp, in string) int {
 	for {
-		h, err := tr2.Next()
+		h, err := tr.Next()
 		if err != nil {
 			break
 		}
@@ -260,10 +296,7 @@ func importVm(in, destDir, opVmdir string) int {
 			fmt.Fprintln(os.Stderr, "ERROR! Failed to extract "+in+".")
 			return 1
 		}
-		// A truncated/corrupt member must abort the import — a short
-		// io.Copy lands a partial file that only a checksum entry
-		// would catch, and unlisted members have none.
-		if _, err := io.Copy(w, tr2); err != nil {
+		if _, err := io.Copy(w, tr); err != nil {
 			w.Close()
 			fmt.Fprintln(os.Stderr, "ERROR! Failed to extract "+h.Name+" from "+in+".")
 			return 1
@@ -273,44 +306,53 @@ func importVm(in, destDir, opVmdir string) int {
 			return 1
 		}
 	}
-	// Manifest + checksum verification.
+	return 0
+}
+
+// verifyImport validates the manifest + per-member checksums when a
+// manifest is present; a manifest-less archive warns and continues.
+func verifyImport(tmp, in, base string) {
 	mf := filepath.Join(tmp, "quickvm-manifest.json")
-	if b, err := os.ReadFile(mf); err == nil {
-		var m struct {
-			FormatVersion int    `json:"formatVersion"`
-			VM            string `json:"vm"`
-		}
-		json.Unmarshal(b, &m)
-		if m.FormatVersion > 1 {
-			die("UNSAFE_ARCHIVE", fmt.Sprintf("Unsupported manifest formatVersion '%d'.", m.FormatVersion))
-		}
-		if m.VM != "" && m.VM != base {
-			die("IMPORT_CONFLICT", fmt.Sprintf("Manifest vm '%s' does not match '%s'.", m.VM, base))
-		}
-		sf := filepath.Join(tmp, "quickvm-checksums.sha256")
-		sb, err := os.ReadFile(sf)
-		if err != nil {
-			die("UNSAFE_ARCHIVE", "Manifest present but checksums missing.")
-		}
-		for _, l := range strings.Split(string(sb), "\n") {
-			flds := strings.Fields(l)
-			if len(flds) != 2 {
-				continue
-			}
-			// The sums file is archive content: its paths must stay
-			// inside the staging dir.
-			if !filepath.IsLocal(flds[1]) {
-				die("CHECKSUM_MISMATCH", "Archive checksum verification failed.")
-			}
-			mb, err := os.ReadFile(filepath.Join(tmp, filepath.FromSlash(flds[1])))
-			if err != nil || fmt.Sprintf("%x", sha256.Sum256(mb)) != flds[0] {
-				die("CHECKSUM_MISMATCH", "Archive checksum verification failed.")
-			}
-		}
-	} else {
+	b, err := os.ReadFile(mf)
+	if err != nil {
 		fmt.Fprintf(os.Stderr, " - WARNING! %s has no manifest; integrity is not verified.\n", in)
+		return
 	}
-	// Install: move staged entries into destDir.
+	var m struct {
+		FormatVersion int    `json:"formatVersion"`
+		VM            string `json:"vm"`
+	}
+	json.Unmarshal(b, &m)
+	if m.FormatVersion > 1 {
+		die("UNSAFE_ARCHIVE", fmt.Sprintf("Unsupported manifest formatVersion '%d'.", m.FormatVersion))
+	}
+	if m.VM != "" && m.VM != base {
+		die("IMPORT_CONFLICT", fmt.Sprintf("Manifest vm '%s' does not match '%s'.", m.VM, base))
+	}
+	sf := filepath.Join(tmp, "quickvm-checksums.sha256")
+	sb, err := os.ReadFile(sf)
+	if err != nil {
+		die("UNSAFE_ARCHIVE", "Manifest present but checksums missing.")
+	}
+	for _, l := range strings.Split(string(sb), "\n") {
+		flds := strings.Fields(l)
+		if len(flds) != 2 {
+			continue
+		}
+		// The sums file is archive content: its paths must stay
+		// inside the staging dir.
+		if !filepath.IsLocal(flds[1]) {
+			die("CHECKSUM_MISMATCH", "Archive checksum verification failed.")
+		}
+		mb, err := os.ReadFile(filepath.Join(tmp, filepath.FromSlash(flds[1])))
+		if err != nil || fmt.Sprintf("%x", sha256.Sum256(mb)) != flds[0] {
+			die("CHECKSUM_MISMATCH", "Archive checksum verification failed.")
+		}
+	}
+}
+
+// installStaged moves the verified staging entries into destDir.
+func installStaged(tmp, destDir string) int {
 	ents, _ := os.ReadDir(tmp)
 	for _, e := range ents {
 		src := filepath.Join(tmp, e.Name())
@@ -320,9 +362,5 @@ func importVm(in, destDir, opVmdir string) int {
 			return 1
 		}
 	}
-	opDone(opVmdir, opID)
-	infof(" - Imported %s from %s (operation %s)\n", base, in, opTag(opID))
-	fmt.Fprintf(os.Stderr, " - WARNING! %s.conf is executed as code on launch; review it before running the VM.\n", base)
-	okMap(map[string]any{"import": base})
 	return 0
 }
