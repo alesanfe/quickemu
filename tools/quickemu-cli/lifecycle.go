@@ -320,19 +320,7 @@ func actLaunch() int {
 	// instance instead. Without this the two QEMU processes race over
 	// the pidfile/sockets in the VM dir.
 	if vmRunning() {
-		if outFmt == "json" {
-			emitOK("vm.started", map[string]any{
-				"vm": vmname(), "pid": readPID(), "alreadyRunning": true})
-		} else {
-			fmt.Println(vmname())
-			fmt.Printf(" - Process:  Already running %s as %s (%d)\n",
-				vmConf, vmname(), readPID())
-		}
-		startViewer(get)
-		if mc := get("monitor_cmd"); mc != "" {
-			monitorSendCmd(mc)
-		}
-		return 0
+		return reportAlreadyRunning(get)
 	}
 	// vm_runtime_cleanup parity: a stale pidfile means an unclean
 	// shutdown — remove leftover state before booting (Bash does this
@@ -340,21 +328,8 @@ func actLaunch() int {
 	runtimeCleanup()
 	// viewer_param_check (launch path only — skipped on --dry-run):
 	// viewer must be none|spicy|remote-viewer and the binary installed.
-	viewer := get("viewer")
-	if viewer == "" {
-		viewer = "spicy"
-	}
-	switch viewer {
-	case "none", "spicy", "remote-viewer":
-	default:
-		fmt.Fprintf(os.Stderr, "ERROR! Requested viewer '%s' is not recognised.\n", viewer)
+	if !checkViewer(get("viewer")) {
 		return 1
-	}
-	if viewer != "none" {
-		if _, err := exec.LookPath(viewer); err != nil {
-			fmt.Fprintf(os.Stderr, "ERROR! Requested '%s' as viewer, but '%s' is not installed.\n", viewer, viewer)
-			return 1
-		}
 	}
 	machineTransition(stPreparing, "launch", "quickemu-cli")
 	// vm_lock_acquire parity: the boot runs under the exclusive VM
@@ -466,4 +441,44 @@ func applyOverrides() string {
 		return vmConf
 	}
 	return tmp
+}
+
+// reportAlreadyRunning: a second `quickemu --vm x.conf` never spawns a
+// second QEMU — Bash attaches the viewer to the live instance
+// instead. Without this the two QEMU processes race over the
+// pidfile/sockets in the VM dir.
+func reportAlreadyRunning(get func(string) string) int {
+	if outFmt == "json" {
+		emitOK("vm.started", map[string]any{
+			"vm": vmname(), "pid": readPID(), "alreadyRunning": true})
+	} else {
+		fmt.Println(vmname())
+		fmt.Printf(" - Process:  Already running %s as %s (%d)\n",
+			vmConf, vmname(), readPID())
+	}
+	startViewer(get)
+	if mc := get("monitor_cmd"); mc != "" {
+		monitorSendCmd(mc)
+	}
+	return 0
+}
+
+// checkViewer: none|spicy|remote-viewer, installed when not none.
+func checkViewer(viewer string) bool {
+	if viewer == "" {
+		viewer = "spicy"
+	}
+	switch viewer {
+	case "none", "spicy", "remote-viewer":
+	default:
+		fmt.Fprintf(os.Stderr, "ERROR! Requested viewer '%s' is not recognised.\n", viewer)
+		return false
+	}
+	if viewer != "none" {
+		if _, err := exec.LookPath(viewer); err != nil {
+			fmt.Fprintf(os.Stderr, "ERROR! Requested '%s' as viewer, but '%s' is not installed.\n", viewer, viewer)
+			return false
+		}
+	}
+	return true
 }

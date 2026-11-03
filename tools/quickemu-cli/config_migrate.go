@@ -25,7 +25,48 @@ func actConfig(args []string) int {
 	if len(rest) > 0 {
 		verb, rest = rest[0], rest[1:]
 	}
-	file, dry, history := vmConf, dryRunFlag, ""
+	file, dry, history, positional := parseConfigArgs(rest, vmConf, dryRunFlag)
+	if file == "" {
+		fmt.Fprintln(os.Stderr, "ERROR! config "+verb+" needs a target: --vm <conf>")
+		return 2
+	}
+	switch verb {
+	case "migrate":
+		a := []string{"migrate", "--file", file}
+		if dry {
+			a = append(a, "--dry-run")
+		}
+		return runConfigTool(a...)
+	case "set":
+		if len(positional) < 2 {
+			fmt.Fprintln(os.Stderr, "usage: quickemu config set [--vm x.conf] <key> <value> [--history n]")
+			return 2
+		}
+		a := []string{"set", "--file", file, "--key", positional[0], "--value", positional[1]}
+		if history != "" {
+			a = append(a, "--history", history)
+		}
+		return runConfigTool(a...)
+	case "get":
+		if len(positional) < 1 {
+			fmt.Fprintln(os.Stderr, "usage: quickemu config get [--vm x.conf] <key>")
+			return 2
+		}
+		return runConfigTool("get", "--file", file, "--key", positional[0])
+	case "validate":
+		return runConfigTool("validate", "--file", file)
+	default:
+		fmt.Fprintln(os.Stderr,
+			"usage: quickemu config <migrate|set|get|validate> [--vm x.conf] [args]")
+		return 2
+	}
+}
+
+// parseConfigArgs: --vm/--file, --dry-run, --history + positionals;
+// a leading positional *.conf/*.toml names the target
+// (`config migrate x.conf` parity).
+func parseConfigArgs(rest []string, file string, dry bool) (string, bool, string, []string) {
+	history := ""
 	var positional []string
 	for i := 0; i < len(rest); i++ {
 		switch rest[i] {
@@ -45,51 +86,17 @@ func actConfig(args []string) int {
 			positional = append(positional, rest[i])
 		}
 	}
-	// `config migrate x.conf` — a positional *.conf names the target.
 	if file == "" && len(positional) > 0 &&
 		(strings.HasSuffix(positional[0], ".conf") || strings.HasSuffix(positional[0], ".toml")) {
 		file, positional = positional[0], positional[1:]
 	}
-	if file == "" {
-		fmt.Fprintln(os.Stderr, "ERROR! config "+verb+" needs a target: --vm <conf>")
-		return 2
-	}
-	switch verb {
-	case "migrate":
-		a := []string{"migrate", "--file", file}
-		if dry {
-			a = append(a, "--dry-run")
-		}
-		out, err := tool("quickemu-toml", a...)
-		fmt.Print(out)
-		return rc(err)
-	case "set":
-		if len(positional) < 2 {
-			fmt.Fprintln(os.Stderr, "usage: quickemu config set [--vm x.conf] <key> <value> [--history n]")
-			return 2
-		}
-		a := []string{"set", "--file", file, "--key", positional[0], "--value", positional[1]}
-		if history != "" {
-			a = append(a, "--history", history)
-		}
-		out, err := tool("quickemu-toml", a...)
-		fmt.Print(out)
-		return rc(err)
-	case "get":
-		if len(positional) < 1 {
-			fmt.Fprintln(os.Stderr, "usage: quickemu config get [--vm x.conf] <key>")
-			return 2
-		}
-		out, err := tool("quickemu-toml", "get", "--file", file, "--key", positional[0])
-		fmt.Print(out)
-		return rc(err)
-	case "validate":
-		out, err := tool("quickemu-toml", "validate", "--file", file)
-		fmt.Print(out)
-		return rc(err)
-	default:
-		fmt.Fprintln(os.Stderr,
-			"usage: quickemu config <migrate|set|get|validate> [--vm x.conf] [args]")
-		return 2
-	}
+	return file, dry, history, positional
+}
+
+// runConfigTool forwards a subcommand to quickemu-toml and relays
+// its stdout + exit status.
+func runConfigTool(args ...string) int {
+	out, err := tool("quickemu-toml", args...)
+	fmt.Print(out)
+	return rc(err)
 }

@@ -196,33 +196,7 @@ func machineReconcile() string {
 	case "stopped":
 		target = stStopped
 	case "stale":
-		// pidfile present but the process is gone — an unclean end.
-		// Recorded "stopping" means a REQUESTED stop completed (kill,
-		// monitor-quit or the guest's own powerdown); a live-state
-		// record means QEMU died under us (SIGKILL/OOM/host reboot).
-		switch recorded {
-		case stSuspended:
-			// A suspended VM's pidfile remnant is the expected end of
-			// a suspend (QEMU quit after the migrate) — keep the
-			// suspended record while the state image survives; fall
-			// to stopped when it doesn't (deleted or partial image).
-			if !suspendImageExists() {
-				machineTransitionF(stStopped, "suspend-image-missing", "reconcile", true)
-			}
-		case stStopping, stStopped, stDeleting, stCrashed:
-			cause := "stop-completed"
-			if rec != nil && rec.Cause != "" {
-				cause = "stop-completed:" + rec.Cause
-			}
-			machineTransitionF(stStopped, cause, "reconcile", true)
-		case "", stError:
-			// No machine memory: a bare stale pidfile is a crash
-			// remnant by definition.
-			machineTransitionF(stCrashed, "stale-pidfile", "reconcile", true)
-		default:
-			machineTransitionF(stRecovering, "unclean-shutdown-detected", "reconcile", true)
-			machineTransitionF(stCrashed, "process-died", "reconcile", true)
-		}
+		reconcileStale(recorded, rec)
 	case "unknown":
 		// Live but unverifiable (fingerprint/uid/pid-reuse/foreign) —
 		// the record must not keep claiming a live state we can't
@@ -242,4 +216,34 @@ func machineReconcile() string {
 		return r.State
 	}
 	return word
+}
+
+// reconcileStale: pidfile present but the process is gone — an
+// unclean end. Recorded "stopping" means a REQUESTED stop completed
+// (kill, monitor-quit or the guest's own powerdown); a live-state
+// record means QEMU died under us (SIGKILL/OOM/host reboot).
+func reconcileStale(recorded string, rec *machineRec) {
+	switch recorded {
+	case stSuspended:
+		// A suspended VM's pidfile remnant is the expected end of
+		// a suspend (QEMU quit after the migrate) — keep the
+		// suspended record while the state image survives; fall
+		// to stopped when it doesn't (deleted or partial image).
+		if !suspendImageExists() {
+			machineTransitionF(stStopped, "suspend-image-missing", "reconcile", true)
+		}
+	case stStopping, stStopped, stDeleting, stCrashed:
+		cause := "stop-completed"
+		if rec != nil && rec.Cause != "" {
+			cause = "stop-completed:" + rec.Cause
+		}
+		machineTransitionF(stStopped, cause, "reconcile", true)
+	case "", stError:
+		// No machine memory: a bare stale pidfile is a crash
+		// remnant by definition.
+		machineTransitionF(stCrashed, "stale-pidfile", "reconcile", true)
+	default:
+		machineTransitionF(stRecovering, "unclean-shutdown-detected", "reconcile", true)
+		machineTransitionF(stCrashed, "process-died", "reconcile", true)
+	}
 }

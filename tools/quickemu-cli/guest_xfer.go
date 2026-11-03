@@ -46,20 +46,8 @@ func actGuestXfer(push bool) int {
 	if !push {
 		local = x.dst
 	}
-	if push {
-		if st, err := os.Stat(local); err != nil {
-			return fail("not_found", "local file "+local+" not found.")
-		} else if st.IsDir() {
-			return fail("is_directory", local+" is a directory — single-file transfers only.")
-		} else if st.Size() > x.maxSize {
-			return fail("too_large", fmt.Sprintf("%s exceeds --max-size (%d > %d bytes).",
-				local, st.Size(), x.maxSize))
-		}
-	} else {
-		// Pull refuses to overwrite a real file without --force.
-		if _, err := os.Stat(local); err == nil && !x.force {
-			return fail("exists", local+" exists — use --force to overwrite.")
-		}
+	if code, msg := checkLocalForXfer(local, push, x); code != "" {
+		return fail(code, msg)
 	}
 	cl, err := guestDial(8 * time.Second)
 	if err != nil {
@@ -96,6 +84,37 @@ func actGuestXfer(push bool) int {
 		}
 		verify = res.SHA256
 	}
+	emitXferResult(cmd, verb, push, res, guestPath, local, verify)
+	return 0
+}
+
+// checkLocalForXfer: local-side guards — push needs an existing
+// regular file within --max-size; pull refuses to overwrite a real
+// file without --force. code=="" means the guard passed.
+func checkLocalForXfer(local string, push bool, x guestXferOpts) (code, msg string) {
+	if push {
+		st, err := os.Stat(local)
+		if err != nil {
+			return "not_found", "local file " + local + " not found."
+		}
+		if st.IsDir() {
+			return "is_directory", local + " is a directory — single-file transfers only."
+		}
+		if st.Size() > x.maxSize {
+			return "too_large", fmt.Sprintf("%s exceeds --max-size (%d > %d bytes).",
+				local, st.Size(), x.maxSize)
+		}
+		return "", ""
+	}
+	if _, err := os.Stat(local); err == nil && !x.force {
+		return "exists", local + " exists — use --force to overwrite."
+	}
+	return "", ""
+}
+
+// emitXferResult: the transfer event + JSON/human outcome line.
+func emitXferResult(cmd, verb string, push bool, res *qga.TransferResult,
+	guestPath, local, verify string) {
 	qeEvent("vm.guest-transfer", fmt.Sprintf(`{"dir":%q,"bytes":%d}`,
 		map[bool]string{true: "push", false: "pull"}[push], res.Bytes))
 	if outFmt == "json" {
@@ -103,7 +122,7 @@ func actGuestXfer(push bool) int {
 			"sha256": res.SHA256, "verified": verify != "",
 			"guestPath": guestPath, "localPath": local,
 			"truncated": res.Trunc})
-		return 0
+		return
 	}
 	fmt.Printf(" - %s: %d bytes -> %s", verb, res.Bytes, guestPath)
 	if !push {
@@ -116,7 +135,6 @@ func actGuestXfer(push bool) int {
 		fmt.Printf(" [truncated at --max-size]")
 	}
 	fmt.Println()
-	return 0
 }
 
 // ---------- guest shutdown / reboot / halt ----------
@@ -152,25 +170,8 @@ func actGuestPower(mode qga.ShutdownMode) int {
 		}
 	}
 	if !graceful {
-		// ACPI fallback: system_powerdown for shutdown/halt (the OS
-		// still gets a clean request), system_reset for reboot.
-		switch mode {
-		case qga.ShutdownReboot:
-			if vmControl("system_reset", qmpCmd("system_reset", nil)) != 0 {
-				if pw.force {
-					return guestForceStop(name, pw.timeout)
-				}
-				return guestEmitErr(cmd, "guest "+name,
-					fmt.Errorf("no monitor channel and no agent"))
-			}
-		default:
-			if vmControl("system_powerdown", qmpCmd("system_powerdown", nil)) != 0 {
-				if pw.force {
-					return guestForceStop(name, pw.timeout)
-				}
-				return guestEmitErr(cmd, "guest "+name,
-					fmt.Errorf("agent unavailable and no monitor channel"))
-			}
+		if rc, handled := guestMonitorFallback(mode, cmd, name, pw); handled {
+			return rc
 		}
 		qeEvent("vm."+name+"-requested", `{"via":"monitor"}`)
 	} else {
@@ -187,8 +188,36 @@ func actGuestPower(mode qga.ShutdownMode) int {
 		}
 		return 0
 	}
-	// Wait for the state to actually leave "running" — the request
-	// being ACK'd is not the contract, the VM stopping is.
+	return awaitGuestStop(cmd, name, pw, graceful)
+}
+
+// guestMonitorFallback: ACPI path when the agent is absent — system_
+// powerdown for shutdown/halt (the OS still gets a clean request),
+// system_reset for reboot. handled=true when the path already
+// resolved the outcome (force-stop or an emit error).
+func guestMonitorFallback(mode qga.ShutdownMode, cmd, name string, pw guestPowerOpts) (int, bool) {
+	var rc int
+	if mode == qga.ShutdownReboot {
+		rc = vmControl("system_reset", qmpCmd("system_reset", nil))
+	} else {
+		rc = vmControl("system_powerdown", qmpCmd("system_powerdown", nil))
+	}
+	if rc == 0 {
+		return 0, false
+	}
+	if pw.force {
+		return guestForceStop(name, pw.timeout), true
+	}
+	msg := "agent unavailable and no monitor channel"
+	if mode == qga.ShutdownReboot {
+		msg = "no monitor channel and no agent"
+	}
+	return guestEmitErr(cmd, "guest "+name, fmt.Errorf("%s", msg)), true
+}
+
+// awaitGuestStop waits for the state to actually leave "running" —
+// the request being ACK'd is not the contract, the VM stopping is.
+func awaitGuestStop(cmd, name string, pw guestPowerOpts, graceful bool) int {
 	deadline := time.Now().Add(pw.timeout)
 	for time.Now().Before(deadline) {
 		st, _ := state()

@@ -277,18 +277,7 @@ func doctorReport() int {
 	conf := confKV()
 	issues := 0
 	fmt.Println("Checking " + vmname() + " against host capabilities:")
-	// host_has_kvm: macOS accelerates via HVF; elsewhere /dev/kvm must
-	// be *writable* ([ -w /dev/kvm ]) — an existing but inaccessible
-	// device still forces TCG.
-	if runtime.GOOS == "darwin" {
-		fmt.Println(" o Host: macOS (HVF acceleration)")
-	} else if f, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0); err == nil {
-		f.Close()
-		fmt.Println(" o KVM:  /dev/kvm available")
-	} else {
-		fmt.Println(" x KVM:  /dev/kvm not writable, VM will use slow TCG emulation")
-		issues++
-	}
+	issues += checkKVM()
 	qemu := "qemu-system-x86_64"
 	if a := conf["arch"]; a != "" {
 		qemu = "qemu-system-" + a
@@ -306,55 +295,100 @@ func doctorReport() int {
 		fmt.Println(" x ISO:  " + i + " missing")
 		issues++
 	}
-	if strings.Contains(conf["boot"], "efi") {
-		found := false
-		for _, g := range []string{"OVMF_CODE*.fd", "AAVMF*.fd"} {
-			if m, _ := filepath.Glob(filepath.Join(vmdir(), g)); len(m) > 0 {
-				found = true
-			}
-		}
-		// ls OVMF*/AAVMF* || command -v "${QEMU}" — Bash also passes the
-		// check when the QEMU binary itself is on PATH (system firmware
-		// lookup happens at launch).
-		if found {
-			fmt.Println(" o EFI:  firmware files present")
-		} else if _, err := exec.LookPath(qemu); err == nil {
-			fmt.Println(" o EFI:  firmware files present")
-		} else {
-			fmt.Println(" x EFI:  no OVMF/AAVMF firmware found")
-			issues++
-		}
-	}
-	if ram := conf["ram"]; ram != "" {
-		if want := memMB(ram); want > 0 {
-			if free := hostFreeMemMB(); free > 0 && want*1024 > free*1024 {
-				fmt.Printf(" x RAM:  VM wants %s but only %dM available\n", ram, free)
-				issues++
-			} else {
-				fmt.Printf(" o RAM:  %s requested (%dM free)\n", ram, free)
-			}
-		}
-	}
-	if conf["tpm"] == "on" {
-		if _, err := exec.LookPath("swtpm"); err != nil {
-			fmt.Println(" x TPM:  tpm=on but swtpm not installed")
-			issues++
-		}
-	}
-	switch conf["network"] {
-	case "", "none", "restrict", "passt", "slirp":
-	default:
-		if _, err := os.Stat("/sys/class/net/" + conf["network"]); err == nil {
-			fmt.Println(" o NET:  bridge " + conf["network"] + " up")
-		} else {
-			fmt.Println(" x NET:  bridge interface " + conf["network"] + " does not exist")
-			issues++
-		}
-	}
+	issues += checkFirmware(conf, qemu)
+	issues += checkRAM(conf)
+	issues += checkTPM(conf)
+	issues += checkBridge(conf)
 	if issues == 0 {
 		fmt.Println(" - No problems detected.")
 	} else {
 		fmt.Printf(" - %d issue(s) found.\n", issues)
 	}
 	return 0
+}
+
+// checkKVM: macOS accelerates via HVF; elsewhere /dev/kvm must be
+// *writable* ([ -w /dev/kvm ]) — an existing but inaccessible device
+// still forces TCG.
+func checkKVM() int {
+	if runtime.GOOS == "darwin" {
+		fmt.Println(" o Host: macOS (HVF acceleration)")
+		return 0
+	}
+	if f, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0); err == nil {
+		f.Close()
+		fmt.Println(" o KVM:  /dev/kvm available")
+		return 0
+	}
+	fmt.Println(" x KVM:  /dev/kvm not writable, VM will use slow TCG emulation")
+	return 1
+}
+
+// checkFirmware: ls OVMF*/AAVMF* || command -v "${QEMU}" — Bash also
+// passes the check when the QEMU binary itself is on PATH (system
+// firmware lookup happens at launch).
+func checkFirmware(conf map[string]string, qemu string) int {
+	if !strings.Contains(conf["boot"], "efi") {
+		return 0
+	}
+	found := false
+	for _, g := range []string{"OVMF_CODE*.fd", "AAVMF*.fd"} {
+		if m, _ := filepath.Glob(filepath.Join(vmdir(), g)); len(m) > 0 {
+			found = true
+		}
+	}
+	if found {
+		fmt.Println(" o EFI:  firmware files present")
+		return 0
+	}
+	if _, err := exec.LookPath(qemu); err == nil {
+		fmt.Println(" o EFI:  firmware files present")
+		return 0
+	}
+	fmt.Println(" x EFI:  no OVMF/AAVMF firmware found")
+	return 1
+}
+
+// checkRAM: VM-requested vs host-free memory.
+func checkRAM(conf map[string]string) int {
+	ram := conf["ram"]
+	if ram == "" {
+		return 0
+	}
+	want := memMB(ram)
+	if want <= 0 {
+		return 0
+	}
+	if free := hostFreeMemMB(); free > 0 && want*1024 > free*1024 {
+		fmt.Printf(" x RAM:  VM wants %s but only %dM available\n", ram, free)
+		return 1
+	}
+	fmt.Printf(" o RAM:  %s requested (%dM free)\n", ram, hostFreeMemMB())
+	return 0
+}
+
+// checkTPM: tpm=on needs swtpm on PATH.
+func checkTPM(conf map[string]string) int {
+	if conf["tpm"] != "on" {
+		return 0
+	}
+	if _, err := exec.LookPath("swtpm"); err != nil {
+		fmt.Println(" x TPM:  tpm=on but swtpm not installed")
+		return 1
+	}
+	return 0
+}
+
+// checkBridge: non-virtual networks must exist as host interfaces.
+func checkBridge(conf map[string]string) int {
+	switch conf["network"] {
+	case "", "none", "restrict", "passt", "slirp":
+		return 0
+	}
+	if _, err := os.Stat("/sys/class/net/" + conf["network"]); err == nil {
+		fmt.Println(" o NET:  bridge " + conf["network"] + " up")
+		return 0
+	}
+	fmt.Println(" x NET:  bridge interface " + conf["network"] + " does not exist")
+	return 1
 }

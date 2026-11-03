@@ -113,36 +113,9 @@ func actSuspend() int {
 	if outFmt != "json" {
 		fmt.Printf(" - suspend: saving state to %s ...\n", img)
 	}
-	deadline := time.Now().Add(suspendTimeout())
-	lastPct := -1
-	for {
-		st, pct := migrateStatus()
-		switch st {
-		case "completed":
-			goto saved
-		case "failed", "cancelled":
-			os.Remove(img)
-			if !wasPaused {
-				vmControl("cont", qmpCmd("cont", nil))
-			}
-			return fail("migration_"+st, "migration "+st)
-		case "":
-			// channel hiccup — keep polling until the deadline
-		}
-		if int(pct) > lastPct && pct > 0 && outFmt != "json" {
-			fmt.Printf("\r - suspend: %d%%", int(pct))
-			lastPct = int(pct)
-		}
-		if time.Now().After(deadline) {
-			qmpRaw(qmpCmd("migrate_cancel", nil))
-			if !wasPaused {
-				vmControl("cont", qmpCmd("cont", nil))
-			}
-			return fail("timeout", "timed out — migrate_cancel sent")
-		}
-		time.Sleep(500 * time.Millisecond)
+	if code, msg, ok := awaitMigrate(img, wasPaused); !ok {
+		return fail(code, msg)
 	}
-saved:
 	// Stop QEMU so the state file is the only live copy; the pidfile
 	// disappears with the process and resume cold-boots from the
 	// image. A graceful quit is still orderly at this point.
@@ -155,6 +128,51 @@ saved:
 		os.Remove(img)
 		return fail("quit_failed", fmt.Sprintf("qemu pid %d did not exit after migrate", pid))
 	}
+	finishSuspend(img, meta)
+	return 0
+}
+
+// awaitMigrate polls migrate-status until completion; on failure it
+// restores the guest run state (cont when we stopped it) and reports
+// the machine code/message — ok=false.
+func awaitMigrate(img string, wasPaused bool) (code, msg string, ok bool) {
+	resume := func() {
+		if !wasPaused {
+			vmControl("cont", qmpCmd("cont", nil))
+		}
+	}
+	deadline := time.Now().Add(suspendTimeout())
+	lastPct := -1
+	for {
+		st, pct := migrateStatus()
+		switch st {
+		case "completed":
+			return "", "", true
+		case "failed", "cancelled":
+			os.Remove(img)
+			resume()
+			return "migration_" + st, "migration " + st, false
+		case "":
+			// channel hiccup — keep polling until the deadline
+		}
+		if int(pct) > lastPct && pct > 0 && outFmt != "json" {
+			fmt.Printf("\r - suspend: %d%%", int(pct))
+			lastPct = int(pct)
+		}
+		if time.Now().After(deadline) {
+			qmpRaw(qmpCmd("migrate_cancel", nil))
+			resume()
+			return "timeout", "timed out — migrate_cancel sent", false
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+// finishSuspend writes the suspend metadata record, transitions the
+// machine to suspended and reports — the record lands BEFORE cleanup:
+// reconcile reads stale+suspended+image as the expected end of a
+// suspend, never a crash.
+func finishSuspend(img, meta string) {
 	rec := suspendMetaRec{
 		GuestOS: confKV()["guest_os"], Arch: confKV()["arch"],
 		Cores:   confKV()["cpu_cores"],
@@ -166,8 +184,6 @@ saved:
 			fmt.Fprintf(os.Stderr, " - WARNING! suspend metadata not written: %v\n", err)
 		}
 	}
-	// The record lands BEFORE cleanup: reconcile reads stale+suspended
-	// + image as the expected end of a suspend, never a crash.
 	machineTransition(stSuspended, "suspend-complete", "quickemu-cli")
 	runtimeCleanup()
 	qeEvent("vm.suspended", fmt.Sprintf(`{"image":%q}`, img))
@@ -176,7 +192,6 @@ saved:
 	} else {
 		fmt.Printf("\n - %s suspended (state saved to %s).\n", vmname(), img)
 	}
-	return 0
 }
 
 // suspendedState: FSM says suspended AND the image survives — the

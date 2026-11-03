@@ -83,6 +83,24 @@ func sshUsage() {
 
 // sshShared: --vm/--format plus the per-verb value flags — consumed
 // in place; returns unconsumed tokens (positionals or errors).
+
+// sshValueFlags: value-taking client options shared by ssh/scp/sftp —
+// each lands on its sshVerbState field.
+var sshValueFlags = map[string]func(string){
+	"-l": func(v string) { sshVerbState.user = v }, "--user": func(v string) { sshVerbState.user = v },
+	// ssh spells it -p, scp/sftp -P — accept both, the wrapper
+	// always translates to the client binary's own spelling.
+	"-p": func(v string) { sshVerbState.port = v }, "-P": func(v string) { sshVerbState.port = v },
+	"--port": func(v string) { sshVerbState.port = v },
+	"-J":     func(v string) { sshVerbState.jump = v },
+	"--jump": func(v string) { sshVerbState.jump = v },
+}
+
+// sshBoolFlags: boolean client toggles shared by ssh/scp/sftp.
+var sshBoolFlags = map[string]*bool{
+	"-A": &sshVerbState.agent, "-v": &sshVerbState.verbose, "--verbose": &sshVerbState.verbose,
+}
+
 func sshShared(tail []string) []string {
 	var rest []string
 	for i := 0; i < len(tail); i++ {
@@ -94,13 +112,21 @@ func sshShared(tail []string) []string {
 			i++
 			return tail[i]
 		}
-		switch {
-		case a == "--":
+		if f, ok := sshValueFlags[a]; ok {
+			f(val())
+			continue
+		}
+		if b, ok := sshBoolFlags[a]; ok {
+			*b = true
+			continue
+		}
+		switch a {
+		case "--":
 			sshVerbState.passthru = tail[i+1:]
 			return rest
-		case a == "--vm":
+		case "--vm":
 			vmConf = val()
-		case a == "--format":
+		case "--format":
 			f := val()
 			if f != "json" && f != "human" && f != "text" {
 				sshFlagErr("'--format' must be 'human' or 'json'.")
@@ -109,19 +135,7 @@ func sshShared(tail []string) []string {
 			if outFmt == "human" {
 				outFmt = "text"
 			}
-		case a == "-l" || a == "--user":
-			sshVerbState.user = val()
-		case a == "-p" || a == "-P" || a == "--port":
-			// ssh spells it -p, scp/sftp -P — accept both, the wrapper
-			// always translates to the client binary's own spelling.
-			sshVerbState.port = val()
-		case a == "-J" || a == "--jump":
-			sshVerbState.jump = val()
-		case a == "-A":
-			sshVerbState.agent = true
-		case a == "-v" || a == "--verbose":
-			sshVerbState.verbose = true
-		case a == "-h" || a == "--help":
+		case "-h", "--help":
 			sshUsage()
 			os.Exit(0)
 		default:
