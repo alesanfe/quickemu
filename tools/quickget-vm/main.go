@@ -289,34 +289,9 @@ func getOS(osName, release, edition, dir, arch string) int {
 		fmt.Println("get: quickget-catalog not on PATH")
 		return 1
 	}
-	args := []string{"url", osName}
-	if release != "" {
-		args = append(args, release)
-	}
-	if edition != "" {
-		args = append(args, edition)
-	}
-	if arch != "" {
-		// url takes [arch] as the 4th positional arg.
-		for len(args) < 4 {
-			args = append(args, "")
-		}
-		args = append(args, arch)
-	}
-	out, err := execCommand(cat, args...).Output()
-	if err != nil {
-		fmt.Printf("get: url resolution failed for %s %s %s\n", osName, release, edition)
-		return 1
-	}
-	parts := strings.Fields(strings.TrimSpace(string(out)))
-	if len(parts) == 0 {
-		fmt.Println("get: empty url")
-		return 1
-	}
-	url := parts[0]
-	hashURL := ""
-	if len(parts) > 1 {
-		hashURL = parts[1]
+	url, hashURL, rc := resolveImageURL(cat, osName, release, edition, arch)
+	if rc != 0 {
+		return rc
 	}
 	if dir == "" {
 		dir = osName + "-" + release
@@ -329,58 +304,10 @@ func getOS(osName, release, edition, dir, arch string) int {
 		return 1
 	}
 	image := filepath.Join(dir, filepath.Base(url))
-	// checksum verification: the catalog's second field is either a
-	// checksum-file URL (fetched then greps the image basename, the
-	// SHA256SUMS format) or the expected digest itself.
-	sha := ""
-	if hashURL != "" && !strings.HasPrefix(hashURL, "http") {
-		sha = hashURL
-		hashURL = ""
-	}
-	if hashURL != "" {
-		hf := filepath.Join(dir, ".hashsums")
-		if fetchImage(hashURL, hf, "") == 0 {
-			if b, err := os.ReadFile(hf); err == nil {
-				base := filepath.Base(url)
-				for _, l := range strings.Split(string(b), "\n") {
-					f := strings.Fields(l)
-					if len(f) == 2 && strings.HasSuffix(f[1], base) {
-						sha = f[0]
-						break
-					}
-				}
-			}
-			os.Remove(hf)
-		}
-	}
-	// web_get echo parity: "Downloading <pretty> <rel> <ed>" + "- URL:".
-	// zsync_get prints its own "… from <url>" form instead.
-	pretty := prettyNameFor(osName)
-	if strings.HasSuffix(url, ".zsync") {
-		fmt.Printf("Downloading %s %s %s from %s\n", pretty, release, edition, url)
-	} else {
-		fmt.Printf("Downloading %s %s %s\n", pretty, release, edition)
-		fmt.Println("- URL: " + url)
-	}
-	// zsync sources prefer the external zsync binary (delta download);
-	// the fallback fetches the underlying image URL (.zsync stripped),
-	// never the control file itself.
-	if strings.HasSuffix(url, ".zsync") && !offlineFlag {
-		if z, err := exec.LookPath("zsync"); err == nil {
-			cmd := execCommand(z, "-o", image, url)
-			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-			if cmd.Run() != nil {
-				return 1
-			}
-		} else {
-			base := strings.TrimSuffix(url, ".zsync")
-			image = filepath.Join(dir, filepath.Base(base))
-			if fetchImage(base, image, sha) != 0 {
-				return 1
-			}
-		}
-	} else if fetchImage(url, image, sha) != 0 {
-		return 1
+	sha := resolveSHA(dir, url, hashURL)
+	image, rc = downloadImage(url, sha, image, dir, osName, release, edition)
+	if rc != 0 {
+		return rc
 	}
 	if noConf {
 		return 0
@@ -403,27 +330,11 @@ func getOS(osName, release, edition, dir, arch string) int {
 	} else if overlayFlag {
 		fmt.Println("WARNING! --overlay requires a qcow2 download; using the image directly.")
 	}
-	// windows/windows-server: fetch virtio-win.iso + build the
-	// unattended install media for retail releases 10/11 (get.sh flow).
-	fixedISO := ""
-	if osName == "windows" || osName == "windows-server" {
-		virtio := filepath.Join(dir, "virtio-win.iso")
-		if _, err := os.Stat(virtio); err != nil {
-			fmt.Println("Downloading VirtIO drivers...")
-			if fetch("https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/virtio-win.iso", virtio, "") != 0 {
-				return 1
-			}
-		}
-		fixedISO = "virtio-win.iso"
-		if release == "10" || release == "11" {
-			os.Remove(filepath.Join(dir, "unattended.iso"))
-			if unattendedWindows(dir, "w"+release, "") != 0 {
-				return 1
-			}
-		}
-	}
-	rc := mkconf(osName, release, edition, imageName, fixedISO, dir, arch, cloudInitFlag)
+	fixedISO, rc := windowsFixups(osName, release, dir)
 	if rc != 0 {
+		return rc
+	}
+	if rc := mkconf(osName, release, edition, imageName, fixedISO, dir, arch, cloudInitFlag); rc != 0 {
 		return rc
 	}
 	// --unattended: ubuntu-server subiquity seed (config.sh flow).
@@ -435,4 +346,127 @@ func getOS(osName, release, edition, dir, arch string) int {
 		fmt.Println("WARNING! --unattended is only supported for ubuntu-server; ignoring.")
 	}
 	return 0
+}
+
+// resolveImageURL asks quickget-catalog for the image URL plus its
+// checksum hint: either a checksum-file URL (SHA256SUMS format) or
+// the expected digest itself.
+func resolveImageURL(cat, osName, release, edition, arch string) (string, string, int) {
+	args := []string{"url", osName}
+	if release != "" {
+		args = append(args, release)
+	}
+	if edition != "" {
+		args = append(args, edition)
+	}
+	if arch != "" {
+		// url takes [arch] as the 4th positional arg.
+		for len(args) < 4 {
+			args = append(args, "")
+		}
+		args = append(args, arch)
+	}
+	out, err := execCommand(cat, args...).Output()
+	if err != nil {
+		fmt.Printf("get: url resolution failed for %s %s %s\n", osName, release, edition)
+		return "", "", 1
+	}
+	parts := strings.Fields(strings.TrimSpace(string(out)))
+	if len(parts) == 0 {
+		fmt.Println("get: empty url")
+		return "", "", 1
+	}
+	url := parts[0]
+	hashURL := ""
+	if len(parts) > 1 {
+		hashURL = parts[1]
+	}
+	return url, hashURL, 0
+}
+
+// resolveSHA turns the catalog's checksum hint into the expected
+// digest: a literal hash is used directly; a checksum-file URL is
+// fetched and grepped for the image basename (SHA256SUMS format).
+func resolveSHA(dir, url, hashURL string) string {
+	if hashURL != "" && !strings.HasPrefix(hashURL, "http") {
+		return hashURL
+	}
+	if hashURL == "" {
+		return ""
+	}
+	sha := ""
+	hf := filepath.Join(dir, ".hashsums")
+	if fetchImage(hashURL, hf, "") == 0 {
+		if b, err := os.ReadFile(hf); err == nil {
+			base := filepath.Base(url)
+			for _, l := range strings.Split(string(b), "\n") {
+				f := strings.Fields(l)
+				if len(f) == 2 && strings.HasSuffix(f[1], base) {
+					sha = f[0]
+					break
+				}
+			}
+		}
+		os.Remove(hf)
+	}
+	return sha
+}
+
+// downloadImage fetches the image to `image`, preferring the external
+// zsync binary for .zsync URLs (delta download); without zsync the
+// underlying image URL (.zsync stripped) is fetched instead — never
+// the control file itself. Returns the final image path.
+func downloadImage(url, sha, image, dir, osName, release, edition string) (string, int) {
+	// web_get echo parity: "Downloading <pretty> <rel> <ed>" + "- URL:".
+	// zsync_get prints its own "… from <url>" form instead.
+	pretty := prettyNameFor(osName)
+	if strings.HasSuffix(url, ".zsync") {
+		fmt.Printf("Downloading %s %s %s from %s\n", pretty, release, edition, url)
+	} else {
+		fmt.Printf("Downloading %s %s %s\n", pretty, release, edition)
+		fmt.Println("- URL: " + url)
+	}
+	if strings.HasSuffix(url, ".zsync") && !offlineFlag {
+		if z, err := exec.LookPath("zsync"); err == nil {
+			cmd := execCommand(z, "-o", image, url)
+			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+			if cmd.Run() != nil {
+				return image, 1
+			}
+			return image, 0
+		}
+		base := strings.TrimSuffix(url, ".zsync")
+		image = filepath.Join(dir, filepath.Base(base))
+		if fetchImage(base, image, sha) != 0 {
+			return image, 1
+		}
+		return image, 0
+	}
+	if fetchImage(url, image, sha) != 0 {
+		return image, 1
+	}
+	return image, 0
+}
+
+// windowsFixups fetches virtio-win.iso and builds the unattended
+// install media for retail releases 10/11 (get.sh flow).
+func windowsFixups(osName, release, dir string) (string, int) {
+	if osName != "windows" && osName != "windows-server" {
+		return "", 0
+	}
+	fixedISO := "virtio-win.iso"
+	virtio := filepath.Join(dir, "virtio-win.iso")
+	if _, err := os.Stat(virtio); err != nil {
+		fmt.Println("Downloading VirtIO drivers...")
+		if fetch("https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/virtio-win.iso", virtio, "") != 0 {
+			return "", 1
+		}
+	}
+	if release == "10" || release == "11" {
+		os.Remove(filepath.Join(dir, "unattended.iso"))
+		if unattendedWindows(dir, "w"+release, "") != 0 {
+			return "", 1
+		}
+	}
+	return fixedISO, 0
 }
