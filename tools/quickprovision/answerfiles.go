@@ -231,10 +231,7 @@ func renderAutounattend(p *Profile, pubkey string) string {
         <AcceptEula>true</AcceptEula>
         <FullName>` + user + `</FullName>
         <Organization>Quickemu Project</Organization>
-        <ProductKey>
-          <Key>` + winSetupKey(p.System.OS, p.System.Release) + `</Key>
-          <WillShowUI>Never</WillShowUI>
-        </ProductKey>
+` + winUserDataKey(p.System.OS, p.System.Release) + `
       </UserData>
     </component>
     <component name="Microsoft-Windows-PnpCustomizationsWinPE" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" processorArchitecture="amd64" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
@@ -355,15 +352,21 @@ func renderAutounattend(p *Profile, pubkey string) string {
 `
 }
 
-// winSetupKey yields the windowsPE UserData key. Server eval media
-// ships retail-eval images, so a volume-channel GVLK here filters the
-// setup image list to zero ("No images are available"); the key is
-// left empty and InstallFrom picks the image instead.
-func winSetupKey(osName, release string) string {
+// winUserDataKey emits the windowsPE UserData product-key element.
+// Server eval media ships retail-eval images: a volume-channel GVLK
+// filters the setup image list to zero ("No images are available"),
+// while an empty <Key/> is an invalid value that aborts setup with
+// "cannot find the Microsoft Software License Terms". Omit the element
+// — InstallFrom selects the image and eval needs no key.
+func winUserDataKey(osName, release string) string {
 	if osName == "windows-server" {
 		return ""
 	}
-	return winProductKey(osName, release)
+	return `
+        <ProductKey>
+          <Key>` + winProductKey(osName, release) + `</Key>
+          <WillShowUI>Never</WillShowUI>
+        </ProductKey>`
 }
 
 // winInstallFrom pins the image index on server eval media. Without
