@@ -1435,7 +1435,6 @@ func renderDesktopAutoinstall(p *Profile, hash, keysYAML string) string {
 	sb.WriteString("    authorized-keys:\n")
 	sb.WriteString(keysYAML)
 	sb.WriteString("  storage:\n    layout:\n      name: direct\n")
-	sb.WriteString("  source:\n    id: ubuntu-desktop\n")
 	return sb.String()
 }
 
