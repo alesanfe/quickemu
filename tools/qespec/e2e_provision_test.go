@@ -905,11 +905,18 @@ func provisionE2EEnabled(t *testing.T) {
 		t.Skip("/dev/kvm unusable — TCG installs are impractically slow")
 	}
 	// WAN probe: downloads are multi-GB; fail fast instead of hanging.
-	c, err := net.DialTimeout("tcp", "deb.debian.org:443", 5*time.Second)
-	if err != nil {
-		t.Skip("no outbound network")
+	// Retry under load — a single 5s dial flakes when parallel bulk
+	// downloads saturate the link, silently skipping real cases.
+	var c net.Conn
+	for i := 0; i < 3; i++ {
+		var err error
+		if c, err = net.DialTimeout("tcp", "deb.debian.org:443", 8*time.Second); err == nil {
+			c.Close()
+			return
+		}
+		time.Sleep(2 * time.Second)
 	}
-	c.Close()
+	t.Skip("no outbound network")
 }
 
 // provisionWorkDir picks a run dir with room for multi-GB ISOs and
