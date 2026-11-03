@@ -232,7 +232,7 @@ func renderAutounattend(p *Profile, pubkey string) string {
         <FullName>` + user + `</FullName>
         <Organization>Quickemu Project</Organization>
         <ProductKey>
-          <Key>` + winProductKey(p.System.OS, p.System.Release) + `</Key>
+          <Key>` + winSetupKey(p.System.OS, p.System.Release) + `</Key>
           <WillShowUI>Never</WillShowUI>
         </ProductKey>
       </UserData>
@@ -353,6 +353,17 @@ func renderAutounattend(p *Profile, pubkey string) string {
   </settings>
 </unattend>
 `
+}
+
+// winSetupKey yields the windowsPE UserData key. Server eval media
+// ships retail-eval images, so a volume-channel GVLK here filters the
+// setup image list to zero ("No images are available"); the key is
+// left empty and InstallFrom picks the image instead.
+func winSetupKey(osName, release string) string {
+	if osName == "windows-server" {
+		return ""
+	}
+	return winProductKey(osName, release)
 }
 
 // winInstallFrom pins the image index on server eval media. Without

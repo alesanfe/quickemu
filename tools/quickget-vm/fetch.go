@@ -12,6 +12,7 @@ import (
 	"net/http"
 	neturl "net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -32,6 +33,14 @@ var fetch = func(url, dest, wantSHA string) int {
 		return 1
 	}
 	part := dest + ".part"
+	// $QE_FETCH_SEED/<basename> pre-stages a complete payload into .part
+	// (e2e reruns reuse big ISOs across throwaway work dirs): the
+	// Range resume below then sees the remote size already satisfied.
+	if d := os.Getenv("QE_FETCH_SEED"); d != "" {
+		if src := filepath.Join(d, filepath.Base(dest)); seedStage(src, part) {
+			fmt.Println(" - Staged " + filepath.Base(dest) + " from seed")
+		}
+	}
 	for attempt := 1; attempt <= 3; attempt++ {
 		if fetchOnce(url, part, wantSHA) == 0 {
 			break
@@ -47,6 +56,35 @@ var fetch = func(url, dest, wantSHA string) int {
 	}
 	fmt.Println(" - Downloaded " + dest)
 	return 0
+}
+
+// seedStage hardlinks (or copies cross-device) src into the .part
+// staging file so fetchOnce resumes straight into the 416-complete
+// path. Returns false when the seed is absent or unusable — never
+// blocks a normal download.
+func seedStage(src, part string) bool {
+	st, err := os.Stat(src)
+	if err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
+		return false
+	}
+	if err := os.Link(src, part); err == nil {
+		return true
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return false
+	}
+	defer in.Close()
+	out, err := os.OpenFile(part, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return false
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		os.Remove(part)
+		return false
+	}
+	return out.Close() == nil
 }
 
 func fetchOnce(url, part, wantSHA string) int {
