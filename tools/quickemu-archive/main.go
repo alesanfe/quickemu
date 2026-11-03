@@ -102,66 +102,59 @@ func run() int {
 		dest = "."
 	}
 	force := a.kv["force"] == "true"
+	needOCI := func(usage string) (string, bool) {
+		layout := a.kv["oci"]
+		if layout == "" && len(a.pos) > 0 {
+			layout = a.pos[0]
+		}
+		if layout == "" {
+			fmt.Fprintln(os.Stderr, usage)
+			return "", true
+		}
+		return layout, false
+	}
 
 	switch sub {
 	case "oci-push":
 		// QE-092: pack the export as an OCI image layout (skopeo/
 		// podman can copy oci:… to a real registry from there).
-		if arch == "" {
-			fmt.Fprintln(os.Stderr, "usage: quickemu-archive oci-push --archive <tgz> --dest <dir> [--ref name:tag]")
-			return 2
-		}
-		return ociPush(arch, dest, a.kv["ref"])
+		return archCmd(arch, "usage: quickemu-archive oci-push --archive <tgz> --dest <dir> [--ref name:tag]", func(tgz string) int { return ociPush(tgz, dest, a.kv["ref"]) })
 	case "oci-pull":
-		layout := a.kv["oci"]
-		if layout == "" && len(a.pos) > 0 {
-			layout = a.pos[0]
-		}
-		if layout == "" {
-			fmt.Fprintln(os.Stderr, "usage: quickemu-archive oci-pull --oci <layout-dir> --dest <dir> [--ref name:tag] [--import] [--force]")
+		layout, miss := needOCI("usage: quickemu-archive oci-pull --oci <layout-dir> --dest <dir> [--ref name:tag] [--import] [--force]")
+		if miss {
 			return 2
 		}
 		return ociPull(layout, dest, a.kv["ref"], a.kv["import"] == "true", force)
 	case "oci-inspect":
-		layout := a.kv["oci"]
-		if layout == "" && len(a.pos) > 0 {
-			layout = a.pos[0]
-		}
-		if layout == "" {
-			fmt.Fprintln(os.Stderr, "usage: quickemu-archive oci-inspect --oci <layout-dir>")
+		layout, miss := needOCI("usage: quickemu-archive oci-inspect --oci <layout-dir>")
+		if miss {
 			return 2
 		}
 		return ociInspect(layout)
 	case "verify":
-		if arch == "" {
-			fmt.Fprintln(os.Stderr, "usage: quickemu-archive verify --archive <tgz>")
-			return 2
-		}
-		return cmdVerify(arch)
+		return archCmd(arch, "usage: quickemu-archive verify --archive <tgz>", func(tgz string) int { return cmdVerify(tgz) })
 	case "inspect":
-		if arch == "" {
-			fmt.Fprintln(os.Stderr, "usage: quickemu-archive inspect --archive <tgz>")
-			return 2
-		}
-		return cmdInspect(arch)
+		return archCmd(arch, "usage: quickemu-archive inspect --archive <tgz>", func(tgz string) int { return cmdInspect(tgz) })
 	case "extract":
-		if arch == "" {
-			fmt.Fprintln(os.Stderr, "usage: quickemu-archive extract --archive <tgz> --dest <dir> [--force]")
-			return 2
-		}
-		return cmdExtract(arch, dest, force)
+		return archCmd(arch, "usage: quickemu-archive extract --archive <tgz> --dest <dir> [--force]", func(tgz string) int { return cmdExtract(tgz, dest, force) })
 	case "import":
-		if arch == "" {
-			fmt.Fprintln(os.Stderr, "usage: quickemu-archive import --archive <tgz> --dest <dir> [--force]")
-			return 2
-		}
-		return cmdImport(arch, dest, force)
+		return archCmd(arch, "usage: quickemu-archive import --archive <tgz> --dest <dir> [--force]", func(tgz string) int { return cmdImport(tgz, dest, force) })
 	case "recover":
 		return cmdRecover(dest)
 	default:
 		fmt.Fprintf(os.Stderr, "usage: quickemu-archive <verify|inspect|extract|import|recover> ... (unknown %q)\n", sub)
 		return 2
 	}
+}
+
+// archCmd gates archive-requiring subcommands: missing --archive
+// prints the usage line and yields 2, otherwise f runs.
+func archCmd(arch, usage string, f func(string) int) int {
+	if arch == "" {
+		fmt.Fprintln(os.Stderr, usage)
+		return 2
+	}
+	return f(arch)
 }
 
 func cmdVerify(arch string) int {

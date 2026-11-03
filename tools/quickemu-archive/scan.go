@@ -119,93 +119,131 @@ func scanArchive(arch string, hash bool) (*scan, error) {
 			return nil, qerr("MANIFEST_DUP", "duplicate member path %s", clean)
 		}
 		seen[clean] = h.Typeflag
-		switch h.Typeflag {
-		case tar.TypeReg:
-		case tar.TypeDir:
-			s.members = append(s.members, memberRef{clean, h.Typeflag})
-			continue
-		case tar.TypeSymlink, tar.TypeLink:
-			hard := h.Typeflag == tar.TypeLink
-			if !safeLinkTarget(clean, h.Linkname, hard) {
-				return nil, qerr("ARCHIVE_LINK", "unsafe link target %s -> %s", clean, h.Linkname)
+		if done, err := s.specialMember(h, clean); done || err != nil {
+			if err != nil {
+				return nil, err
 			}
-			s.links = append(s.links, linkEntry{member: clean, target: h.Linkname, hardlink: hard})
-			s.members = append(s.members, memberRef{clean, h.Typeflag})
 			continue
-		default: // char, block, fifo, xattr, sparse
-			return nil, qerr("ARCHIVE_LINK", "unsafe member type %s", clean)
 		}
 		base := path.Base(clean)
 		if metadataFile(base) {
 			s.members = append(s.members, memberRef{clean, h.Typeflag})
-			body, err := io.ReadAll(io.LimitReader(tr, metaLimit+1))
-			if err != nil {
-				return nil, qerr("ARCHIVE_BAD", "%s", err.Error())
-			}
-			if int64(len(body)) != h.Size || len(body) > metaLimit {
-				return nil, qerr("ARCHIVE_BAD", "metadata member %s oversized", clean)
-			}
-			switch base {
-			case "manifest.json":
-				var m v2Manifest
-				if err := json.Unmarshal(body, &m); err != nil {
-					return nil, qerr("MANIFEST_BAD", "manifest.json: %s", err.Error())
-				}
-				s.v2 = &m
-				if s.vmName == "" {
-					s.vmName = m.VM
-				}
-			case "quickvm-manifest.json":
-				var m v1Manifest
-				if json.Unmarshal(body, &m) == nil {
-					s.v1 = &m
-					if s.vmName == "" {
-						s.vmName = m.VM
-					}
-				}
-			case "quickvm-checksums.sha256":
-				s.sums = parseSums(string(body))
+			if err := loadMetadata(base, tr, h, s, clean); err != nil {
+				return nil, err
 			}
 			continue
 		}
-		h256 := sha256.New()
-		var w io.Writer = io.Discard
-		if hash {
-			w = h256
-		}
-		n, err := io.Copy(w, tr)
-		if err != nil {
-			return nil, qerr("ARCHIVE_BAD", "%s", err.Error())
-		}
-		if n != h.Size {
-			return nil, qerr("ARCHIVE_BAD", "short read on %s", clean)
-		}
-		fs := fileSum{name: clean}
-		if hash {
-			fs.sum = hex.EncodeToString(h256.Sum(nil))
-		}
-		s.files = append(s.files, fs)
-		s.members = append(s.members, memberRef{clean, h.Typeflag})
-		// The conf member names the VM when no manifest does.
-		if s.vmName == "" && strings.HasSuffix(base, ".conf") && !strings.Contains(clean, "/") {
-			s.vmName = strings.TrimSuffix(base, ".conf")
+		if err := s.addRegular(tr, h, clean, base, hash); err != nil {
+			return nil, err
 		}
 	}
 	// Hardlink targets name members, not paths on disk — a target
 	// absent from the archive (or not a regular member) can never
 	// materialise, so reject it here rather than at install time.
-	for _, l := range s.links {
-		if !l.hardlink {
-			continue
-		}
-		if t, ok := seen[cleanName(l.target)]; !ok || t != tar.TypeReg {
-			return nil, qerr("ARCHIVE_LINK", "hardlink %s target not a file member", l.member)
-		}
+	if err := checkHardlinks(s, seen); err != nil {
+		return nil, err
 	}
 	if s.v1 == nil && s.v2 == nil {
 		return nil, qerr("MANIFEST_MISSING", "no manifest in archive")
 	}
 	return s, nil
+}
+
+// specialMember routes non-regular member types; done=true means the
+// caller should continue to the next member.
+func (s *scan) specialMember(h *tar.Header, clean string) (bool, error) {
+	switch h.Typeflag {
+	case tar.TypeReg:
+		return false, nil
+	case tar.TypeDir:
+		s.members = append(s.members, memberRef{clean, h.Typeflag})
+		return true, nil
+	case tar.TypeSymlink, tar.TypeLink:
+		hard := h.Typeflag == tar.TypeLink
+		if !safeLinkTarget(clean, h.Linkname, hard) {
+			return false, qerr("ARCHIVE_LINK", "unsafe link target %s -> %s", clean, h.Linkname)
+		}
+		s.links = append(s.links, linkEntry{member: clean, target: h.Linkname, hardlink: hard})
+		s.members = append(s.members, memberRef{clean, h.Typeflag})
+		return true, nil
+	default: // char, block, fifo, xattr, sparse
+		return false, qerr("ARCHIVE_LINK", "unsafe member type %s", clean)
+	}
+}
+
+// loadMetadata reads one manifest/checksum member into the scan state.
+func loadMetadata(base string, tr *tar.Reader, h *tar.Header, s *scan, clean string) error {
+	body, err := io.ReadAll(io.LimitReader(tr, metaLimit+1))
+	if err != nil {
+		return qerr("ARCHIVE_BAD", "%s", err.Error())
+	}
+	if int64(len(body)) != h.Size || len(body) > metaLimit {
+		return qerr("ARCHIVE_BAD", "metadata member %s oversized", clean)
+	}
+	switch base {
+	case "manifest.json":
+		var m v2Manifest
+		if err := json.Unmarshal(body, &m); err != nil {
+			return qerr("MANIFEST_BAD", "manifest.json: %s", err.Error())
+		}
+		s.v2 = &m
+		if s.vmName == "" {
+			s.vmName = m.VM
+		}
+	case "quickvm-manifest.json":
+		var m v1Manifest
+		if json.Unmarshal(body, &m) == nil {
+			s.v1 = &m
+			if s.vmName == "" {
+				s.vmName = m.VM
+			}
+		}
+	case "quickvm-checksums.sha256":
+		s.sums = parseSums(string(body))
+	}
+	return nil
+}
+
+// checkHardlinks rejects hardlink targets absent from the archive or
+// not regular members — they can never materialise at install time.
+func checkHardlinks(s *scan, seen map[string]byte) error {
+	for _, l := range s.links {
+		if !l.hardlink {
+			continue
+		}
+		if t, ok := seen[cleanName(l.target)]; !ok || t != tar.TypeReg {
+			return qerr("ARCHIVE_LINK", "hardlink %s target not a file member", l.member)
+		}
+	}
+	return nil
+}
+
+// addRegular streams one regular member through the hasher, records
+// its fileSum and member ref, and lets a top-level .conf name the VM.
+func (s *scan) addRegular(tr *tar.Reader, h *tar.Header, clean, base string, hash bool) error {
+	h256 := sha256.New()
+	var w io.Writer = io.Discard
+	if hash {
+		w = h256
+	}
+	n, err := io.Copy(w, tr)
+	if err != nil {
+		return qerr("ARCHIVE_BAD", "%s", err.Error())
+	}
+	if n != h.Size {
+		return qerr("ARCHIVE_BAD", "short read on %s", clean)
+	}
+	fs := fileSum{name: clean}
+	if hash {
+		fs.sum = hex.EncodeToString(h256.Sum(nil))
+	}
+	s.files = append(s.files, fs)
+	s.members = append(s.members, memberRef{clean, h.Typeflag})
+	// The conf member names the VM when no manifest does.
+	if s.vmName == "" && strings.HasSuffix(base, ".conf") && !strings.Contains(clean, "/") {
+		s.vmName = strings.TrimSuffix(base, ".conf")
+	}
+	return nil
 }
 
 // verifyManifests applies every manifest rule the archive carries.

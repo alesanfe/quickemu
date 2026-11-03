@@ -332,50 +332,18 @@ func runExtraction(arch, dest string, vmMode, force bool) (*extraction, error) {
 	if !vmMode {
 		vm = "" // the manifest vm only drives the VM-aware layout
 	}
-	if vmMode {
-		if vm == "" {
-			return nil, qerr("MANIFEST_MISSING", "archive names no VM")
-		}
-		if vm == "." || vm == ".." || strings.ContainsAny(vm, "/\\") {
-			return nil, qerr("IMPORT_LAYOUT", "unsafe VM name %s", vm)
-		}
-		if !force {
-			for _, p := range []string{
-				filepath.Join(destAbs, vm),
-				filepath.Join(destAbs, vm+".conf"),
-			} {
-				if _, err := os.Lstat(p); err == nil {
-					return nil, qerr("IMPORT_CONFLICT",
-						"%s exists (use --force to overwrite)", p)
-				}
-			}
-		}
+	if err := checkVMImport(vm, destAbs, vmMode, force); err != nil {
+		return nil, err
 	}
 	if err := s.ensureSpace(destAbs); err != nil {
 		return nil, err
 	}
 
-	var staging, jname string
-	if vmMode {
-		staging = filepath.Join(destAbs, vm+".import.tmp")
-		jname = vm + ".import.journal"
-	} else {
-		tmp, err := mkdirTemp(destAbs, ".qe-extract-*.tmp")
-		if err != nil {
-			return nil, qerr("EXTRACT_FAIL", "%s", err.Error())
-		}
-		staging = tmp
-		jname = strings.TrimSuffix(filepath.Base(tmp), ".tmp") + ".qe-extract.journal"
+	staging, jname, err := makeStaging(destAbs, vm, vmMode)
+	if err != nil {
+		return nil, err
 	}
-	j := &journal{
-		Version: 1, VM: vm, DestDir: destAbs, State: jStateExtracting,
-		Staging: staging, Force: force,
-		Created: time.Now().UTC().Format("2006-01-02T15:04:05Z"),
-	}
-	if vmMode {
-		j.ConfTmp = staging + ".conf"
-		j.ConfDest = vm + ".conf"
-	}
+	j := newJournal(vm, destAbs, staging, vmMode, force)
 	jpath := filepath.Join(destAbs, jname)
 	if err := writeJournal(jpath, j); err != nil {
 		if !vmMode {
@@ -415,4 +383,57 @@ func runExtraction(arch, dest string, vmMode, force bool) (*extraction, error) {
 	}
 	os.Remove(jpath)
 	return exn, nil
+}
+
+// checkVMImport validates the archive's VM name and refuses
+// collisions when the caller did not pass --force.
+func checkVMImport(vm, destAbs string, vmMode, force bool) error {
+	if !vmMode {
+		return nil
+	}
+	if vm == "" {
+		return qerr("MANIFEST_MISSING", "archive names no VM")
+	}
+	if vm == "." || vm == ".." || strings.ContainsAny(vm, "/\\") {
+		return qerr("IMPORT_LAYOUT", "unsafe VM name %s", vm)
+	}
+	if !force {
+		for _, p := range []string{
+			filepath.Join(destAbs, vm),
+			filepath.Join(destAbs, vm+".conf"),
+		} {
+			if _, err := os.Lstat(p); err == nil {
+				return qerr("IMPORT_CONFLICT",
+					"%s exists (use --force to overwrite)", p)
+			}
+		}
+	}
+	return nil
+}
+
+// makeStaging picks the staging dir + journal name: deterministic for
+// VM imports (crash recovery finds them), random for plain extracts.
+func makeStaging(destAbs, vm string, vmMode bool) (string, string, error) {
+	if vmMode {
+		return filepath.Join(destAbs, vm+".import.tmp"), vm + ".import.journal", nil
+	}
+	tmp, err := mkdirTemp(destAbs, ".qe-extract-*.tmp")
+	if err != nil {
+		return "", "", qerr("EXTRACT_FAIL", "%s", err.Error())
+	}
+	return tmp, strings.TrimSuffix(filepath.Base(tmp), ".tmp") + ".qe-extract.journal", nil
+}
+
+// newJournal opens the extract/import journal for a run.
+func newJournal(vm, destAbs, staging string, vmMode, force bool) *journal {
+	j := &journal{
+		Version: 1, VM: vm, DestDir: destAbs, State: jStateExtracting,
+		Staging: staging, Force: force,
+		Created: time.Now().UTC().Format("2006-01-02T15:04:05Z"),
+	}
+	if vmMode {
+		j.ConfTmp = staging + ".conf"
+		j.ConfDest = vm + ".conf"
+	}
+	return j
 }
