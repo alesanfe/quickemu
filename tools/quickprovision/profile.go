@@ -142,175 +142,11 @@ func loadProfile(path string) (*Profile, error) {
 // else falls back to the "manual" error telling the user to pick a
 // provider by hand.
 func inferProvider(p *Profile) string {
-	switch p.System.OS {
-	case "ubuntu-server":
-		return "ubuntu-autoinstall"
-	case "ubuntu", "edubuntu":
-		// Flavours on the shared flutter/subiquity installer take the
-		// same autoinstall path; calamares flavours (kubuntu ≥24.04,
-		// lubuntu, ubuntudde, unity) do not and stay visual.
-		return "ubuntu-desktop-autoinstall"
-	case "ubuntu-budgie", "xubuntu", "ubuntu-mate", "ubuntukylin":
-		// These flavours switched installer mid-stream: ubiquity up to
-		// 23.04, the flutter/subiquity installer from 23.10.
-		if releaseAtLeast(p.System.Release, 23, 10) {
-			return "ubuntu-desktop-autoinstall"
-		}
-		return "ubiquity-preseed"
-	case "ubuntustudio":
-		// Studio ran Calamares (KDE era, 20.10–23.04) between the
-		// Xfce-era Ubiquity and the flutter installer — that window
-		// is not automatable.
-		if releaseAtLeast(p.System.Release, 23, 10) {
-			return "ubuntu-desktop-autoinstall"
-		}
-		if releaseAtLeast(p.System.Release, 20, 10) {
-			return "visual"
-		}
-		return "ubiquity-preseed"
-	case "kubuntu":
-		// Ubiquity through 23.10, Calamares from 24.04 — never the
-		// flutter installer.
-		if releaseAtLeast(p.System.Release, 24, 4) {
-			return "visual"
-		}
-		return "ubiquity-preseed"
-	case "linuxmint", "zorin", "bodhi", "ubuntucinnamon", "mythbuntu",
-		"linuxlite", "backbox", "hamonikr":
-		// Still on ubiquity — Cinnamon held back from the flutter
-		// migration; mint, zorin, bodhi and the Ubuntu/Mint-derived
-		// respins never shipped the new one.
-		return "ubiquity-preseed"
-	case "debian":
-		// Only the installer ISOs run d-i; the DE editions are
-		// calamares live images.
-		switch p.System.Edition {
-		case "", "netinst", "standard":
-			return "debian-preseed"
-		}
-	case "kali", "debian-edu", "parrotsec", "canaima", "bosslinux",
-		"openmediavault", "yunohost", "turnkey", "turnkeylinux":
-		// All ship a Debian-Installer ISO. OMV/Yunohost's own media
-		// bakes their preseed in — ours installs the Debian base and
-		// the appliance layer belongs to the provision stage.
-		return "debian-preseed"
-	case "devuan":
-		// Only the netinstall ISO runs d-i; the desktop-live the
-		// catalog defaults to is refractainstaller.
-		if p.System.Edition == "netinst" {
-			return "debian-preseed"
-		}
-	case "trisquel":
-		// Only the netinst ISO runs d-i; the DE editions are live.
-		if p.System.Edition == "netinst" {
-			return "debian-preseed"
-		}
-	case "windows", "windows-server":
-		return "windows-autounattend"
-	case "macos":
-		return "visual"
-	case "fedora":
-		// Spins/Workstation resolve to live media — only installer
-		// ISOs run anaconda unattended: the Server DVD or the
-		// Everything netinst.
-		if p.System.Edition == "Server" || p.System.Edition == "Everything" {
-			return "anaconda-kickstart"
-		}
-	case "qubes":
-		// The Qubes installer is anaconda with documented kickstart
-		// support.
-		return "anaconda-kickstart"
-	case "mageia":
-		// Only the classic DVD runs drakx auto_inst; the Live media
-		// has its own installer.
-		if p.System.Edition == "DVD" {
-			return "mageia-autoinst"
-		}
-	case "alma", "centos", "centos-stream", "rockylinux", "oraclelinux",
-		"tencentos", "anolis", "eurolinux", "opencloudos", "openeuler",
-		"springdale", "nethserver", "ovirt-node", "koozali", "ultramarine",
-		"nobara", "risios", "securityonion", "freepbx", "elastix",
-		"issabel", "fedoracore":
-		// The whole RHEL-family tree runs anaconda — kickstart is
-		// distro-agnostic, only the ISO layout is shared. Ultramarine's
-		// resolver prefers the -anaconda ISO variant over readymade.
-		// Fedora Core 1-6 predates the family but runs the same
-		// installer; Security Onion ships an Oracle-Linux anaconda.
-		return "anaconda-kickstart"
-	case "opensuse", "opensuse-slowroll":
-		// MicroOS needs combustion, a different mechanism.
-		if p.System.Release != "microos" {
-			return "opensuse-autoyast"
-		}
-	case "opensuse-microos":
-		// OpenStack-Cloud qcow2 — the only MicroOS variant with
-		// cloud-init (NoCloud datasource included). The kvm-and-xen
-		// combustion path was implemented but firstboot.target does
-		// not fire on the current image (verified via fw_cfg and
-		// config-drive boots: straight to login, no dev user).
-		return "nocloud-image"
-	case "proxmox-ve", "proxmox-backup-server", "proxmox-mail-gateway",
-		"proxmox-datacenter-manager":
-		return "proxmox-autoinstall"
-	case "openbsd":
-		return "openbsd-autoinstall"
-	case "freebsd", "hardenedbsd":
-		// HardenedBSD ships the stock bsdinstall menus — the same
-		// serial navigation applies.
-		return "freebsd-shell"
-	case "void":
-		return "void-xbps"
-	case "gentoo":
-		return "gentoo-stage3"
-	case "flatcar":
-		return "flatcar-ignition"
-	case "fedora-coreos":
-		// qcow2 + ignition via -fw_cfg — no install boot at all.
-		// (fedoracore is legacy Fedora Core 1-6 — anaconda, handled
-		// with the RHEL family above.)
-		return "coreos-ignition"
-	case "nixos":
-		// Live root shell — serial-driven nixos-install.
-		return "nixos-serial"
-	case "alpine":
-		// The unattended ssh_key URL param needs mkinitfs ≥ ~3.19.
-		if alpineReleaseOK(p.System.Release) {
-			return "alpine-unattended"
-		}
-	case "archlinux", "parabola":
-		// No answer file exists — serial-driven pacstrap instead.
-		// Parabola's ISO is an archiso twin whose pacstrap pulls its
-		// own libre repos.
-		return "arch-pacstrap"
-	case "slackware":
-		// Root shell on the install media + installpkg — serial.
-		return "slackware-live"
-	case "artixlinux":
-		// basestrap is pacstrap's artix twin — serial.
-		return "artix-basestrap"
-	case "calculate-linux":
-		return "calculate-clinstall"
-	case "guix":
-		// Same class as NixOS: declarative `guix system init` driven
-		// over the serial root shell — kernel/initrd live under
-		// /gnu/store paths parsed out of the ISO's grub.cfg.
-		return "guix-serial"
-	case "netbsd":
-		// Serial sysinst on the boot-com companion ISO → shell →
-		// manual set extraction (the documented headless path).
-		return "netbsd-sets"
-	case "vyos":
-		// `install image` is a fixed question sequence — the live
-		// config (dhcp+ssh+key) is copied into the installed image.
-		return "vyos-live"
-	case "openwrt":
-		// Raw image, already-installed — serial console gives a root
-		// shell; first-boot config (dropbear+dhcp) is driven there.
-		return "openwrt-serial"
-	case "mikrotik-chr":
-		// CHR ships serial console — the first-login dialog is fixed;
-		// ssh key + dhcp + identity land via a fetched .rsc.
-		return "routeros-chr"
+	if provider, ok := gatedProvider(p); ok {
+		return provider
+	}
+	if provider, ok := staticProviders[p.System.OS]; ok {
+		return provider
 	}
 	// Pre-imaged disks only get nocloud when they actually boot
 	// cloud-init: the *-cloud entries plus a small whitelist. Other
@@ -325,6 +161,199 @@ func inferProvider(p *Profile) string {
 	// honest automation for calamares/live distros and self-booting
 	// appliances alike. "manual" stays selectable for a hard stop.
 	return "visual"
+}
+
+// staticProviders maps OSes whose install strategy is unconditional
+// to their provider. Release/edition-dependent OSes live in
+// gatedProvider below so the mapping stays visible at a glance.
+var staticProviders = map[string]string{
+	"ubuntu-server": "ubuntu-autoinstall",
+	// Flavours on the shared flutter/subiquity installer take the
+	// same autoinstall path; calamares flavours (kubuntu ≥24.04,
+	// lubuntu, ubuntudde, unity) do not and stay visual.
+	"ubuntu":   "ubuntu-desktop-autoinstall",
+	"edubuntu": "ubuntu-desktop-autoinstall",
+	// Still on ubiquity — Cinnamon held back from the flutter
+	// migration; mint, zorin, bodhi and the Ubuntu/Mint-derived
+	// respins never shipped the new one.
+	"linuxmint":      "ubiquity-preseed",
+	"zorin":          "ubiquity-preseed",
+	"bodhi":          "ubiquity-preseed",
+	"ubuntucinnamon": "ubiquity-preseed",
+	"mythbuntu":      "ubiquity-preseed",
+	"linuxlite":      "ubiquity-preseed",
+	"backbox":        "ubiquity-preseed",
+	"hamonikr":       "ubiquity-preseed",
+	// All ship a Debian-Installer ISO. OMV/Yunohost's own media
+	// bakes their preseed in — ours installs the Debian base and
+	// the appliance layer belongs to the provision stage.
+	"kali":           "debian-preseed",
+	"debian-edu":     "debian-preseed",
+	"parrotsec":      "debian-preseed",
+	"canaima":        "debian-preseed",
+	"bosslinux":      "debian-preseed",
+	"openmediavault": "debian-preseed",
+	"yunohost":       "debian-preseed",
+	"turnkey":        "debian-preseed",
+	"turnkeylinux":   "debian-preseed",
+	"windows":        "windows-autounattend",
+	"windows-server": "windows-autounattend",
+	"macos":          "visual",
+	// The Qubes installer is anaconda with documented kickstart
+	// support.
+	"qubes": "anaconda-kickstart",
+	// The whole RHEL-family tree runs anaconda — kickstart is
+	// distro-agnostic, only the ISO layout is shared. Ultramarine's
+	// resolver prefers the -anaconda ISO variant over readymade.
+	// Fedora Core 1-6 predates the family but runs the same
+	// installer; Security Onion ships an Oracle-Linux anaconda.
+	"alma":          "anaconda-kickstart",
+	"centos":        "anaconda-kickstart",
+	"centos-stream": "anaconda-kickstart",
+	"rockylinux":    "anaconda-kickstart",
+	"oraclelinux":   "anaconda-kickstart",
+	"tencentos":     "anaconda-kickstart",
+	"anolis":        "anaconda-kickstart",
+	"eurolinux":     "anaconda-kickstart",
+	"opencloudos":   "anaconda-kickstart",
+	"openeuler":     "anaconda-kickstart",
+	"springdale":    "anaconda-kickstart",
+	"nethserver":    "anaconda-kickstart",
+	"ovirt-node":    "anaconda-kickstart",
+	"koozali":       "anaconda-kickstart",
+	"ultramarine":   "anaconda-kickstart",
+	"nobara":        "anaconda-kickstart",
+	"risios":        "anaconda-kickstart",
+	"securityonion": "anaconda-kickstart",
+	"freepbx":       "anaconda-kickstart",
+	"elastix":       "anaconda-kickstart",
+	"issabel":       "anaconda-kickstart",
+	"fedoracore":    "anaconda-kickstart",
+	// OpenStack-Cloud qcow2 — the only MicroOS variant with
+	// cloud-init (NoCloud datasource included). The kvm-and-xen
+	// combustion path was implemented but firstboot.target does
+	// not fire on the current image (verified via fw_cfg and
+	// config-drive boots: straight to login, no dev user).
+	"opensuse-microos":           "nocloud-image",
+	"proxmox-ve":                 "proxmox-autoinstall",
+	"proxmox-backup-server":      "proxmox-autoinstall",
+	"proxmox-mail-gateway":       "proxmox-autoinstall",
+	"proxmox-datacenter-manager": "proxmox-autoinstall",
+	"openbsd":                    "openbsd-autoinstall",
+	// HardenedBSD ships the stock bsdinstall menus — the same
+	// serial navigation applies.
+	"freebsd":     "freebsd-shell",
+	"hardenedbsd": "freebsd-shell",
+	"void":        "void-xbps",
+	"gentoo":      "gentoo-stage3",
+	"flatcar":     "flatcar-ignition",
+	// qcow2 + ignition via -fw_cfg — no install boot at all.
+	// (fedoracore is legacy Fedora Core 1-6 — anaconda, handled
+	// with the RHEL family above.)
+	"fedora-coreos": "coreos-ignition",
+	// Live root shell — serial-driven nixos-install.
+	"nixos": "nixos-serial",
+	// No answer file exists — serial-driven pacstrap instead.
+	// Parabola's ISO is an archiso twin whose pacstrap pulls its
+	// own libre repos.
+	"archlinux": "arch-pacstrap",
+	"parabola":  "arch-pacstrap",
+	// Root shell on the install media + installpkg — serial.
+	"slackware": "slackware-live",
+	// basestrap is pacstrap's artix twin — serial.
+	"artixlinux":      "artix-basestrap",
+	"calculate-linux": "calculate-clinstall",
+	// Same class as NixOS: declarative `guix system init` driven
+	// over the serial root shell — kernel/initrd live under
+	// /gnu/store paths parsed out of the ISO's grub.cfg.
+	"guix": "guix-serial",
+	// Serial sysinst on the boot-com companion ISO → shell →
+	// manual set extraction (the documented headless path).
+	"netbsd": "netbsd-sets",
+	// `install image` is a fixed question sequence — the live
+	// config (dhcp+ssh+key) is copied into the installed image.
+	"vyos": "vyos-live",
+	// Raw image, already-installed — serial console gives a root
+	// shell; first-boot config (dropbear+dhcp) is driven there.
+	"openwrt": "openwrt-serial",
+	// CHR ships serial console — the first-login dialog is fixed;
+	// ssh key + dhcp + identity land via a fetched .rsc.
+	"mikrotik-chr": "routeros-chr",
+}
+
+// gatedProvider resolves providers for OSes whose strategy depends
+// on the release or edition; ok=false falls through to the static
+// map and the pre-imaged/visual fallbacks.
+func gatedProvider(p *Profile) (provider string, ok bool) {
+	switch p.System.OS {
+	case "ubuntu-budgie", "xubuntu", "ubuntu-mate", "ubuntukylin":
+		// These flavours switched installer mid-stream: ubiquity up to
+		// 23.04, the flutter/subiquity installer from 23.10.
+		if releaseAtLeast(p.System.Release, 23, 10) {
+			return "ubuntu-desktop-autoinstall", true
+		}
+		return "ubiquity-preseed", true
+	case "ubuntustudio":
+		// Studio ran Calamares (KDE era, 20.10–23.04) between the
+		// Xfce-era Ubiquity and the flutter installer — that window
+		// is not automatable.
+		if releaseAtLeast(p.System.Release, 23, 10) {
+			return "ubuntu-desktop-autoinstall", true
+		}
+		if releaseAtLeast(p.System.Release, 20, 10) {
+			return "visual", true
+		}
+		return "ubiquity-preseed", true
+	case "kubuntu":
+		// Ubiquity through 23.10, Calamares from 24.04 — never the
+		// flutter installer.
+		if releaseAtLeast(p.System.Release, 24, 4) {
+			return "visual", true
+		}
+		return "ubiquity-preseed", true
+	case "debian":
+		// Only the installer ISOs run d-i; the DE editions are
+		// calamares live images.
+		switch p.System.Edition {
+		case "", "netinst", "standard":
+			return "debian-preseed", true
+		}
+	case "devuan":
+		// Only the netinstall ISO runs d-i; the desktop-live the
+		// catalog defaults to is refractainstaller.
+		if p.System.Edition == "netinst" {
+			return "debian-preseed", true
+		}
+	case "trisquel":
+		// Only the netinst ISO runs d-i; the DE editions are live.
+		if p.System.Edition == "netinst" {
+			return "debian-preseed", true
+		}
+	case "fedora":
+		// Spins/Workstation resolve to live media — only installer
+		// ISOs run anaconda unattended: the Server DVD or the
+		// Everything netinst.
+		if p.System.Edition == "Server" || p.System.Edition == "Everything" {
+			return "anaconda-kickstart", true
+		}
+	case "mageia":
+		// Only the classic DVD runs drakx auto_inst; the Live media
+		// has its own installer.
+		if p.System.Edition == "DVD" {
+			return "mageia-autoinst", true
+		}
+	case "opensuse", "opensuse-slowroll":
+		// MicroOS needs combustion, a different mechanism.
+		if p.System.Release != "microos" {
+			return "opensuse-autoyast", true
+		}
+	case "alpine":
+		// The unattended ssh_key URL param needs mkinitfs ≥ ~3.19.
+		if alpineReleaseOK(p.System.Release) {
+			return "alpine-unattended", true
+		}
+	}
+	return "", false
 }
 
 // alpineReleaseOK gates the unattended provider to releases whose
