@@ -625,6 +625,27 @@ var provisionMatrix = []provisionCase{
 		notes: "ubiquity through 23.10 — ≥24.04 is Calamares (visual)",
 	},
 	{
+		name: "ubuntu-mate-current", os: "ubuntu-mate", release: "24.04",
+		wantProvide: "ubuntu-desktop-autoinstall",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  90, sshMin: 30, minRAM: "6G",
+		notes: "release-gate modern side — flutter/subiquity from 23.10",
+	},
+	{
+		name: "xubuntu-current", os: "xubuntu", release: "24.04",
+		wantProvide: "ubuntu-desktop-autoinstall",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  90, sshMin: 30, minRAM: "6G",
+		notes: "release-gate modern side — flutter/subiquity from 23.10",
+	},
+	{
+		name: "ubuntustudio-legacy", os: "ubuntustudio", release: "20.04",
+		wantProvide: "ubiquity-preseed",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  90, sshMin: 30, minDisk: "25G",
+		notes: "Xfce-era ubiquity ≤20.04 — 20.10–23.04 was Calamares (visual)",
+	},
+	{
 		name: "edubuntu", os: "edubuntu", release: "24.04",
 		wantProvide: "ubuntu-desktop-autoinstall",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
