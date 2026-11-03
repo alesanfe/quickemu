@@ -1,0 +1,576 @@
+// providers_extra_test.go — offline coverage of the mainstream-OS
+// providers: autounattend/preseed/desktop-autoinstall rendering,
+// provider selection per catalog OS, completion modes, interactive
+// step trimming and the serial-marker wait.
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// --- inference + metadata ----------------------------------------------
+func TestRenderAutounattend(t *testing.T) {
+	var p Profile
+	p.System.OS, p.System.Release = "windows-server", "2022"
+	p.Identity.Hostname = "srv&x"
+	p.Identity.Username = "dev"
+	p.Identity.Password = ""
+	p.Locale.Lang = "es_ES.UTF-8"
+	xml := renderAutounattend(&p, "ssh-ed25519 AAAA key")
+	for _, want := range []string{
+		"<ComputerName>srv&amp;x</ComputerName>",
+		"<Name>dev</Name>",
+		"Quickemu#2026", // default compliant password
+		"OpenSSH.Server~~~~0.0.1.0",
+		"ssh-ed25519 AAAA key",
+		"administrators_authorized_keys",
+		"shutdown /s /t 5",
+		"E:\\viostor\\w2k22\\amd64",
+		"es-ES",
+		"WX4NM-KYWYW-QJJR4-XV3QB-6VM33", // Server 2022 GVLK
+		"BypassTPMCheck",
+	} {
+		if !strings.Contains(xml, want) {
+			t.Fatalf("autounattend missing %q", want)
+		}
+	}
+	// driver dir per release
+	var w Profile
+	w.System.OS, w.System.Release = "windows", "10"
+	if !strings.Contains(renderAutounattend(&w, "k"), `w10\amd64`) {
+		t.Fatal("win10 driver dir")
+	}
+}
+
+func TestWinHelpers(t *testing.T) {
+	if winDriverDir("windows", "11") != "w11" ||
+		winDriverDir("windows-server", "2019") != "w2k19" {
+		t.Fatal("driver dir")
+	}
+	if debianSuite("12.15.0") != "bookworm" || debianSuite("13.7.0") != "trixie" ||
+		debianSuite("x") != "stable" {
+		t.Fatal("debian suite")
+	}
+	if c, _ := winCulture("fr_FR.UTF-8"); c != "fr-FR" {
+		t.Fatal("culture")
+	}
+	if c, _ := winCulture("xx"); c != "en-US" {
+		t.Fatal("culture fallback")
+	}
+	if xmlEscape(`a<b"&`) != `a&lt;b&quot;&amp;` {
+		t.Fatal("xmlEscape")
+	}
+}
+
+func TestRenderPreseed(t *testing.T) {
+	var p Profile
+	p.System.OS, p.System.Release = "debian", "12.15.0"
+	p.Identity.Hostname = "deb1"
+	p.Identity.Username = "dev"
+	p.Locale.Timezone = "Europe/Madrid"
+	cfg := renderPreseed(&p, "$6$salt$hash", []string{"ssh-ed25519 AAAA"})
+	for _, want := range []string{
+		"deb.debian.org", "/debian", "bookworm",
+		"debian-installer/exit/poweroff boolean true",
+		"dev ALL=(ALL) NOPASSWD:ALL",
+		"ssh-ed25519 AAAA",
+		"openssh-server sudo curl qemu-guest-agent",
+		"Europe/Madrid",
+		"passwd/user-password-crypted password $6$salt$hash",
+	} {
+		if !strings.Contains(cfg, want) {
+			t.Fatalf("preseed missing %q", want)
+		}
+	}
+	// kali variant: rolling mirror keys
+	p.System.OS = "kali"
+	cfg = renderPreseed(&p, "$6$x", nil)
+	if !strings.Contains(cfg, "http.kali.org") ||
+		!strings.Contains(cfg, "kali-rolling") {
+		t.Fatalf("kali mirror keys:\n%s", cfg)
+	}
+	// devuan: releases are suite names; the merged mirror carries
+	// them, and choose-init must be answered or d-i stops.
+	p.System.OS, p.System.Release = "devuan", "daedalus"
+	cfg = renderPreseed(&p, "$6$x", nil)
+	if !strings.Contains(cfg, "deb.devuan.org") ||
+		!strings.Contains(cfg, "/merged") ||
+		!strings.Contains(cfg, "daedalus") {
+		t.Fatalf("devuan mirror keys:\n%s", cfg)
+	}
+	if !strings.Contains(cfg, "choose-init") {
+		t.Fatalf("devuan must preseed the init-system question:\n%s", cfg)
+	}
+	if !strings.Contains(cfg, "popularity-contest/participate boolean false") {
+		t.Fatalf("preseed must answer the popcon question or d-i stops:\n%s", cfg)
+	}
+	if !strings.Contains(cfg, "grub-installer/force-efi-removable boolean true") {
+		t.Fatalf("preseed must force the removable EFI path — efibootmgr entries alone leave OVMF with nothing to boot:\n%s", cfg)
+	}
+	// trisquel: numeric release → codename + trisquel mirror.
+	p.System.OS, p.System.Release = "trisquel", "12.0"
+	cfg = renderPreseed(&p, "$6$x", nil)
+	if !strings.Contains(cfg, "archive.trisquel.info") ||
+		!strings.Contains(cfg, "ecne") {
+		t.Fatalf("trisquel mirror keys:\n%s", cfg)
+	}
+	// debian-edu: default answers for the edu metapackage question.
+	p.System.OS, p.System.Release = "debian-edu", "latest"
+	if cfg = renderPreseed(&p, "$6$x", nil); !strings.Contains(cfg,
+		"debian-edu-install/profile") {
+		t.Fatalf("debian-edu must preseed the profile question:\n%s", cfg)
+	}
+}
+
+func TestRenderDesktopAutoinstall(t *testing.T) {
+	var p Profile
+	p.Identity.Hostname = "desk1"
+	p.Identity.Username = "dev"
+	y := renderDesktopAutoinstall(&p, "$6$salt$hash", "      - ssh-ed25519 K\n")
+	for _, want := range []string{
+		"autoinstall:",
+		"interactive-sections: []",
+		"hostname: desk1",
+		"username: dev",
+		"install-server: true",
+		"ssh-ed25519 K",
+		"name: direct",
+	} {
+		if !strings.Contains(y, want) {
+			t.Fatalf("desktop autoinstall missing %q:\n%s", want, y)
+		}
+	}
+	// no server-only keys the desktop schema would reject
+	if strings.Contains(y, "late-commands") || strings.Contains(y, "shutdown:") {
+		t.Fatal("desktop schema must not carry server-only keys")
+	}
+}
+
+func TestRenderKickstart(t *testing.T) {
+	var p Profile
+	p.Identity.Hostname = "rocky1"
+	p.Identity.Username = "dev"
+	p.Locale.Timezone = "Europe/Madrid"
+	ks := renderKickstart(&p, "$6$salt$hash",
+		[]string{"ssh-ed25519 AAAA", "ssh-ed25519 BBBB"})
+	for _, want := range []string{
+		"poweroff",
+		"user --name=dev --password=$6$salt$hash --iscrypted --groups=wheel",
+		"sshkey --username=dev",
+		"ssh-ed25519 AAAA",
+		"ssh-ed25519 BBBB",
+		"services --enabled=sshd,qemu-guest-agent",
+		"openssh-server",
+		"Europe/Madrid --utc",
+		"NOPASSWD:ALL",
+		"cdrom",
+	} {
+		if !strings.Contains(ks, want) {
+			t.Fatalf("kickstart missing %q:\n%s", want, ks)
+		}
+	}
+	// Netinst editions carry no packages — the source command must be
+	// omitted so anaconda uses the product's default mirror instead.
+	for _, ed := range []string{"boot", "netinst", "Everything"} {
+		p.System.Edition = ed
+		if strings.Contains(renderKickstart(&p, "$6$salt$hash", nil), "cdrom") {
+			t.Fatalf("%s kickstart must not source packages from cdrom", ed)
+		}
+	}
+}
+
+func TestRenderCombustion(t *testing.T) {
+	var p Profile
+	p.Identity.Hostname = "mos1"
+	p.Identity.Username = "dev"
+	s := renderCombustion(&p, "$6$salt$hash",
+		[]string{"ssh-ed25519 AAAA", "ssh-ed25519 BBBB"})
+	for _, want := range []string{
+		"#!/bin/sh",
+		"# combustion: network",
+		"useradd -m -G wheel",
+		"dev:$6$salt$hash",
+		"ssh-ed25519 AAAA",
+		"ssh-ed25519 BBBB",
+		"systemctl enable sshd",
+		"mos1",
+		"NOPASSWD",
+	} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("combustion script missing %q:\n%s", want, s)
+		}
+	}
+}
+
+func TestRenderAutoInst(t *testing.T) {
+	var p Profile
+	p.Identity.Hostname = "mga1"
+	p.Identity.Username = "dev"
+	s := renderAutoInst(&p, "$6$salt$hash")
+	for _, want := range []string{
+		"$o = {",
+		"'useless_thing_accepted' => 1",
+		"'auto_allocate' => 1",
+		"'name' => 'dev'",
+		"'pw' => '$6$salt$hash'",
+		"'mga1'",
+		"poweroff",
+		"NOPASSWD:ALL",
+		"openssh-server",
+	} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("auto_inst missing %q:\n%s", want, s)
+		}
+	}
+	// The cfg is a perl snippet — it must at least pass a syntax check
+	// when perl is around, since drakx feeds it straight to eval.
+	if perl, err := exec.LookPath("perl"); err == nil {
+		f := filepath.Join(t.TempDir(), "auto_inst.cfg.pl")
+		if err := os.WriteFile(f, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command(perl, "-cw", f).CombinedOutput(); err != nil {
+			t.Fatalf("auto_inst.pl fails perl -cw: %v\n%s", err, out)
+		}
+	}
+}
+
+func TestRenderAutoyast(t *testing.T) {
+	var p Profile
+	p.Identity.Hostname = "suse1"
+	p.Identity.Username = "dev"
+	p.Locale.Lang = "es_ES.UTF-8"
+	p.Locale.Timezone = "Europe/Madrid"
+	xml := renderAutoyast(&p, "$6$salt$hash",
+		[]string{"ssh-ed25519 AAAA", "ssh-ed25519 BBBB"})
+	for _, want := range []string{
+		`<final_halt config:type="boolean">true</final_halt>`,
+		"<username>dev</username>",
+		"$6$salt$hash",
+		"ssh-ed25519 AAAA",
+		"ssh-ed25519 BBBB",
+		"<service>sshd</service>",
+		"<package>openssh</package>",
+		"<language>es_ES</language>", // .UTF-8 stripped for YaST
+		"Europe/Madrid",
+		"NOPASSWD:ALL",
+		"/dev/vda",
+	} {
+		if !strings.Contains(xml, want) {
+			t.Fatalf("autoyast missing %q:\n%s", want, xml)
+		}
+	}
+}
+
+func TestRenderArchInstall(t *testing.T) {
+	var p Profile
+	p.Identity.Hostname = "arch1"
+	p.Identity.Username = "dev"
+	p.Locale.Timezone = "Europe/Madrid"
+	sh := renderArchInstall(&p, "$6$salt$hash",
+		[]string{"ssh-ed25519 AAAA", "ssh-ed25519 BBBB"})
+	for _, want := range []string{
+		"pacstrap -K /mnt base linux linux-firmware",
+		"mkfs.ext4 -F /dev/vda1",
+		"/sys/firmware/efi", // runtime firmware detection
+		"grub-install --target=i386-pc",
+		"useradd -m -G wheel",
+		"usermod -p '$6$salt$hash' dev",
+		"ssh-ed25519 AAAA",
+		"ssh-ed25519 BBBB",
+		"enable sshd dhcpcd",
+		"Europe/Madrid",
+		"NOPASSWD:ALL",
+		"poweroff",
+	} {
+		if !strings.Contains(sh, want) {
+			t.Fatalf("install.sh missing %q:\n%s", want, sh)
+		}
+	}
+}
+
+func TestRenderProxmoxFiles(t *testing.T) {
+	var p Profile
+	p.Identity.Hostname = "pve1"
+	p.Identity.Username = "root"
+	p.Locale.Keyboard = "es"
+	p.Locale.Lang = "es_ES.UTF-8"
+	p.Locale.Timezone = "Europe/Madrid"
+	keys := []string{"ssh-ed25519 AAAA", "ssh-ed25519 BBBB"}
+	ans := renderProxmoxAnswer(&p, "$6$salt$hash", keys, 8080)
+	for _, want := range []string{
+		`root-password-hashed = "$6$salt$hash"`,
+		`ssh-ed25519 AAAA`,
+		`ssh-ed25519 BBBB`,
+		`reboot-mode = "poweroff"`,
+		`keyboard = "es"`,
+		`country = "es"`, // derived from locale
+		`Europe/Madrid`,
+		`source = "from-dhcp"`,
+		`filesystem = "ext4"`,
+		`disk-list = ["vda"]`,
+		`http://10.0.2.2:8080/firstboot.sh`,
+		`http://10.0.2.2:8080/done`,
+	} {
+		if !strings.Contains(ans, want) {
+			t.Fatalf("answer.toml missing %q:\n%s", want, ans)
+		}
+	}
+	fb := renderProxmoxFirstboot(&p, keys)
+	for _, want := range []string{
+		"/root/.ssh/authorized_keys",
+		"ssh-ed25519 AAAA",
+		"pve1",
+	} {
+		if !strings.Contains(fb, want) {
+			t.Fatalf("firstboot.sh missing %q:\n%s", want, fb)
+		}
+	}
+}
+
+func TestRenderNixosFiles(t *testing.T) {
+	var p Profile
+	p.Identity.Hostname = "nix1"
+	p.Identity.Username = "dev"
+	p.Locale.Timezone = "Europe/Madrid"
+	keys := []string{"ssh-ed25519 AAAA"}
+	cfg := renderNixosConfig(&p, "$6$salt$hash", keys)
+	for _, want := range []string{
+		`networking.hostName = "nix1"`,
+		`users.users.dev`,
+		`"$6$salt$hash"`,
+		`"ssh-ed25519 AAAA"`,
+		"services.openssh.enable = true",
+		"services.qemuGuest.enable = true",
+		"wheelNeedsPassword = false",
+		`"/dev/vda"`,
+		"Europe/Madrid",
+	} {
+		if !strings.Contains(cfg, want) {
+			t.Fatalf("configuration.nix missing %q:\n%s", want, cfg)
+		}
+	}
+	sh := renderNixosInstall(&p, 4242)
+	for _, want := range []string{
+		"mkpart primary ext4",
+		"nixos-generate-config --root /mnt",
+		"http://10.0.2.2:4242/configuration.nix",
+		"nixos-install",
+		"poweroff",
+	} {
+		if !strings.Contains(sh, want) {
+			t.Fatalf("install.sh missing %q:\n%s", want, sh)
+		}
+	}
+}
+
+func TestRenderOpenBSDConf(t *testing.T) {
+	var p Profile
+	p.Identity.Hostname = "obsd-dev"
+	p.Identity.Username = "dev"
+	p.Locale.Timezone = "Europe/Madrid"
+	got := renderOpenBSDConf(&p, []string{"ssh-ed25519 AAAA run"})
+	for _, want := range []string{
+		"System hostname = obsd-dev",
+		"Setup a user = dev",
+		"Public ssh key for user dev = ssh-ed25519 AAAA run",
+		"What timezone = Europe/Madrid",
+		"Use (W)hole disk or (E)dit the MBR = whole",
+		"Location of sets = cd0",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("install.conf missing %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestRenderIgnitions(t *testing.T) {
+	var p Profile
+	p.Identity.Hostname = "fcos-dev"
+	p.Identity.Username = "dev"
+	p.Locale.Timezone = "Europe/Madrid"
+	for name, got := range map[string]string{
+		"flatcar": renderFlatcarIgnition(&p, "$6$h", []string{"ssh-ed25519 AAAA"}),
+		"coreos":  renderCoreOSIgnition(&p, "$6$h", []string{"ssh-ed25519 AAAA"}),
+	} {
+		var v map[string]any
+		if err := json.Unmarshal([]byte(got), &v); err != nil {
+			t.Fatalf("%s ignition is not valid JSON: %v\n%s", name, err, got)
+		}
+		for _, want := range []string{
+			`"name":"dev"`, `ssh-ed25519 AAAA`,
+			`data:,fcos-dev`, "qemu-guest-agent",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("%s ignition missing %q", name, want)
+			}
+		}
+	}
+}
+
+func TestRenderSerialInstallScripts(t *testing.T) {
+	var p Profile
+	p.Identity.Hostname = "vm-dev"
+	p.Identity.Username = "dev"
+	p.Locale.Timezone = "Europe/Madrid"
+	p.Locale.Lang = "es_ES.UTF-8"
+	keys := []string{"ssh-ed25519 AAAA"}
+	hash := "$6$rounds/h"
+	for name, got := range map[string]string{
+		"freebsd": renderFreeBSDInstall(&p, hash, keys),
+		"void":    renderVoidInstall(&p, hash, keys, false),
+		"gentoo":  renderGentooInstall(&p, hash, keys),
+		"flatcar": renderFlatcarInstall(8443),
+	} {
+		for _, want := range []string{"#!/bin/sh", "dev"} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("%s script missing %q", name, want)
+			}
+		}
+	}
+	if !strings.Contains(renderVoidInstall(&p, hash, keys, true), "/musl") {
+		t.Fatal("musl repo path missing")
+	}
+	if !strings.Contains(renderFlatcarInstall(1234), "10.0.2.2:1234/ignition.json") {
+		t.Fatal("flatcar script missing ignition URL")
+	}
+}
+
+func TestRenderGuixConfig(t *testing.T) {
+	var p Profile
+	p.Identity.Hostname = "guix1"
+	p.Identity.Username = "dev"
+	p.Locale.Timezone = "Europe/Madrid"
+	for _, want := range []string{
+		"(host-name \"guix1\")",
+		"grub-efi-bootloader",
+		"(type \"vfat\")",
+		"openssh-service-type",
+		"dhcp-client-service-type",
+		"local-file \"/root/keys.pub\"",
+		"password \"$6$salt$hash\"",
+		"Europe/Madrid",
+	} {
+		if !strings.Contains(renderGuixConfig(&p, "$6$salt$hash", true), want) {
+			t.Fatalf("guix efi config missing %q:\n%s", want,
+				renderGuixConfig(&p, "$6$salt$hash", true))
+		}
+	}
+	bios := renderGuixConfig(&p, "$6$salt$hash", false)
+	if !strings.Contains(bios, "grub-bootloader") ||
+		strings.Contains(bios, "vfat") {
+		t.Fatalf("guix bios config must use grub mbr, no efi fs:\n%s", bios)
+	}
+}
+
+func TestRenderGuixInstall(t *testing.T) {
+	sh := renderGuixInstall(4444)
+	for _, want := range []string{
+		"herd start cow-store /mnt",
+		"guix system init /mnt/etc/config.scm /mnt",
+		"config-efi.scm", "config-bios.scm",
+		"http://10.0.2.2:4444/",
+		"mkfs.ext4 -F -L guix-root",
+		"poweroff",
+	} {
+		if !strings.Contains(sh, want) {
+			t.Fatalf("guix install missing %q:\n%s", want, sh)
+		}
+	}
+}
+
+func TestRenderNetbsdInstall(t *testing.T) {
+	var p Profile
+	p.Identity.Hostname = "nb1"
+	p.Identity.Username = "dev"
+	sh := renderNetbsdInstall(&p, "$6$salt$hash",
+		[]string{"ssh-ed25519 AAAA", "ssh-ed25519 BBBB"})
+	for _, want := range []string{
+		"gpt add -a 1m -t ffs -l ROOT wd0",
+		"-t efi -l ESP",
+		"-t bios -l BIOSBOOT",
+		"dkctl wd0 listwedges",
+		"/binary/sets",
+		"installboot",
+		"gpt biosboot",
+		"bootx64.efi",
+		"NAME=ROOT / ffs rw 1 1",
+		"sshd=YES", "dhcpcd=YES", "hostname=nb1",
+		"useradd -m -G wheel",
+		"usermod -p \"$6$salt$hash\"",
+		"ssh-ed25519 AAAA",
+		"poweroff",
+	} {
+		if !strings.Contains(sh, want) {
+			t.Fatalf("netbsd install missing %q:\n%s", want, sh)
+		}
+	}
+}
+
+func TestParseGrubCfgGuix(t *testing.T) {
+	// A guix ISO grub.cfg menuentry carries linux/initrd under
+	// /gnu/store/<hash>-… — parse must recover paths AND boot args.
+	cfg := `set timeout=3
+menuentry "GNU Guix installation 1.4.0" {
+  linux /gnu/store/ab12cd-linux-libre-6.1.55/bzImage --root=GUIX_IMAGE --system=/gnu/store/xy-system --load=/gnu/store/xy-system/boot
+  initrd /gnu/store/wz34-initrd/initrd
+}`
+	kPath, kArgs, iPath := "", "", ""
+	if m := grubLinuxRe.FindStringSubmatch(cfg); m != nil {
+		kPath, kArgs = m[1], strings.TrimSpace(m[2])
+	}
+	if m := grubInitrdRe.FindStringSubmatch(cfg); m != nil {
+		iPath = m[1]
+	}
+	if kPath != "/gnu/store/ab12cd-linux-libre-6.1.55/bzImage" {
+		t.Fatalf("kernel path %q", kPath)
+	}
+	if iPath != "/gnu/store/wz34-initrd/initrd" {
+		t.Fatalf("initrd path %q", iPath)
+	}
+	if !strings.Contains(kArgs, "--root=GUIX_IMAGE") ||
+		!strings.Contains(kArgs, "--system=") {
+		t.Fatalf("kernel args %q", kArgs)
+	}
+	if got := path.Base(path.Dir(kPath)); got != "ab12cd-linux-libre-6.1.55" {
+		t.Fatalf("store dir basename %q", got)
+	}
+}
+
+func TestRenderOpenwrtRouteros(t *testing.T) {
+	var p Profile
+	p.Identity.Hostname = "ow1"
+	sh := renderOpenwrtConfig(&p, "$6$salt$hash",
+		[]string{"ssh-ed25519 AAAA", "ssh-ed25519 BBBB"})
+	for _, want := range []string{
+		"hostname='ow1'",
+		"root:$6$salt$hash:",
+		"/etc/dropbear/authorized_keys",
+		"ssh-ed25519 AAAA",
+		"ssh-ed25519 BBBB",
+		"/etc/init.d/dropbear enable",
+		"network.lan.proto='dhcp'",
+		"poweroff",
+	} {
+		if !strings.Contains(sh, want) {
+			t.Fatalf("openwrt config missing %q:\n%s", want, sh)
+		}
+	}
+	rsc := renderRouterosConfig(&p)
+	for _, want := range []string{
+		"/user ssh-keys import public-key-file=qp.pub user=admin",
+		"/ip service set ssh disabled=no",
+		"dhcp-client add disabled=no interface=ether1",
+		"name=\"ow1\"",
+	} {
+		if !strings.Contains(rsc, want) {
+			t.Fatalf("routeros rsc missing %q:\n%s", want, rsc)
+		}
+	}
+}
