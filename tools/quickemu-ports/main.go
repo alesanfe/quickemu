@@ -107,28 +107,17 @@ func run() int {
 	sub := os.Args[1]
 	var reg, port, pidS, inst, proto, bind, lease, startTime string
 	var lo, hi int
+	strFlags := map[string]*string{
+		"--registry": &reg, "--port": &port, "--pid": &pidS,
+		"--instance": &inst, "--proto": &proto, "--bind": &bind,
+		"--lease": &lease, "--start-time": &startTime,
+	}
+	intFlags := map[string]*int{"--lo": &lo, "--hi": &hi}
 	for i := 2; i+1 < len(os.Args); i += 2 {
-		switch os.Args[i] {
-		case "--registry":
-			reg = os.Args[i+1]
-		case "--port":
-			port = os.Args[i+1]
-		case "--pid":
-			pidS = os.Args[i+1]
-		case "--instance":
-			inst = os.Args[i+1]
-		case "--lo":
-			lo, _ = strconv.Atoi(os.Args[i+1])
-		case "--hi":
-			hi, _ = strconv.Atoi(os.Args[i+1])
-		case "--proto":
-			proto = os.Args[i+1] // tcp|udp, default tcp
-		case "--bind":
-			bind = os.Args[i+1] // 127.0.0.1, 0.0.0.0, ::1, ::
-		case "--lease":
-			lease = os.Args[i+1] // seconds; reservation auto-expires
-		case "--start-time":
-			startTime = os.Args[i+1] // owner start-time fingerprint
+		if p, ok := strFlags[os.Args[i]]; ok {
+			*p = os.Args[i+1]
+		} else if p, ok := intFlags[os.Args[i]]; ok {
+			*p, _ = strconv.Atoi(os.Args[i+1])
 		}
 	}
 	if reg == "" {
@@ -140,15 +129,7 @@ func run() int {
 
 	// prune stale reservations first
 	ents, _ := os.ReadDir(reg)
-	for _, e := range ents {
-		if e.IsDir() || e.Name() == "lock" || !strings.HasSuffix(e.Name(), ".port") && !isNum(e.Name()) {
-			continue
-		}
-		b, err := os.ReadFile(filepath.Join(reg, e.Name()))
-		if err == nil && stale(string(b)) {
-			os.Remove(filepath.Join(reg, e.Name()))
-		}
-	}
+	pruneStale(reg, ents)
 
 	// --port is joined into a registry path — only a real TCP/UDP port
 	// number is a legal reservation key (no traversal, no junk names).
@@ -295,4 +276,18 @@ func isNum(s string) bool {
 func portOK(s string) bool {
 	n, err := strconv.Atoi(s)
 	return err == nil && n >= 1 && n <= 65535
+}
+
+// pruneStale removes reservation files whose owner fingerprint is
+// stale — lock/num-vs-.port filtering mirrors the original sweep.
+func pruneStale(reg string, ents []os.DirEntry) {
+	for _, e := range ents {
+		if e.IsDir() || e.Name() == "lock" || !strings.HasSuffix(e.Name(), ".port") && !isNum(e.Name()) {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(reg, e.Name()))
+		if err == nil && stale(string(b)) {
+			os.Remove(filepath.Join(reg, e.Name()))
+		}
+	}
 }
