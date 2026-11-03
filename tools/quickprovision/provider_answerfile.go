@@ -315,7 +315,7 @@ func (u *ubiquityPreseed) prepare(r *runCtx) error {
 	edits["kernel"] = firstOf(got, "vmlinuz")
 	edits["initrd"] = firstOf(got, "initrd", "initrd.gz", "initrd.lz")
 	edits["boot_args"] = fmt.Sprintf(
-		"boot=casper automatic-ubiquity only-ubiquity console=ttyS0 "+
+		"boot=casper automatic-ubiquity only-ubiquity noprompt console=ttyS0 "+
 			"hostname=%s url=http://10.0.2.2:%d/preseed.cfg",
 		r.p.Identity.Hostname, port)
 	return confSet(r.confPath, edits)
