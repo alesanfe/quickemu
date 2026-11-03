@@ -452,14 +452,26 @@ func (r *runCtx) provision(ctx context.Context) error {
 	if guestIsWindows(c) {
 		return r.provisionWindows(ctx, c)
 	}
-	// first boot may still be running cloud-init — wait it out so the
-	// apt lock is free (no cloud-init binary → instant no-op). Prefer
-	// sudo -n where it exists (Rocky ≥10 keeps /run/cloud-init
-	// root-only and an unprivileged `status --wait` never observes
-	// "done", spinning forever); doas-only images (Alpine) fall back
-	// to the plain wait. Bounded either way — a stuck remote command
-	// must not wedge the run.
 	priv := r.priv()
+	r.waitCloudInit(c, priv)
+	if err := r.provisionPackages(c, priv); err != nil {
+		return err
+	}
+	r.provisionServices(c, priv)
+	if err := r.provisionFiles(c, priv); err != nil {
+		return err
+	}
+	return r.provisionCommands(c)
+}
+
+// waitCloudInit lets first boot finish so the apt lock is free (no
+// cloud-init binary → instant no-op). Prefer sudo -n where it exists
+// (Rocky ≥10 keeps /run/cloud-init root-only and an unprivileged
+// `status --wait` never observes "done", spinning forever); doas-only
+// images (Alpine) fall back to the plain wait. Bounded either way —
+// a stuck remote command must not wedge the run. Then polls for sudo
+// so package installs don't race its late arrival.
+func (r *runCtx) waitCloudInit(c *ssh.Client, priv string) {
 	_, _, _ = sshExecDeadline(c,
 		"command -v cloud-init >/dev/null || exit 0; "+
 			"if sudo -n true 2>/dev/null; then "+
@@ -475,26 +487,40 @@ func (r *runCtx) provision(ctx context.Context) error {
 		}
 		time.Sleep(sudoPollInterval)
 	}
-	if pkgs := r.p.Provision.Packages; len(pkgs) > 0 {
-		pm := detectPkgMgr(c)
-		if pm == "" {
-			r.e.progress("provision", "no supported package manager — skipping packages")
-		} else {
-			for i, pkg := range pkgs {
-				r.e.emit("step.progress", map[string]any{
-					"step": "provision", "current": i + 1,
-					"total": len(pkgs), "message": "installing " + pkg})
-				cmd, aerr := pkgInstallCmd(pm, pkg, priv)
-				if aerr != nil {
-					return aerr
-				}
-				out, rc, err := sshExec(c, cmd)
-				if err != nil || rc != 0 {
-					return fmt.Errorf("install %s (rc=%d): %s", pkg, rc, tailLines(out, 5))
-				}
-			}
+}
+
+// provisionPackages installs the profile's packages with the
+// detected package manager — a guest without one gets a warning,
+// not a failure (CirrOS has no apt).
+func (r *runCtx) provisionPackages(c *ssh.Client, priv string) error {
+	pkgs := r.p.Provision.Packages
+	if len(pkgs) == 0 {
+		return nil
+	}
+	pm := detectPkgMgr(c)
+	if pm == "" {
+		r.e.progress("provision", "no supported package manager — skipping packages")
+		return nil
+	}
+	for i, pkg := range pkgs {
+		r.e.emit("step.progress", map[string]any{
+			"step": "provision", "current": i + 1,
+			"total": len(pkgs), "message": "installing " + pkg})
+		cmd, aerr := pkgInstallCmd(pm, pkg, priv)
+		if aerr != nil {
+			return aerr
+		}
+		out, rc, err := sshExec(c, cmd)
+		if err != nil || rc != 0 {
+			return fmt.Errorf("install %s (rc=%d): %s", pkg, rc, tailLines(out, 5))
 		}
 	}
+	return nil
+}
+
+// provisionServices enables the profile's services via systemd, or
+// OpenRC when rc-service is the guest's service manager.
+func (r *runCtx) provisionServices(c *ssh.Client, priv string) {
 	svcMgr := "systemd"
 	if len(r.p.Provision.Services) > 0 {
 		if _, rc, _ := sshExec(c, "command -v rc-service >/dev/null"); rc == 0 {
@@ -509,6 +535,11 @@ func (r *runCtx) provision(ctx context.Context) error {
 		out, _, _ := sshExec(c, cmd+" 2>&1 || true")
 		r.e.progress("provision", svc+": "+tailLines(out, 1))
 	}
+}
+
+// provisionFiles uploads the profile's files — relative sources
+// resolve against the profile directory.
+func (r *runCtx) provisionFiles(c *ssh.Client, priv string) error {
 	for _, f := range r.p.Provision.Files {
 		src := f.Source
 		if !filepath.IsAbs(src) {
@@ -529,6 +560,12 @@ func (r *runCtx) provision(ctx context.Context) error {
 			_, _, _ = sshExec(c, priv+"chown "+shellQ(f.Owner)+" "+shellQ(f.Destination))
 		}
 	}
+	return nil
+}
+
+// provisionCommands runs the profile's commands, honouring `as:` —
+// each failure aborts the run after emitting its event.
+func (r *runCtx) provisionCommands(c *ssh.Client) error {
 	for _, cmd := range r.p.Provision.Commands {
 		run := cmd.Run
 		if cmd.As != "" && cmd.As != "root" {
