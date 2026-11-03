@@ -139,8 +139,11 @@ func (n *noCloudImage) prepare(r *runCtx) error {
 // casper kernel/initrd extraction and cidata seed — but the desktop
 // installer's schema is narrower (no late-commands, no shutdown key)
 // and it reboots instead of powering off. Completion is therefore a
-// serial marker: curtin's "Installation finished" reaches ttyS0 via
-// console=ttyS0 + journald forwarding, then the run kills the guest
+// serial marker: the flutter installer logs its state transitions to
+// journald, which console=ttyS0 + forward_to_console relay — DONE is
+// the terminal state (curtin's own "Installation finished" fires once
+// per internal invocation and cannot be used), then the run kills the
+// guest
 // itself (the conf still points at the installer kernel — a guest
 // reboot would re-enter the installer and wipe again).
 type ubuntuDesktopAutoinstall struct{}
@@ -149,7 +152,7 @@ func (u *ubuntuDesktopAutoinstall) id() string            { return "ubuntu-deskt
 func (u *ubuntuDesktopAutoinstall) needsSecondBoot() bool { return true }
 func (u *ubuntuDesktopAutoinstall) interactive() bool     { return false }
 func (u *ubuntuDesktopAutoinstall) completionMode() string {
-	return `serial:curtin[^\n]*Installation (finished|complete)`
+	return `serial:ApplicationState.DONE`
 }
 func (u *ubuntuDesktopAutoinstall) postInstallFiles() []string { return nil }
 
