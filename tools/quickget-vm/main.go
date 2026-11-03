@@ -46,129 +46,16 @@ func main() {
 		os.Exit(cmdCache(os.Args[2:]))
 	}
 	if os.Args[1] == "fetch" {
-		var url, dest, sha string
-		for i := 2; i < len(os.Args); i++ {
-			v := ""
-			if i+1 < len(os.Args) {
-				v = os.Args[i+1]
-			}
-			switch os.Args[i] {
-			case "--url":
-				url = v
-			case "--dest":
-				dest = v
-			case "--sha256":
-				sha = v
-			}
-			i++
-		}
-		if url == "" || dest == "" {
-			fmt.Println("fetch: --url and --dest are required")
-			os.Exit(2)
-		}
-		os.Exit(fetch(url, dest, sha))
+		runFetch()
 	}
 	if os.Args[1] == "get" {
-		var osName, release, edition, dir, arch string
-		pos := []string{}
-		for i := 2; i < len(os.Args); i++ {
-			a := os.Args[i]
-			if !strings.HasPrefix(a, "--") {
-				pos = append(pos, a)
-				continue
-			}
-			switch a {
-			case "--dir", "--arch":
-				if i+1 < len(os.Args) {
-					i++
-					if a == "--dir" {
-						dir = os.Args[i]
-					} else {
-						arch = os.Args[i]
-					}
-				}
-			case "--cloud-init":
-				cloudInitFlag = true
-			case "--no-conf":
-				noConf = true
-			case "--unattended":
-				unattendedFlag = true
-			case "--cache":
-				cacheFlag = true
-			case "--offline":
-				offlineFlag, cacheFlag = true, true
-			case "--overlay":
-				overlayFlag = true
-			default:
-				ok, err := seedOpts.parseSeedFlag(os.Args, &i)
-				if err != nil {
-					fmt.Println("get: " + err.Error())
-					os.Exit(2)
-				}
-				if !ok {
-					fmt.Println("get: unsupported argument " + a)
-					os.Exit(2)
-				}
-			}
-		}
-		if len(pos) > 0 {
-			osName = pos[0]
-		}
-		if len(pos) > 1 {
-			release = pos[1]
-		}
-		if len(pos) > 2 {
-			edition = pos[2]
-		}
-		if osName == "" {
-			fmt.Println("get: <os> [release] [edition] required")
-			os.Exit(2)
-		}
-		os.Exit(getOS(osName, release, edition, dir, arch))
+		runGet()
 	}
 	if os.Args[1] == "customconf" {
-		// create_config parity: quickget-vm customconf <vm-path> <input>
-		// [--unattended|--disable-unattended]
-		var vmPath, input, flag string
-		pos := []string{}
-		for _, a := range os.Args[2:] {
-			if strings.HasPrefix(a, "--") {
-				flag = a
-			} else {
-				pos = append(pos, a)
-			}
-		}
-		if len(pos) > 0 {
-			vmPath = pos[0]
-		}
-		if len(pos) > 1 {
-			input = pos[1]
-		}
-		os.Exit(customConf(vmPath, input, flag))
+		runCustomconf()
 	}
 	if os.Args[1] == "chunkcheck" {
-		// chunkcheck.py parity (the libexec helper the Bash backend
-		// called): verify <vmdir>/RecoveryImage.dmg against its CNKL
-		// chunklist. QuickGUI's verifyImage reaches this command.
-		if len(os.Args) < 3 {
-			fmt.Println("usage: quickget-vm chunkcheck <vmdir>")
-			os.Exit(2)
-		}
-		dir := os.Args[2]
-		// QuickGUI passes the iso= path (…/RecoveryImage.dmg); the
-		// original helper expected the containing vmdir.
-		if st, err := os.Stat(dir); err == nil && !st.IsDir() {
-			dir = filepath.Dir(dir)
-		}
-		err := checkChunklist(
-			filepath.Join(dir, "RecoveryImage.dmg"),
-			filepath.Join(dir, "RecoveryImage.chunklist"))
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "chunkcheck: "+err.Error())
-			os.Exit(1)
-		}
-		fmt.Println("Verification passed")
-		os.Exit(0)
+		runChunkcheck()
 	}
 	if os.Args[1] != "mkconf" {
 		fmt.Println("usage: quickget-vm <get|mkconf|fetch|customconf|chunkcheck|seed|overlay|checkbase|rebase|flatten|cache> ...")
@@ -249,6 +136,135 @@ func fetchImage(url, dest, sha string) int {
 		}
 	}
 	return 0
+}
+
+func runFetch() {
+	var url, dest, sha string
+	for i := 2; i < len(os.Args); i++ {
+		v := ""
+		if i+1 < len(os.Args) {
+			v = os.Args[i+1]
+		}
+		switch os.Args[i] {
+		case "--url":
+			url = v
+		case "--dest":
+			dest = v
+		case "--sha256":
+			sha = v
+		}
+		i++
+	}
+	if url == "" || dest == "" {
+		fmt.Println("fetch: --url and --dest are required")
+		os.Exit(2)
+	}
+	os.Exit(fetch(url, dest, sha))
+}
+
+func runGet() {
+	var osName, release, edition, dir, arch string
+	pos := []string{}
+	for i := 2; i < len(os.Args); i++ {
+		a := os.Args[i]
+		if !strings.HasPrefix(a, "--") {
+			pos = append(pos, a)
+			continue
+		}
+		switch a {
+		case "--dir", "--arch":
+			if i+1 < len(os.Args) {
+				i++
+				if a == "--dir" {
+					dir = os.Args[i]
+				} else {
+					arch = os.Args[i]
+				}
+			}
+		case "--cloud-init":
+			cloudInitFlag = true
+		case "--no-conf":
+			noConf = true
+		case "--unattended":
+			unattendedFlag = true
+		case "--cache":
+			cacheFlag = true
+		case "--offline":
+			offlineFlag, cacheFlag = true, true
+		case "--overlay":
+			overlayFlag = true
+		default:
+			ok, err := seedOpts.parseSeedFlag(os.Args, &i)
+			if err != nil {
+				fmt.Println("get: " + err.Error())
+				os.Exit(2)
+			}
+			if !ok {
+				fmt.Println("get: unsupported argument " + a)
+				os.Exit(2)
+			}
+		}
+	}
+	if len(pos) > 0 {
+		osName = pos[0]
+	}
+	if len(pos) > 1 {
+		release = pos[1]
+	}
+	if len(pos) > 2 {
+		edition = pos[2]
+	}
+	if osName == "" {
+		fmt.Println("get: <os> [release] [edition] required")
+		os.Exit(2)
+	}
+	os.Exit(getOS(osName, release, edition, dir, arch))
+}
+
+func runCustomconf() {
+	// create_config parity: quickget-vm customconf <vm-path> <input>
+	// [--unattended|--disable-unattended]
+	var vmPath, input, flag string
+	pos := []string{}
+	for _, a := range os.Args[2:] {
+		if strings.HasPrefix(a, "--") {
+			flag = a
+		} else {
+			pos = append(pos, a)
+		}
+	}
+	if len(pos) > 0 {
+		vmPath = pos[0]
+	}
+	if len(pos) > 1 {
+		input = pos[1]
+	}
+	os.Exit(customConf(vmPath, input, flag))
+}
+
+func runChunkcheck() {
+	// chunkcheck.py parity (the libexec helper the Bash backend
+	// called): verify <vmdir>/RecoveryImage.dmg against its CNKL
+	// chunklist. QuickGUI's verifyImage reaches this command.
+	if len(os.Args) < 3 {
+		fmt.Println("usage: quickget-vm chunkcheck <vmdir>")
+		os.Exit(2)
+	}
+	dir := os.Args[2]
+	// QuickGUI passes the iso= path (…/RecoveryImage.dmg); the
+	// original helper expected the containing vmdir.
+	if st, err := os.Stat(dir); err == nil && !st.IsDir() {
+		dir = filepath.Dir(dir)
+	}
+	err := checkChunklist(
+		filepath.Join(dir, "RecoveryImage.dmg"),
+		filepath.Join(dir, "RecoveryImage.chunklist"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "chunkcheck: "+err.Error())
+		os.Exit(1)
+	}
+	fmt.Println("Verification passed")
+	os.Exit(0)
 }
 
 func getOS(osName, release, edition, dir, arch string) int {
