@@ -93,7 +93,29 @@ func getMacos(release, dir, arch string) int {
 		fmt.Println("ERROR! RecoveryImage request failed:", err)
 		return 1
 	}
-	var dmgLink, dmgSession, clLink, clSession string
+	dmgLink, dmgSession, clLink, clSession := macosRecoveryLinks(fields)
+	if dmgLink == "" || clLink == "" {
+		fmt.Println("ERROR! Apple did not return a recovery image URL.")
+		return 1
+	}
+	img := filepath.Join(dir, "RecoveryImage.img")
+	if _, err := os.Stat(img); err != nil {
+		if rc := macosFetchRecovery(release, dir, dmgLink, dmgSession, clLink, clSession); rc != 0 {
+			return rc
+		}
+	}
+	if rc := macosFetchFirmware(dir); rc != 0 {
+		return rc
+	}
+	if noConf {
+		return 0
+	}
+	return mkconf("macos", release, "", "RecoveryImage.img", "", dir, arch, cloudInitFlag)
+}
+
+// macosRecoveryLinks picks the dmg/chunklist URLs and their session
+// tokens out of the RecoveryImage info fields.
+func macosRecoveryLinks(fields []string) (dmgLink, dmgSession, clLink, clSession string) {
 	for _, f := range fields {
 		switch {
 		case strings.Contains(f, "oscdn") && strings.Contains(f, "dmg"):
@@ -106,49 +128,53 @@ func getMacos(release, dir, arch string) int {
 			clSession = f
 		}
 	}
-	if dmgLink == "" || clLink == "" {
-		fmt.Println("ERROR! Apple did not return a recovery image URL.")
-		return 1
-	}
+	return dmgLink, dmgSession, clLink, clSession
+}
+
+// macosFetchRecovery downloads the RecoveryImage dmg+chunklist,
+// verifies and converts it to the raw .img the conf boots.
+func macosFetchRecovery(release, dir, dmgLink, dmgSession, clLink, clSession string) int {
 	dmg := filepath.Join(dir, "RecoveryImage.dmg")
 	cl := filepath.Join(dir, "RecoveryImage.chunklist")
 	img := filepath.Join(dir, "RecoveryImage.img")
-	if _, err := os.Stat(img); err != nil {
-		fmt.Printf("Downloading macOS (%s) RecoveryImage\n", release)
-		fmt.Println(" - URL: " + dmgLink)
-		if macFetch(dmgLink, dmg, dmgSession) != 0 {
-			return 1
-		}
-		if macFetch(clLink, cl, clSession) != 0 {
-			return 1
-		}
-		// Chunklist verification — pure-Go port of chunkcheck.py; the
-		// script remains under libexec/ for the Bash backend.
-		if err := checkChunklist(dmg, cl); err == nil {
-			fmt.Println(" - Verification passed")
-		} else {
-			fmt.Println(" - WARNING! Verification failed, continuing anyway")
-		}
-		if qimg, err := exec.LookPath("qemu-img"); err == nil {
-			fmt.Println(" - Converting RecoveryImage.dmg")
-			if err := execCommand(qimg, "convert", dmg, "-O", "raw", img).Run(); err != nil {
-				fmt.Fprintf(os.Stderr, "WARNING: qemu-img convert failed: %v\n", err)
-			}
-		}
-		os.Remove(dmg)
-		os.Remove(cl)
-		if _, err := os.Stat(img); err == nil {
-			fmt.Println(" - RecoveryImage.img is ready.")
+	fmt.Printf("Downloading macOS (%s) RecoveryImage\n", release)
+	fmt.Println(" - URL: " + dmgLink)
+	if macFetch(dmgLink, dmg, dmgSession) != 0 {
+		return 1
+	}
+	if macFetch(clLink, cl, clSession) != 0 {
+		return 1
+	}
+	// Chunklist verification — pure-Go port of chunkcheck.py; the
+	// script remains under libexec/ for the Bash backend.
+	if err := checkChunklist(dmg, cl); err == nil {
+		fmt.Println(" - Verification passed")
+	} else {
+		fmt.Println(" - WARNING! Verification failed, continuing anyway")
+	}
+	if qimg, err := exec.LookPath("qemu-img"); err == nil {
+		fmt.Println(" - Converting RecoveryImage.dmg")
+		if err := execCommand(qimg, "convert", dmg, "-O", "raw", img).Run(); err != nil {
+			fmt.Fprintf(os.Stderr, "WARNING: qemu-img convert failed: %v\n", err)
 		}
 	}
+	os.Remove(dmg)
+	os.Remove(cl)
+	if _, err := os.Stat(img); err == nil {
+		fmt.Println(" - RecoveryImage.img is ready.")
+	}
+	return 0
+}
+
+// macosFetchFirmware downloads OpenCore + OVMF from OSX-KVM at a
+// pinned commit — failed downloads must abort, not produce a conf
+// referencing missing firmware.
+func macosFetchFirmware(dir string) int {
 	fmt.Println("Downloading OpenCore & UEFI firmware")
 	// Pin to last known-good commit; OVMF_CODE.fd was removed from
 	// master on 26 Jan 2026 (same pin as the Bash get_macos).
 	const commit = "da4b23b5e92c5b939568700034367e8b7649fe90"
 	base := "https://github.com/kholia/OSX-KVM/raw/" + commit + "/"
-	// OpenCore + OVMF are required by the generated conf — failed
-	// downloads must abort, not produce a conf referencing missing
-	// firmware.
 	if fetch(base+"OpenCore/OpenCore.qcow2", filepath.Join(dir, "OpenCore.qcow2"), "") != 0 {
 		return 1
 	}
@@ -160,15 +186,17 @@ func getMacos(release, dir, arch string) int {
 			return 1
 		}
 	}
-	if noConf {
-		return 0
-	}
-	return mkconf("macos", release, "", "RecoveryImage.img", "", dir, arch, cloudInitFlag)
+	return 0
 }
 
 // checkChunklist verifies a dmg against a CNKL chunklist — pure-Go
 // equivalent of libexec/quickemu/chunkcheck.py.
 const chunklistPubkeyV1Hex = "C3E748CAD9CD384329E10E25A91E43E1A762FF529ADE578C935BDDF9B13F2179D4855E6FC89E9E29CA12517D17DFA1EDCE0BEBF0EA7B461FFE61D94E2BDF72C196F89ACD3536B644064014DAE25A15DB6BB0852ECBD120916318D1CCDEA3C84C92ED743FC176D0BACA920D3FCF3158AFF731F88CE0623182A8ED67E650515F75745909F07D415F55FC15A35654D118C55A462D37A3ACDA08612F3F3F6571761EFCCBCC299AEE99B3A4FD6212CCFFF5EF37A2C334E871191F7E1C31960E010A54E86FA3F62E6D6905E1CD57732410A3EB0C6B4DEFDABE9F59BF1618758C751CD56CEF851D1C0EAA1C558E37AC108DA9089863D20E2E7E4BF475EC66FE6B3EFDCF"
+
+type cnklChunk struct {
+	size   uint32
+	digest [32]byte
+}
 
 func checkChunklist(dmgPath, clPath string) error {
 	cl, err := os.Open(clPath)
@@ -176,51 +204,67 @@ func checkChunklist(dmgPath, clPath string) error {
 		return err
 	}
 	defer cl.Close()
+	chunks, digest, sigMethod, err := readChunklist(cl)
+	if err != nil {
+		return err
+	}
+	if err := verifyChunklistSig(cl, sigMethod, digest); err != nil {
+		return err
+	}
+	if n, _ := cl.Read(make([]byte, 1)); n != 0 {
+		return fmt.Errorf("trailing bytes after chunklist signature")
+	}
+	return verifyDmgChunks(dmgPath, chunks)
+}
+
+// readChunklist parses the CNKL header and chunk records, hashing
+// every byte for the signature check. chunkCount is
+// attacker-controlled → make(..., 0, chunkCount) would
+// capacity-allocate 36B×count before any signature check (a 1<<32
+// count is ~150GiB — instant OOM). Only the real file size bounds
+// it: header + records + signature must equal st.Size() exactly.
+func readChunklist(cl *os.File) ([]cnklChunk, []byte, byte, error) {
 	h := sha256.New()
 	hdr := make([]byte, 36)
 	if _, err := io.ReadFull(cl, hdr); err != nil {
-		return err
+		return nil, nil, 0, err
 	}
 	h.Write(hdr)
 	if string(hdr[:4]) != "CNKL" || binary.LittleEndian.Uint32(hdr[4:8]) != 36 ||
 		hdr[8] != 1 || hdr[9] != 1 || (hdr[10] != 1 && hdr[10] != 2) {
-		return fmt.Errorf("invalid chunklist header")
+		return nil, nil, 0, fmt.Errorf("invalid chunklist header")
 	}
 	chunkCount := binary.LittleEndian.Uint64(hdr[12:20])
 	chunkOffset := binary.LittleEndian.Uint64(hdr[20:28])
 	sigOffset := binary.LittleEndian.Uint64(hdr[28:36])
 	if chunkCount == 0 || chunkOffset != 36 || sigOffset != 36+36*chunkCount {
-		return fmt.Errorf("invalid chunklist geometry")
+		return nil, nil, 0, fmt.Errorf("invalid chunklist geometry")
 	}
-	// chunkCount attacker-controlled → make(..., 0, chunkCount) would
-	// capacity-allocate 36B×count before any signature check (a 1<<32
-	// count is ~150GiB — instant OOM). Only the real file size bounds
-	// it: header + records + signature must equal st.Size() exactly.
 	sigLen := int64(32)
 	if hdr[10] == 1 {
 		sigLen = 256
 	}
 	if st, serr := cl.Stat(); serr != nil || st.Size() != int64(sigOffset)+sigLen {
-		return fmt.Errorf("invalid chunklist size for %d chunks", chunkCount)
+		return nil, nil, 0, fmt.Errorf("invalid chunklist size for %d chunks", chunkCount)
 	}
-	type chunk struct {
-		size   uint32
-		digest [32]byte
-	}
-	chunks := make([]chunk, 0, chunkCount)
+	chunks := make([]cnklChunk, 0, chunkCount)
 	for i := uint64(0); i < chunkCount; i++ {
 		var rec [36]byte
 		if _, err := io.ReadFull(cl, rec[:]); err != nil {
-			return err
+			return nil, nil, 0, err
 		}
 		h.Write(rec[:])
-		var c chunk
+		var c cnklChunk
 		c.size = binary.LittleEndian.Uint32(rec[:4])
 		copy(c.digest[:], rec[4:36])
 		chunks = append(chunks, c)
 	}
-	digest := h.Sum(nil)
-	sigMethod := hdr[10]
+	return chunks, h.Sum(nil), hdr[10], nil
+}
+
+// verifyChunklistSig checks the trailing signature — RSA PKCS#1 v1.5
+// for method 1, a constant-time digest compare for method 2.
+func verifyChunklistSig(cl *os.File, sigMethod byte, digest []byte) error {
 	if sigMethod == 1 {
 		sig := make([]byte, 256)
 		if _, err := io.ReadFull(cl, sig); err != nil {
@@ -246,19 +290,21 @@ func checkChunklist(dmgPath, clPath string) error {
 		if got.Cmp(want) != 0 {
 			return fmt.Errorf("chunklist RSA signature mismatch")
 		}
-	} else {
-		sig := make([]byte, 32)
-		if _, err := io.ReadFull(cl, sig); err != nil {
-			return err
-		}
-		if subtle.ConstantTimeCompare(sig, digest) != 1 {
-			return fmt.Errorf("chunklist digest mismatch")
-		}
+		return nil
 	}
-	if n, _ := cl.Read(make([]byte, 1)); n != 0 {
-		return fmt.Errorf("trailing bytes after chunklist signature")
+	sig := make([]byte, 32)
+	if _, err := io.ReadFull(cl, sig); err != nil {
+		return err
 	}
+	if subtle.ConstantTimeCompare(sig, digest) != 1 {
+		return fmt.Errorf("chunklist digest mismatch")
+	}
+	return nil
+}
 
+// verifyDmgChunks re-hashes each dmg chunk against its chunklist
+// digest and rejects trailing bytes after the last chunk.
+func verifyDmgChunks(dmgPath string, chunks []cnklChunk) error {
 	dmg, err := os.Open(dmgPath)
 	if err != nil {
 		return err
