@@ -828,11 +828,20 @@ func writeProvisionProfile(t *testing.T, tc provisionCase) string {
 	}
 	b.WriteString("[automation]\n")
 	fmt.Fprintf(&b, "install_timeout_min = %d\nssh_timeout_min = %d\n", install, ssh)
-	b.WriteString("[[verify]]\nname = \"ssh-alive\"\nrun = \"true\"\n")
-	// uname -n over hostname — minimal images (arch-cloud) lack the
-	// hostname binary entirely.
-	fmt.Fprintf(&b, "[[verify]]\nname = \"hostname\"\nrun = \"uname -n\"\nexpect = %q\n",
-		host)
+	if strings.HasPrefix(tc.os, "windows") {
+		// OpenSSH lands on PowerShell: POSIX true/uname fail with
+		// CommandNotFoundException. hostname.exe works under PS and
+		// cmd; ToLower() normalises the stored NetBIOS casing.
+		b.WriteString("[[verify]]\nname = \"ssh-alive\"\nrun = \"echo ok\"\n")
+		fmt.Fprintf(&b, "[[verify]]\nname = \"hostname\"\nrun = \"(hostname).ToLower()\"\nexpect = %q\n",
+			host)
+	} else {
+		b.WriteString("[[verify]]\nname = \"ssh-alive\"\nrun = \"true\"\n")
+		// uname -n over hostname — minimal images (arch-cloud) lack the
+		// hostname binary entirely.
+		fmt.Fprintf(&b, "[[verify]]\nname = \"hostname\"\nrun = \"uname -n\"\nexpect = %q\n",
+			host)
+	}
 	b.WriteString("[finalize]\nshutdown = true\nsnapshot = \"prepared\"\n")
 	dir := t.TempDir()
 	f := filepath.Join(dir, "profile.toml")
