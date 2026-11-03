@@ -197,7 +197,7 @@ func renderAutounattend(p *Profile, pubkey string) string {
         <WillShowUI>Never</WillShowUI>
       </DynamicUpdate>
       <ImageInstall>
-        <OSImage>
+        <OSImage>` + winInstallFrom(p.System.OS) + `
           <InstallTo>
             <DiskID>0</DiskID>
             <PartitionID>4</PartitionID>
@@ -355,6 +355,24 @@ func renderAutounattend(p *Profile, pubkey string) string {
 `
 }
 
+// winInstallFrom pins the image index on server eval media. Without
+// it, Setup filters the edition list by the GVLK product key (volume
+// channel), which matches no retail-eval image and leaves the picker
+// empty ("No images are available"). Eval media order is stable:
+// 1 Std Core, 2 Std Desktop, 3 DC Core, 4 DC Desktop Experience.
+func winInstallFrom(osName string) string {
+	if osName != "windows-server" {
+		return ""
+	}
+	return `
+          <InstallFrom>
+            <MetaData wcm:action="add">
+              <Key>/IMAGE/INDEX</Key>
+              <Value>4</Value>
+            </MetaData>
+          </InstallFrom>`
+}
+
 // winProductKey picks the KMS client-setup key for the edition —
 // these are Microsoft's documented GVLK keys (no activation, they
 // only let setup proceed; the user activates their own licence).
@@ -362,7 +380,7 @@ func winProductKey(osName, release string) string {
 	if osName == "windows-server" {
 		switch release {
 		case "2025", "2022":
-			return "WX4NM-KYWYW-QJJR4-XV3QB-6VM33" // Server Standard
+			return "WX4NM-KYWYW-QJJR4-XV3QB-6VM33" // Server Datacenter
 		case "2019":
 			return "N69G4-B89J2-4G8F4-WWYCC-J464C"
 		default:
