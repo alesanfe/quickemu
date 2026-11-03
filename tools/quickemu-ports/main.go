@@ -158,113 +158,133 @@ func run() int {
 
 	switch sub {
 	case "reserve":
-		if port == "" || pidS == "" {
-			return die("BAD_ARGS", "reserve needs --port and --pid")
-		}
-		f := filepath.Join(reg, port)
-		if _, err := os.Stat(f); err == nil {
-			return die("PORT_TAKEN", "port "+port+" reserved")
-		}
-		rec := pidS + " " + strconv.FormatInt(time.Now().Unix(), 10) + " " + inst
-		if lease != "" {
-			if ls, err := strconv.ParseInt(lease, 10, 64); err == nil && ls > 0 {
-				rec += " " + strconv.FormatInt(time.Now().Unix()+ls, 10)
-			}
-		}
-		if startTime != "" {
-			// Field 5 needs the lease slot filled — "-" keeps the
-			// positional layout when no expiry was requested.
-			if len(strings.Fields(rec)) < 4 {
-				rec += " -"
-			}
-			rec += " " + startTime
-		}
-		if err := os.WriteFile(f, []byte(rec), 0o600); err != nil {
-			return die("PORT_PERSIST", err.Error())
-		}
-		return ok(map[string]any{"port": port})
+		return opReserve(reg, port, pidS, inst, lease, startTime)
 	case "release":
-		os.Remove(filepath.Join(reg, port))
-		return ok(map[string]any{"port": port})
+		return opRelease(reg, port)
 	case "check":
-		if port == "" {
-			return die("BAD_ARGS", "check needs --port")
-		}
-		if proto == "" {
-			proto = "tcp"
-		}
-		if bind == "" {
-			bind = ":"
-		}
-		addr := bind + port
-		var err error
-		if proto == "udp" {
-			var pc net.PacketConn
-			pc, err = net.ListenPacket("udp", addr)
-			if err == nil {
-				pc.Close()
-			}
-		} else {
-			var ln net.Listener
-			ln, err = net.Listen("tcp", addr)
-			if err == nil {
-				ln.Close()
-			}
-		}
-		if err != nil {
-			return die("PORT_BOUND", err.Error())
-		}
-		return ok(map[string]any{"port": port, "proto": proto, "bind": bind, "free": true})
+		return opCheck(port, proto, bind)
 	case "find":
-		if lo < 1 || hi > 65535 || lo > hi {
-			return die("BAD_ARGS", "find needs --lo/--hi as a valid port range")
-		}
-		for p := lo; p <= hi; p++ {
-			f := filepath.Join(reg, strconv.Itoa(p))
-			if _, err := os.Stat(f); err == nil {
-				continue
-			}
-			if proto == "" {
-				proto = "tcp"
-			}
-			b := bind
-			if b == "" {
-				b = ":"
-			}
-			free := false
-			if proto == "udp" {
-				pc, err := net.ListenPacket("udp", b+strconv.Itoa(p))
-				if err == nil {
-					pc.Close()
-					free = true
-				}
-			} else {
-				ln, err := net.Listen("tcp", b+strconv.Itoa(p))
-				if err == nil {
-					ln.Close()
-					free = true
-				}
-			}
-			if !free {
-				continue
-			}
-			fmt.Println(p)
-			return 0
-		}
-		return die("PORT_RANGE_EXHAUSTED", "no free port")
+		return opFind(reg, bind, proto, lo, hi)
 	case "list":
-		parts := []map[string]any{}
-		for _, e := range ents {
-			if b, err := os.ReadFile(filepath.Join(reg, e.Name())); err == nil && isNum(e.Name()) {
-				parts = append(parts, map[string]any{
-					"port": e.Name(), "owner": strings.TrimSpace(string(b))})
-			}
-		}
-		return ok(map[string]any{"reservations": parts})
+		return opList(reg, ents)
 	default:
 		fmt.Fprintf(os.Stderr, "unknown subcommand %q\n", sub)
 		return 2
 	}
+}
+
+func opReserve(reg, port, pidS, inst, lease, startTime string) int {
+	if port == "" || pidS == "" {
+		return die("BAD_ARGS", "reserve needs --port and --pid")
+	}
+	f := filepath.Join(reg, port)
+	if _, err := os.Stat(f); err == nil {
+		return die("PORT_TAKEN", "port "+port+" reserved")
+	}
+	rec := pidS + " " + strconv.FormatInt(time.Now().Unix(), 10) + " " + inst
+	if lease != "" {
+		if ls, err := strconv.ParseInt(lease, 10, 64); err == nil && ls > 0 {
+			rec += " " + strconv.FormatInt(time.Now().Unix()+ls, 10)
+		}
+	}
+	if startTime != "" {
+		// Field 5 needs the lease slot filled — "-" keeps the
+		// positional layout when no expiry was requested.
+		if len(strings.Fields(rec)) < 4 {
+			rec += " -"
+		}
+		rec += " " + startTime
+	}
+	if err := os.WriteFile(f, []byte(rec), 0o600); err != nil {
+		return die("PORT_PERSIST", err.Error())
+	}
+	return ok(map[string]any{"port": port})
+}
+
+func opRelease(reg, port string) int {
+	os.Remove(filepath.Join(reg, port))
+	return ok(map[string]any{"port": port})
+}
+
+func opCheck(port, proto, bind string) int {
+	if port == "" {
+		return die("BAD_ARGS", "check needs --port")
+	}
+	if proto == "" {
+		proto = "tcp"
+	}
+	if bind == "" {
+		bind = ":"
+	}
+	addr := bind + port
+	var err error
+	if proto == "udp" {
+		var pc net.PacketConn
+		pc, err = net.ListenPacket("udp", addr)
+		if err == nil {
+			pc.Close()
+		}
+	} else {
+		var ln net.Listener
+		ln, err = net.Listen("tcp", addr)
+		if err == nil {
+			ln.Close()
+		}
+	}
+	if err != nil {
+		return die("PORT_BOUND", err.Error())
+	}
+	return ok(map[string]any{"port": port, "proto": proto, "bind": bind, "free": true})
+}
+
+func opFind(reg, bind, proto string, lo, hi int) int {
+	if lo < 1 || hi > 65535 || lo > hi {
+		return die("BAD_ARGS", "find needs --lo/--hi as a valid port range")
+	}
+	for p := lo; p <= hi; p++ {
+		f := filepath.Join(reg, strconv.Itoa(p))
+		if _, err := os.Stat(f); err == nil {
+			continue
+		}
+		if proto == "" {
+			proto = "tcp"
+		}
+		b := bind
+		if b == "" {
+			b = ":"
+		}
+		free := false
+		if proto == "udp" {
+			pc, err := net.ListenPacket("udp", b+strconv.Itoa(p))
+			if err == nil {
+				pc.Close()
+				free = true
+			}
+		} else {
+			ln, err := net.Listen("tcp", b+strconv.Itoa(p))
+			if err == nil {
+				ln.Close()
+				free = true
+			}
+		}
+		if !free {
+			continue
+		}
+		fmt.Println(p)
+		return 0
+	}
+	return die("PORT_RANGE_EXHAUSTED", "no free port")
+}
+
+func opList(reg string, ents []os.DirEntry) int {
+	parts := []map[string]any{}
+	for _, e := range ents {
+		if b, err := os.ReadFile(filepath.Join(reg, e.Name())); err == nil && isNum(e.Name()) {
+			parts = append(parts, map[string]any{
+				"port": e.Name(), "owner": strings.TrimSpace(string(b))})
+		}
+	}
+	return ok(map[string]any{"reservations": parts})
 }
 
 func isNum(s string) bool {

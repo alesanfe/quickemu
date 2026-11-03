@@ -257,164 +257,193 @@ func decodeEnv(file, dir string, d *tDoc) (*Env, envErrs) {
 
 	// Substitution into string fields happens per-section below.
 
-	// [[vm]]
-	vmKeys := map[string]bool{
-		"name": true, "conf": true, "os": true, "release": true,
-		"edition": true, "ram": true, "cpu": true, "profile": true,
-		"disk_size": true, "depends_on": true, "nets": true,
-	}
-	for _, tab := range d.arrays["vm"] {
-		vm := &VM{}
-		for k := range tab.vals {
-			if !vmKeys[k] {
-				p := tab.pos[k]
-				errs = append(errs, envErr{p[0], p[1], "vm." + k + ": unknown key"})
-			}
-		}
-		get := func(key string) (string, bool) {
-			v, ok := tab.vals[key]
-			if !ok {
-				return "", false
-			}
-			if v.kind != tString {
-				errs = append(errs, envErr{v.line, v.col,
-					fmt.Sprintf("vm.%s must be a string, got %s", key, v.kindName())})
-				return "", false
-			}
-			return v.s, true
-		}
-		vm.Name, _ = get("name")
-		if p, ok := tab.pos["name"]; ok {
-			vm.line = p[0]
-		}
-		if s, ok := get("conf"); ok {
-			vm.Conf = subst(s, e.Vars, tab.vals["conf"].line, tab.vals["conf"].col, &errs)
-		}
-		if s, ok := get("os"); ok {
-			vm.OS = subst(s, e.Vars, tab.vals["os"].line, tab.vals["os"].col, &errs)
-		}
-		if s, ok := get("release"); ok {
-			vm.Release = subst(s, e.Vars, tab.vals["release"].line, tab.vals["release"].col, &errs)
-		}
-		vm.Edition, _ = get("edition")
-		vm.RAM, _ = get("ram")
-		vm.Profile, _ = get("profile")
-		vm.DiskSize, _ = get("disk_size")
-		if n, e2 := vint(tab, "vm", "cpu"); e2 != nil {
-			errs = append(errs, *e2)
-		} else {
-			vm.CPU = int(n)
-		}
-		if l, e3 := vlist(tab, "vm", "depends_on"); e3 != nil {
-			errs = append(errs, *e3)
-		} else {
-			vm.Deps = l
-		}
-		if l, e4 := vlist(tab, "vm", "nets"); e4 != nil {
-			errs = append(errs, *e4)
-		} else {
-			vm.Nets = l
-		}
-		e.VMs = append(e.VMs, vm)
-	}
+	errs = decodeVMs(e, d, errs)
 
-	// [[net]]
-	netKeys := map[string]bool{
-		"name": true, "kind": true, "vms": true, "forwards": true,
-		"port": true, "mcast": true,
-	}
-	for _, tab := range d.arrays["net"] {
-		n := &Net{Kind: "user"}
-		for k := range tab.vals {
-			if !netKeys[k] {
-				p := tab.pos[k]
-				errs = append(errs, envErr{p[0], p[1], "net." + k + ": unknown key"})
-			}
-		}
-		if s, e0 := vstring(tab, "net", "name"); e0 != nil {
-			errs = append(errs, *e0)
-		} else {
-			n.Name = s
-		}
-		if p, ok := tab.pos["name"]; ok {
-			n.line = p[0]
-		}
-		if s, e0 := vstring(tab, "net", "kind"); e0 != nil {
-			errs = append(errs, *e0)
-		} else if s != "" {
-			n.Kind = s
-		}
-		if s, e0 := vstring(tab, "net", "mcast"); e0 != nil {
-			errs = append(errs, *e0)
-		} else if s != "" {
-			n.Mcast = subst(s, e.Vars, tab.vals["mcast"].line, tab.vals["mcast"].col, &errs)
-		}
-		if l, e1 := vlist(tab, "net", "vms"); e1 != nil {
-			errs = append(errs, *e1)
-		} else {
-			n.Attach = l
-		}
-		if l, e2 := vlist(tab, "net", "forwards"); e2 != nil {
-			errs = append(errs, *e2)
-		} else {
-			v := tab.vals["forwards"]
-			for _, f := range l {
-				f = subst(f, e.Vars, v.line, v.col, &errs)
-				fw, ferr := parseFwd(f)
-				if ferr != "" {
-					errs = append(errs, envErr{v.line, v.col, ferr})
-					continue
-				}
-				n.Forwards = append(n.Forwards, fw)
-			}
-		}
-		if p, e3 := vint(tab, "net", "port"); e3 != nil {
-			errs = append(errs, *e3)
-		} else {
-			n.Port = int(p)
-		}
-		e.Nets = append(e.Nets, n)
-	}
+	errs = decodeNets(e, d, errs)
 
-	// [[share]]
-	shKeys := map[string]bool{"name": true, "path": true, "attach": true, "mode": true}
-	for _, tab := range d.arrays["share"] {
-		sh := &Share{Mode: "rw"}
-		for k := range tab.vals {
-			if !shKeys[k] {
-				p := tab.pos[k]
-				errs = append(errs, envErr{p[0], p[1], "share." + k + ": unknown key"})
-			}
-		}
-		if s, e0 := vstring(tab, "share", "name"); e0 != nil {
-			errs = append(errs, *e0)
-		} else {
-			sh.Name = s
-		}
-		if p, ok := tab.pos["name"]; ok {
-			sh.line = p[0]
-		}
-		if v, ok := tab.vals["path"]; ok {
-			s, e1 := vstring(tab, "share", "path")
-			if e1 != nil {
-				errs = append(errs, *e1)
-			} else {
-				sh.Path = subst(s, e.Vars, v.line, v.col, &errs)
-			}
-		}
-		if l, e2 := vlist(tab, "share", "attach"); e2 != nil {
-			errs = append(errs, *e2)
-		} else {
-			sh.Attach = l
-		}
-		if s, e3 := vstring(tab, "share", "mode"); e3 != nil {
-			errs = append(errs, *e3)
-		} else if s != "" {
-			sh.Mode = s
-		}
-		e.Shares = append(e.Shares, sh)
-	}
+	errs = decodeShares(e, d, errs)
 
+	errs = decodeHealth(e, d, errs)
+	return e, errs
+}
+
+// parseFwd parses "host:guest" or "vm:host:guest" forward specs.
+func (e *Env) checkHealth() envErrs {
+	var errs envErrs
+	for _, h := range e.Health {
+		if h.VM == "" {
+			errs = append(errs, envErr{h.line, 1, "healthcheck.vm is required"})
+		} else if e.vm(h.VM) == nil {
+			errs = append(errs, envErr{h.line, 1,
+				fmt.Sprintf("healthcheck targets unknown vm %q", h.VM)})
+		}
+		switch h.Type {
+		case "tcp", "ssh", "qga-ping":
+		default:
+			errs = append(errs, envErr{h.line, 1,
+				fmt.Sprintf("healthcheck %q type %q must be tcp|ssh|qga-ping", h.VM, h.Type)})
+		}
+		if h.Retries < 0 {
+			errs = append(errs, envErr{h.line, 1, "healthcheck retries must be >= 0"})
+		}
+	}
+	return errs
+}
+
+func (e *Env) checkShares() envErrs {
+	var errs envErrs
+	shSeen := map[string]bool{}
+	for _, s := range e.Shares {
+		if s.Name == "" {
+			errs = append(errs, envErr{s.line, 1, "share.name is required"})
+			continue
+		}
+		if shSeen[s.Name] {
+			errs = append(errs, envErr{s.line, 1, "duplicate share " + strconv.Quote(s.Name)})
+		}
+		shSeen[s.Name] = true
+		if s.Path == "" {
+			errs = append(errs, envErr{s.line, 1, "share " + strconv.Quote(s.Name) + ".path is required"})
+		}
+		if s.Mode != "ro" && s.Mode != "rw" {
+			errs = append(errs, envErr{s.line, 1,
+				fmt.Sprintf("share %q mode %q must be ro|rw", s.Name, s.Mode)})
+		}
+		if strings.ContainsAny(s.Path, " \t\n") {
+			errs = append(errs, envErr{s.line, 1,
+				fmt.Sprintf("share %q path contains whitespace (extra_args cannot carry it)", s.Name)})
+		}
+		for _, a := range s.Attach {
+			if e.vm(a) == nil {
+				errs = append(errs, envErr{s.line, 1,
+					fmt.Sprintf("share %q attaches unknown vm %q", s.Name, a)})
+			}
+		}
+	}
+	return errs
+}
+
+func (e *Env) checkNets() envErrs {
+	var errs envErrs
+	netSeen := map[string]bool{}
+	for _, n := range e.Nets {
+		if n.Name == "" {
+			errs = append(errs, envErr{n.line, 1, "net.name is required"})
+			continue
+		}
+		if !nameRe.MatchString(n.Name) {
+			errs = append(errs, envErr{n.line, 1,
+				fmt.Sprintf("net.name %q must match %s", n.Name, nameRe)})
+		}
+		if netSeen[n.Name] {
+			errs = append(errs, envErr{n.line, 1, "duplicate net " + strconv.Quote(n.Name)})
+		}
+		netSeen[n.Name] = true
+		switch n.Kind {
+		case "user", "socket", "mcast":
+		default:
+			errs = append(errs, envErr{n.line, 1,
+				fmt.Sprintf("net %q kind %q must be user|socket|mcast", n.Name, n.Kind)})
+		}
+		for _, a := range n.Attach {
+			if e.vm(a) == nil {
+				errs = append(errs, envErr{n.line, 1,
+					fmt.Sprintf("net %q attaches unknown vm %q", n.Name, a)})
+			}
+		}
+		if n.Kind == "socket" && len(n.Attach) > 0 && len(n.Attach) < 2 {
+			errs = append(errs, envErr{n.line, 1,
+				fmt.Sprintf("net %q (socket) attaches %d vm — point-to-point needs 2 or more", n.Name, len(n.Attach))})
+		}
+		if n.Port != 0 && (n.Port < 1 || n.Port > 65535) {
+			errs = append(errs, envErr{n.line, 1,
+				fmt.Sprintf("net %q port %d outside 1-65535", n.Name, n.Port)})
+		}
+		for _, f := range n.Forwards {
+			if f.VM != "" && e.vm(f.VM) == nil {
+				errs = append(errs, envErr{n.line, 1,
+					fmt.Sprintf("net %q forwards targets unknown vm %q", n.Name, f.VM)})
+			}
+			if f.VM != "" && len(n.Attach) > 0 && !contains(n.Attach, f.VM) {
+				errs = append(errs, envErr{n.line, 1,
+					fmt.Sprintf("net %q forwards targets %q which is not attached", n.Name, f.VM)})
+			}
+		}
+		if n.Mcast != "" {
+			if _, _, err := parseMcast(n.Mcast); err != "" {
+				errs = append(errs, envErr{n.line, 1, "net " + n.Name + " mcast: " + err})
+			}
+		}
+	}
+	return errs
+}
+
+func (e *Env) checkVMs() envErrs {
+	var errs envErrs
+	seen := map[string]*VM{}
+	for _, v := range e.VMs {
+		if v.Name == "" {
+			errs = append(errs, envErr{v.line, 1, "vm.name is required"})
+			continue
+		}
+		if !nameRe.MatchString(v.Name) {
+			errs = append(errs, envErr{v.line, 1,
+				fmt.Sprintf("vm.name %q must match %s", v.Name, nameRe)})
+		}
+		if prev, dup := seen[v.Name]; dup {
+			errs = append(errs, envErr{v.line, 1,
+				fmt.Sprintf("duplicate vm %q (first defined at line %d)", v.Name, prev.line)})
+		}
+		seen[v.Name] = v
+		// conf XOR inline spec
+		hasSpec := v.OS != "" || v.Release != "" || v.Edition != "" ||
+			v.RAM != "" || v.CPU != 0 || v.Profile != "" || v.DiskSize != ""
+		if v.Conf != "" && hasSpec {
+			errs = append(errs, envErr{v.line, 1,
+				fmt.Sprintf("vm %q sets conf and an inline spec — pick one", v.Name)})
+		}
+		if v.Conf == "" && !hasSpec {
+			errs = append(errs, envErr{v.line, 1,
+				fmt.Sprintf("vm %q needs conf or an inline spec (os/release/...)", v.Name)})
+		}
+		if v.OS == "" && (v.Release != "" || v.Edition != "") {
+			errs = append(errs, envErr{v.line, 1,
+				fmt.Sprintf("vm %q sets release/edition without os", v.Name)})
+		}
+		if v.CPU < 0 {
+			errs = append(errs, envErr{v.line, 1,
+				fmt.Sprintf("vm %q cpu must be positive", v.Name)})
+		}
+		for _, d := range v.Deps {
+			if d == v.Name {
+				errs = append(errs, envErr{v.line, 1,
+					fmt.Sprintf("vm %q depends on itself", v.Name)})
+			} else if e.vm(d) == nil {
+				errs = append(errs, envErr{v.line, 1,
+					fmt.Sprintf("vm %q depends on unknown vm %q", v.Name, d)})
+			}
+		}
+		for _, n := range v.Nets {
+			if e.net(n) == nil {
+				errs = append(errs, envErr{v.line, 1,
+					fmt.Sprintf("vm %q references unknown net %q", v.Name, n)})
+			}
+		}
+	}
+	return errs
+}
+
+func (e *Env) mergeNetAttach() {
+	for _, v := range e.VMs {
+		for _, nname := range v.Nets {
+			if n := e.net(nname); n != nil && !contains(n.Attach, v.Name) {
+				n.Attach = append(n.Attach, v.Name)
+			}
+		}
+	}
+}
+
+func decodeHealth(e *Env, d *tDoc, errs envErrs) envErrs {
 	// [[healthcheck]]
 	hcKeys := map[string]bool{
 		"vm": true, "type": true, "target": true,
@@ -483,10 +512,176 @@ func decodeEnv(file, dir string, d *tDoc) (*Env, envErrs) {
 		}
 		e.Health = append(e.Health, h)
 	}
-	return e, errs
+	return errs
 }
 
-// parseFwd parses "host:guest" or "vm:host:guest" forward specs.
+func decodeShares(e *Env, d *tDoc, errs envErrs) envErrs {
+	// [[share]]
+	shKeys := map[string]bool{"name": true, "path": true, "attach": true, "mode": true}
+	for _, tab := range d.arrays["share"] {
+		sh := &Share{Mode: "rw"}
+		for k := range tab.vals {
+			if !shKeys[k] {
+				p := tab.pos[k]
+				errs = append(errs, envErr{p[0], p[1], "share." + k + ": unknown key"})
+			}
+		}
+		if s, e0 := vstring(tab, "share", "name"); e0 != nil {
+			errs = append(errs, *e0)
+		} else {
+			sh.Name = s
+		}
+		if p, ok := tab.pos["name"]; ok {
+			sh.line = p[0]
+		}
+		if v, ok := tab.vals["path"]; ok {
+			s, e1 := vstring(tab, "share", "path")
+			if e1 != nil {
+				errs = append(errs, *e1)
+			} else {
+				sh.Path = subst(s, e.Vars, v.line, v.col, &errs)
+			}
+		}
+		if l, e2 := vlist(tab, "share", "attach"); e2 != nil {
+			errs = append(errs, *e2)
+		} else {
+			sh.Attach = l
+		}
+		if s, e3 := vstring(tab, "share", "mode"); e3 != nil {
+			errs = append(errs, *e3)
+		} else if s != "" {
+			sh.Mode = s
+		}
+		e.Shares = append(e.Shares, sh)
+	}
+	return errs
+}
+
+func decodeNets(e *Env, d *tDoc, errs envErrs) envErrs {
+	// [[net]]
+	netKeys := map[string]bool{
+		"name": true, "kind": true, "vms": true, "forwards": true,
+		"port": true, "mcast": true,
+	}
+	for _, tab := range d.arrays["net"] {
+		n := &Net{Kind: "user"}
+		for k := range tab.vals {
+			if !netKeys[k] {
+				p := tab.pos[k]
+				errs = append(errs, envErr{p[0], p[1], "net." + k + ": unknown key"})
+			}
+		}
+		if s, e0 := vstring(tab, "net", "name"); e0 != nil {
+			errs = append(errs, *e0)
+		} else {
+			n.Name = s
+		}
+		if p, ok := tab.pos["name"]; ok {
+			n.line = p[0]
+		}
+		if s, e0 := vstring(tab, "net", "kind"); e0 != nil {
+			errs = append(errs, *e0)
+		} else if s != "" {
+			n.Kind = s
+		}
+		if s, e0 := vstring(tab, "net", "mcast"); e0 != nil {
+			errs = append(errs, *e0)
+		} else if s != "" {
+			n.Mcast = subst(s, e.Vars, tab.vals["mcast"].line, tab.vals["mcast"].col, &errs)
+		}
+		if l, e1 := vlist(tab, "net", "vms"); e1 != nil {
+			errs = append(errs, *e1)
+		} else {
+			n.Attach = l
+		}
+		if l, e2 := vlist(tab, "net", "forwards"); e2 != nil {
+			errs = append(errs, *e2)
+		} else {
+			v := tab.vals["forwards"]
+			for _, f := range l {
+				f = subst(f, e.Vars, v.line, v.col, &errs)
+				fw, ferr := parseFwd(f)
+				if ferr != "" {
+					errs = append(errs, envErr{v.line, v.col, ferr})
+					continue
+				}
+				n.Forwards = append(n.Forwards, fw)
+			}
+		}
+		if p, e3 := vint(tab, "net", "port"); e3 != nil {
+			errs = append(errs, *e3)
+		} else {
+			n.Port = int(p)
+		}
+		e.Nets = append(e.Nets, n)
+	}
+	return errs
+}
+
+func decodeVMs(e *Env, d *tDoc, errs envErrs) envErrs {
+	// [[vm]]
+	vmKeys := map[string]bool{
+		"name": true, "conf": true, "os": true, "release": true,
+		"edition": true, "ram": true, "cpu": true, "profile": true,
+		"disk_size": true, "depends_on": true, "nets": true,
+	}
+	for _, tab := range d.arrays["vm"] {
+		vm := &VM{}
+		for k := range tab.vals {
+			if !vmKeys[k] {
+				p := tab.pos[k]
+				errs = append(errs, envErr{p[0], p[1], "vm." + k + ": unknown key"})
+			}
+		}
+		get := func(key string) (string, bool) {
+			v, ok := tab.vals[key]
+			if !ok {
+				return "", false
+			}
+			if v.kind != tString {
+				errs = append(errs, envErr{v.line, v.col,
+					fmt.Sprintf("vm.%s must be a string, got %s", key, v.kindName())})
+				return "", false
+			}
+			return v.s, true
+		}
+		vm.Name, _ = get("name")
+		if p, ok := tab.pos["name"]; ok {
+			vm.line = p[0]
+		}
+		if s, ok := get("conf"); ok {
+			vm.Conf = subst(s, e.Vars, tab.vals["conf"].line, tab.vals["conf"].col, &errs)
+		}
+		if s, ok := get("os"); ok {
+			vm.OS = subst(s, e.Vars, tab.vals["os"].line, tab.vals["os"].col, &errs)
+		}
+		if s, ok := get("release"); ok {
+			vm.Release = subst(s, e.Vars, tab.vals["release"].line, tab.vals["release"].col, &errs)
+		}
+		vm.Edition, _ = get("edition")
+		vm.RAM, _ = get("ram")
+		vm.Profile, _ = get("profile")
+		vm.DiskSize, _ = get("disk_size")
+		if n, e2 := vint(tab, "vm", "cpu"); e2 != nil {
+			errs = append(errs, *e2)
+		} else {
+			vm.CPU = int(n)
+		}
+		if l, e3 := vlist(tab, "vm", "depends_on"); e3 != nil {
+			errs = append(errs, *e3)
+		} else {
+			vm.Deps = l
+		}
+		if l, e4 := vlist(tab, "vm", "nets"); e4 != nil {
+			errs = append(errs, *e4)
+		} else {
+			vm.Nets = l
+		}
+		e.VMs = append(e.VMs, vm)
+	}
+	return errs
+}
+
 func parseFwd(s string) (Fwd, string) {
 	parts := strings.Split(s, ":")
 	f := Fwd{}
@@ -524,158 +719,14 @@ func (e *Env) semantic() envErrs {
 	// vm.nets back-references merge into net.Attach BEFORE the checks
 	// below count members (a socket net joined only via vm.nets still
 	// needs its >=2 members). Declaration order, deduped.
-	for _, v := range e.VMs {
-		for _, nname := range v.Nets {
-			if n := e.net(nname); n != nil && !contains(n.Attach, v.Name) {
-				n.Attach = append(n.Attach, v.Name)
-			}
-		}
-	}
-	seen := map[string]*VM{}
-	for _, v := range e.VMs {
-		if v.Name == "" {
-			errs = append(errs, envErr{v.line, 1, "vm.name is required"})
-			continue
-		}
-		if !nameRe.MatchString(v.Name) {
-			errs = append(errs, envErr{v.line, 1,
-				fmt.Sprintf("vm.name %q must match %s", v.Name, nameRe)})
-		}
-		if prev, dup := seen[v.Name]; dup {
-			errs = append(errs, envErr{v.line, 1,
-				fmt.Sprintf("duplicate vm %q (first defined at line %d)", v.Name, prev.line)})
-		}
-		seen[v.Name] = v
-		// conf XOR inline spec
-		hasSpec := v.OS != "" || v.Release != "" || v.Edition != "" ||
-			v.RAM != "" || v.CPU != 0 || v.Profile != "" || v.DiskSize != ""
-		if v.Conf != "" && hasSpec {
-			errs = append(errs, envErr{v.line, 1,
-				fmt.Sprintf("vm %q sets conf and an inline spec — pick one", v.Name)})
-		}
-		if v.Conf == "" && !hasSpec {
-			errs = append(errs, envErr{v.line, 1,
-				fmt.Sprintf("vm %q needs conf or an inline spec (os/release/...)", v.Name)})
-		}
-		if v.OS == "" && (v.Release != "" || v.Edition != "") {
-			errs = append(errs, envErr{v.line, 1,
-				fmt.Sprintf("vm %q sets release/edition without os", v.Name)})
-		}
-		if v.CPU < 0 {
-			errs = append(errs, envErr{v.line, 1,
-				fmt.Sprintf("vm %q cpu must be positive", v.Name)})
-		}
-		for _, d := range v.Deps {
-			if d == v.Name {
-				errs = append(errs, envErr{v.line, 1,
-					fmt.Sprintf("vm %q depends on itself", v.Name)})
-			} else if e.vm(d) == nil {
-				errs = append(errs, envErr{v.line, 1,
-					fmt.Sprintf("vm %q depends on unknown vm %q", v.Name, d)})
-			}
-		}
-		for _, n := range v.Nets {
-			if e.net(n) == nil {
-				errs = append(errs, envErr{v.line, 1,
-					fmt.Sprintf("vm %q references unknown net %q", v.Name, n)})
-			}
-		}
-	}
-	netSeen := map[string]bool{}
-	for _, n := range e.Nets {
-		if n.Name == "" {
-			errs = append(errs, envErr{n.line, 1, "net.name is required"})
-			continue
-		}
-		if !nameRe.MatchString(n.Name) {
-			errs = append(errs, envErr{n.line, 1,
-				fmt.Sprintf("net.name %q must match %s", n.Name, nameRe)})
-		}
-		if netSeen[n.Name] {
-			errs = append(errs, envErr{n.line, 1, "duplicate net " + strconv.Quote(n.Name)})
-		}
-		netSeen[n.Name] = true
-		switch n.Kind {
-		case "user", "socket", "mcast":
-		default:
-			errs = append(errs, envErr{n.line, 1,
-				fmt.Sprintf("net %q kind %q must be user|socket|mcast", n.Name, n.Kind)})
-		}
-		for _, a := range n.Attach {
-			if e.vm(a) == nil {
-				errs = append(errs, envErr{n.line, 1,
-					fmt.Sprintf("net %q attaches unknown vm %q", n.Name, a)})
-			}
-		}
-		if n.Kind == "socket" && len(n.Attach) > 0 && len(n.Attach) < 2 {
-			errs = append(errs, envErr{n.line, 1,
-				fmt.Sprintf("net %q (socket) attaches %d vm — point-to-point needs 2 or more", n.Name, len(n.Attach))})
-		}
-		if n.Port != 0 && (n.Port < 1 || n.Port > 65535) {
-			errs = append(errs, envErr{n.line, 1,
-				fmt.Sprintf("net %q port %d outside 1-65535", n.Name, n.Port)})
-		}
-		for _, f := range n.Forwards {
-			if f.VM != "" && e.vm(f.VM) == nil {
-				errs = append(errs, envErr{n.line, 1,
-					fmt.Sprintf("net %q forwards targets unknown vm %q", n.Name, f.VM)})
-			}
-			if f.VM != "" && len(n.Attach) > 0 && !contains(n.Attach, f.VM) {
-				errs = append(errs, envErr{n.line, 1,
-					fmt.Sprintf("net %q forwards targets %q which is not attached", n.Name, f.VM)})
-			}
-		}
-		if n.Mcast != "" {
-			if _, _, err := parseMcast(n.Mcast); err != "" {
-				errs = append(errs, envErr{n.line, 1, "net " + n.Name + " mcast: " + err})
-			}
-		}
-	}
-	shSeen := map[string]bool{}
-	for _, s := range e.Shares {
-		if s.Name == "" {
-			errs = append(errs, envErr{s.line, 1, "share.name is required"})
-			continue
-		}
-		if shSeen[s.Name] {
-			errs = append(errs, envErr{s.line, 1, "duplicate share " + strconv.Quote(s.Name)})
-		}
-		shSeen[s.Name] = true
-		if s.Path == "" {
-			errs = append(errs, envErr{s.line, 1, "share " + strconv.Quote(s.Name) + ".path is required"})
-		}
-		if s.Mode != "ro" && s.Mode != "rw" {
-			errs = append(errs, envErr{s.line, 1,
-				fmt.Sprintf("share %q mode %q must be ro|rw", s.Name, s.Mode)})
-		}
-		if strings.ContainsAny(s.Path, " \t\n") {
-			errs = append(errs, envErr{s.line, 1,
-				fmt.Sprintf("share %q path contains whitespace (extra_args cannot carry it)", s.Name)})
-		}
-		for _, a := range s.Attach {
-			if e.vm(a) == nil {
-				errs = append(errs, envErr{s.line, 1,
-					fmt.Sprintf("share %q attaches unknown vm %q", s.Name, a)})
-			}
-		}
-	}
-	for _, h := range e.Health {
-		if h.VM == "" {
-			errs = append(errs, envErr{h.line, 1, "healthcheck.vm is required"})
-		} else if e.vm(h.VM) == nil {
-			errs = append(errs, envErr{h.line, 1,
-				fmt.Sprintf("healthcheck targets unknown vm %q", h.VM)})
-		}
-		switch h.Type {
-		case "tcp", "ssh", "qga-ping":
-		default:
-			errs = append(errs, envErr{h.line, 1,
-				fmt.Sprintf("healthcheck %q type %q must be tcp|ssh|qga-ping", h.VM, h.Type)})
-		}
-		if h.Retries < 0 {
-			errs = append(errs, envErr{h.line, 1, "healthcheck retries must be >= 0"})
-		}
-	}
+	e.mergeNetAttach()
+
+	errs = append(errs, e.checkVMs()...)
+
+	errs = append(errs, e.checkNets()...)
+
+	errs = append(errs, e.checkShares()...)
+	errs = append(errs, e.checkHealth()...)
 
 	// forwards without a target fan out to every attached VM — legal
 	// only when the net has exactly one member.

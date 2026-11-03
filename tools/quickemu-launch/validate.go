@@ -36,6 +36,20 @@ func digitsOnly(s string) bool {
 
 func validateConf(c Conf, confPath string) []string {
 	var errs []string
+	errs = append(errs, checkBasics(c, confPath)...)
+	errs = append(errs, checkPorts(c)...)
+	errs = append(errs, checkPlanning(c)...)
+	errs = append(errs, checkFeatures(c)...)
+	// commands.sh resolution/access/network param-checks applied to the
+	// conf on disk — width/height pairing, access/ssh_access tokens and
+	// macaddr shape. CLI-side overrides run through the same check.
+	errs = append(errs, qelib.ParamCheckConf(map[string]string(c))...)
+	return errs
+}
+
+// checkBasics: guest_os shape plus file-existence for referenced images.
+func checkBasics(c Conf, confPath string) []string {
+	var errs []string
 	gos := c.get("guest_os", "")
 	if gos == "" {
 		fmt.Fprintf(os.Stderr, "WARNING! guest_os is not set in %s; assuming 'linux' heuristics.\n", confPath)
@@ -62,8 +76,13 @@ func validateConf(c Conf, confPath string) []string {
 			errs = append(errs, "iso not found: "+d)
 		}
 	}
-	// ports_param_check: port_forwards entries must be HOST:GUEST
-	// numbers; ssh_port/spice_port must be numeric in range.
+	return errs
+}
+
+// checkPorts: port_forwards entries must be HOST:GUEST numbers;
+// ssh_port/spice_port must be numeric in range.
+func checkPorts(c Conf) []string {
+	var errs []string
 	fwdRe := regexp.MustCompile(`^[0-9]+:[0-9]+$`)
 	for _, pf := range strings.Fields(c.get("port_forwards", "")) {
 		if !fwdRe.MatchString(pf) {
@@ -82,8 +101,13 @@ func validateConf(c Conf, confPath string) []string {
 			errs = append(errs, "spice_port must be a number in 1-65535")
 		}
 	}
-	// planning gates (plan_check_ram/tpm/net): warnings, not errors —
-	// Bash only warns or prompts, never rejects the conf.
+	return errs
+}
+
+// checkPlanning: planning gates (plan_check_ram/tpm/net): warnings,
+// not errors — Bash only warns or prompts, never rejects the conf.
+func checkPlanning(c Conf) []string {
+	var errs []string
 	if ram := c.get("ram", ""); ram != "" {
 		if want := memMB(ram); want > 0 {
 			if free := hostFreeMemMB(); free > 0 && want > free {
@@ -105,8 +129,13 @@ func validateConf(c Conf, confPath string) []string {
 			errs = append(errs, "bridge interface "+net+" does not exist")
 		}
 	}
-	// Feature keys (extras.go): each validates its own value shape —
-	// these are pure conf knobs with no Bash counterpart to mirror.
+	return errs
+}
+
+// checkFeatures: feature keys (extras.go): each validates its own
+// value shape — these are pure conf knobs with no Bash counterpart.
+func checkFeatures(c Conf) []string {
+	var errs []string
 	for _, k := range []string{"qga", "nested", "pxe"} {
 		switch c.get(k, "") {
 		case "", "on", "off", "true", "false", "yes", "no":
@@ -164,10 +193,6 @@ func validateConf(c Conf, confPath string) []string {
 			errs = append(errs, "tpm_dev device must be an absolute path without commas")
 		}
 	}
-	// commands.sh resolution/access/network param-checks applied to the
-	// conf on disk — width/height pairing, access/ssh_access tokens and
-	// macaddr shape. CLI-side overrides run through the same check.
-	errs = append(errs, qelib.ParamCheckConf(map[string]string(c))...)
 	return errs
 }
 

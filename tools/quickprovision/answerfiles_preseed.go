@@ -163,6 +163,9 @@ d-i partman/confirm_write_new_label boolean true
 d-i partman/choose_partition select finish
 d-i partman/confirm boolean true
 d-i partman/confirm_nooverwrite boolean true
+ubiquity ubiquity/use_nonfree boolean false
+ubiquity ubiquity/download_updates boolean false
+ubiquity ubiquity/minimal_install boolean false
 d-i finish-install/reboot_in_progress note
 ubiquity ubiquity/poweroff boolean true
 ubiquity ubiquity/reboot boolean false
