@@ -71,45 +71,13 @@ func genSeedISOOpts(vmPath, confFile string, o *seedOptions) int {
 	if us := o.buildUsers(); len(us) > 0 {
 		userName = us[0].name
 	}
-	userData := filepath.Join(vmPath, "user-data")
-	ud, err := o.userDataWithOverlay(hostName)
-	if err != nil {
-		fmt.Println(err)
-		return 1
+	userData, rc := writeUserData(o, vmPath, hostName)
+	if rc != 0 {
+		return rc
 	}
-	if o.regen {
-		if old, err := os.ReadFile(userData); err == nil && string(old) != ud {
-			fmt.Println("user-data changes:")
-			fmt.Println(diffSeedDocs(string(old), ud))
-		} else if err == nil {
-			fmt.Println("user-data unchanged")
-		}
-	}
-	if err := os.WriteFile(userData, []byte(ud), 0644); err != nil {
-		fmt.Println(err)
-		return 1
-	}
-	metaData := filepath.Join(vmPath, "meta-data")
-	if md, err := o.metaDataWithOverlay(); err != nil {
-		fmt.Println(err)
-		return 1
-	} else if md != "" {
-		if o.regen {
-			if old, err := os.ReadFile(metaData); err == nil && string(old) != md {
-				fmt.Println("meta-data changes:")
-				fmt.Println(diffSeedDocs(string(old), md))
-			}
-		}
-		if err := os.WriteFile(metaData, []byte(md), 0644); err != nil {
-			fmt.Println(err)
-			return 1
-		}
-	} else if _, err := os.Stat(metaData); err != nil {
-		def := "instance-id: " + hostName + "\nlocal-hostname: " + hostName + "\n"
-		if err := os.WriteFile(metaData, []byte(def), 0644); err != nil {
-			fmt.Println(err)
-			return 1
-		}
+	metaData, rc := writeMetaData(o, vmPath, hostName)
+	if rc != 0 {
+		return rc
 	}
 	files := map[string]string{
 		"/user-data": userData, "/meta-data": metaData,
@@ -135,40 +103,106 @@ func genSeedISOOpts(vmPath, confFile string, o *seedOptions) int {
 		return 1
 	}
 	if _, err := os.Stat(seed); err == nil {
-		// The seed line must land in the conf or the ISO is orphaned —
-		// a nil f (open error) made Fprintf a silent no-op and still
-		// printed success. On regen the seed= line already exists.
-		// The conf is only READ when it is a sane regular file — a
-		// symlink to /dev/full or another non-regular target would
-		// otherwise stream endlessly into memory (OOM).
-		needsLine := true
-		if st, err := os.Stat(confFile); err == nil && st.Mode().IsRegular() && st.Size() < 1<<20 {
-			if b, err := os.ReadFile(confFile); err == nil {
-				for _, l := range strings.Split(string(b), "\n") {
-					if strings.HasPrefix(l, "seed=") {
-						needsLine = false
-						break
-					}
+		if rc := recordSeedLine(confFile, seed); rc != 0 {
+			return rc
+		}
+		fmt.Println(" - NoCloud seed.iso created (user: " + userName + ", password: quickemu)")
+	}
+	return 0
+}
+
+// writeUserData renders user-data (options + overlay) and writes it,
+// diffing against the previous file on regen.
+func writeUserData(o *seedOptions, vmPath, hostName string) (string, int) {
+	userData := filepath.Join(vmPath, "user-data")
+	ud, err := o.userDataWithOverlay(hostName)
+	if err != nil {
+		fmt.Println(err)
+		return "", 1
+	}
+	if o.regen {
+		if old, err := os.ReadFile(userData); err == nil && string(old) != ud {
+			fmt.Println("user-data changes:")
+			fmt.Println(diffSeedDocs(string(old), ud))
+		} else if err == nil {
+			fmt.Println("user-data unchanged")
+		}
+	}
+	if err := os.WriteFile(userData, []byte(ud), 0644); err != nil {
+		fmt.Println(err)
+		return "", 1
+	}
+	return userData, 0
+}
+
+// writeMetaData renders meta-data (options + overlay), falling back
+// to the default instance-id/local-hostname pair when the overlay
+// produced nothing and no file exists yet.
+func writeMetaData(o *seedOptions, vmPath, hostName string) (string, int) {
+	metaData := filepath.Join(vmPath, "meta-data")
+	md, err := o.metaDataWithOverlay()
+	if err != nil {
+		fmt.Println(err)
+		return "", 1
+	}
+	if md != "" {
+		if o.regen {
+			if old, err := os.ReadFile(metaData); err == nil && string(old) != md {
+				fmt.Println("meta-data changes:")
+				fmt.Println(diffSeedDocs(string(old), md))
+			}
+		}
+		if err := os.WriteFile(metaData, []byte(md), 0644); err != nil {
+			fmt.Println(err)
+			return "", 1
+		}
+		return metaData, 0
+	}
+	if _, err := os.Stat(metaData); err != nil {
+		def := "instance-id: " + hostName + "\nlocal-hostname: " + hostName + "\n"
+		if err := os.WriteFile(metaData, []byte(def), 0644); err != nil {
+			fmt.Println(err)
+			return "", 1
+		}
+	}
+	return metaData, 0
+}
+
+// recordSeedLine appends seed="..." to the conf unless already there.
+// The seed line must land in the conf or the ISO is orphaned — a nil
+// f (open error) made Fprintf a silent no-op and still printed
+// success. On regen the seed= line already exists. The conf is only
+// READ when it is a sane regular file — a symlink to /dev/full or
+// another non-regular target would otherwise stream endlessly into
+// memory (OOM).
+func recordSeedLine(confFile, seed string) int {
+	needsLine := true
+	if st, err := os.Stat(confFile); err == nil && st.Mode().IsRegular() && st.Size() < 1<<20 {
+		if b, err := os.ReadFile(confFile); err == nil {
+			for _, l := range strings.Split(string(b), "\n") {
+				if strings.HasPrefix(l, "seed=") {
+					needsLine = false
+					break
 				}
 			}
 		}
-		if needsLine {
-			f, err := os.OpenFile(confFile, os.O_APPEND|os.O_WRONLY, 0644)
-			if err != nil {
-				fmt.Println("ERROR! Could not record seed.iso in " + confFile + ": " + err.Error())
-				return 1
-			}
-			if _, err := fmt.Fprintf(f, "seed=\"%s\"\n", seed); err != nil {
-				f.Close()
-				fmt.Println("ERROR! Could not record seed.iso in " + confFile + ": " + err.Error())
-				return 1
-			}
-			if err := f.Close(); err != nil {
-				fmt.Println("ERROR! Could not record seed.iso in " + confFile + ": " + err.Error())
-				return 1
-			}
-		}
-		fmt.Println(" - NoCloud seed.iso created (user: " + userName + ", password: quickemu)")
+	}
+	if !needsLine {
+		return 0
+	}
+	f, err := os.OpenFile(confFile, os.O_APPEND|os.O_WRONLY, 0644)
+	if err != nil {
+		fmt.Println("ERROR! Could not record seed.iso in " + confFile + ": " + err.Error())
+		return 1
+	}
+	if _, err := fmt.Fprintf(f, "seed=\"%s\"\n", seed); err != nil {
+		f.Close()
+		fmt.Println("ERROR! Could not record seed.iso in " + confFile + ": " + err.Error())
+		return 1
+	}
+	if err := f.Close(); err != nil {
+		fmt.Println("ERROR! Could not record seed.iso in " + confFile + ": " + err.Error())
+		return 1
 	}
 	return 0
 }
