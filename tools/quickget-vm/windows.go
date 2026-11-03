@@ -117,15 +117,50 @@ func downloadWindowsWorkstation(release, i18n, vmPath string) (string, error) {
 		productEditionID = productEditionID[:16]
 	}
 	fmt.Println(productEditionID)
+	if err := msWarmSession(sessionID); err != nil {
+		return "", err
+	}
+	skuID, err := msSkuID(sessionID, productEditionID, i18n)
+	if err != nil {
+		return "", err
+	}
+	fmt.Println(" - Getting ISO download link...")
+	linkJSON, err := msGet("https://www.microsoft.com/software-download-connector/api/GetProductDownloadLinksBySku?profile=606624d44113&productEditionId=undefined&SKU="+skuID+"&friendlyFileName=undefined&Locale=en-US&sessionID="+sessionID, 0, url)
+	failed := false
+	if err != nil || linkJSON == "" {
+		fmt.Println(" - Microsoft servers gave us an empty response to our request for an automated download.")
+		failed = true
+	} else if strings.Contains(linkJSON, "Sentinel marked this request as rejected.") {
+		fmt.Println(" - WARNING! Microsoft blocked the automated download request based on your IP address.")
+		failed = true
+	}
+	if failed {
+		return msManualFallback(release, url, vmPath)
+	}
+	isoLink, err := msPickISOLink(linkJSON, url)
+	if err != nil {
+		return "", err
+	}
+	fmt.Println(" - URL: " + strings.SplitN(isoLink, "?", 2)[0])
+	fileName := msIsoName(isoLink, release)
+	if fetch(isoLink, filepath.Join(vmPath, fileName), "") != 0 {
+		return "", fmt.Errorf("download failed")
+	}
+	return fileName, nil
+}
+
+// msWarmSession performs the vlscppe permit + ov-df mdt.js handshake
+// the connector requires before serving SKU/link APIs.
+func msWarmSession(sessionID string) error {
 	fmt.Println(" - Permit Session ID: " + sessionID)
 	if _, err := msGet("https://vlscppe.microsoft.com/tags?org_id=y6jn8c31&session_id="+sessionID, 100<<10, ""); err != nil {
-		return "", err
+		return err
 	}
 	fmt.Println(" - Request Microsoft ov-df mdt.js")
 	instanceID := "560dc9f3-1aa5-4a2f-b63c-9e18f8d0e175"
 	mdt, err := msGet("https://ov-df.microsoft.com/mdt.js?instanceId={"+instanceID+"}&PageId=si&session_id="+sessionID, 100<<10, "")
 	if err != nil {
-		return "", err
+		return err
 	}
 	w := ""
 	if m := reMdtW.FindStringSubmatch(mdt); m != nil {
@@ -136,12 +171,15 @@ func downloadWindowsWorkstation(release, i18n, vmPath string) (string, error) {
 		rticks = m[1]
 	}
 	mdtTS := fmt.Sprintf("%d", time.Now().UnixMilli())
-	if _, err := msGet("https://ov-df.microsoft.com/?session_id={"+sessionID+"}&CustomerId={"+instanceID+"}&PageId=si&w={"+w+"}&mdt={"+mdtTS+"}&rticks={"+rticks+"}", 100<<10, ""); err != nil {
-		return "", err
-	}
-	profile := "606624d44113"
+	_, err = msGet("https://ov-df.microsoft.com/?session_id={"+sessionID+"}&CustomerId={"+instanceID+"}&PageId=si&w={"+w+"}&mdt={"+mdtTS+"}&rticks={"+rticks+"}", 100<<10, "")
+	return err
+}
+
+// msSkuID resolves the language SKU id for i18n via the
+// software-download-connector API.
+func msSkuID(sessionID, productEditionID, i18n string) (string, error) {
 	fmt.Print(" - Getting language SKU ID: ")
-	skuJSON, err := msGet("https://www.microsoft.com/software-download-connector/api/getskuinformationbyproductedition?profile="+profile+"&ProductEditionId="+productEditionID+"&SKU=undefined&friendlyFileName=undefined&Locale=en-US&sessionID="+sessionID, 100<<10, "")
+	skuJSON, err := msGet("https://www.microsoft.com/software-download-connector/api/getskuinformationbyproductedition?profile=606624d44113&ProductEditionId="+productEditionID+"&SKU=undefined&friendlyFileName=undefined&Locale=en-US&sessionID="+sessionID, 100<<10, "")
 	if err != nil {
 		return "", err
 	}
@@ -166,31 +204,29 @@ func downloadWindowsWorkstation(release, i18n, vmPath string) (string, error) {
 	if skuID == "" {
 		return "", fmt.Errorf("no SKU for language %q", i18n)
 	}
-	fmt.Println(" - Getting ISO download link...")
-	linkJSON, err := msGet("https://www.microsoft.com/software-download-connector/api/GetProductDownloadLinksBySku?profile="+profile+"&productEditionId=undefined&SKU="+skuID+"&friendlyFileName=undefined&Locale=en-US&sessionID="+sessionID, 0, url)
-	failed := false
-	if err != nil || linkJSON == "" {
-		fmt.Println(" - Microsoft servers gave us an empty response to our request for an automated download.")
-		failed = true
-	} else if strings.Contains(linkJSON, "Sentinel marked this request as rejected.") {
-		fmt.Println(" - WARNING! Microsoft blocked the automated download request based on your IP address.")
-		failed = true
+	return skuID, nil
+}
+
+// msManualFallback prints the manual-download instructions and tries
+// the Eval Center ISO — the MVS connector is Sentinel-blocked per-IP,
+// but the Eval Center CDN usually is not (same scrape path as
+// windows-server).
+func msManualFallback(release, url, vmPath string) (string, error) {
+	fmt.Printf("   Manually download the Windows %s ISO using a web browser from: %s\n", release, url)
+	if abs, err := filepath.Abs(vmPath); err == nil {
+		fmt.Println("   Save the downloaded ISO to: " + abs)
 	}
-	if failed {
-		fmt.Printf("   Manually download the Windows %s ISO using a web browser from: %s\n", release, url)
-		if abs, err := filepath.Abs(vmPath); err == nil {
-			fmt.Println("   Save the downloaded ISO to: " + abs)
-		}
-		fmt.Println("   Update the config file to reference the downloaded ISO: ./" + vmPath + ".conf")
-		// The MVS connector is Sentinel-blocked per-IP, but the Eval
-		// Center CDN usually is not — try the Enterprise evaluation
-		// ISO before giving up (same scrape path as windows-server).
-		if ev, eerr := downloadWindowsEval(release, vmPath); eerr == nil {
-			return ev, nil
-		}
-		fmt.Println("   Continuing with the VM creation process...")
-		return "", fmt.Errorf("microsoft blocked the download")
+	fmt.Println("   Update the config file to reference the downloaded ISO: ./" + vmPath + ".conf")
+	if ev, eerr := downloadWindowsEval(release, vmPath); eerr == nil {
+		return ev, nil
 	}
+	fmt.Println("   Continuing with the VM creation process...")
+	return "", fmt.Errorf("microsoft blocked the download")
+}
+
+// msPickISOLink picks the x64 download URI out of the connector's
+// link list.
+func msPickISOLink(linkJSON, url string) (string, error) {
 	var links struct {
 		ProductDownloadOptions []struct {
 			URI string `json:"Uri"`
@@ -199,30 +235,21 @@ func downloadWindowsWorkstation(release, i18n, vmPath string) (string, error) {
 	if err := json.Unmarshal([]byte(linkJSON), &links); err != nil {
 		return "", err
 	}
-	isoLink := ""
 	for _, o := range links.ProductDownloadOptions {
 		if strings.Contains(o.URI, "x64") {
-			isoLink = o.URI
-			break
+			return o.URI, nil
 		}
 	}
-	if isoLink == "" {
-		return "", fmt.Errorf("no x64 download link; please manually download this ISO in a web browser: %s", url)
-	}
-	fmt.Println(" - URL: " + strings.SplitN(isoLink, "?", 2)[0])
-	// FILE_NAME = 5th path segment of the link.
-	fileName := ""
+	return "", fmt.Errorf("no x64 download link; please manually download this ISO in a web browser: %s", url)
+}
+
+// msIsoName derives FILE_NAME from the 5th path segment of the link.
+func msIsoName(isoLink, release string) string {
 	parts := strings.Split(strings.SplitN(isoLink, "?", 2)[0], "/")
-	if len(parts) > 4 {
-		fileName = parts[4]
+	if len(parts) > 4 && parts[4] != "" {
+		return parts[4]
 	}
-	if fileName == "" {
-		fileName = "windows-" + release + ".iso"
-	}
-	if fetch(isoLink, filepath.Join(vmPath, fileName), "") != 0 {
-		return "", fmt.Errorf("download failed")
-	}
-	return fileName, nil
+	return "windows-" + release + ".iso"
 }
 
 // downloadWindowsServer: eval-center enterprise ISO via fwlink page
