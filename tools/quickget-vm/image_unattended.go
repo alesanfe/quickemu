@@ -170,76 +170,81 @@ func genUbuntuAutoinstall(vmPath, iso, confFile string) int {
 // imageNormalize: per-OS post-download fixups (decompress, convert to
 // qcow2, resize). Compression is pure Go; only qemu-img and 7z stay
 // external. Returns the final image filename inside vmPath.
-func imageNormalize(osName, iso, vmPath string) string {
-	switch osName {
-	case "batocera":
-		if strings.HasSuffix(iso, ".gz") {
-			if decompressGZ(filepath.Join(vmPath, iso)) {
-				iso = strings.TrimSuffix(iso, ".gz")
-			}
+// normRule transforms the downloaded artifact inside the VM dir and
+// returns the name the conf should reference.
+type normRule func(iso, vmPath string) string
+
+// unExt returns a rule that decompresses `iso` with fn and strips
+// suffix on success.
+func unExt(suffix string, fn func(string) bool) normRule {
+	return func(iso, vmPath string) string {
+		if strings.HasSuffix(iso, suffix) && fn(filepath.Join(vmPath, iso)) {
+			return strings.TrimSuffix(iso, suffix)
 		}
+		return iso
+	}
+}
+
+// extractFind returns a rule that extracts the archive with fn and
+// re-resolves the image name inside the VM dir.
+func extractFind(suffix string, fn func(string, string) bool) normRule {
+	return func(iso, vmPath string) string {
+		if strings.HasSuffix(iso, suffix) && fn(filepath.Join(vmPath, iso), vmPath) {
+			return findISO(vmPath, iso)
+		}
+		return iso
+	}
+}
+
+var normRules = map[string]normRule{
+	"batocera": func(iso, vmPath string) string {
+		iso = unExt(".gz", decompressGZ)(iso, vmPath)
 		// Grow the raw image so Batocera can expand its partition.
 		run("qemu-img", "resize", "-f", "raw", filepath.Join(vmPath, iso), "128G")
-	case "dragonflybsd", "harvey":
-		if strings.HasSuffix(iso, ".bz2") {
-			if decompressBZ2(filepath.Join(vmPath, iso)) {
-				iso = strings.TrimSuffix(iso, ".bz2")
-			}
-		}
-	case "easyos":
+		return iso
+	},
+	"dragonflybsd": unExt(".bz2", decompressBZ2),
+	"harvey":       unExt(".bz2", decompressBZ2),
+	"easyos": func(iso, vmPath string) string {
 		if strings.HasSuffix(iso, ".img") {
 			run("qemu-img", "convert", "-f", "raw", "-O", "qcow2",
 				filepath.Join(vmPath, iso), filepath.Join(vmPath, "disk.qcow2"))
-			iso = strings.TrimSuffix(iso, ".img")
+			return strings.TrimSuffix(iso, ".img")
 		}
-	case "openfyde":
-		if strings.HasSuffix(iso, ".xz") {
-			if decompressXZ(filepath.Join(vmPath, iso)) {
-				iso = strings.TrimSuffix(iso, ".xz")
-				run("qemu-img", "convert", "-f", "raw", "-O", "qcow2",
-					filepath.Join(vmPath, iso), filepath.Join(vmPath, "disk.qcow2"))
-				iso = "disk.qcow2"
-			}
+		return iso
+	},
+	"openfyde": func(iso, vmPath string) string {
+		if strings.HasSuffix(iso, ".xz") && decompressXZ(filepath.Join(vmPath, iso)) {
+			iso = strings.TrimSuffix(iso, ".xz")
+			run("qemu-img", "convert", "-f", "raw", "-O", "qcow2",
+				filepath.Join(vmPath, iso), filepath.Join(vmPath, "disk.qcow2"))
+			return "disk.qcow2"
 		}
-	case "dietpi", "bastillebsd", "mobian":
-		if strings.HasSuffix(iso, ".xz") {
-			if decompressXZ(filepath.Join(vmPath, iso)) {
-				iso = strings.TrimSuffix(iso, ".xz")
-			}
-		}
-	case "9front":
-		if strings.HasSuffix(iso, ".gz") {
-			if decompressGZ(filepath.Join(vmPath, iso)) {
-				iso = strings.TrimSuffix(iso, ".gz")
-			}
-		}
-	case "nomadbsd":
-		if strings.HasSuffix(iso, ".lzma") {
-			if decompressLZMA(filepath.Join(vmPath, iso)) {
-				iso = strings.TrimSuffix(iso, ".lzma")
-			}
-		}
-	case "redoxos":
+		return iso
+	},
+	"dietpi":      unExt(".xz", decompressXZ),
+	"bastillebsd": unExt(".xz", decompressXZ),
+	"mobian":      unExt(".xz", decompressXZ),
+	"9front":      unExt(".gz", decompressGZ),
+	"nomadbsd":    unExt(".lzma", decompressLZMA),
+	"redoxos": func(iso, vmPath string) string {
 		if strings.HasSuffix(iso, ".zst") {
 			if decompressZstd(filepath.Join(vmPath, iso)) {
 				os.Remove(filepath.Join(vmPath, iso))
-				iso = strings.TrimSuffix(iso, ".zst")
-			} else {
-				fmt.Println("ERROR! Unable to extract file.")
+				return strings.TrimSuffix(iso, ".zst")
 			}
+			fmt.Println("ERROR! Unable to extract file.")
 		}
-	case "freedos", "reactos":
-		if strings.HasSuffix(iso, ".zip") {
-			if extractZip(filepath.Join(vmPath, iso), vmPath) {
-				iso = findISO(vmPath, iso)
-			}
-		}
-	case "kolibrios":
-		if strings.HasSuffix(iso, ".7z") {
-			if extract7z(filepath.Join(vmPath, iso), vmPath) {
-				iso = findISO(vmPath, iso)
-			}
-		}
+		return iso
+	},
+	"freedos":   extractFind(".zip", extractZip),
+	"reactos":   extractFind(".zip", extractZip),
+	"kolibrios": extractFind(".7z", extract7z),
+}
+
+func imageNormalize(osName, iso, vmPath string) string {
+	if rule, ok := normRules[osName]; ok {
+		return rule(iso, vmPath)
 	}
 	return iso
 }
