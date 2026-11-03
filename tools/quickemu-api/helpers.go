@@ -638,6 +638,13 @@ func enqueueOp(dir, vm, typ, phase, msg, wantID string) (string, error) {
 	}
 	// Fallback path: write the journal record directly (identical
 	// schema to the ops tool's Op).
+	return enqueueOpDirect(dir, vm, typ, phase, msg, wantID, out, err)
+}
+
+// enqueueOpDirect: journal-write fallback used when the ops tool is
+// missing or failed — the exclusive-op conflict check and the
+// atomic tmp+rename record write mirror quickemu-ops "new".
+func enqueueOpDirect(dir, vm, typ, phase, msg, wantID, toolOut string, toolErr error) (string, error) {
 	act := 0
 	for _, o := range scanOps(dir) {
 		if !opActive(o.State) {
@@ -689,8 +696,8 @@ func enqueueOp(dir, vm, typ, phase, msg, wantID string) (string, error) {
 	// a reason other than "tool missing" — the conflict the tool
 	// refused still needs reporting. Distinguish by FindTool: a
 	// resolved tool that failed had something real to say.
-	if _, ferr := qelib.FindTool("quickemu-ops"); ferr == nil && err != nil {
-		if code := envelopeErrCode(out); code != "" {
+	if _, ferr := qelib.FindTool("quickemu-ops"); ferr == nil && toolErr != nil {
+		if code := envelopeErrCode(toolOut); code != "" {
 			return "", fmt.Errorf("%s", code)
 		}
 	}

@@ -273,21 +273,7 @@ func openListener(listen string) (net.Listener, error) {
 
 func newMux() *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/v1/vms", auth(func(w http.ResponseWriter, r *http.Request) {
-		b, err := os.ReadFile(filepath.Join(dataDir, "vms.json"))
-		if err != nil {
-			write(w, 200, map[string]any{"data": map[string]any{}})
-			return
-		}
-		var v any
-		// A corrupt vms.json must degrade like a missing one — null
-		// would serialise as data:null and read as a protocol value.
-		if err := json.Unmarshal(b, &v); err != nil {
-			write(w, 200, map[string]any{"data": map[string]any{}})
-			return
-		}
-		write(w, 200, map[string]any{"data": v})
-	}))
+	mux.HandleFunc("/v1/vms", auth(handleVMs))
 	mux.HandleFunc("/v1/vm/", auth(func(w http.ResponseWriter, r *http.Request) {
 		// Encoded separators (%2f, %5c) decode into the path *after*
 		// routing — a vm name that smuggles one in is traversal
@@ -313,33 +299,9 @@ func newMux() *http.ServeMux {
 		}
 		switch sub {
 		case "state":
-			b, err := os.ReadFile(filepath.Join(dataDir, "vms", vm, vm+".runtime.json"))
-			if err != nil {
-				write(w, 200, map[string]any{"data": map[string]any{"state": "stopped"}})
-				return
-			}
-			var v struct {
-				Pid int `json:"pid"`
-			}
-			json.Unmarshal(b, &v)
-			// runtime.json alone is not proof — a hard host crash
-			// leaves it behind; report stopped for a dead owner.
-			if v.Pid <= 0 || !qelib.Alive(v.Pid) {
-				write(w, 200, map[string]any{"data": map[string]any{"state": "stopped"}})
-				return
-			}
-			write(w, 200, map[string]any{"data": map[string]any{"state": "running", "runtime": json.RawMessage(b)}})
+			handleVMState(w, vm)
 		case "ops":
-			ents, _ := filepath.Glob(filepath.Join(dataDir, "vms", vm, "ops", "*.json"))
-			ops := make([]any, 0, len(ents))
-			for _, e := range ents {
-				var v any
-				if b, err := os.ReadFile(e); err == nil &&
-					json.Unmarshal(b, &v) == nil {
-					ops = append(ops, v)
-				}
-			}
-			write(w, 200, map[string]any{"data": map[string]any{"operations": ops}})
+			handleVMOps(w, vm)
 		case "stats":
 			vmStatsHandler(w, vm)
 		case "events":
@@ -351,29 +313,8 @@ func newMux() *http.ServeMux {
 	// POST /v1/vm/<n>/cmd — authenticated, whitelisted mutating ops
 	// proxied to the CLI (the process boundary that already enforces
 	// locks, plans and the state machine). Read-only without --token.
-	safeCmds := map[string]bool{"start": true, "stop": true, "shutdown": true, "pause": true, "resume": true, "kill": true, "reset": true}
-	mux.HandleFunc("/v1/vm-cmd/", auth(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "POST" {
-			write(w, 405, map[string]any{"errors": []any{map[string]any{"code": "METHOD"}}})
-			return
-		}
-		var req struct {
-			VM  string `json:"vm"`
-			Cmd string `json:"cmd"`
-		}
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil ||
-			strings.Contains(req.VM, "..") ||
-			strings.ContainsAny(req.VM, "/\\") || !safeCmds[req.Cmd] {
-			write(w, 400, map[string]any{"errors": []any{map[string]any{"code": "INVALID_ARGUMENT"}}})
-			return
-		}
-		if len(tokens) == 0 { // write endpoints require the token to be configured
-			write(w, 403, map[string]any{"errors": []any{map[string]any{"code": "WRITE_DISABLED"}}})
-			return
-		}
-		out, err := vmCmd(req.VM, req.Cmd)
-		write(w, 200, map[string]any{"data": map[string]any{"output": out, "error": fmt.Sprint(err)}})
-	}))
+	// safeCmds: whitelisted mutating ops for /v1/vm-cmd/.
+	mux.HandleFunc("/v1/vm-cmd/", auth(handleVMCmd))
 	mux.HandleFunc("/v1/health", func(w http.ResponseWriter, _ *http.Request) {
 		write(w, 200, map[string]any{"data": map[string]any{"ok": true}})
 	})
@@ -423,4 +364,83 @@ func vmCmd(vm, cmd string) (string, error) {
 		return qmp("quit")
 	}
 	return "", fmt.Errorf("unsupported cmd %q", cmd)
+}
+
+// handleVMs: GET /v1/vms — the vms.json registry. A corrupt file must
+// degrade like a missing one — null would serialise as data:null and
+// read as a protocol value.
+func handleVMs(w http.ResponseWriter, r *http.Request) {
+	b, err := os.ReadFile(filepath.Join(dataDir, "vms.json"))
+	if err != nil {
+		write(w, 200, map[string]any{"data": map[string]any{}})
+		return
+	}
+	var v any
+	if err := json.Unmarshal(b, &v); err != nil {
+		write(w, 200, map[string]any{"data": map[string]any{}})
+		return
+	}
+	write(w, 200, map[string]any{"data": v})
+}
+
+// handleVMState: runtime.json alone is not proof — a hard host crash
+// leaves it behind; report stopped for a dead owner.
+func handleVMState(w http.ResponseWriter, vm string) {
+	b, err := os.ReadFile(filepath.Join(dataDir, "vms", vm, vm+".runtime.json"))
+	if err != nil {
+		write(w, 200, map[string]any{"data": map[string]any{"state": "stopped"}})
+		return
+	}
+	var v struct {
+		Pid int `json:"pid"`
+	}
+	json.Unmarshal(b, &v)
+	if v.Pid <= 0 || !qelib.Alive(v.Pid) {
+		write(w, 200, map[string]any{"data": map[string]any{"state": "stopped"}})
+		return
+	}
+	write(w, 200, map[string]any{"data": map[string]any{"state": "running", "runtime": json.RawMessage(b)}})
+}
+
+// handleVMOps: the VM's op journal files, newest-format JSON each.
+func handleVMOps(w http.ResponseWriter, vm string) {
+	ents, _ := filepath.Glob(filepath.Join(dataDir, "vms", vm, "ops", "*.json"))
+	ops := make([]any, 0, len(ents))
+	for _, e := range ents {
+		var v any
+		if b, err := os.ReadFile(e); err == nil &&
+			json.Unmarshal(b, &v) == nil {
+			ops = append(ops, v)
+		}
+	}
+	write(w, 200, map[string]any{"data": map[string]any{"operations": ops}})
+}
+
+// safeCmds: whitelisted mutating ops proxied to the CLI (the process
+// boundary that already enforces locks, plans and the state machine).
+var safeCmds = map[string]bool{"start": true, "stop": true, "shutdown": true, "pause": true, "resume": true, "kill": true, "reset": true}
+
+// handleVMCmd: POST /v1/vm/<n>/cmd — authenticated, whitelisted
+// mutating ops. Read-only without --token.
+func handleVMCmd(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		write(w, 405, map[string]any{"errors": []any{map[string]any{"code": "METHOD"}}})
+		return
+	}
+	var req struct {
+		VM  string `json:"vm"`
+		Cmd string `json:"cmd"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil ||
+		strings.Contains(req.VM, "..") ||
+		strings.ContainsAny(req.VM, "/\\") || !safeCmds[req.Cmd] {
+		write(w, 400, map[string]any{"errors": []any{map[string]any{"code": "INVALID_ARGUMENT"}}})
+		return
+	}
+	if len(tokens) == 0 { // write endpoints require the token to be configured
+		write(w, 403, map[string]any{"errors": []any{map[string]any{"code": "WRITE_DISABLED"}}})
+		return
+	}
+	out, err := vmCmd(req.VM, req.Cmd)
+	write(w, 200, map[string]any{"data": map[string]any{"output": out, "error": fmt.Sprint(err)}})
 }

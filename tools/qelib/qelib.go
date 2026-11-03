@@ -176,9 +176,36 @@ func Tool(name string, env []string, args ...string) (string, error) {
 // conf (Bash sources the .conf then applies flag vars, so both paths
 // land here). Messages mirror the Bash wording verbatim.
 func ParamCheckConf(c map[string]string) []string {
-	var errs []string
 	get := func(k string) string { return c[k] }
-	w, h := get("width"), get("height")
+	var errs []string
+	errs = append(errs, checkDims(get("width"), get("height"))...)
+	for _, k := range []string{"access", "ssh_access"} {
+		v := get(k)
+		if v == "" || v == "local" || v == "remote" {
+			continue
+		}
+		if !accessTokRe.MatchString(v) {
+			errs = append(errs, "'"+v+"' is not recognised for "+strings.ToUpper(k)+". Use 'local', 'remote' or a host/IP.")
+		}
+	}
+	if m := get("macaddr"); m == "" {
+	} else if !macRe.MatchString(m) {
+		errs = append(errs, "'"+m+"' is not a valid MAC address for macaddr.")
+	}
+	// sound_card_param_check: card whitelist + duplex mode whitelist.
+	errs = append(errs, checkEnum(get("sound_card"),
+		"Requested sound card '%s' is not recognised.",
+		"ac97", "es1370", "ich9-intel-hda", "intel-hda", "sb16",
+		"usb-audio", "virtio-sound-pci", "none")...)
+	errs = append(errs, checkEnum(get("sound_duplex"),
+		"Requested sound duplex '%s' is not recognised.",
+		"hda-duplex", "hda-micro", "hda-output")...)
+	return errs
+}
+
+// checkDims: width/height pairing, numeric and 1..16384 range checks.
+func checkDims(w, h string) []string {
+	var errs []string
 	if w != "" && h == "" {
 		errs = append(errs, "'--width "+w+"' requires '--height'.")
 	}
@@ -198,36 +225,20 @@ func ParamCheckConf(c map[string]string) []string {
 			}
 		}
 	}
-	for _, k := range []string{"access", "ssh_access"} {
-		v := get(k)
-		if v == "" || v == "local" || v == "remote" {
-			continue
-		}
-		if !accessTokRe.MatchString(v) {
-			errs = append(errs, "'"+v+"' is not recognised for "+strings.ToUpper(k)+". Use 'local', 'remote' or a host/IP.")
-		}
-	}
-	if m := get("macaddr"); m == "" {
-	} else if !macRe.MatchString(m) {
-		errs = append(errs, "'"+m+"' is not a valid MAC address for macaddr.")
-	}
-	// sound_card_param_check: card whitelist + duplex mode whitelist.
-	if sc := get("sound_card"); sc != "" {
-		switch sc {
-		case "ac97", "es1370", "ich9-intel-hda", "intel-hda", "sb16",
-			"usb-audio", "virtio-sound-pci", "none":
-		default:
-			errs = append(errs, "Requested sound card '"+sc+"' is not recognised.")
-		}
-	}
-	if sd := get("sound_duplex"); sd != "" {
-		switch sd {
-		case "hda-duplex", "hda-micro", "hda-output":
-		default:
-			errs = append(errs, "Requested sound duplex '"+sd+"' is not recognised.")
-		}
-	}
 	return errs
+}
+
+// checkEnum: value must be empty or in the whitelist.
+func checkEnum(v, format string, allowed ...string) []string {
+	if v == "" {
+		return nil
+	}
+	for _, a := range allowed {
+		if v == a {
+			return nil
+		}
+	}
+	return []string{fmt.Sprintf(format, v)}
 }
 
 var accessTokRe = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
