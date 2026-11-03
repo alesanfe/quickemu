@@ -158,10 +158,7 @@ func metricStructure() int {
 			strings.Contains(rel, sep+".git"+sep) ||
 			strings.Contains(rel, sep+"node_modules"+sep)
 	}
-	locP, locT, tests, execCalls, seamVars := 0, 0, 0, 0, 0
-	deps := map[string]int{}
-	big := []string{}
-	mods := []string{}
+	st := &structureStats{deps: map[string]int{}}
 	filepath.WalkDir(r, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -179,55 +176,17 @@ func metricStructure() int {
 		}
 		switch {
 		case d.Name() == "go.mod":
-			mods = append(mods, filepath.Dir(rel))
-			b, e := os.ReadFile(p)
-			if e == nil {
-				inReq := false
-				for _, l := range strings.Split(string(b), "\n") {
-					l = strings.TrimSpace(l)
-					if l == "require (" {
-						inReq = true
-						continue
-					}
-					if l == ")" {
-						inReq = false
-					}
-					if strings.HasPrefix(l, "require ") && !strings.Contains(l, "(") {
-						deps[strings.Fields(l)[1]]++
-					} else if inReq && l != "" {
-						deps[strings.Fields(l)[0]]++
-					}
-				}
-			}
+			st.mods = append(st.mods, filepath.Dir(rel))
+			st.scanGoMod(p)
 		case strings.HasSuffix(d.Name(), ".go"):
-			b, e := os.ReadFile(p)
-			if e != nil {
-				return nil
-			}
-			n := bytes.Count(b, []byte("\n")) + 1
-			if strings.HasSuffix(d.Name(), "_test.go") {
-				locT += n
-				tests += bytes.Count(b, []byte("\nfunc Test"))
-			} else {
-				locP += n
-				execCalls += bytes.Count(b, []byte("exec.Command("))
-				seamVars += bytes.Count(b, []byte("var execCommand"))
-				if n > 500 {
-					big = append(big, fmt.Sprintf("%s:%d", rel, n))
-				}
-			}
+			st.scanGoFile(p, rel, d.Name())
 		}
 		return nil
 	})
 	// Workspace drift: module dirs not listed in go.work's use blocks.
-	missing := []string{}
-	if wb, err := os.ReadFile(filepath.Join(r, "go.work")); err == nil {
-		for _, m := range mods {
-			if m != "." && !strings.Contains(string(wb), "./"+filepath.ToSlash(m)) {
-				missing = append(missing, filepath.ToSlash(m))
-			}
-		}
-	}
+	missing := workspaceDrift(r, st.mods)
+	locP, locT, tests, execCalls, seamVars := st.locP, st.locT, st.tests, st.execCalls, st.seamVars
+	deps, big, mods := st.deps, st.big, st.mods
 	ratio := 0.0
 	if locP > 0 {
 		ratio = float64(locT) / float64(locP)
@@ -375,4 +334,71 @@ func or(a, b string) string {
 		return b
 	}
 	return a
+}
+
+// structureStats accumulates the structure metrics walk.
+type structureStats struct {
+	locP, locT, tests, execCalls, seamVars int
+	deps                                   map[string]int
+	big                                    []string
+	mods                                   []string
+}
+
+// scanGoMod counts require refs from one go.mod.
+func (st *structureStats) scanGoMod(p string) {
+	b, e := os.ReadFile(p)
+	if e != nil {
+		return
+	}
+	inReq := false
+	for _, l := range strings.Split(string(b), "\n") {
+		l = strings.TrimSpace(l)
+		if l == "require (" {
+			inReq = true
+			continue
+		}
+		if l == ")" {
+			inReq = false
+		}
+		if strings.HasPrefix(l, "require ") && !strings.Contains(l, "(") {
+			st.deps[strings.Fields(l)[1]]++
+		} else if inReq && l != "" {
+			st.deps[strings.Fields(l)[0]]++
+		}
+	}
+}
+
+// scanGoFile counts LOC, test funcs, exec sites and big files.
+func (st *structureStats) scanGoFile(p, rel, name string) {
+	b, e := os.ReadFile(p)
+	if e != nil {
+		return
+	}
+	n := bytes.Count(b, []byte("\n")) + 1
+	if strings.HasSuffix(name, "_test.go") {
+		st.locT += n
+		st.tests += bytes.Count(b, []byte("\nfunc Test"))
+		return
+	}
+	st.locP += n
+	st.execCalls += bytes.Count(b, []byte("exec.Command("))
+	st.seamVars += bytes.Count(b, []byte("var execCommand"))
+	if n > 500 {
+		st.big = append(st.big, fmt.Sprintf("%s:%d", rel, n))
+	}
+}
+
+// workspaceDrift lists module dirs absent from go.work's use blocks.
+func workspaceDrift(r string, mods []string) []string {
+	var missing []string
+	wb, err := os.ReadFile(filepath.Join(r, "go.work"))
+	if err != nil {
+		return nil
+	}
+	for _, m := range mods {
+		if m != "." && !strings.Contains(string(wb), "./"+filepath.ToSlash(m)) {
+			missing = append(missing, filepath.ToSlash(m))
+		}
+	}
+	return missing
 }

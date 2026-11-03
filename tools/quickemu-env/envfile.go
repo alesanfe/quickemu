@@ -345,35 +345,8 @@ func (e *Env) checkNets() envErrs {
 			errs = append(errs, envErr{n.line, 1,
 				fmt.Sprintf("net %q kind %q must be user|socket|mcast", n.Name, n.Kind)})
 		}
-		for _, a := range n.Attach {
-			if e.vm(a) == nil {
-				errs = append(errs, envErr{n.line, 1,
-					fmt.Sprintf("net %q attaches unknown vm %q", n.Name, a)})
-			}
-		}
-		if n.Kind == "socket" && len(n.Attach) > 0 && len(n.Attach) < 2 {
-			errs = append(errs, envErr{n.line, 1,
-				fmt.Sprintf("net %q (socket) attaches %d vm — point-to-point needs 2 or more", n.Name, len(n.Attach))})
-		}
-		if n.Port != 0 && (n.Port < 1 || n.Port > 65535) {
-			errs = append(errs, envErr{n.line, 1,
-				fmt.Sprintf("net %q port %d outside 1-65535", n.Name, n.Port)})
-		}
-		for _, f := range n.Forwards {
-			if f.VM != "" && e.vm(f.VM) == nil {
-				errs = append(errs, envErr{n.line, 1,
-					fmt.Sprintf("net %q forwards targets unknown vm %q", n.Name, f.VM)})
-			}
-			if f.VM != "" && len(n.Attach) > 0 && !contains(n.Attach, f.VM) {
-				errs = append(errs, envErr{n.line, 1,
-					fmt.Sprintf("net %q forwards targets %q which is not attached", n.Name, f.VM)})
-			}
-		}
-		if n.Mcast != "" {
-			if _, _, err := parseMcast(n.Mcast); err != "" {
-				errs = append(errs, envErr{n.line, 1, "net " + n.Name + " mcast: " + err})
-			}
-		}
+		errs = append(errs, e.checkNetAttach(n)...)
+		errs = append(errs, e.checkNetForwards(n)...)
 	}
 	return errs
 }
@@ -396,38 +369,95 @@ func (e *Env) checkVMs() envErrs {
 		}
 		seen[v.Name] = v
 		// conf XOR inline spec
-		hasSpec := v.OS != "" || v.Release != "" || v.Edition != "" ||
-			v.RAM != "" || v.CPU != 0 || v.Profile != "" || v.DiskSize != ""
-		if v.Conf != "" && hasSpec {
+		errs = append(errs, checkVMSpec(v)...)
+		errs = append(errs, e.checkVMRefs(v)...)
+	}
+	return errs
+}
+
+// checkVMSpec validates one VM's conf-XOR-inline-spec shape and
+// scalar gates (os before release/edition, positive cpu).
+func checkVMSpec(v *VM) envErrs {
+	var errs envErrs
+	hasSpec := v.OS != "" || v.Release != "" || v.Edition != "" ||
+		v.RAM != "" || v.CPU != 0 || v.Profile != "" || v.DiskSize != ""
+	if v.Conf != "" && hasSpec {
+		errs = append(errs, envErr{v.line, 1,
+			fmt.Sprintf("vm %q sets conf and an inline spec — pick one", v.Name)})
+	}
+	if v.Conf == "" && !hasSpec {
+		errs = append(errs, envErr{v.line, 1,
+			fmt.Sprintf("vm %q needs conf or an inline spec (os/release/...)", v.Name)})
+	}
+	if v.OS == "" && (v.Release != "" || v.Edition != "") {
+		errs = append(errs, envErr{v.line, 1,
+			fmt.Sprintf("vm %q sets release/edition without os", v.Name)})
+	}
+	if v.CPU < 0 {
+		errs = append(errs, envErr{v.line, 1,
+			fmt.Sprintf("vm %q cpu must be positive", v.Name)})
+	}
+	return errs
+}
+
+// checkVMRefs validates a VM's deps/nets references resolve.
+func (e *Env) checkVMRefs(v *VM) envErrs {
+	var errs envErrs
+	for _, d := range v.Deps {
+		if d == v.Name {
 			errs = append(errs, envErr{v.line, 1,
-				fmt.Sprintf("vm %q sets conf and an inline spec — pick one", v.Name)})
-		}
-		if v.Conf == "" && !hasSpec {
+				fmt.Sprintf("vm %q depends on itself", v.Name)})
+		} else if e.vm(d) == nil {
 			errs = append(errs, envErr{v.line, 1,
-				fmt.Sprintf("vm %q needs conf or an inline spec (os/release/...)", v.Name)})
+				fmt.Sprintf("vm %q depends on unknown vm %q", v.Name, d)})
 		}
-		if v.OS == "" && (v.Release != "" || v.Edition != "") {
+	}
+	for _, n := range v.Nets {
+		if e.net(n) == nil {
 			errs = append(errs, envErr{v.line, 1,
-				fmt.Sprintf("vm %q sets release/edition without os", v.Name)})
+				fmt.Sprintf("vm %q references unknown net %q", v.Name, n)})
 		}
-		if v.CPU < 0 {
-			errs = append(errs, envErr{v.line, 1,
-				fmt.Sprintf("vm %q cpu must be positive", v.Name)})
+	}
+	return errs
+}
+
+// checkNetAttach validates attach targets, socket arity, port and
+// mcast address for one net.
+func (e *Env) checkNetAttach(n *Net) envErrs {
+	var errs envErrs
+	for _, a := range n.Attach {
+		if e.vm(a) == nil {
+			errs = append(errs, envErr{n.line, 1,
+				fmt.Sprintf("net %q attaches unknown vm %q", n.Name, a)})
 		}
-		for _, d := range v.Deps {
-			if d == v.Name {
-				errs = append(errs, envErr{v.line, 1,
-					fmt.Sprintf("vm %q depends on itself", v.Name)})
-			} else if e.vm(d) == nil {
-				errs = append(errs, envErr{v.line, 1,
-					fmt.Sprintf("vm %q depends on unknown vm %q", v.Name, d)})
-			}
+	}
+	if n.Kind == "socket" && len(n.Attach) > 0 && len(n.Attach) < 2 {
+		errs = append(errs, envErr{n.line, 1,
+			fmt.Sprintf("net %q (socket) attaches %d vm — point-to-point needs 2 or more", n.Name, len(n.Attach))})
+	}
+	if n.Port != 0 && (n.Port < 1 || n.Port > 65535) {
+		errs = append(errs, envErr{n.line, 1,
+			fmt.Sprintf("net %q port %d outside 1-65535", n.Name, n.Port)})
+	}
+	if n.Mcast != "" {
+		if _, _, err := parseMcast(n.Mcast); err != "" {
+			errs = append(errs, envErr{n.line, 1, "net " + n.Name + " mcast: " + err})
 		}
-		for _, n := range v.Nets {
-			if e.net(n) == nil {
-				errs = append(errs, envErr{v.line, 1,
-					fmt.Sprintf("vm %q references unknown net %q", v.Name, n)})
-			}
+	}
+	return errs
+}
+
+// checkNetForwards validates forward targets exist and are attached.
+func (e *Env) checkNetForwards(n *Net) envErrs {
+	var errs envErrs
+	for _, f := range n.Forwards {
+		if f.VM != "" && e.vm(f.VM) == nil {
+			errs = append(errs, envErr{n.line, 1,
+				fmt.Sprintf("net %q forwards targets unknown vm %q", n.Name, f.VM)})
+		}
+		if f.VM != "" && len(n.Attach) > 0 && !contains(n.Attach, f.VM) {
+			errs = append(errs, envErr{n.line, 1,
+				fmt.Sprintf("net %q forwards targets %q which is not attached", n.Name, f.VM)})
 		}
 	}
 	return errs

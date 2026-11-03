@@ -113,47 +113,16 @@ func parseTOML(file, src string) (*tDoc, error) {
 		keyLn := ln + 1 // physical line of the key (multi-line arrays move ln)
 		switch {
 		case strings.HasPrefix(l, "[["):
-			end := strings.Index(l, "]]")
-			if end < 0 {
-				return nil, perr(ln+1, lead+1, "unterminated [[table]] header")
-			}
-			name := strings.TrimSpace(l[2:end])
-			if rest := strings.TrimSpace(l[end+2:]); rest != "" {
-				return nil, perr(ln+1, lead+end+3, "unexpected text after [[%s]] header", name)
-			}
-			if name == "" || !keyOK(name) {
-				return nil, perr(ln+1, lead+3, "invalid table name %q", name)
-			}
-			if _, dup := d.singles[name]; dup {
-				return nil, perr(ln+1, lead+3, "[[%s]] conflicts with earlier [%s]", name, name)
-			}
-			t := newTable()
-			d.arrays[name] = append(d.arrays[name], t)
-			if _, seen := d.hdrLine[name]; !seen {
-				d.hdrLine[name] = ln + 1
+			t, err := d.arrayHeader(l, lead, ln)
+			if err != nil {
+				return nil, err
 			}
 			cur = t
 		case strings.HasPrefix(l, "["):
-			end := strings.Index(l, "]")
-			if end < 0 {
-				return nil, perr(ln+1, lead+1, "unterminated [table] header")
+			t, err := d.singleHeader(l, lead, ln)
+			if err != nil {
+				return nil, err
 			}
-			name := strings.TrimSpace(l[1:end])
-			if rest := strings.TrimSpace(l[end+1:]); rest != "" {
-				return nil, perr(ln+1, lead+end+2, "unexpected text after [%s] header", name)
-			}
-			if name == "" || !keyOK(name) {
-				return nil, perr(ln+1, lead+2, "invalid table name %q", name)
-			}
-			if _, dup := d.singles[name]; dup {
-				return nil, perr(ln+1, lead+2, "duplicate [%s] table", name)
-			}
-			if _, dup := d.arrays[name]; dup {
-				return nil, perr(ln+1, lead+2, "[%s] conflicts with earlier [[%s]]", name, name)
-			}
-			t := newTable()
-			d.singles[name] = t
-			d.hdrLine[name] = ln + 1
 			cur = t
 		default:
 			eq := keyEq(l)
@@ -204,6 +173,57 @@ func parseTOML(file, src string) (*tDoc, error) {
 		}
 	}
 	return d, nil
+}
+
+// arrayHeader parses a [[table]] header line and registers a new
+// element table under d.arrays[name].
+func (d *tDoc) arrayHeader(l string, lead, ln int) (tTable, error) {
+	end := strings.Index(l, "]]")
+	if end < 0 {
+		return tTable{}, perr(ln+1, lead+1, "unterminated [[table]] header")
+	}
+	name := strings.TrimSpace(l[2:end])
+	if rest := strings.TrimSpace(l[end+2:]); rest != "" {
+		return tTable{}, perr(ln+1, lead+end+3, "unexpected text after [[%s]] header", name)
+	}
+	if name == "" || !keyOK(name) {
+		return tTable{}, perr(ln+1, lead+3, "invalid table name %q", name)
+	}
+	if _, dup := d.singles[name]; dup {
+		return tTable{}, perr(ln+1, lead+3, "[[%s]] conflicts with earlier [%s]", name, name)
+	}
+	t := newTable()
+	d.arrays[name] = append(d.arrays[name], t)
+	if _, seen := d.hdrLine[name]; !seen {
+		d.hdrLine[name] = ln + 1
+	}
+	return t, nil
+}
+
+// singleHeader parses a [table] header line and registers it under
+// d.singles[name].
+func (d *tDoc) singleHeader(l string, lead, ln int) (tTable, error) {
+	end := strings.Index(l, "]")
+	if end < 0 {
+		return tTable{}, perr(ln+1, lead+1, "unterminated [table] header")
+	}
+	name := strings.TrimSpace(l[1:end])
+	if rest := strings.TrimSpace(l[end+1:]); rest != "" {
+		return tTable{}, perr(ln+1, lead+end+2, "unexpected text after [%s] header", name)
+	}
+	if name == "" || !keyOK(name) {
+		return tTable{}, perr(ln+1, lead+2, "invalid table name %q", name)
+	}
+	if _, dup := d.singles[name]; dup {
+		return tTable{}, perr(ln+1, lead+2, "duplicate [%s] table", name)
+	}
+	if _, dup := d.arrays[name]; dup {
+		return tTable{}, perr(ln+1, lead+2, "[%s] conflicts with earlier [[%s]]", name, name)
+	}
+	t := newTable()
+	d.singles[name] = t
+	d.hdrLine[name] = ln + 1
+	return t, nil
 }
 
 // keyOK: bare keys are [A-Za-z0-9_-] runs (dotted keys are not part of
@@ -379,9 +399,7 @@ func parseArray(s string) (*tValue, error) {
 	i := 1 // skip [
 	for {
 		// skip whitespace and newlines
-		for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
-			i++
-		}
+		i = skipWS(s, i)
 		if i >= len(s) {
 			return nil, perr(0, i, "unterminated array")
 		}
@@ -392,40 +410,13 @@ func parseArray(s string) (*tValue, error) {
 			}
 			return out, nil
 		}
-		var v *tValue
-		var err error
-		switch s[i] {
-		case '"', '\'':
-			str, n, e := scanString(s, i)
-			if e != nil {
-				return nil, perr(0, i+1, "%s", e)
-			}
-			v = &tValue{kind: tString, s: str}
-			i = n
-		case '[':
-			return nil, perr(0, i+1, "nested arrays are not supported")
-		default:
-			j := i
-			for j < len(s) && s[j] != ',' && s[j] != ']' {
-				j++
-			}
-			tok := strings.TrimSpace(s[i:j])
-			if tok == "" {
-				return nil, perr(0, i+1, "empty array element")
-			}
-			v, err = parseValue(tok)
-			if err != nil {
-				if pe, ok := err.(*parseErr); ok {
-					pe.col += i
-				}
-				return nil, err
-			}
-			i = j
+		v, n, err := arrayElem(s, i)
+		if err != nil {
+			return nil, err
 		}
+		i = n
 		out.arr = append(out.arr, *v)
-		for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
-			i++
-		}
+		i = skipWS(s, i)
 		if i >= len(s) {
 			return nil, perr(0, i, "unterminated array")
 		}
@@ -438,6 +429,45 @@ func parseArray(s string) (*tValue, error) {
 		}
 		return nil, perr(0, i+1, "expected ',' or ']' in array")
 	}
+}
+
+// skipWS advances past spaces/tabs/newlines inside an array literal.
+func skipWS(s string, i int) int {
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
+		i++
+	}
+	return i
+}
+
+// arrayElem parses one array element starting at i: quoted string,
+// rejected nested array, or a bare token handed to parseValue.
+func arrayElem(s string, i int) (*tValue, int, error) {
+	switch s[i] {
+	case '"', '\'':
+		str, n, e := scanString(s, i)
+		if e != nil {
+			return nil, 0, perr(0, i+1, "%s", e)
+		}
+		return &tValue{kind: tString, s: str}, n, nil
+	case '[':
+		return nil, 0, perr(0, i+1, "nested arrays are not supported")
+	}
+	j := i
+	for j < len(s) && s[j] != ',' && s[j] != ']' {
+		j++
+	}
+	tok := strings.TrimSpace(s[i:j])
+	if tok == "" {
+		return nil, 0, perr(0, i+1, "empty array element")
+	}
+	v, err := parseValue(tok)
+	if err != nil {
+		if pe, ok := err.(*parseErr); ok {
+			pe.col += i
+		}
+		return nil, 0, err
+	}
+	return v, j, nil
 }
 
 // strs renders a tArray as []string; non-string elements are errors at
