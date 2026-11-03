@@ -160,6 +160,21 @@ func listJSON(cat []OSEntry) {
 }
 
 func main() {
+	pos, cat, needCatalog := parseArgsC()
+	if operation == "config" {
+		if len(pos) < 2 {
+			fmt.Println("ERROR! --create-config requires a VM name and a path or URL to an image.")
+			os.Exit(1)
+		}
+		os.Exit(createConfig(pos[0], pos[1]))
+	}
+	if needCatalog {
+		cat = populateCache()
+	}
+	resolveAndCreate(cat, pos)
+}
+
+func parseArgsC() ([]string, []OSEntry, bool) {
 	args := os.Args[1:]
 	var cat []OSEntry
 	needCatalog := true
@@ -195,25 +210,13 @@ func main() {
 		case "--show", "-show":
 			cat = populateCache()
 			needCatalog = false
-			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
-				for _, e := range cat {
-					showOSInfo(&e)
-				}
-				return
-			}
-			e := findOSEntry(cat, strings.ToLower(args[i+1]))
-			if e == nil {
-				fmt.Printf("ERROR! %s is not a supported OS.\n", args[i+1])
-				os.Exit(1)
-			}
-			showOSInfo(e)
-			return
+			showOp(cat, args, i)
 		case "--version", "-version", "-V":
 			fmt.Println(version)
-			return
+			os.Exit(0)
 		case "--help", "-help", "--h", "-h":
 			usage()
-			return
+			os.Exit(0)
 		case "--url", "-url", "--check", "-check":
 			if strings.Contains(a, "check") {
 				operation = "test"
@@ -222,27 +225,16 @@ func main() {
 			}
 			cat = populateCache()
 			needCatalog = false
-			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
-				for _, e := range cat {
-					testAll(cat, e.Name)
-				}
-				return
-			}
-			os.Exit(testAll(cat, strings.ToLower(args[i+1])))
+			urlCheckOp(cat, args, i)
 		case "--list-csv", "-list-csv", "list", "list_csv":
 			listCSV(populateCache())
-			return
+			os.Exit(0)
 		case "--list-json", "-list-json", "list_json":
 			listJSON(populateCache())
-			return
+			os.Exit(0)
 		case "--list", "-list":
-			cat = populateCache()
-			for _, e := range cat {
-				for _, r := range e.Releases {
-					fmt.Printf("%s %s %s\n", e.Name, r.Release, r.Edition)
-				}
-			}
-			return
+			listAll(populateCache())
+			os.Exit(0)
 		default:
 			if strings.HasPrefix(a, "-") {
 				fmt.Println("ERROR! Not supported argument")
@@ -253,16 +245,49 @@ func main() {
 		}
 		i++
 	}
-	if operation == "config" {
-		if len(pos) < 2 {
-			fmt.Println("ERROR! --create-config requires a VM name and a path or URL to an image.")
-			os.Exit(1)
+	return pos, cat, needCatalog
+}
+
+// showOp handles `--show [os]`: no arg sweeps every entry, an arg
+// shows one — both paths exit the process.
+func showOp(cat []OSEntry, args []string, i int) {
+	if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
+		for _, e := range cat {
+			showOSInfo(&e)
 		}
-		os.Exit(createConfig(pos[0], pos[1]))
+		os.Exit(0)
 	}
-	if needCatalog {
-		cat = populateCache()
+	e := findOSEntry(cat, strings.ToLower(args[i+1]))
+	if e == nil {
+		fmt.Printf("ERROR! %s is not a supported OS.\n", args[i+1])
+		os.Exit(1)
 	}
+	showOSInfo(e)
+	os.Exit(0)
+}
+
+// listAll prints every name/release/edition row in the catalog.
+func listAll(cat []OSEntry) {
+	for _, e := range cat {
+		for _, r := range e.Releases {
+			fmt.Printf("%s %s %s\n", e.Name, r.Release, r.Edition)
+		}
+	}
+}
+
+// urlCheckOp handles `--url|--check [os]`: no arg sweeps testAll over
+// the catalog, an arg tests one — both paths exit the process.
+func urlCheckOp(cat []OSEntry, args []string, i int) {
+	if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
+		for _, e := range cat {
+			testAll(cat, e.Name)
+		}
+		os.Exit(0)
+	}
+	os.Exit(testAll(cat, strings.ToLower(args[i+1])))
+}
+
+func resolveAndCreate(cat []OSEntry, pos []string) {
 	if len(pos) == 0 {
 		fmt.Println("ERROR! You must specify an operating system.\n- Supported Operating Systems:")
 		fmt.Println(supportedOSNames(cat))

@@ -260,139 +260,154 @@ func checkHash(path, want string) bool {
 var extractMaxSize = int64(512 << 30)
 
 func extractArchive(format, file, vmPath, imageType string) string {
+	switch {
+	case strings.HasPrefix(format, "tar"):
+		return extractTar(file, vmPath, imageType)
+	case format == "xz" || format == "gz" || format == "bz2":
+		return extractStream(format, file)
+	case format == "zip":
+		return extractZip(file, vmPath, imageType)
+	}
+	return file
+}
+
+func extractTar(file, vmPath, imageType string) string {
 	open := func() (io.ReadCloser, error) {
 		return os.Open(file)
 	}
-	switch {
-	case strings.HasPrefix(format, "tar"):
-		rc, err := open()
-		if err != nil {
-			return file
-		}
-		defer rc.Close()
-		tr := tar.NewReader(rc)
-		var total int64
-		for {
-			hdr, err := tr.Next()
-			if err != nil {
-				break
-			}
-			// Member names come from a remote mirror — "../" or
-			// absolute members write outside the VM dir (tar-slip).
-			if !filepath.IsLocal(hdr.Name) {
-				continue
-			}
-			total += hdr.Size
-			if total > extractMaxSize {
-				return file
-			}
-			dest := filepath.Join(vmPath, hdr.Name)
-			if hdr.FileInfo().IsDir() {
-				os.MkdirAll(dest, 0755)
-				continue
-			}
-			os.MkdirAll(filepath.Dir(dest), 0755)
-			w, err := os.Create(dest)
-			if err != nil {
-				continue
-			}
-			// A truncated member must not survive — the glob below
-			// would pick a partial file as the image.
-			if _, err := io.Copy(w, tr); err != nil {
-				w.Close()
-				os.Remove(dest)
-				continue
-			}
-			if err := w.Close(); err != nil {
-				os.Remove(dest)
-				continue
-			}
-		}
-		if m, _ := filepath.Glob(filepath.Join(vmPath, "*."+imageType)); len(m) > 0 {
-			return m[0]
-		}
+	rc, err := open()
+	if err != nil {
 		return file
-	case format == "xz" || format == "gz" || format == "bz2":
-		// Single-stream decompressors share one path: the reader factory
-		// and suffix are the only differences. A truncated stream or a
-		// decompression bomb removes the partial artifact and falls back
-		// to the untouched download, like the open-fail path.
-		newReader := func(r io.Reader) (io.Reader, error) {
-			switch format {
-			case "xz":
-				return xz.NewReader(r)
-			case "gz":
-				return gzip.NewReader(r)
-			default:
-				return bzip2.NewReader(r), nil
-			}
-		}
-		rc, err := open()
+	}
+	defer rc.Close()
+	tr := tar.NewReader(rc)
+	var total int64
+	for {
+		hdr, err := tr.Next()
 		if err != nil {
+			break
+		}
+		// Member names come from a remote mirror — "../" or
+		// absolute members write outside the VM dir (tar-slip).
+		if !filepath.IsLocal(hdr.Name) {
+			continue
+		}
+		total += hdr.Size
+		if total > extractMaxSize {
 			return file
 		}
-		defer rc.Close()
-		dr, err := newReader(rc)
-		if err != nil {
-			return file
+		dest := filepath.Join(vmPath, hdr.Name)
+		if hdr.FileInfo().IsDir() {
+			os.MkdirAll(dest, 0755)
+			continue
 		}
-		out := strings.TrimSuffix(file, "."+format)
-		w, err := os.Create(out)
+		os.MkdirAll(filepath.Dir(dest), 0755)
+		w, err := os.Create(dest)
 		if err != nil {
-			return file
+			continue
 		}
-		n, err := io.Copy(w, io.LimitReader(dr, extractMaxSize+1))
-		if err != nil || n > extractMaxSize {
+		// A truncated member must not survive — the glob below
+		// would pick a partial file as the image.
+		if _, err := io.Copy(w, tr); err != nil {
 			w.Close()
-			os.Remove(out)
-			return file
+			os.Remove(dest)
+			continue
 		}
 		if err := w.Close(); err != nil {
-			os.Remove(out)
-			return file
+			os.Remove(dest)
+			continue
 		}
-		return out
-	case format == "zip":
-		zr, err := zip.OpenReader(file)
-		if err != nil {
-			return file
+	}
+	if m, _ := filepath.Glob(filepath.Join(vmPath, "*."+imageType)); len(m) > 0 {
+		return m[0]
+	}
+	return file
+}
+
+func extractStream(format, file string) string {
+	open := func() (io.ReadCloser, error) {
+		return os.Open(file)
+	}
+	// Single-stream decompressors share one path: the reader factory
+	// and suffix are the only differences. A truncated stream or a
+	// decompression bomb removes the partial artifact and falls back
+	// to the untouched download, like the open-fail path.
+	newReader := func(r io.Reader) (io.Reader, error) {
+		switch format {
+		case "xz":
+			return xz.NewReader(r)
+		case "gz":
+			return gzip.NewReader(r)
+		default:
+			return bzip2.NewReader(r), nil
 		}
-		defer zr.Close()
-		var total int64
-		for _, zf := range zr.File {
-			// Same tar-slip reasoning: member names are remote content.
-			if !filepath.IsLocal(zf.Name) {
-				continue
-			}
-			total += int64(zf.UncompressedSize64)
-			if total > extractMaxSize {
-				return file
-			}
-			if zf.FileInfo().IsDir() {
-				os.MkdirAll(filepath.Join(vmPath, zf.Name), 0755)
-				continue
-			}
-			rc, err := zf.Open()
-			if err != nil {
-				continue
-			}
-			dest := filepath.Join(vmPath, zf.Name)
-			os.MkdirAll(filepath.Dir(dest), 0755)
-			w, err := os.Create(dest)
-			if err == nil {
-				if _, cerr := io.Copy(w, rc); cerr != nil {
-					w.Close()
-					os.Remove(dest)
-				} else if w.Close() != nil {
-					os.Remove(dest)
-				}
-			}
-			rc.Close()
-		}
-		if m, _ := filepath.Glob(filepath.Join(vmPath, "*."+imageType)); len(m) > 0 {
-			return m[0]
-		}
+	}
+	rc, err := open()
+	if err != nil {
 		return file
+	}
+	defer rc.Close()
+	dr, err := newReader(rc)
+	if err != nil {
+		return file
+	}
+	out := strings.TrimSuffix(file, "."+format)
+	w, err := os.Create(out)
+	if err != nil {
+		return file
+	}
+	n, err := io.Copy(w, io.LimitReader(dr, extractMaxSize+1))
+	if err != nil || n > extractMaxSize {
+		w.Close()
+		os.Remove(out)
+		return file
+	}
+	if err := w.Close(); err != nil {
+		os.Remove(out)
+		return file
+	}
+	return out
+}
+
+func extractZip(file, vmPath, imageType string) string {
+	zr, err := zip.OpenReader(file)
+	if err != nil {
+		return file
+	}
+	defer zr.Close()
+	var total int64
+	for _, zf := range zr.File {
+		// Same tar-slip reasoning: member names are remote content.
+		if !filepath.IsLocal(zf.Name) {
+			continue
+		}
+		total += int64(zf.UncompressedSize64)
+		if total > extractMaxSize {
+			return file
+		}
+		if zf.FileInfo().IsDir() {
+			os.MkdirAll(filepath.Join(vmPath, zf.Name), 0755)
+			continue
+		}
+		rc, err := zf.Open()
+		if err != nil {
+			continue
+		}
+		dest := filepath.Join(vmPath, zf.Name)
+		os.MkdirAll(filepath.Dir(dest), 0755)
+		w, err := os.Create(dest)
+		if err == nil {
+			if _, cerr := io.Copy(w, rc); cerr != nil {
+				w.Close()
+				os.Remove(dest)
+			} else if w.Close() != nil {
+				os.Remove(dest)
+			}
+		}
+		rc.Close()
+	}
+	if m, _ := filepath.Glob(filepath.Join(vmPath, "*."+imageType)); len(m) > 0 {
+		return m[0]
 	}
 	return file
 }

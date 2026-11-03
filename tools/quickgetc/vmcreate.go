@@ -140,16 +140,11 @@ func createConfig(vmPath, input string) int {
 		return 1
 	}
 	if strings.HasPrefix(input, "http://") || strings.HasPrefix(input, "https://") {
-		input = webRedirect(input)
-		low := strings.ToLower(input)
-		if !strings.HasSuffix(low, ".iso") && !strings.HasSuffix(low, ".img") && !strings.HasSuffix(low, ".qcow2") {
-			fmt.Println("ERROR! Only ISO, IMG and QCOW2 file types are supported for --create-config")
+		var ok bool
+		input, ok = fetchInput(input, vmPath)
+		if !ok {
 			return 1
 		}
-		if webGet(input, vmPath, filepath.Base(input), nil) != 0 {
-			return 1
-		}
-		input = filepath.Join(vmPath, filepath.Base(input))
 	}
 	if _, err := os.Stat(input); err != nil {
 		fmt.Println("ERROR! The input must be a valid URL or path to an ISO, IMG, or QCOW2 file.")
@@ -175,15 +170,7 @@ func createConfig(vmPath, input string) int {
 			return 1
 		}
 	}
-	guest := "linux"
-	switch {
-	case strings.Contains(low, "windows"), strings.Contains(low, "win"):
-		guest = "windows"
-	case strings.Contains(low, "macos"):
-		guest = "macos"
-	case strings.Contains(low, "bsd"):
-		guest = "freebsd"
-	}
+	guest := guestForInput(low)
 	fmt.Printf("Creating %s.conf for %s (guest_os=%s).\n", vmPath, base, guest)
 	qe, _ := exec.LookPath("quickemu")
 	if qe == "" {
@@ -198,4 +185,32 @@ func createConfig(vmPath, input string) int {
 	}
 	fmt.Printf("\nTo start your virtual machine run:\n    quickemu --vm %s.conf\n", vmPath)
 	return 0
+}
+
+// fetchInput resolves a remote input URL and downloads it into vmPath,
+// returning the local path — false when the extension or download fails.
+func fetchInput(input, vmPath string) (string, bool) {
+	input = webRedirect(input)
+	low := strings.ToLower(input)
+	if !strings.HasSuffix(low, ".iso") && !strings.HasSuffix(low, ".img") && !strings.HasSuffix(low, ".qcow2") {
+		fmt.Println("ERROR! Only ISO, IMG and QCOW2 file types are supported for --create-config")
+		return "", false
+	}
+	if webGet(input, vmPath, filepath.Base(input), nil) != 0 {
+		return "", false
+	}
+	return filepath.Join(vmPath, filepath.Base(input)), true
+}
+
+// guestForInput guesses guest_os from the image filename.
+func guestForInput(low string) string {
+	switch {
+	case strings.Contains(low, "windows"), strings.Contains(low, "win"):
+		return "windows"
+	case strings.Contains(low, "macos"):
+		return "macos"
+	case strings.Contains(low, "bsd"):
+		return "freebsd"
+	}
+	return "linux"
 }
