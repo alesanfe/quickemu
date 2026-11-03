@@ -24,8 +24,18 @@ func bootMediaArgs(c Conf, dir string) []string {
 		a = append(a, "-boot", "order=d",
 			"-drive", "if=ide,index=2,media=cdrom,file="+qemuOptEsc(joinConf(dir, iso)))
 	case iso != "" && strings.HasPrefix(osn, "windows"):
-		if _, err := os.Stat(filepath.Join(dir, "unattended.iso")); err == nil {
-			a = append(a, "-drive", "media=cdrom,index=2,file="+qemuOptEsc(filepath.Join(dir, "unattended.iso")))
+		// unattended.iso is runtime media: quickget/quickprovision drop
+		// it next to the disk image (the _vmdir), which differs from the
+		// conf dir under quickget's flat <name>.conf + <name>/ layout.
+		// Checking the conf dir too keeps hand-made single-dir confs
+		// working.
+		vd := c.get("_vmdir", dir)
+		for _, d := range []string{vd, dir} {
+			p := filepath.Join(d, "unattended.iso")
+			if _, err := os.Stat(p); err == nil {
+				a = append(a, "-drive", "media=cdrom,index=2,file="+qemuOptEsc(p))
+				break
+			}
 		}
 	}
 	if c.get("floppy", "") != "" {

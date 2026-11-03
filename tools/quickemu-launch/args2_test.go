@@ -80,6 +80,16 @@ func TestBootChannelPassthruArgs(t *testing.T) {
 	if !has(a, "unattended.iso") {
 		t.Fatalf("unattended %v", a)
 	}
+	// quickget flat layout: unattended.iso sits in the disk dir (_vmdir),
+	// not beside the conf — the lookup must reach both.
+	sub := filepath.Join(dir, "subvm")
+	os.MkdirAll(sub, 0o755)
+	os.Remove(filepath.Join(dir, "unattended.iso"))
+	os.WriteFile(filepath.Join(sub, "unattended.iso"), []byte("x"), 0o600)
+	a = bootMediaArgs(Conf{"iso": "i", "guest_os": "windows", "_vmdir": sub}, dir)
+	if !has(a, filepath.Join(sub, "unattended.iso")) {
+		t.Fatalf("unattended _vmdir %v", a)
+	}
 	a = bootMediaArgs(Conf{"floppy": "f.img", "fixed_iso": "d.iso"}, dir)
 	if !has(a, "if=floppy") || !has(a, "index=1") {
 		t.Fatalf("floppy/fixed_iso %v", a)
