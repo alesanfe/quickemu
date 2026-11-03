@@ -632,12 +632,15 @@ func readPidFile(vmDir, vm string) int {
 
 // qemuProc reports whether pid still looks like a qemu process —
 // /proc absent (tests, non-Linux) fails open so real kills proceed.
+// The check must read /proc/pid/exe, not comm: QEMU renames itself
+// to the -name argument (e.g. "kubuntu-22.04.5"), so comm never
+// contains "qemu" and SIGTERM/SIGKILL were silently skipped.
 func qemuProc(pid int) bool {
-	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid))
+	exe, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
 	if err != nil {
 		return true
 	}
-	return strings.Contains(string(b), "qemu")
+	return strings.Contains(filepath.Base(exe), "qemu")
 }
 
 // seal snapshots the disk and writes the run manifest — the

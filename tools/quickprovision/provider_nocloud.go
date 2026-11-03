@@ -149,7 +149,7 @@ func (u *ubuntuDesktopAutoinstall) id() string            { return "ubuntu-deskt
 func (u *ubuntuDesktopAutoinstall) needsSecondBoot() bool { return true }
 func (u *ubuntuDesktopAutoinstall) interactive() bool     { return false }
 func (u *ubuntuDesktopAutoinstall) completionMode() string {
-	return `serial:Installation (finished|complete)|curtin.*[Ff]inish|finish:.*curtin`
+	return `serial:curtin[^\n]*Installation (finished|complete)`
 }
 func (u *ubuntuDesktopAutoinstall) postInstallFiles() []string { return nil }
 
