@@ -154,19 +154,34 @@ func checkFeatures(c Conf) []string {
 			errs = append(errs, "iothreads must be a number in 1-64")
 		}
 	}
+	errs = append(errs, checkMQ(c)...)
+	errs = append(errs, checkWatchdog(c)...)
+	errs = append(errs, checkVsock(c)...)
+	errs = append(errs, checkTPMDev(c)...)
+	return errs
+}
+
+// checkMQ validates virtio-queue count vs cpu_cores.
+func checkMQ(c Conf) []string {
 	switch mq := c.get("mq", ""); mq {
 	case "", "off", "auto":
 	default:
 		if !digitsOnly(mq) {
-			errs = append(errs, "mq must be 'auto' or a number")
+			return []string{"mq must be 'auto' or a number"}
 		} else if q, _ := strconv.Atoi(mq); q < 1 || q > 64 {
-			errs = append(errs, "mq must be in 1-64 or 'auto'")
+			return []string{"mq must be in 1-64 or 'auto'"}
 		} else if cc := c.get("cpu_cores", ""); cc != "" && digitsOnly(cc) {
 			if n, _ := strconv.Atoi(cc); q > n {
-				errs = append(errs, "mq exceeds cpu_cores (queues must be <= vCPUs)")
+				return []string{"mq exceeds cpu_cores (queues must be <= vCPUs)"}
 			}
 		}
 	}
+	return nil
+}
+
+// checkWatchdog validates the watchdog model + action keys.
+func checkWatchdog(c Conf) []string {
+	var errs []string
 	switch w := c.get("watchdog", ""); w {
 	case "", "off", "ib700", "virtio", "i6300esb":
 	default:
@@ -177,23 +192,33 @@ func checkFeatures(c Conf) []string {
 	default:
 		errs = append(errs, "watchdog_action must be none|reset|shutdown|poweroff|pause|debug|inject-nmi")
 	}
+	return errs
+}
+
+// checkVsock validates the guest CID form/range.
+func checkVsock(c Conf) []string {
 	switch v := c.get("vsock", ""); v {
 	case "", "off", "auto":
 	default:
 		if !digitsOnly(v) {
-			errs = append(errs, "vsock must be 'auto' or a numeric guest CID")
+			return []string{"vsock must be 'auto' or a numeric guest CID"}
 		} else if n, _ := strconv.ParseInt(v, 10, 64); n < 3 || n > 4294967294 {
-			errs = append(errs, "vsock guest CID must be in 3-4294967294 (0-2 are reserved)")
+			return []string{"vsock guest CID must be in 3-4294967294 (0-2 are reserved)"}
 		}
 	}
+	return nil
+}
+
+// checkTPMDev validates the passthrough device path form.
+func checkTPMDev(c Conf) []string {
 	if v := c.get("tpm_dev", ""); v != "" {
 		if !strings.HasPrefix(v, "passthrough:") || len(v) <= len("passthrough:") {
-			errs = append(errs, "tpm_dev must be 'passthrough:<device>'")
+			return []string{"tpm_dev must be 'passthrough:<device>'"}
 		} else if strings.ContainsAny(v, ",\n\r") || !filepath.IsAbs(strings.TrimPrefix(v, "passthrough:")) {
-			errs = append(errs, "tpm_dev device must be an absolute path without commas")
+			return []string{"tpm_dev device must be an absolute path without commas"}
 		}
 	}
-	return errs
+	return nil
 }
 
 // memMB parses ram values like 4G/512M into MB (0 for non-numeric).

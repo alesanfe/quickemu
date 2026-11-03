@@ -206,39 +206,7 @@ func seedEFIVars(c Conf, template string) string {
 // For generic EFI guests the seeded vars must be a writeable file.
 func paramCheckFirmware(c Conf, osName, arch string) error {
 	if osName == "macos" {
-		vmdir := c["_vmdir"]
-		code := filepath.Join(vmdir, "OVMF_CODE.fd")
-		vars := ""
-		for _, n := range []string{"OVMF_VARS-1024x768.fd", "OVMF_VARS-1920x1080.fd"} {
-			if _, err := os.Stat(filepath.Join(vmdir, n)); err == nil {
-				vars = filepath.Join(vmdir, n)
-				break
-			}
-		}
-		missing := ""
-		if _, err := os.Stat(code); err != nil || vars == "" {
-			missing = "Firmware"
-		}
-		bl := ""
-		for _, n := range []string{"OpenCore.qcow2", "ESP.qcow2"} {
-			if _, err := os.Stat(filepath.Join(vmdir, n)); err == nil {
-				bl = filepath.Join(vmdir, n)
-				break
-			}
-		}
-		if bl == "" {
-			missing = "Bootloader"
-		}
-		if missing != "" {
-			return fmt.Errorf("ERROR! macOS %s was not found.\n       Use 'quickget' to download the required files.", missing)
-		}
-		if fi, err := os.Stat(code); err == nil && fi.Size() < 1048576 {
-			return fmt.Errorf("ERROR! macOS firmware in %s appears to be corrupt or incomplete.\n       Delete OVMF_CODE.fd and OVMF_VARS*.fd, then re-run quickget.", vmdir)
-		}
-		if fi, err := os.Stat(vars); err == nil && fi.Size() < 131072 {
-			return fmt.Errorf("ERROR! macOS firmware in %s appears to be corrupt or incomplete.\n       Delete OVMF_CODE.fd and OVMF_VARS*.fd, then re-run quickget.", vmdir)
-		}
-		return nil
+		return checkMacFirmware(c["_vmdir"])
 	}
 	// Non-EFI guests need no firmware at all (legacy BIOS).
 	if !strings.Contains(resolvedBoot(c, osName), "efi") {
@@ -269,19 +237,64 @@ func paramCheckFirmware(c Conf, osName, arch string) error {
 	// regular file once it exists — Bash deletes it and asks for a
 	// re-run (it is a seeded copy, re-seeding is safe).
 	if c["_run"] == "1" {
-		for _, name := range []string{"OVMF_VARS.fd", "OVMF_VARS.qcow2"} {
-			vars := filepath.Join(c["_vmdir"], name)
-			fi, err := os.Stat(vars)
-			if err != nil {
-				continue
-			}
-			f, err := os.OpenFile(vars, os.O_WRONLY, 0)
-			if !fi.Mode().IsRegular() || err != nil {
-				os.Remove(vars)
-				return fmt.Errorf(" - EFI:      ERROR! %s is not a regular file or not writeable.\n             Deleting %s. Please re-run quickemu.", vars, vars)
-			}
-			f.Close()
+		return checkEFIVars(c["_vmdir"])
+	}
+	return nil
+}
+
+// checkMacFirmware verifies the macOS OVMF pair and OpenCore/ESP
+// bootloader exist and are plausibly sized.
+func checkMacFirmware(vmdir string) error {
+	code := filepath.Join(vmdir, "OVMF_CODE.fd")
+	vars := ""
+	for _, n := range []string{"OVMF_VARS-1024x768.fd", "OVMF_VARS-1920x1080.fd"} {
+		if _, err := os.Stat(filepath.Join(vmdir, n)); err == nil {
+			vars = filepath.Join(vmdir, n)
+			break
 		}
+	}
+	missing := ""
+	if _, err := os.Stat(code); err != nil || vars == "" {
+		missing = "Firmware"
+	}
+	bl := ""
+	for _, n := range []string{"OpenCore.qcow2", "ESP.qcow2"} {
+		if _, err := os.Stat(filepath.Join(vmdir, n)); err == nil {
+			bl = filepath.Join(vmdir, n)
+			break
+		}
+	}
+	if bl == "" {
+		missing = "Bootloader"
+	}
+	if missing != "" {
+		return fmt.Errorf("ERROR! macOS %s was not found.\n       Use 'quickget' to download the required files.", missing)
+	}
+	if fi, err := os.Stat(code); err == nil && fi.Size() < 1048576 {
+		return fmt.Errorf("ERROR! macOS firmware in %s appears to be corrupt or incomplete.\n       Delete OVMF_CODE.fd and OVMF_VARS*.fd, then re-run quickget.", vmdir)
+	}
+	if fi, err := os.Stat(vars); err == nil && fi.Size() < 131072 {
+		return fmt.Errorf("ERROR! macOS firmware in %s appears to be corrupt or incomplete.\n       Delete OVMF_CODE.fd and OVMF_VARS*.fd, then re-run quickget.", vmdir)
+	}
+	return nil
+}
+
+// checkEFIVars requires the vars file in vmdir to be a writeable
+// regular file once it exists — a seeded copy is safe to re-seed,
+// so a bad one is deleted with a re-run hint.
+func checkEFIVars(vmdir string) error {
+	for _, name := range []string{"OVMF_VARS.fd", "OVMF_VARS.qcow2"} {
+		vars := filepath.Join(vmdir, name)
+		fi, err := os.Stat(vars)
+		if err != nil {
+			continue
+		}
+		f, err := os.OpenFile(vars, os.O_WRONLY, 0)
+		if !fi.Mode().IsRegular() || err != nil {
+			os.Remove(vars)
+			return fmt.Errorf(" - EFI:      ERROR! %s is not a regular file or not writeable.\n             Deleting %s. Please re-run quickemu.", vars, vars)
+		}
+		f.Close()
 	}
 	return nil
 }

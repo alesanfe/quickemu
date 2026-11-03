@@ -49,42 +49,57 @@ func osQuirks(c Conf, osName, arch string) OsTuning {
 
 	quirkDevices(c, osName, &t)
 
-	// machine type: pc for the legacy guests, q35 otherwise.
-	// configure_bios's else branch forces pc for ANY non-efi boot —
-	// i440fx/PIIX3 is what SeaBIOS-era guests expect.
-	switch {
-	case osName == "batocera" || osName == "freedos" || osName == "haiku" || osName == "solaris",
-		osName == "kolibrios" || osName == "reactos",
-		!strings.Contains(resolvedBoot(c, osName), "efi"):
-		t.MachineType = "pc"
-	}
-
-	// SMM on for freedos/windows/windows-server and linux+secureboot —
-	// Linux hosts only; SMM is unavailable in Homebrew QEMU (Darwin).
-	if runtime.GOOS == "linux" {
-		switch osName {
-		case "freedos", "windows", "windows-server":
-			t.SMM = "on"
-		case "linux":
-			if confOn(c, "secureboot") {
-				t.SMM = "on"
-			}
-		}
-	}
+	t.MachineType = quirkMachineType(c, osName, machineType)
+	t.SMM = quirkSMM(c, osName, t.SMM)
 
 	// CPU model/flags: windows x86_64 gets Hyper-V enlightenments;
 	// kolibrios/reactos run qemu32; macos hides the hypervisor.
 	quirkCPU(c, osName, arch, &t)
 
-	// GUEST_TWEAKS emitted as args
+	quirkGuestTweaks(osName, arch, &t)
+	return t
+}
+
+// quirkMachineType: pc for the legacy guests, q35 otherwise.
+// configure_bios's else branch forces pc for ANY non-efi boot —
+// i440fx/PIIX3 is what SeaBIOS-era guests expect.
+func quirkMachineType(c Conf, osName, machineType string) string {
+	switch {
+	case osName == "batocera" || osName == "freedos" || osName == "haiku" || osName == "solaris",
+		osName == "kolibrios" || osName == "reactos",
+		!strings.Contains(resolvedBoot(c, osName), "efi"):
+		return "pc"
+	}
+	return machineType
+}
+
+// quirkSMM: SMM on for freedos/windows/windows-server and
+// linux+secureboot — Linux hosts only; SMM is unavailable in
+// Homebrew QEMU (Darwin).
+func quirkSMM(c Conf, osName, cur string) string {
+	if runtime.GOOS != "linux" {
+		return cur
+	}
+	switch osName {
+	case "freedos", "windows", "windows-server":
+		return "on"
+	case "linux":
+		if confOn(c, "secureboot") {
+			return "on"
+		}
+	}
+	return cur
+}
+
+// quirkGuestTweaks: GUEST_TWEAKS emitted as args + the hpet machine
+// opt (QEMU>=70 takes the property; older builds take -no-hpet).
+func quirkGuestTweaks(osName, arch string, t *OsTuning) {
 	if osName == "windows" || osName == "windows-server" {
 		t.ExtraArgs = append(t.ExtraArgs, "-global", "ICH9-LPC.disable_s3=1")
 	}
 	if osName == "macos" {
 		t.ExtraArgs = append(t.ExtraArgs, "-global", "ICH9-LPC.disable_s3=1", "-global", "ICH9-LPC.acpi-pci-hotplug-with-bridge-support=off", "-device", "isa-applesmc,osk="+rot13("bheuneqjbexolgurfrjbeqfthneqrqcyrnfrqbagfgrny(p)NccyrPbzchgreVap"))
 	}
-	// machine opts: hpet=off for macos+windows on x86_64 — QEMU>=70 has
-	// the machine property; older builds take -no-hpet instead.
 	if arch == "x86_64" && (osName == "macos" || osName == "windows" || osName == "windows-server") {
 		if v := qemuVersionShort(arch); v < 0 || v >= 70 {
 			t.Machine = ",hpet=off"
@@ -92,7 +107,6 @@ func osQuirks(c Conf, osName, arch string) OsTuning {
 			t.ExtraArgs = append(t.ExtraArgs, "-no-hpet")
 		}
 	}
-	return t
 }
 
 // quirkDevices: the first configure_os_quirks switch — per-guest-OS

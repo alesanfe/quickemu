@@ -14,30 +14,7 @@ func bootMediaArgs(c Conf, dir string) []string {
 	iso := c.get("iso", "")
 	osn := c.get("guest_os", "")
 	// vm_boot_media: boot-order tweaks are per-guest, not per-boot-mode.
-	switch {
-	case iso != "" && osn == "freedos":
-		a = append(a, "-boot", "order=dc")
-	case iso != "" && osn == "kolibrios":
-		// cdrom index=2 avoids the phantom-iso bug
-		a = append(a, "-drive", "media=cdrom,index=2,file="+qemuOptEsc(joinConf(dir, iso)))
-	case iso != "" && osn == "reactos":
-		a = append(a, "-boot", "order=d",
-			"-drive", "if=ide,index=2,media=cdrom,file="+qemuOptEsc(joinConf(dir, iso)))
-	case iso != "" && strings.HasPrefix(osn, "windows"):
-		// unattended.iso is runtime media: quickget/quickprovision drop
-		// it next to the disk image (the _vmdir), which differs from the
-		// conf dir under quickget's flat <name>.conf + <name>/ layout.
-		// Checking the conf dir too keeps hand-made single-dir confs
-		// working.
-		vd := c.get("_vmdir", dir)
-		for _, d := range []string{vd, dir} {
-			p := filepath.Join(d, "unattended.iso")
-			if _, err := os.Stat(p); err == nil {
-				a = append(a, "-drive", "media=cdrom,index=2,file="+qemuOptEsc(p))
-				break
-			}
-		}
-	}
+	a = bootOrderArgs(a, c, dir, iso, osn)
 	if c.get("floppy", "") != "" {
 		a = append(a, "-drive", "if=floppy,format=raw,file="+qemuOptEsc(joinConf(dir, c["floppy"])))
 	}
@@ -103,3 +80,33 @@ func passthruArgs(c Conf) []string {
 // the virtserialport duplicated com.redhat.spice.0 from the SPICE
 // block. The guest-agent channel now emits for every display mode
 // (qga.go, qga="off" to disable).
+
+// bootOrderArgs: per-guest boot-order/media emit — freedos gets
+// order=dc, kolibrios index=2 (phantom-iso workaround), reactos an
+// IDE cdrom, windows a probed unattended.iso.
+func bootOrderArgs(a []string, c Conf, dir, iso, osn string) []string {
+	switch {
+	case iso != "" && osn == "freedos":
+		return append(a, "-boot", "order=dc")
+	case iso != "" && osn == "kolibrios":
+		// cdrom index=2 avoids the phantom-iso bug
+		return append(a, "-drive", "media=cdrom,index=2,file="+qemuOptEsc(joinConf(dir, iso)))
+	case iso != "" && osn == "reactos":
+		return append(a, "-boot", "order=d",
+			"-drive", "if=ide,index=2,media=cdrom,file="+qemuOptEsc(joinConf(dir, iso)))
+	case iso != "" && strings.HasPrefix(osn, "windows"):
+		// unattended.iso is runtime media: quickget/quickprovision drop
+		// it next to the disk image (the _vmdir), which differs from the
+		// conf dir under quickget's flat <name>.conf + <name>/ layout.
+		// Checking the conf dir too keeps hand-made single-dir confs
+		// working.
+		vd := c.get("_vmdir", dir)
+		for _, d := range []string{vd, dir} {
+			p := filepath.Join(d, "unattended.iso")
+			if _, err := os.Stat(p); err == nil {
+				return append(a, "-drive", "media=cdrom,index=2,file="+qemuOptEsc(p))
+			}
+		}
+	}
+	return a
+}

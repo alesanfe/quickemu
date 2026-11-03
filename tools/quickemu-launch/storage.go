@@ -37,66 +37,14 @@ func prepareStorage(c Conf, dir string) error {
 			fmt.Printf("             Would create %s (%s, %s)\n", p, dfmt, size)
 			return nil
 		}
-		os.MkdirAll(filepath.Dir(p), 0o755)
-		switch pre {
-		case "off", "metadata", "falloc", "full":
-		default:
-			return fmt.Errorf("ERROR! %s is an unsupported disk preallocation option.", pre)
-		}
-		opts := ""
-		switch dfmt {
-		case "qcow2":
-			opts = "lazy_refcounts=on,preallocation=" + pre + ",nocow=on"
-		case "raw":
-			opts = "preallocation=" + pre
-		}
-		qi, err := exec.LookPath("qemu-img")
-		if err != nil {
-			return fmt.Errorf("ERROR! qemu-img not found — cannot create %s", p)
-		}
-		argv := []string{"create", "-q", "-f", dfmt, "-o", opts, p, size}
-		cctx, ccancel := context.WithTimeout(context.Background(), 60*time.Second)
-		defer ccancel()
-		if err := exec.CommandContext(cctx, qi, argv...).Run(); err != nil {
-			return fmt.Errorf("ERROR! Failed to create %s using %s format.", p, dfmt)
-		}
-		if c.get("iso", "") == "" && c.get("img", "") == "" {
-			return fmt.Errorf("ERROR! You haven't specified a .iso or .img image to boot from.")
-		}
-		fmt.Printf("             Just created, booting from %s%s\n",
-			c.get("iso", ""), c.get("img", ""))
-		return nil // DISK_USED=no — installer media stays attached.
+		return createDisk(c, p, dfmt, size, pre)
 	}
 	// Existing image: the launch path implies the VM is stopped, so
 	// probe the write lock (qemu-img info) — a held lock means another
 	// process has the disk open.
-	qi, err := exec.LookPath("qemu-img")
-	if err != nil {
-		return fmt.Errorf("ERROR! qemu-img not found — cannot inspect %s", p)
-	}
-	ictx, icancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer icancel()
-	if err := exec.CommandContext(ictx, qi, "info", p).Run(); err != nil {
-		return fmt.Errorf("             Failed to get \"write\" lock. Is another process using the disk?")
-	}
-	if pre == "off" {
-		used := true
-		// A qcow2 overlay is physically small but fully populated via
-		// its backing file — treat as used regardless of size.
-		out, _ := exec.CommandContext(ictx, qi, "info", "--output=json", p).Output()
-		if !strings.Contains(string(out), `"backing-filename"`) {
-			if fi, err := os.Stat(p); err == nil && fi.Size() <= 197632*8 {
-				used = false
-			}
-		}
-		if !used {
-			fmt.Printf("             Looks unused, booting from %s%s\n",
-				c.get("iso", ""), c.get("img", ""))
-			if c.get("iso", "") == "" && c.get("img", "") == "" {
-				return fmt.Errorf("ERROR! You haven't specified a .iso or .img image to boot from.")
-			}
-			return nil
-		}
+	done, err := checkDiskLock(p, c, pre)
+	if err != nil || done {
+		return err
 	}
 	// DISK_USED=yes: a used disk means the OS is installed — detach
 	// installer media so the guest boots from disk (kolibrios keeps
@@ -151,20 +99,7 @@ func storageArgs(c Conf, dir string, t OsTuning) []string {
 		sq = "-snapshot"
 	}
 	if mac {
-		// vm.sh macOS emit: AHCI bus + OpenCore/ESP bootloader at
-		// bootindex 0, RecoveryImage on ahci.1, SystemDisk last.
-		vmdir := c["_vmdir"]
-		bl := filepath.Join(vmdir, "OpenCore.qcow2")
-		if _, err := os.Stat(bl); err != nil {
-			bl = filepath.Join(vmdir, "ESP.qcow2")
-		}
-		a = append(a, "-device", "ahci,id=ahci",
-			"-device", "ide-hd,bus=ahci.0,drive=BootLoader,bootindex=0",
-			"-drive", "id=BootLoader,if=none,format=qcow2,file="+qemuOptEsc(bl))
-		if d := c.get("img", ""); d != "" {
-			a = append(a, "-device", "ide-hd,bus=ahci.1,drive=RecoveryImage",
-				"-drive", "id=RecoveryImage,if=none,format=raw,file="+qemuOptEsc(joinConf(dir, d)))
-		}
+		a = emitMacStorage(a, c, dir)
 	}
 	if d := c.get("disk_img", ""); d != "" {
 		dev := "virtio-blk-pci"
@@ -176,43 +111,7 @@ func storageArgs(c Conf, dir string, t OsTuning) []string {
 		// SHELL_ARGS relied on shell word-splitting, exec.Command does not.
 		sys := "id=SystemDisk,if=none,format=" + dfmt + ",file=" +
 			qemuOptEsc(joinConf(dir, d)) + ",discard=unmap,detect-zeroes=unmap,cache=writeback,aio=threads"
-		// Per-guest SystemDisk emit (vm.sh): ahci/ide variants, then
-		// the virtio default; aarch64 gets bootindex=2 so the installer
-		// CD-ROM (bootindex=1) wins during installation.
-		sysDevice := func(devspec string) {
-			a = append(a, "-device", devspec, "-drive", sys)
-			if sq != "" {
-				a = append(a, sq)
-			}
-		}
-		switch {
-		case mac:
-			sysDevice(iothreadAttach(dev+",drive=SystemDisk", 0, ioth))
-		case osn == "kolibrios":
-			a = append(a, "-device", "ahci,id=ahci",
-				"-device", "ide-hd,bus=ahci.0,drive=SystemDisk", "-drive", sys)
-			if sq != "" {
-				a = append(a, sq)
-			}
-		case osn == "batocera":
-			if img := c.get("img", ""); img != "" {
-				a = append(a, "-device", iothreadAttach("virtio-blk-pci,drive=BootDisk", 0, ioth),
-					"-drive", "id=BootDisk,if=none,format=raw,file="+qemuOptEsc(joinConf(dir, img)))
-			}
-			sysDevice(iothreadAttach("virtio-blk-pci,drive=SystemDisk", 0, ioth))
-		case osn == "reactos" || osn == "templeos":
-			// ATA/IDE only — no -device, a plain if=ide disk.
-			a = append(a, "-drive", "if=ide,index=0,media=disk,file="+qemuOptEsc(joinConf(dir, d)))
-			if sq != "" {
-				a = append(a, sq)
-			}
-		case osn == "windows-server":
-			sysDevice("ide-hd,drive=SystemDisk")
-		case c.get("arch", "x86_64") == "aarch64":
-			sysDevice(iothreadAttach("virtio-blk-pci,drive=SystemDisk,bootindex=2", 0, ioth))
-		default:
-			sysDevice(iothreadAttach(dev+",drive=SystemDisk", 0, ioth))
-		}
+		a = emitSystemDisk(a, c, dir, d, sys, sq, dev, ioth, osn, mac)
 	}
 	// extra_disks: optional :format suffix (default qcow2); missing
 	// files warn and skip, never fatal.
@@ -352,4 +251,135 @@ func qemuHasVhostFS(c Conf) bool {
 	}
 	out, _ := execCommand(qemu, "-device", "help").CombinedOutput()
 	return strings.Contains(string(out), `"vhost-user-fs-pci"`)
+}
+
+// emitMacStorage: vm.sh macOS emit — AHCI bus + OpenCore/ESP bootloader
+// at bootindex 0, RecoveryImage on ahci.1, SystemDisk last.
+func emitMacStorage(a []string, c Conf, dir string) []string {
+	vmdir := c["_vmdir"]
+	bl := filepath.Join(vmdir, "OpenCore.qcow2")
+	if _, err := os.Stat(bl); err != nil {
+		bl = filepath.Join(vmdir, "ESP.qcow2")
+	}
+	a = append(a, "-device", "ahci,id=ahci",
+		"-device", "ide-hd,bus=ahci.0,drive=BootLoader,bootindex=0",
+		"-drive", "id=BootLoader,if=none,format=qcow2,file="+qemuOptEsc(bl))
+	if d := c.get("img", ""); d != "" {
+		a = append(a, "-device", "ide-hd,bus=ahci.1,drive=RecoveryImage",
+			"-drive", "id=RecoveryImage,if=none,format=raw,file="+qemuOptEsc(joinConf(dir, d)))
+	}
+	return a
+}
+
+// emitSystemDisk: per-guest SystemDisk emit (vm.sh) — ahci/ide
+// variants, then the virtio default; aarch64 gets bootindex=2 so the
+// installer CD-ROM (bootindex=1) wins during installation.
+func emitSystemDisk(a []string, c Conf, dir, d, sys, sq, dev string, ioth int, osn string, mac bool) []string {
+	sysDevice := func(devspec string) {
+		a = append(a, "-device", devspec, "-drive", sys)
+		if sq != "" {
+			a = append(a, sq)
+		}
+	}
+	switch {
+	case mac:
+		sysDevice(iothreadAttach(dev+",drive=SystemDisk", 0, ioth))
+	case osn == "kolibrios":
+		a = append(a, "-device", "ahci,id=ahci",
+			"-device", "ide-hd,bus=ahci.0,drive=SystemDisk", "-drive", sys)
+		if sq != "" {
+			a = append(a, sq)
+		}
+	case osn == "batocera":
+		if img := c.get("img", ""); img != "" {
+			a = append(a, "-device", iothreadAttach("virtio-blk-pci,drive=BootDisk", 0, ioth),
+				"-drive", "id=BootDisk,if=none,format=raw,file="+qemuOptEsc(joinConf(dir, img)))
+		}
+		sysDevice(iothreadAttach("virtio-blk-pci,drive=SystemDisk", 0, ioth))
+	case osn == "reactos" || osn == "templeos":
+		// ATA/IDE only — no -device, a plain if=ide disk.
+		a = append(a, "-drive", "if=ide,index=0,media=disk,file="+qemuOptEsc(joinConf(dir, d)))
+		if sq != "" {
+			a = append(a, sq)
+		}
+	case osn == "windows-server":
+		sysDevice("ide-hd,drive=SystemDisk")
+	case c.get("arch", "x86_64") == "aarch64":
+		sysDevice(iothreadAttach("virtio-blk-pci,drive=SystemDisk,bootindex=2", 0, ioth))
+	default:
+		sysDevice(iothreadAttach(dev+",drive=SystemDisk", 0, ioth))
+	}
+	return a
+}
+
+// createDisk runs qemu-img create for a missing disk_img and reports
+// the installer-media state — nil means DISK_USED=no (media stays).
+func createDisk(c Conf, p, dfmt, size, pre string) error {
+	os.MkdirAll(filepath.Dir(p), 0o755)
+	switch pre {
+	case "off", "metadata", "falloc", "full":
+	default:
+		return fmt.Errorf("ERROR! %s is an unsupported disk preallocation option.", pre)
+	}
+	opts := ""
+	switch dfmt {
+	case "qcow2":
+		opts = "lazy_refcounts=on,preallocation=" + pre + ",nocow=on"
+	case "raw":
+		opts = "preallocation=" + pre
+	}
+	qi, err := exec.LookPath("qemu-img")
+	if err != nil {
+		return fmt.Errorf("ERROR! qemu-img not found — cannot create %s", p)
+	}
+	argv := []string{"create", "-q", "-f", dfmt, "-o", opts, p, size}
+	cctx, ccancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer ccancel()
+	if err := exec.CommandContext(cctx, qi, argv...).Run(); err != nil {
+		return fmt.Errorf("ERROR! Failed to create %s using %s format.", p, dfmt)
+	}
+	if c.get("iso", "") == "" && c.get("img", "") == "" {
+		return fmt.Errorf("ERROR! You haven't specified a .iso or .img image to boot from.")
+	}
+	fmt.Printf("             Just created, booting from %s%s\n",
+		c.get("iso", ""), c.get("img", ""))
+	return nil // DISK_USED=no — installer media stays attached.
+}
+
+// checkDiskLock probes the qemu-img write lock and, for prealloc=off,
+// the used-vs-empty heuristic. done=true means the caller must return
+// early: an unused disk keeps installer media attached (skipping the
+// used-disk detach path); a held lock or an empty disk with no
+// installer media is an error.
+func checkDiskLock(p string, c Conf, pre string) (done bool, err error) {
+	qi, err := exec.LookPath("qemu-img")
+	if err != nil {
+		return false, fmt.Errorf("ERROR! qemu-img not found — cannot inspect %s", p)
+	}
+	ictx, icancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer icancel()
+	if err := exec.CommandContext(ictx, qi, "info", p).Run(); err != nil {
+		return false, fmt.Errorf("             Failed to get \"write\" lock. Is another process using the disk?")
+	}
+	if pre != "off" {
+		return false, nil
+	}
+	used := true
+	// A qcow2 overlay is physically small but fully populated via
+	// its backing file — treat as used regardless of size.
+	out, _ := exec.CommandContext(ictx, qi, "info", "--output=json", p).Output()
+	if !strings.Contains(string(out), `"backing-filename"`) {
+		if fi, err := os.Stat(p); err == nil && fi.Size() <= 197632*8 {
+			used = false
+		}
+	}
+	if !used {
+		fmt.Printf("             Looks unused, booting from %s%s\n",
+			c.get("iso", ""), c.get("img", ""))
+		if c.get("iso", "") == "" && c.get("img", "") == "" {
+			return true, fmt.Errorf("ERROR! You haven't specified a .iso or .img image to boot from.")
+		}
+		return true, nil // unused: installer media stays attached.
+	}
+	return false, nil
 }
