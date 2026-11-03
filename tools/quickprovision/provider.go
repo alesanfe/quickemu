@@ -46,73 +46,50 @@ type provider interface {
 	sshUser(p *Profile) string
 }
 
+// providerCtors maps the automation.provider token to its
+// implementation constructor.
+var providerCtors = map[string]func() provider{
+	"ubuntu-autoinstall":         func() provider { return &ubuntuAutoinstall{} },
+	"ubuntu-desktop-autoinstall": func() provider { return &ubuntuDesktopAutoinstall{} },
+	"nocloud-image":              func() provider { return &noCloudImage{} },
+	"debian-preseed":             func() provider { return &debianPreseed{} },
+	"windows-autounattend":       func() provider { return &windowsAutounattend{} },
+	"anaconda-kickstart":         func() provider { return &anacondaKickstart{} },
+	"opensuse-autoyast":          func() provider { return &opensuseAutoyast{} },
+	"mageia-autoinst":            func() provider { return &mageiaAutoinst{} },
+	"alpine-unattended":          func() provider { return &alpineUnattended{} },
+	"arch-pacstrap":              func() provider { return &archPacstrap{} },
+	"nixos-serial":               func() provider { return &nixosSerial{} },
+	"proxmox-autoinstall":        func() provider { return &proxmoxAutoInstall{} },
+	"openbsd-autoinstall":        func() provider { return &openbsdAutoinstall{} },
+	"freebsd-shell":              func() provider { return &freebsdShell{} },
+	"void-xbps":                  func() provider { return &voidXbps{} },
+	"gentoo-stage3":              func() provider { return &gentooStage3{} },
+	"flatcar-ignition":           func() provider { return &flatcarIgnition{} },
+	"coreos-ignition":            func() provider { return &coreosIgnition{} },
+	"combustion":                 func() provider { return &combustionConfig{} },
+	"ubiquity-preseed":           func() provider { return &ubiquityPreseed{} },
+	"slackware-live":             func() provider { return &slackwareLive{} },
+	"artix-basestrap":            func() provider { return &artixBasestrap{} },
+	"calculate-clinstall":        func() provider { return &calculateClinstall{} },
+	"guix-serial":                func() provider { return &guixSerial{} },
+	"netbsd-sets":                func() provider { return &netbsdSets{} },
+	"vyos-live":                  func() provider { return &vyosLive{} },
+	"openwrt-serial":             func() provider { return &openwrtSerial{} },
+	"routeros-chr":               func() provider { return &routerosChr{} },
+	"visual":                     func() provider { return &visualProvider{} },
+}
+
 func pickProvider(p *Profile) (provider, error) {
-	switch p.Automation.Provider {
-	case "ubuntu-autoinstall":
-		return &ubuntuAutoinstall{}, nil
-	case "ubuntu-desktop-autoinstall":
-		return &ubuntuDesktopAutoinstall{}, nil
-	case "nocloud-image":
-		return &noCloudImage{}, nil
-	case "debian-preseed":
-		return &debianPreseed{}, nil
-	case "windows-autounattend":
-		return &windowsAutounattend{}, nil
-	case "anaconda-kickstart":
-		return &anacondaKickstart{}, nil
-	case "opensuse-autoyast":
-		return &opensuseAutoyast{}, nil
-	case "mageia-autoinst":
-		return &mageiaAutoinst{}, nil
-	case "alpine-unattended":
-		return &alpineUnattended{}, nil
-	case "arch-pacstrap":
-		return &archPacstrap{}, nil
-	case "nixos-serial":
-		return &nixosSerial{}, nil
-	case "proxmox-autoinstall":
-		return &proxmoxAutoInstall{}, nil
-	case "openbsd-autoinstall":
-		return &openbsdAutoinstall{}, nil
-	case "freebsd-shell":
-		return &freebsdShell{}, nil
-	case "void-xbps":
-		return &voidXbps{}, nil
-	case "gentoo-stage3":
-		return &gentooStage3{}, nil
-	case "flatcar-ignition":
-		return &flatcarIgnition{}, nil
-	case "coreos-ignition":
-		return &coreosIgnition{}, nil
-	case "combustion":
-		return &combustionConfig{}, nil
-	case "ubiquity-preseed":
-		return &ubiquityPreseed{}, nil
-	case "slackware-live":
-		return &slackwareLive{}, nil
-	case "artix-basestrap":
-		return &artixBasestrap{}, nil
-	case "calculate-clinstall":
-		return &calculateClinstall{}, nil
-	case "guix-serial":
-		return &guixSerial{}, nil
-	case "netbsd-sets":
-		return &netbsdSets{}, nil
-	case "vyos-live":
-		return &vyosLive{}, nil
-	case "openwrt-serial":
-		return &openwrtSerial{}, nil
-	case "routeros-chr":
-		return &routerosChr{}, nil
-	case "visual":
-		return &visualProvider{}, nil
-	case "manual":
+	if p.Automation.Provider == "manual" {
 		return nil, fmt.Errorf(
 			"%s %s has no automation provider — catalog image_type gives none; "+
 				"set automation.provider to install manually-assisted", p.System.OS, p.System.Release)
-	default:
-		return nil, fmt.Errorf("unknown provider %q", p.Automation.Provider)
 	}
+	if ctor, ok := providerCtors[p.Automation.Provider]; ok {
+		return ctor(), nil
+	}
+	return nil, fmt.Errorf("unknown provider %q", p.Automation.Provider)
 }
 
 // extractCandidates tries each {dir, file, file...} ISO layout until

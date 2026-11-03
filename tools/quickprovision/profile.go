@@ -285,32 +285,10 @@ var staticProviders = map[string]string{
 // on the release or edition; ok=false falls through to the static
 // map and the pre-imaged/visual fallbacks.
 func gatedProvider(p *Profile) (provider string, ok bool) {
+	if provider, hit := ubuntuFlavourProvider(p.System.OS, p.System.Release); hit {
+		return provider, true
+	}
 	switch p.System.OS {
-	case "ubuntu-budgie", "xubuntu", "ubuntu-mate", "ubuntukylin":
-		// These flavours switched installer mid-stream: ubiquity up to
-		// 23.04, the flutter/subiquity installer from 23.10.
-		if releaseAtLeast(p.System.Release, 23, 10) {
-			return "ubuntu-desktop-autoinstall", true
-		}
-		return "ubiquity-preseed", true
-	case "ubuntustudio":
-		// Studio ran Calamares (KDE era, 20.10–23.04) between the
-		// Xfce-era Ubiquity and the flutter installer — that window
-		// is not automatable.
-		if releaseAtLeast(p.System.Release, 23, 10) {
-			return "ubuntu-desktop-autoinstall", true
-		}
-		if releaseAtLeast(p.System.Release, 20, 10) {
-			return "visual", true
-		}
-		return "ubiquity-preseed", true
-	case "kubuntu":
-		// Ubiquity through 23.10, Calamares from 24.04 — never the
-		// flutter installer.
-		if releaseAtLeast(p.System.Release, 24, 4) {
-			return "visual", true
-		}
-		return "ubiquity-preseed", true
 	case "debian":
 		// Only the installer ISOs run d-i; the DE editions are
 		// calamares live images.
@@ -352,6 +330,40 @@ func gatedProvider(p *Profile) (provider string, ok bool) {
 		if alpineReleaseOK(p.System.Release) {
 			return "alpine-unattended", true
 		}
+	}
+	return "", false
+}
+
+// ubuntuFlavourProvider resolves the *buntu desktop flavours, whose
+// installer changed mid-stream between ubiquity, Calamares and the
+// flutter/subiquity autoinstaller.
+func ubuntuFlavourProvider(os, release string) (provider string, ok bool) {
+	switch os {
+	case "ubuntu-budgie", "xubuntu", "ubuntu-mate", "ubuntukylin":
+		// These flavours switched installer mid-stream: ubiquity up to
+		// 23.04, the flutter/subiquity installer from 23.10.
+		if releaseAtLeast(release, 23, 10) {
+			return "ubuntu-desktop-autoinstall", true
+		}
+		return "ubiquity-preseed", true
+	case "ubuntustudio":
+		// Studio ran Calamares (KDE era, 20.10–23.04) between the
+		// Xfce-era Ubiquity and the flutter installer — that window
+		// is not automatable.
+		if releaseAtLeast(release, 23, 10) {
+			return "ubuntu-desktop-autoinstall", true
+		}
+		if releaseAtLeast(release, 20, 10) {
+			return "visual", true
+		}
+		return "ubiquity-preseed", true
+	case "kubuntu":
+		// Ubiquity through 23.10, Calamares from 24.04 — never the
+		// flutter installer.
+		if releaseAtLeast(release, 24, 4) {
+			return "visual", true
+		}
+		return "ubiquity-preseed", true
 	}
 	return "", false
 }
