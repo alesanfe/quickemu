@@ -191,6 +191,12 @@ func actGet(osName, release, edition string, noConf bool) int {
 			}
 		}
 	}
+	return runPassthru("quickget-vm", getArgs(osName, release, edition, noConf)...)
+}
+
+// getArgs builds the quickget-vm argv for a get/download op from the
+// parsed globals — mirrors the Bash flag forwarding order.
+func getArgs(osName, release, edition string, noConf bool) []string {
 	args := []string{"get", osName}
 	if release != "" {
 		args = append(args, release)
@@ -210,7 +216,7 @@ func actGet(osName, release, edition string, noConf bool) int {
 	if unattended {
 		args = append(args, "--unattended")
 	}
-	return runPassthru("quickget-vm", args...)
+	return args
 }
 
 // actCreateConfig: --create-config <vm-path> <input> [--flags] —
@@ -292,90 +298,7 @@ Supported Operating Systems:
 }
 
 func main() {
-	args := os.Args[1:]
-	var op string
-	var pos []string
-	i := 0
-	// --arch may precede the operation (Bash parses it first).
-	for i < len(args) {
-		a := args[i]
-		next := func() string {
-			if i+1 < len(args) {
-				i++
-				return args[i]
-			}
-			return ""
-		}
-		switch a {
-		case "--arch", "-arch":
-			switch next() {
-			case "arm64", "aarch64":
-				arch = "arm64"
-			case "amd64", "x86_64":
-				arch = "amd64"
-			default:
-				fmt.Fprintln(os.Stdout, "ERROR! Unsupported architecture")
-				os.Exit(1)
-			}
-		case "--minimum-trust", "-minimum-trust":
-			minTrust = strings.ToUpper(next())
-			switch minTrust {
-			case "A", "B", "C", "D", "E":
-			default:
-				fmt.Fprintln(os.Stderr, "ERROR! invalid trust level '"+minTrust+"' (A-E)")
-				os.Exit(1)
-			}
-		case "--insecure", "-insecure":
-			insecure = true
-		case "--cloud-init", "-cloud-init":
-			cloudInit = true
-		case "--unattended", "-unattended":
-			unattended = true
-		case "--disable-unattended", "-disable-unattended":
-			disableUnattended = true
-		case "--download", "-download":
-			op = "download"
-		case "--create-config", "-create-config":
-			op = "config"
-		case "--url", "-url":
-			op = "url"
-		case "--check", "-check":
-			op = "check"
-		case "--check-all-arch", "-check-all-arch":
-			op = "check"
-			checkAllArc = true
-		case "--list", "-list":
-			os.Exit(actList())
-		case "--list-csv", "-list-csv", "list", "list_csv":
-			os.Exit(actListCSV())
-		case "--list-json", "-list-json", "list_json":
-			os.Exit(actListJSON())
-		case "--show", "-show":
-			op = "show"
-		case "--open-homepage", "-open-homepage":
-			op = "homepage"
-		case "--update", "-update":
-			op = "update"
-		case "--chunkcheck", "-chunkcheck", "chunkcheck":
-			op = "chunkcheck"
-		case "--version", "-version":
-			fmt.Println(qelib.QEVersion)
-			return
-		case "--help", "-help", "--h", "-h":
-			usage()
-			return
-		default:
-			if strings.HasPrefix(a, "-") {
-				// error_not_supported_argument: no arg echo, help hint.
-				fmt.Fprintln(os.Stdout, "ERROR! Not supported argument")
-				fmt.Fprintln(os.Stdout, "To see all possible arguments, use:")
-				fmt.Fprintln(os.Stdout, "   quickget -h  or  quickget --help")
-				os.Exit(1)
-			}
-			pos = append(pos, a)
-		}
-		i++
-	}
+	op, pos := parseArgs()
 	_ = insecure // consumed by quickget-vm via env when needed
 	if insecure {
 		os.Setenv("QUICKGET_INSECURE", "1")
@@ -399,6 +322,125 @@ func main() {
 	if osName != "" && op != "config" && op != "homepage" && op != "chunkcheck" && !validateOS(osName) {
 		os.Exit(1)
 	}
+	os.Exit(dispatchOp(op, osName, release, edition, pos))
+}
+
+// opFlags maps each operation flag to its dispatch op name.
+var opFlags = map[string]string{
+	"--download":      "download",
+	"-download":       "download",
+	"--create-config": "config",
+	"-create-config":  "config",
+	"--url":           "url",
+	"-url":            "url",
+	"--check":         "check",
+	"-check":          "check",
+	"--show":          "show",
+	"-show":           "show",
+	"--open-homepage": "homepage",
+	"-open-homepage":  "homepage",
+	"--update":        "update",
+	"-update":         "update",
+	"--chunkcheck":    "chunkcheck",
+	"-chunkcheck":     "chunkcheck",
+	"chunkcheck":      "chunkcheck",
+}
+
+// listActions maps --list* flags to their terminal actions.
+var listActions = map[string]func() int{
+	"--list":      actList,
+	"-list":       actList,
+	"--list-csv":  actListCSV,
+	"-list-csv":   actListCSV,
+	"list":        actListCSV,
+	"list_csv":    actListCSV,
+	"--list-json": actListJSON,
+	"-list-json":  actListJSON,
+	"list_json":   actListJSON,
+}
+
+// boolFlags maps simple toggles to the globals they set.
+var boolFlags = map[string]*bool{
+	"--insecure":           &insecure,
+	"-insecure":            &insecure,
+	"--cloud-init":         &cloudInit,
+	"-cloud-init":          &cloudInit,
+	"--unattended":         &unattended,
+	"-unattended":          &unattended,
+	"--disable-unattended": &disableUnattended,
+	"-disable-unattended":  &disableUnattended,
+}
+
+func parseArgs() (string, []string) {
+	args := os.Args[1:]
+	var op string
+	var pos []string
+	i := 0
+	// --arch may precede the operation (Bash parses it first).
+	for i < len(args) {
+		a := args[i]
+		next := func() string {
+			if i+1 < len(args) {
+				i++
+				return args[i]
+			}
+			return ""
+		}
+		switch a {
+		case "--version", "-version":
+			fmt.Println(qelib.QEVersion)
+			os.Exit(0)
+		case "--help", "-help", "--h", "-h":
+			usage()
+			os.Exit(0)
+		}
+		if act, ok := listActions[a]; ok {
+			os.Exit(act())
+		}
+		if b, ok := boolFlags[a]; ok {
+			*b = true
+		} else if o, ok := opFlags[a]; ok {
+			op = o
+		} else {
+			switch a {
+			case "--arch", "-arch":
+				switch next() {
+				case "arm64", "aarch64":
+					arch = "arm64"
+				case "amd64", "x86_64":
+					arch = "amd64"
+				default:
+					fmt.Fprintln(os.Stdout, "ERROR! Unsupported architecture")
+					os.Exit(1)
+				}
+			case "--minimum-trust", "-minimum-trust":
+				minTrust = strings.ToUpper(next())
+				switch minTrust {
+				case "A", "B", "C", "D", "E":
+				default:
+					fmt.Fprintln(os.Stderr, "ERROR! invalid trust level '"+minTrust+"' (A-E)")
+					os.Exit(1)
+				}
+			case "--check-all-arch", "-check-all-arch":
+				op = "check"
+				checkAllArc = true
+			default:
+				if strings.HasPrefix(a, "-") {
+					// error_not_supported_argument: no arg echo, help hint.
+					fmt.Fprintln(os.Stdout, "ERROR! Not supported argument")
+					fmt.Fprintln(os.Stdout, "To see all possible arguments, use:")
+					fmt.Fprintln(os.Stdout, "   quickget -h  or  quickget --help")
+					os.Exit(1)
+				}
+				pos = append(pos, a)
+			}
+		}
+		i++
+	}
+	return op, pos
+}
+
+func dispatchOp(op, osName, release, edition string, pos []string) int {
 	rc := 0
 	switch op {
 	case "show":
@@ -406,7 +448,7 @@ func main() {
 			for _, e := range loadCatalog() {
 				actShow(e.OS)
 			}
-			return
+			return 0
 		}
 		rc = actShow(osName)
 	case "homepage":
@@ -420,27 +462,11 @@ func main() {
 			for _, e := range loadCatalog() {
 				actURL(e.OS, "", "", arch)
 			}
-			return
+			return 0
 		}
 		rc = actURL(osName, release, edition, arch)
 	case "check":
-		archs := []string{arch}
-		if checkAllArc {
-			archs = []string{"amd64", "arm64"}
-		}
-		if osName == "" {
-			for _, a := range archs {
-				for _, e := range loadCatalog() {
-					actCheck(e.OS, "", "", a)
-				}
-			}
-			return
-		}
-		for _, a := range archs {
-			if r := actCheck(osName, release, edition, a); r != 0 {
-				rc = r
-			}
-		}
+		rc = runChecks(osName, release, edition)
 	case "download":
 		if osName == "" || release == "" {
 			fmt.Fprintln(os.Stdout, "ERROR! You must specify an OS and release.")
@@ -473,5 +499,29 @@ func main() {
 		}
 		rc = actGet(osName, release, edition, false)
 	}
-	os.Exit(rc)
+	return rc
+}
+
+// runChecks runs actCheck for the selected arch(es); an empty osName
+// sweeps the whole catalog like the Bash original.
+func runChecks(osName, release, edition string) int {
+	archs := []string{arch}
+	if checkAllArc {
+		archs = []string{"amd64", "arm64"}
+	}
+	if osName == "" {
+		for _, a := range archs {
+			for _, e := range loadCatalog() {
+				actCheck(e.OS, "", "", a)
+			}
+		}
+		return 0
+	}
+	rc := 0
+	for _, a := range archs {
+		if r := actCheck(osName, release, edition, a); r != 0 {
+			rc = r
+		}
+	}
+	return rc
 }
