@@ -145,17 +145,34 @@ func inferProvider(p *Profile) string {
 	switch p.System.OS {
 	case "ubuntu-server":
 		return "ubuntu-autoinstall"
-	case "ubuntu", "ubuntudde", "edubuntu":
+	case "ubuntu", "edubuntu":
 		// Flavours on the shared flutter/subiquity installer take the
-		// same autoinstall path; calamares flavours (kubuntu, lubuntu,
-		// unity) do not and stay visual.
+		// same autoinstall path; calamares flavours (kubuntu ≥24.04,
+		// lubuntu, ubuntudde, unity) do not and stay visual.
 		return "ubuntu-desktop-autoinstall"
-	case "ubuntu-budgie", "ubuntustudio", "xubuntu", "ubuntu-mate",
-		"ubuntukylin":
+	case "ubuntu-budgie", "xubuntu", "ubuntu-mate", "ubuntukylin":
 		// These flavours switched installer mid-stream: ubiquity up to
 		// 23.04, the flutter/subiquity installer from 23.10.
 		if releaseAtLeast(p.System.Release, 23, 10) {
 			return "ubuntu-desktop-autoinstall"
+		}
+		return "ubiquity-preseed"
+	case "ubuntustudio":
+		// Studio ran Calamares (KDE era, 20.10–23.04) between the
+		// Xfce-era Ubiquity and the flutter installer — that window
+		// is not automatable.
+		if releaseAtLeast(p.System.Release, 23, 10) {
+			return "ubuntu-desktop-autoinstall"
+		}
+		if releaseAtLeast(p.System.Release, 20, 10) {
+			return "visual"
+		}
+		return "ubiquity-preseed"
+	case "kubuntu":
+		// Ubiquity through 23.10, Calamares from 24.04 — never the
+		// flutter installer.
+		if releaseAtLeast(p.System.Release, 24, 4) {
+			return "visual"
 		}
 		return "ubiquity-preseed"
 	case "linuxmint", "zorin", "bodhi", "ubuntucinnamon", "mythbuntu",
