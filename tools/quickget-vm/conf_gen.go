@@ -54,39 +54,67 @@ func guestFor(osName, release string) (guest, imgType string) {
 
 // osTweaks: the per-OS conf append block (config.sh case ${OS}).
 func osTweaks(osName, release, edition string) []string {
+	t := append(gatedTweaks(osName, release, edition), staticTweaks[osName]...)
+	if osName == "ubuntu" && strings.Contains(release, "daily") {
+		t = append(t, `disk_size="32G"`)
+	}
+	if strings.HasPrefix(osName, "windows") {
+		t = append(t, `disk_size="64G"`)
+	}
+	if osName == "windows" && release == "11" || osName == "windows-server" && release == "2022" {
+		t = append(t, `tpm="on"`, `secureboot="off"`)
+	}
+	return t
+}
+
+// staticTweaks maps OSes whose conf tweaks are unconditional to
+// their key="value" additions.
+var staticTweaks = map[string][]string{
+	"alma":          {`disk_size="32G"`},
+	"centos-stream": {`disk_size="32G"`},
+	"endless":       {`disk_size="32G"`},
+	"garuda":        {`disk_size="32G"`},
+	"gentoo":        {`disk_size="32G"`},
+	"kali":          {`disk_size="32G"`},
+	"nixos":         {`disk_size="32G"`},
+	"omarchy":       {`disk_size="32G"`},
+	"oraclelinux":   {`disk_size="32G"`},
+	"popos":         {`disk_size="32G"`},
+	"rockylinux":    {`disk_size="32G"`},
+	"archlinux":     {`secureboot="on"`, `tpm="on"`, `disk_size="32G"`},
+	"openindiana":   {`boot="legacy"`, `disk_size="32G"`},
+	"batocera":      {`disk_size="8G"`},
+	"bazzite":       {`disk_size="64G"`},
+	"qubes":         {`disk_size="128G"`},
+	"dragonflybsd":  {`boot="legacy"`},
+	"haiku":         {`boot="legacy"`},
+	"openbsd":       {`boot="legacy"`},
+	"netbsd":        {`boot="legacy"`},
+	"slackware":     {`boot="legacy"`},
+	"slax":          {`boot="legacy"`},
+	"tinycore":      {`boot="legacy"`},
+	"cirros":        {`boot="legacy"`},
+	"alpine-cloud":  {`boot="legacy"`},
+	"deepin":        {`disk_size="64G"`, `ram="4G"`},
+	"freedos":       {`boot="legacy"`, `disk_size="4G"`, `ram="256M"`},
+	"kolibrios":     {`boot="legacy"`, `disk_size="2G"`, `ram="128M"`},
+	"templeos":      {`boot="legacy"`, `disk_size="2G"`, `ram="512M"`},
+	"slint":         {`disk_size="50G"`},
+	"slitaz":        {`boot="legacy"`, `disk_size="4G"`, `ram="512M"`},
+	"vanillaos":     {`disk_size="64G"`},
+	"reactos":       {`boot="legacy"`, `disk_size="12G"`, `ram="2048M"`},
+	"proxmox-ve":    {`disk_size="20G"`, `ram="4G"`},
+}
+
+// gatedTweaks resolves tweaks that depend on the release or edition.
+func gatedTweaks(osName, release, edition string) []string {
 	var t []string
 	switch osName {
-	case "alma", "centos-stream", "endless", "garuda", "gentoo", "kali", "nixos", "omarchy", "oraclelinux", "popos", "rockylinux":
-		t = append(t, `disk_size="32G"`)
-	case "archlinux":
-		t = append(t, `secureboot="on"`, `tpm="on"`, `disk_size="32G"`)
-	case "openindiana":
-		t = append(t, `boot="legacy"`, `disk_size="32G"`)
-	case "batocera":
-		t = append(t, `disk_size="8G"`)
-	case "bazzite":
-		t = append(t, `disk_size="64G"`)
-	case "qubes":
-		t = append(t, `disk_size="128G"`)
-	case "dragonflybsd", "haiku", "openbsd", "netbsd", "slackware", "slax", "tinycore", "cirros", "alpine-cloud":
-		t = append(t, `boot="legacy"`)
 	case "debian":
 		if strings.Contains(release, "12") || strings.Contains(release, "13") {
 			t = append(t, `tpm="on"`)
 		}
 		t = append(t, `secureboot="on"`)
-	case "deepin":
-		t = append(t, `disk_size="64G"`, `ram="4G"`)
-	case "freedos":
-		t = append(t, `boot="legacy"`, `disk_size="4G"`, `ram="256M"`)
-	case "kolibrios":
-		t = append(t, `boot="legacy"`, `disk_size="2G"`, `ram="128M"`)
-	case "templeos":
-		t = append(t, `boot="legacy"`, `disk_size="2G"`, `ram="512M"`)
-	case "slint":
-		t = append(t, `disk_size="50G"`)
-	case "slitaz":
-		t = append(t, `boot="legacy"`, `disk_size="4G"`, `ram="512M"`)
 	case "ubuntu-server":
 		t = append(t, `disk_size="10G"`, `ram="4G"`)
 		if strings.Contains(release, "22.04") {
@@ -101,14 +129,10 @@ func osTweaks(osName, release, edition string) []string {
 		if release != "" && release >= "42" {
 			t = append(t, `tcg_cpu_model="max"`, `tcg_thread="single"`)
 		}
-	case "vanillaos":
-		t = append(t, `disk_size="64G"`)
 	case "zorin":
 		if edition == "education64" || edition == "edulite64" {
 			t = append(t, `disk_size="32G"`)
 		}
-	case "reactos":
-		t = append(t, `boot="legacy"`, `disk_size="12G"`, `ram="2048M"`)
 	case "macos":
 		t = append(t, `disk_size="128G"`, `macos_release="`+release+`"`)
 		if release == "monterey" {
@@ -118,17 +142,6 @@ func osTweaks(osName, release, edition string) []string {
 		if release == "8.1" {
 			t = append(t, `display="spice"`)
 		}
-	case "proxmox-ve":
-		t = append(t, `disk_size="20G"`, `ram="4G"`)
-	}
-	if osName == "ubuntu" && strings.Contains(release, "daily") {
-		t = append(t, `disk_size="32G"`)
-	}
-	if strings.HasPrefix(osName, "windows") {
-		t = append(t, `disk_size="64G"`)
-	}
-	if osName == "windows" && release == "11" || osName == "windows-server" && release == "2022" {
-		t = append(t, `tpm="on"`, `secureboot="off"`)
 	}
 	return t
 }
