@@ -170,6 +170,6 @@ d-i finish-install/reboot_in_progress note
 ubiquity ubiquity/poweroff boolean true
 ubiquity ubiquity/reboot boolean false
 ubiquity ubiquity/summary string {}
-ubiquity ubiquity/success_command string in-target sh -c 'apt-get update -qq && apt-get install -y openssh-server || true; echo "` + user + ` ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/` + user + ` && chmod 440 /etc/sudoers.d/` + user + ` && mkdir -p /home/` + user + `/.ssh && echo "` + strings.TrimSpace(k.String()) + `" > /home/` + user + `/.ssh/authorized_keys && chmod 700 /home/` + user + `/.ssh && chmod 600 /home/` + user + `/.ssh/authorized_keys && chown -R ` + user + `:` + user + ` /home/` + user + `/.ssh'
+ubiquity ubiquity/success_command string in-target sh -c 'echo nameserver 10.0.2.3 > /etc/resolv.conf; apt-get update -qq && apt-get install -y openssh-server || true; echo "` + user + ` ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/` + user + ` && chmod 440 /etc/sudoers.d/` + user + ` && mkdir -p /home/` + user + `/.ssh && echo "` + strings.TrimSpace(k.String()) + `" > /home/` + user + `/.ssh/authorized_keys && chmod 700 /home/` + user + `/.ssh && chmod 600 /home/` + user + `/.ssh/authorized_keys && chown -R ` + user + `:` + user + ` /home/` + user + `/.ssh'
 `
 }
