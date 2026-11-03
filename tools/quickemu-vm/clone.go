@@ -43,13 +43,7 @@ func cloneVm(dir, name string, full bool) int {
 	}
 	// Copy the config, rewriting references to the old VM directory.
 	if conf != "" {
-		b, err := os.ReadFile(conf)
-		if err != nil {
-			rollback()
-			die("CLONE_FAILED", err.Error())
-		}
-		b = []byte(strings.ReplaceAll(string(b), vmname+"/", name+"/"))
-		if err := os.WriteFile(newConf, b, 0644); err != nil {
+		if err := cloneConf(conf, newConf, vmname, name); err != nil {
 			rollback()
 			die("CLONE_FAILED", err.Error())
 		}
@@ -68,11 +62,38 @@ func cloneVm(dir, name string, full bool) int {
 		}
 		return base == "ops" || base == "backups"
 	}
+	if err := cloneDirFiles(dir, newDir, name, skip); err != nil {
+		rollback()
+		die("CLONE_FAILED", err.Error())
+	}
+	if err := cloneDisk(disk, newDir, dir, full); err != nil {
+		rollback()
+		die(errCode(err), err.Error())
+	}
+	reportClone(disk, vmname, name, full)
+	// qe_event "vm.cloned" — lands in the source's own event log.
+	vmEvent(dir, vmname, "vm.cloned", map[string]any{"clone": name})
+	okMap(map[string]any{"clone": newDir})
+	return 0
+}
+
+// cloneConf copies the conf, rewriting "<src>/" path references to the
+// clone's name.
+func cloneConf(conf, newConf, vmname, name string) error {
+	b, err := os.ReadFile(conf)
+	if err != nil {
+		return err
+	}
+	b = []byte(strings.ReplaceAll(string(b), vmname+"/", name+"/"))
+	return os.WriteFile(newConf, b, 0644)
+}
+
+// cloneDirFiles copies every non-runtime entry of dir into newDir —
+// skipping the clone artifacts themselves (when they land inside the
+// source dir) and dotfiles (Bash's `*` glob never matches them).
+func cloneDirFiles(dir, newDir, name string, skip func(string) bool) error {
 	ents, _ := os.ReadDir(dir)
 	for _, e := range ents {
-		// Skip the clone artifacts themselves when the new dir/conf
-		// lands inside the source dir, plus dotfiles (Bash's `*` glob
-		// never matches them).
 		if e.Name() == name || e.Name() == name+".conf" || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
@@ -89,42 +110,56 @@ func cloneVm(dir, name string, full bool) int {
 			err = cpFile(src, dst, info.Mode())
 		}
 		if err != nil {
-			rollback()
-			die("CLONE_FAILED", err.Error())
+			return err
 		}
 	}
-	if _, err := os.Stat(disk); err == nil {
-		qi, qerr := exec.LookPath("qemu-img")
-		if qerr != nil {
-			rollback()
-			die("NO_QEMU_IMG", "qemu-img not found")
-		}
-		dst, _ := filepath.Abs(filepath.Join(newDir, filepath.Base(disk)))
-		srcAbs, _ := filepath.Abs(disk)
-		fmt_ := confGet(dir, "disk_format")
-		if fmt_ == "" {
-			fmt_ = "qcow2"
-		}
-		var cerr error
-		if full {
-			cerr = execCommand(qi, "convert", "-O", fmt_, srcAbs, dst).Run()
-		} else {
-			cerr = execCommand(qi, "create", "-f", "qcow2", "-b", srcAbs, "-F", fmt_, dst).Run()
-		}
-		if cerr != nil {
-			rollback()
-			die("CLONE_FAILED", cerr.Error())
-		}
-		if full {
-			infof(" - Cloned %s to %s (full disk copy).\n", vmname, name)
-		} else {
-			infof(" - Cloned %s to %s (shared backing disk).\n", vmname, name)
-		}
-	} else {
+	return nil
+}
+
+// cloneDiskError carries the die() code for a failed qemu-img lookup.
+type cloneDiskError struct{ code string }
+
+func (e cloneDiskError) Error() string { return "qemu-img not found" }
+
+func errCode(err error) string {
+	if ce, ok := err.(cloneDiskError); ok {
+		return ce.code
+	}
+	return "CLONE_FAILED"
+}
+
+// cloneDisk: qemu-img convert for --full, else a qcow2 backed by the
+// source. A missing disk is not an error — the clone is config-only.
+func cloneDisk(disk, newDir, dir string, full bool) error {
+	if _, err := os.Stat(disk); err != nil {
+		return nil
+	}
+	qi, qerr := exec.LookPath("qemu-img")
+	if qerr != nil {
+		return cloneDiskError{"NO_QEMU_IMG"}
+	}
+	dst, _ := filepath.Abs(filepath.Join(newDir, filepath.Base(disk)))
+	srcAbs, _ := filepath.Abs(disk)
+	fmt_ := confGet(dir, "disk_format")
+	if fmt_ == "" {
+		fmt_ = "qcow2"
+	}
+	if full {
+		return execCommand(qi, "convert", "-O", fmt_, srcAbs, dst).Run()
+	}
+	return execCommand(qi, "create", "-f", "qcow2", "-b", srcAbs, "-F", fmt_, dst).Run()
+}
+
+// reportClone prints the outcome line — full copy, shared backing,
+// or config-only when the source had no disk.
+func reportClone(disk, vmname, name string, full bool) {
+	if _, err := os.Stat(disk); err != nil {
 		infof(" - Cloned %s to %s (config only; no disk image found).\n", vmname, name)
+		return
 	}
-	// qe_event "vm.cloned" — lands in the source's own event log.
-	vmEvent(dir, vmname, "vm.cloned", map[string]any{"clone": name})
-	okMap(map[string]any{"clone": newDir})
-	return 0
+	if full {
+		infof(" - Cloned %s to %s (full disk copy).\n", vmname, name)
+	} else {
+		infof(" - Cloned %s to %s (shared backing disk).\n", vmname, name)
+	}
 }

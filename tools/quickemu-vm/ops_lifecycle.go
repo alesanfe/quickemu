@@ -58,27 +58,7 @@ func runDelete(dir string, rest []string) {
 	info("Deleting " + name + " completely")
 	if st, err := os.Stat(dir); err == nil && st.IsDir() {
 		if useTrash {
-			slot := filepath.Join(trashRoot(), time.Now().UTC().Format("20060102T150405Z")+"-"+name)
-			if err := os.MkdirAll(filepath.Join(slot, "vm"), 0755); err != nil {
-				die("DELETE_FAILED", err.Error())
-			}
-			if err := moveAny(dir, filepath.Join(slot, "vm", filepath.Base(dir))); err != nil {
-				die("DELETE_FAILED", "Could not move "+dir+" to trash.")
-			}
-			if err := moveAny(conf, filepath.Join(slot, "vm", filepath.Base(conf))); err != nil {
-				die("DELETE_FAILED", "Could not move "+conf+" to trash.")
-			}
-			mb, _ := json.Marshal(map[string]any{
-				"vm": name, "trashedAt": time.Now().UTC().Format("2006-01-02T15:04:05Z"),
-				"originConfDir": filepath.Dir(conf)})
-			if err := os.WriteFile(filepath.Join(slot, "trash-meta.json"), mb, 0644); err != nil {
-				die("DELETE_FAILED", "trash-meta: "+err.Error())
-			}
-			// qe_event "vm.trashed" — lands inside the trashed dir's
-			// event log, inspectable via --trash-restore/--events.
-			vmEvent(filepath.Join(slot, "vm", filepath.Base(dir)), name,
-				"vm.trashed", map[string]any{"slot": slot})
-			info(" - Moved " + name + " to trash (" + slot + "); restore with --trash-restore " + name)
+			trashDelete(dir, conf, name)
 		} else {
 			os.RemoveAll(dir)
 			os.Remove(conf)
@@ -228,4 +208,30 @@ func runMove(dir string, rest []string) {
 	vmEvent(newDir, name, "vm.moved", map[string]any{"dest": dst})
 	info(" - Moved " + name + " to " + dst)
 	okMap(map[string]any{"moved": dst})
+}
+
+// trashDelete moves dir+conf into a timestamped trash slot with a
+// trash-meta.json receipt — restorable via --trash-restore.
+func trashDelete(dir, conf, name string) {
+	slot := filepath.Join(trashRoot(), time.Now().UTC().Format("20060102T150405Z")+"-"+name)
+	if err := os.MkdirAll(filepath.Join(slot, "vm"), 0755); err != nil {
+		die("DELETE_FAILED", err.Error())
+	}
+	if err := moveAny(dir, filepath.Join(slot, "vm", filepath.Base(dir))); err != nil {
+		die("DELETE_FAILED", "Could not move "+dir+" to trash.")
+	}
+	if err := moveAny(conf, filepath.Join(slot, "vm", filepath.Base(conf))); err != nil {
+		die("DELETE_FAILED", "Could not move "+conf+" to trash.")
+	}
+	mb, _ := json.Marshal(map[string]any{
+		"vm": name, "trashedAt": time.Now().UTC().Format("2006-01-02T15:04:05Z"),
+		"originConfDir": filepath.Dir(conf)})
+	if err := os.WriteFile(filepath.Join(slot, "trash-meta.json"), mb, 0644); err != nil {
+		die("DELETE_FAILED", "trash-meta: "+err.Error())
+	}
+	// qe_event "vm.trashed" — lands inside the trashed dir's
+	// event log, inspectable via --trash-restore/--events.
+	vmEvent(filepath.Join(slot, "vm", filepath.Base(dir)), name,
+		"vm.trashed", map[string]any{"slot": slot})
+	info(" - Moved " + name + " to trash (" + slot + "); restore with --trash-restore " + name)
 }

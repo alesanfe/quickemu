@@ -37,35 +37,11 @@ func runSnapshotOp(op, dir string, args []string) int {
 	}
 	// --external/-external [desc]: qcow2 overlay chain instead of
 	// an internal qemu-img snapshot (snapshot_create_external).
-	for _, a := range args[3:] {
-		if a == "--external" || a == "-external" {
-			if op == "snapshot-create" {
-				desc := ""
-				for j, b := range args[3:] {
-					if b != "--external" && b != "-external" && (j == 0 || args[3+j-1] == "--external" || args[3+j-1] == "-external") {
-						desc = b
-						break
-					}
-				}
-				return snapshotCreateExternal(dir, tag, desc, vmConfPath(dir))
-			}
-			die("INVALID_ARGS", "--external only applies to snapshot-create")
-		}
+	if rc, handled := tryExternalSnapshot(op, dir, tag, args[3:]); handled {
+		return rc
 	}
 	disk := confDisk(dir)
-	// snapshot_tag_exists gates: create refuses a used tag,
-	// delete refuses a missing one (qe_die SNAPSHOT_CONFLICT /
-	// NOT_FOUND parity).
-	switch op {
-	case "snapshot-create":
-		if snapTagExists(disk, tag) {
-			die("SNAPSHOT_CONFLICT", "snapshot tag '"+tag+"' already exists in "+disk)
-		}
-	case "snapshot-delete":
-		if !snapTagExists(disk, tag) {
-			die("NOT_FOUND", "snapshot '"+tag+"' not found in "+disk)
-		}
-	}
+	checkSnapTagGate(op, disk, tag)
 	if _, err := os.Stat(disk); err != nil || disk == "" {
 		fmt.Println(" - NOTE! " + disk + " not found. Doing nothing.")
 		return 0
@@ -87,4 +63,44 @@ func runSnapshotOp(op, dir string, args []string) int {
 			"snapshot-delete": "from"}[op], disk)
 	okMap(map[string]any{"snapshot": tag, "op": op})
 	return 0
+}
+
+// tryExternalSnapshot handles the --external/-external flag:
+// qcow2 overlay chain instead of an internal qemu-img snapshot
+// (snapshot_create_external). handled=false means the flag was
+// absent and the internal path should continue.
+func tryExternalSnapshot(op, dir, tag string, rest []string) (rc int, handled bool) {
+	for _, a := range rest {
+		if a != "--external" && a != "-external" {
+			continue
+		}
+		if op != "snapshot-create" {
+			die("INVALID_ARGS", "--external only applies to snapshot-create")
+		}
+		desc := ""
+		for j, b := range rest {
+			if b != "--external" && b != "-external" && (j == 0 || rest[j-1] == "--external" || rest[j-1] == "-external") {
+				desc = b
+				break
+			}
+		}
+		return snapshotCreateExternal(dir, tag, desc, vmConfPath(dir)), true
+	}
+	return 0, false
+}
+
+// checkSnapTagGate: snapshot_tag_exists gates — create refuses a
+// used tag, delete refuses a missing one (qe_die SNAPSHOT_CONFLICT /
+// NOT_FOUND parity).
+func checkSnapTagGate(op, disk, tag string) {
+	switch op {
+	case "snapshot-create":
+		if snapTagExists(disk, tag) {
+			die("SNAPSHOT_CONFLICT", "snapshot tag '"+tag+"' already exists in "+disk)
+		}
+	case "snapshot-delete":
+		if !snapTagExists(disk, tag) {
+			die("NOT_FOUND", "snapshot '"+tag+"' not found in "+disk)
+		}
+	}
 }

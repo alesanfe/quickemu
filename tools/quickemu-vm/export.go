@@ -32,22 +32,7 @@ func isRuntimeArtifact(name string) bool {
 // user passed (QE_VMCONF), not <dir>.conf: a conf may live inside or
 // beside the VM dir (Bash resolves it after its pushd into VMPATH).
 func exportVm(dir, out string) int {
-	name := filepath.Base(dir)
-	parent := filepath.Dir(dir)
-	conf := filepath.Join(parent, name+".conf")
-	if qc := os.Getenv("QE_VMCONF"); qc != "" {
-		if abs, err := filepath.Abs(qc); err == nil {
-			qc = abs
-		}
-		if _, err := os.Stat(qc); err == nil {
-			conf = qc
-			parent = filepath.Dir(conf)
-			name = strings.TrimSuffix(filepath.Base(conf), filepath.Ext(conf))
-		}
-	}
-	if _, err := os.Stat(conf); err != nil {
-		die("NO_CONF", "no "+conf)
-	}
+	name, parent := resolveExportConf(dir)
 	// op_new "export" — created before the running check, exactly like
 	// Bash (a die there leaves the op "running" for op_recover).
 	opID := opNew(dir, "export", name)
@@ -59,100 +44,11 @@ func exportVm(dir, out string) int {
 	// Member list: conf + every non-runtime file under the VM dir
 	// (<parent>/<name>/ — Bash only archives the convention dir named
 	// after the VM, present or not).
-	var members []string
-	members = append(members, name+".conf")
-	vdir := filepath.Join(parent, name)
-	if st, err := os.Stat(vdir); err == nil && st.IsDir() {
-		filepath.WalkDir(vdir, func(p string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return nil
-			}
-			if d.IsDir() {
-				// .s/ carries bound sockets + the vm sidecar — runtime
-				// state, not exportable content.
-				if d.Name() == qelib.SockSubdir {
-					return fs.SkipDir
-				}
-				return nil
-			}
-			// Only regular files: os.Open follows symlinks, so archiving
-			// a link would embed the *target's* contents (and import
-			// refuses links anyway — they could never round-trip).
-			if !d.Type().IsRegular() {
-				return nil
-			}
-			rel, _ := filepath.Rel(parent, p)
-			if !isRuntimeArtifact(d.Name()) {
-				members = append(members, filepath.ToSlash(rel))
-			}
-			return nil
-		})
-	}
-	slices.Sort(members[1:])
+	members := collectExportMembers(parent, name)
 	if out == "" {
 		out = name + ".quickvm.tar.gz"
 	}
-	f, err := os.Create(out)
-	if err != nil {
-		die("EXPORT_FAILED", err.Error())
-	}
-	defer f.Close()
-	gz := gzip.NewWriter(f)
-	tw := tar.NewWriter(gz)
-	// Checksum file accumulated while streaming members.
-	var sums strings.Builder
-	writeFile := func(arcName, diskPath string) error {
-		f, err := os.Open(diskPath)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		st, err := f.Stat()
-		if err != nil {
-			return err
-		}
-		// Stream through the hasher — whole-file reads OOM on qcow2s.
-		h := sha256.New()
-		if err := tw.WriteHeader(&tar.Header{Name: arcName, Mode: 0644,
-			Size: st.Size(), ModTime: st.ModTime()}); err != nil {
-			return err
-		}
-		if _, err := io.Copy(io.MultiWriter(h, tw), f); err != nil {
-			return err
-		}
-		sums.WriteString(fmt.Sprintf("%x  %s\n", h.Sum(nil), arcName))
-		return nil
-	}
-	for _, m := range members {
-		if err := writeFile(m, filepath.Join(parent, filepath.FromSlash(m))); err != nil {
-			die("EXPORT_FAILED", err.Error())
-		}
-	}
-	mb, _ := json.Marshal(map[string]any{
-		"formatVersion": 1, "quickemuVersion": vmVersion(),
-		"createdAt": time.Now().UTC().Format("2006-01-02T15:04:05Z"),
-		"vm":        name, "checksums": "quickvm-checksums.sha256"})
-	manifest := string(mb) + "\n"
-	if err := tw.WriteHeader(&tar.Header{Name: "quickvm-manifest.json", Mode: 0644, Size: int64(len(manifest))}); err != nil {
-		die("EXPORT_FAILED", err.Error())
-	}
-	if _, err := tw.Write([]byte(manifest)); err != nil {
-		die("EXPORT_FAILED", err.Error())
-	}
-	sumb := sums.String()
-	if err := tw.WriteHeader(&tar.Header{Name: "quickvm-checksums.sha256", Mode: 0644, Size: int64(len(sumb))}); err != nil {
-		die("EXPORT_FAILED", err.Error())
-	}
-	if _, err := tw.Write([]byte(sumb)); err != nil {
-		die("EXPORT_FAILED", err.Error())
-	}
-	// Flush+close the streams BEFORE reporting success: a failed
-	// gzip/tar finalise (ENOSPC, EIO) would otherwise leave a
-	// truncated archive the caller believes is complete.
-	if err := tw.Close(); err != nil {
-		die("EXPORT_FAILED", err.Error())
-	}
-	if err := gz.Close(); err != nil {
+	if err := writeArchive(out, parent, name, members); err != nil {
 		die("EXPORT_FAILED", err.Error())
 	}
 	opDone(dir, opID)
@@ -363,4 +259,131 @@ func installStaged(tmp, destDir string) int {
 		}
 	}
 	return 0
+}
+
+// resolveExportConf: the VM name/parent come from the dir — unless
+// QE_VMCONF points at a conf elsewhere (overrides both).
+func resolveExportConf(dir string) (name, parent string) {
+	name = filepath.Base(dir)
+	parent = filepath.Dir(dir)
+	conf := filepath.Join(parent, name+".conf")
+	if qc := os.Getenv("QE_VMCONF"); qc != "" {
+		if abs, err := filepath.Abs(qc); err == nil {
+			qc = abs
+		}
+		if _, err := os.Stat(qc); err == nil {
+			conf = qc
+			parent = filepath.Dir(conf)
+			name = strings.TrimSuffix(filepath.Base(conf), filepath.Ext(conf))
+		}
+	}
+	if _, err := os.Stat(conf); err != nil {
+		die("NO_CONF", "no "+conf)
+	}
+	return name, parent
+}
+
+// collectExportMembers: conf + every non-runtime file under
+// <parent>/<name>/ — Bash only archives the convention dir named
+// after the VM, present or not. Members[0] is always the conf;
+// the rest are sorted for deterministic archives.
+func collectExportMembers(parent, name string) []string {
+	members := []string{name + ".conf"}
+	vdir := filepath.Join(parent, name)
+	if st, err := os.Stat(vdir); err == nil && st.IsDir() {
+		filepath.WalkDir(vdir, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if d.IsDir() {
+				// .s/ carries bound sockets + the vm sidecar — runtime
+				// state, not exportable content.
+				if d.Name() == qelib.SockSubdir {
+					return fs.SkipDir
+				}
+				return nil
+			}
+			// Only regular files: os.Open follows symlinks, so archiving
+			// a link would embed the *target's* contents (and import
+			// refuses links anyway — they could never round-trip).
+			if !d.Type().IsRegular() {
+				return nil
+			}
+			rel, _ := filepath.Rel(parent, p)
+			if !isRuntimeArtifact(d.Name()) {
+				members = append(members, filepath.ToSlash(rel))
+			}
+			return nil
+		})
+	}
+	slices.Sort(members[1:])
+	return members
+}
+
+// writeArchive streams members into <out> (tar.gz), then appends the
+// manifest + accumulated sha256 checksum file. Streams are closed
+// BEFORE the caller reports success: a failed finalise (ENOSPC, EIO)
+// would otherwise leave a truncated archive believed complete.
+func writeArchive(out, parent, name string, members []string) error {
+	f, err := os.Create(out)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	gz := gzip.NewWriter(f)
+	tw := tar.NewWriter(gz)
+	// Checksum file accumulated while streaming members.
+	var sums strings.Builder
+	writeFile := func(arcName, diskPath string) error {
+		f, err := os.Open(diskPath)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		st, err := f.Stat()
+		if err != nil {
+			return err
+		}
+		// Stream through the hasher — whole-file reads OOM on qcow2s.
+		h := sha256.New()
+		if err := tw.WriteHeader(&tar.Header{Name: arcName, Mode: 0644,
+			Size: st.Size(), ModTime: st.ModTime()}); err != nil {
+			return err
+		}
+		if _, err := io.Copy(io.MultiWriter(h, tw), f); err != nil {
+			return err
+		}
+		sums.WriteString(fmt.Sprintf("%x  %s\n", h.Sum(nil), arcName))
+		return nil
+	}
+	for _, m := range members {
+		if err := writeFile(m, filepath.Join(parent, filepath.FromSlash(m))); err != nil {
+			return err
+		}
+	}
+	mb, _ := json.Marshal(map[string]any{
+		"formatVersion": 1, "quickemuVersion": vmVersion(),
+		"createdAt": time.Now().UTC().Format("2006-01-02T15:04:05Z"),
+		"vm":        name, "checksums": "quickvm-checksums.sha256"})
+	manifest := string(mb) + "\n"
+	if err := tw.WriteHeader(&tar.Header{Name: "quickvm-manifest.json", Mode: 0644, Size: int64(len(manifest))}); err != nil {
+		return err
+	}
+	if _, err := tw.Write([]byte(manifest)); err != nil {
+		return err
+	}
+	sumb := sums.String()
+	if err := tw.WriteHeader(&tar.Header{Name: "quickvm-checksums.sha256", Mode: 0644, Size: int64(len(sumb))}); err != nil {
+		return err
+	}
+	if _, err := tw.Write([]byte(sumb)); err != nil {
+		return err
+	}
+	// Flush+close the streams BEFORE reporting success: a failed
+	// gzip/tar finalise (ENOSPC, EIO) would otherwise leave a
+	// truncated archive the caller believes is complete.
+	if err := tw.Close(); err != nil {
+		return err
+	}
+	return gz.Close()
 }
