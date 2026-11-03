@@ -571,10 +571,13 @@ func (r *runCtx) shutdown(ctx context.Context) error {
 // shutdown step and cancel/fail cleanup.
 func (r *runCtx) shutdownVM() {
 	if c, err := sshDial(r.sshPort, r.prov.sshUser(r.p), r.kp.signer); err == nil {
-		// POSIX sudo poweroff fails on Windows guests, where the
-		// shutdown(1) exe takes over — the chain is safe on both.
+		// Windows OpenSSH lands on PowerShell 5.1, which has no ||
+		// operator — the whole line would fail to parse and nothing
+		// would run. `;` tolerates the bogus commands on both shells:
+		// unknown poweroff/halt are non-terminating errors in PS and
+		// the first working variant ends the session anyway.
 		p := r.priv()
-		_, _, _ = sshExec(c, p+"poweroff || "+p+"halt || shutdown /s /t 0 || true")
+		_, _, _ = sshExec(c, p+"poweroff; "+p+"halt; shutdown /s /t 0; true")
 		c.Close()
 	}
 	// Kill only the pid this run spawned — a pidfile read now could
