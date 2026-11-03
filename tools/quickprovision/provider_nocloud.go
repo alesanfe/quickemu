@@ -152,7 +152,11 @@ func (u *ubuntuDesktopAutoinstall) id() string            { return "ubuntu-deskt
 func (u *ubuntuDesktopAutoinstall) needsSecondBoot() bool { return true }
 func (u *ubuntuDesktopAutoinstall) interactive() bool     { return false }
 func (u *ubuntuDesktopAutoinstall) completionMode() string {
-	return `serial:ApplicationState.DONE`
+	// DONE fires when the flutter client logs subiquity_status to
+	// journald (ubuntu, budgie, studio, edubuntu). Snap-delivered
+	// variants (xubuntu) never log that — their installer reboots
+	// the guest instead, so match the kernel shutdown lines too.
+	return `serial:ApplicationState\.DONE|reboot: Restarting system|reboot: Power down`
 }
 func (u *ubuntuDesktopAutoinstall) postInstallFiles() []string { return nil }
 
