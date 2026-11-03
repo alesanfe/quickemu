@@ -154,26 +154,8 @@ func expandVars(s, base, iso, release, edition string) string {
 	re := regexp.MustCompile(`\$\{([^}]+)\}`)
 	return re.ReplaceAllStringFunc(s, func(tok string) string {
 		inner := re.FindStringSubmatch(tok)[1]
-		switch inner {
-		case "URL", "BASE", "URLBASE":
-			return base
-		case "ISO", "ISONAME":
-			return iso
-		case "edition", "ED":
-			return edition
-		case "ED_UPPER":
-			return strings.ToUpper(edition)
-		case "README":
-			return "README"
-		case "VER_MAJ":
-			if f := strings.SplitN(release, ".", 2); len(f) > 0 {
-				return f[0]
-			}
-		case "VER_MIN":
-			f := strings.SplitN(release, ".", 3)
-			if len(f) > 1 {
-				return f[1]
-			}
+		if v, ok := varToks(base, iso, release, edition)[inner]; ok {
+			return v
 		}
 		// ${RELEASE#prefix} — strip prefix
 		if strings.HasPrefix(inner, "RELEASE#") {
@@ -181,24 +163,7 @@ func expandVars(s, base, iso, release, edition string) string {
 		}
 		// ${RELEASE:off:len} — substring
 		if strings.HasPrefix(inner, "RELEASE:") {
-			parts := strings.Split(inner[8:], ":")
-			off := 0
-			if len(parts) > 0 {
-				fmt.Sscanf(parts[0], "%d", &off)
-			}
-			if off >= 0 && off < len(release) {
-				if len(parts) > 1 {
-					l := 0
-					if _, err := fmt.Sscanf(parts[1], "%d", &l); err == nil && l >= 0 {
-						if off+l <= len(release) {
-							return release[off : off+l]
-						}
-						return release[off:]
-					}
-				}
-				return release[off:]
-			}
-			return ""
+			return releaseSub(release, inner[8:])
 		}
 		// ${NAME//old/new} — replace-all (\ escapes are literal chars)
 		if i := strings.Index(inner, "//"); i > 0 {
@@ -216,4 +181,44 @@ func expandVars(s, base, iso, release, edition string) string {
 		}
 		return tok
 	})
+}
+
+// varToks maps ${NAME} tokens to their values for one expansion.
+// VER_MIN only exists when the release carries a minor component —
+// a single-token release must leave ${VER_MIN} unexpanded.
+func varToks(base, iso, release, edition string) map[string]string {
+	m := map[string]string{
+		"URL": base, "BASE": base, "URLBASE": base,
+		"ISO": iso, "ISONAME": iso,
+		"edition": edition, "ED": edition,
+		"ED_UPPER": strings.ToUpper(edition),
+		"README":   "README",
+		"VER_MAJ":  strings.SplitN(release, ".", 2)[0],
+	}
+	if f := strings.SplitN(release, ".", 3); len(f) > 1 {
+		m["VER_MIN"] = f[1]
+	}
+	return m
+}
+
+// releaseSub implements ${RELEASE:off[:len]} substring semantics.
+func releaseSub(release, spec string) string {
+	parts := strings.Split(spec, ":")
+	off := 0
+	if len(parts) > 0 {
+		fmt.Sscanf(parts[0], "%d", &off)
+	}
+	if off < 0 || off >= len(release) {
+		return ""
+	}
+	if len(parts) > 1 {
+		l := 0
+		if _, err := fmt.Sscanf(parts[1], "%d", &l); err == nil && l >= 0 {
+			if off+l <= len(release) {
+				return release[off : off+l]
+			}
+			return release[off:]
+		}
+	}
+	return release[off:]
 }
