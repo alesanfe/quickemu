@@ -1,15 +1,8 @@
 package main
 
 import (
-	"os"
-
 	"github.com/alesanfe/quickemu/tools/qelib"
 )
-
-func fileExists(p string) bool {
-	_, err := os.Stat(p)
-	return err == nil
-}
 
 func memMB(s string) int { return qelib.MemMB(s) }
 

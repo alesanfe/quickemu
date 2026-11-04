@@ -355,7 +355,7 @@ type vmEvidence struct {
 func probeVM(dir, name, recorded string) vmEvidence {
 	fsm := fsmRec(dir, name)
 	rt := runtimeRec(dir, name)
-	paused := fileExists(filepath.Join(dir, name+".paused"))
+	paused := qelib.FileExists(filepath.Join(dir, name+".paused"))
 	pid := recPID(rt)
 	if pid <= 0 && fsm != nil {
 		pid = recPID(fsm)
@@ -399,11 +399,6 @@ func probeVM(dir, name, recorded string) vmEvidence {
 	return vmEvidence{State: st, Pid: pid, Alive: alive, FSM: fsm, Runtime: rt}
 }
 
-func fileExists(p string) bool {
-	_, err := os.Stat(p)
-	return err == nil
-}
-
 // allowedOpsFor maps the FSM/derived state onto the allowed-ops list —
 // same tables the CLI publishes (quickemu-cli allowedOps parity) plus
 // the FSM-only words the CLI never derived.
@@ -437,23 +432,7 @@ var toolTimeout = 15 * time.Second
 // toolT runs a sibling tool with a hard wall-clock bound. Resolution
 // is qelib.FindTool (sibling-first, PATH last); execution goes through
 // the execCommand seam so tests substitute stubs.
-func toolT(name string, d time.Duration, env []string, args ...string) (string, error) {
-	bin, err := qelib.FindTool(name)
-	if err != nil {
-		return "", err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), d)
-	defer cancel()
-	cmd := execCommandCtx(ctx, bin, args...)
-	if len(env) > 0 {
-		cmd.Env = append(os.Environ(), env...)
-	}
-	out, err := cmd.CombinedOutput()
-	if ctx.Err() == context.DeadlineExceeded {
-		return "", fmt.Errorf("%s timed out after %s", name, d)
-	}
-	return string(out), err
-}
+var toolT = qelib.ToolT
 
 // cliTool resolves the unified CLI entry — the packaged bin/quickemu
 // entrypoint first, then the dev-tree quickemu-cli binary.

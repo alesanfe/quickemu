@@ -76,7 +76,7 @@ func actHotplugUSB() int {
 func actHotplugDisk() int {
 	f := extra["hotplug-disk"]
 	abs, err := filepath.Abs(f)
-	if err != nil || !fileExists(abs) {
+	if err != nil || !qelib.FileExists(abs) {
 		if outFmt == "json" {
 			emitFail("vm.hotplug", "NOT_FOUND", f+" not found")
 		} else {

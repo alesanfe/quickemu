@@ -6,6 +6,7 @@ package main
 
 import (
 	"encoding/json"
+	"github.com/alesanfe/quickemu/tools/qelib"
 	"net"
 	"os"
 	"os/exec"
@@ -23,7 +24,7 @@ func TestConfKVAndHelpers(t *testing.T) {
 	if kv["guest_os"] != "linux" || kv["ram"] != "4G" || kv["bare"] != "x" {
 		t.Fatalf("confKV %v", kv)
 	}
-	if !fileExists(conf) || fileExists(filepath.Join(root, "no")) {
+	if !qelib.FileExists(conf) || qelib.FileExists(filepath.Join(root, "no")) {
 		t.Fatal("fileExists")
 	}
 	for _, c := range []struct {

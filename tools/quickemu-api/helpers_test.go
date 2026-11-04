@@ -7,6 +7,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/alesanfe/quickemu/tools/qelib"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -535,12 +536,12 @@ func TestProbeVM(t *testing.T) {
 
 func TestFileExists(t *testing.T) {
 	dir := t.TempDir()
-	if fileExists(filepath.Join(dir, "nope")) {
+	if qelib.FileExists(filepath.Join(dir, "nope")) {
 		t.Fatal("missing must be false")
 	}
 	p := filepath.Join(dir, "f")
 	os.WriteFile(p, []byte("x"), 0o644)
-	if !fileExists(p) {
+	if !qelib.FileExists(p) {
 		t.Fatal("existing must be true")
 	}
 }

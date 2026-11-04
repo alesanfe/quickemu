@@ -5,6 +5,7 @@
 package main
 
 import (
+	"github.com/alesanfe/quickemu/tools/qelib"
 	"net"
 	"os"
 	"os/exec"
@@ -251,7 +252,7 @@ func TestUnameHelpers(t *testing.T) {
 }
 
 func TestIgnoreMSRsAlways(t *testing.T) {
-	if !fileExists("/etc/modprobe.d") {
+	if !qelib.FileExists("/etc/modprobe.d") {
 		t.Skip("/etc/modprobe.d absent — host not debian-like")
 	}
 	// Fake sudo + initramfs rebuilders on PATH: the success path runs

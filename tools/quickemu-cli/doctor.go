@@ -17,7 +17,7 @@ import (
 // via /etc/modprobe.d and rebuild initramfs (update-initramfs or
 // mkinitcpio). Requires sudo, same as Bash.
 func actIgnoreMSRsAlways() int {
-	if !fileExists("/etc/modprobe.d") {
+	if !qelib.FileExists("/etc/modprobe.d") {
 		fmt.Fprintln(os.Stderr, "ERROR! /etc/modprobe.d was not found, I don't know how to configure this system.")
 		return 1
 	}
@@ -57,16 +57,16 @@ func vmVerifyInvariants() bool {
 	rt := filepath.Join(dir, name+".runtime.json")
 	switch st {
 	case "running", "paused":
-		if !fileExists(pf) {
+		if !qelib.FileExists(pf) {
 			fmt.Fprintf(os.Stderr, "INVARIANT: %s without pidfile\n", st)
 			return false
 		}
-		if !fileExists(rt) {
+		if !qelib.FileExists(rt) {
 			fmt.Fprintf(os.Stderr, "INVARIANT: %s without runtime.json\n", st)
 			return false
 		}
 	case "stopped", "archived":
-		if fileExists(pf) {
+		if qelib.FileExists(pf) {
 			fmt.Fprintf(os.Stderr, "INVARIANT: %s with stale pidfile\n", st)
 			return false
 		}
@@ -288,10 +288,10 @@ func doctorReport() int {
 		fmt.Println(" x QEMU: " + qemu + " not executable")
 		issues++
 	}
-	if d := conf["disk_img"]; d != "" && !fileExists(d) {
+	if d := conf["disk_img"]; d != "" && !qelib.FileExists(d) {
 		fmt.Printf(" x Disk: %s missing (will be created, %s)\n", d, conf["disk_size"])
 	}
-	if i := conf["iso"]; i != "" && !fileExists(i) {
+	if i := conf["iso"]; i != "" && !qelib.FileExists(i) {
 		fmt.Println(" x ISO:  " + i + " missing")
 		issues++
 	}

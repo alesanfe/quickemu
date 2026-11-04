@@ -195,3 +195,9 @@ func MoveFile(src, dst string) error {
 	os.Remove(src)
 	return nil
 }
+
+// FileExists: os.Stat existence probe shared by the tool frontends.
+func FileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}

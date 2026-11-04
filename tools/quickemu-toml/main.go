@@ -27,11 +27,7 @@ import (
 
 const version = "0.2.0"
 
-func die(c, m string) int {
-	qelib.Emit("toml."+os.Args[1], "quickemu-toml/"+version, false, nil,
-		[]qelib.QEError{{Code: c, Message: m, Severity: "error", Retryable: false}})
-	return 1
-}
+func die(c, m string) int { return qelib.Die("toml."+os.Args[1], "quickemu-toml/"+version, c, m) }
 func ok(d any) int {
 	qelib.EmitOK("toml."+os.Args[1], "quickemu-toml/"+version, d)
 	return 0

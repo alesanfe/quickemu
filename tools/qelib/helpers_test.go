@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestQuickgetArch(t *testing.T) {
@@ -376,5 +377,48 @@ func TestArchSupportedDefault(t *testing.T) {
 	}
 	if ArchSupported([]string{"amd64"}, "riscv64") {
 		t.Fatal("unlisted arch must not match")
+	}
+}
+
+func TestFileExistsAndToolT(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "x")
+	if FileExists(f) {
+		t.Fatal("phantom")
+	}
+	os.WriteFile(f, []byte("x"), 0o600)
+	if !FileExists(f) {
+		t.Fatal("missing real file")
+	}
+	bin := t.TempDir()
+	os.WriteFile(filepath.Join(bin, "qe-stub"),
+		[]byte("#!/bin/sh\necho out-$M\necho err-$M >&2\n"), 0o755)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	out, err := ToolT("qe-stub", 10*time.Second, []string{"M=7"})
+	if err != nil || !strings.Contains(out, "out-7") || !strings.Contains(out, "err-7") {
+		t.Fatalf("ToolT %q %v", out, err)
+	}
+	if _, err := ToolT("qe-stub", time.Nanosecond, nil); err == nil {
+		t.Fatal("timeout must surface")
+	}
+}
+
+func TestDieEnvelope(t *testing.T) {
+	if os.Getenv("QE_HELPER_DIE") == "1" {
+		os.Exit(Die("x.cmd", "tool/0", "E_X", "nope"))
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=TestDieEnvelope")
+	cmd.Env = append(os.Environ(), "QE_HELPER_DIE=1")
+	out, err := cmd.CombinedOutput()
+	ee, ok := err.(*exec.ExitError)
+	if !ok || ee.ExitCode() != 1 {
+		t.Fatalf("rc=%v out=%s", err, out)
+	}
+	var env map[string]any
+	if json.Unmarshal([]byte(strings.TrimSpace(string(out))), &env) != nil {
+		t.Fatalf("out %s", out)
+	}
+	errs := env["errors"].([]any)
+	if env["success"] != false || errs[0].(map[string]any)["code"] != "E_X" {
+		t.Fatalf("envelope %s", out)
 	}
 }

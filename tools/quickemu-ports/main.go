@@ -17,11 +17,7 @@ import (
 
 const version = "0.1.0"
 
-func die(c, m string) int {
-	qelib.Emit(qelib.CmdName("ports"), "quickemu-ports/"+version, false, nil,
-		[]qelib.QEError{{Code: c, Message: m, Severity: "error", Retryable: false}})
-	return 1
-}
+func die(c, m string) int { return qelib.Die(qelib.CmdName("ports"), "quickemu-ports/"+version, c, m) }
 func ok(data map[string]any) int {
 	qelib.EmitOK(qelib.CmdName("ports"), "quickemu-ports/"+version, data)
 	return 0

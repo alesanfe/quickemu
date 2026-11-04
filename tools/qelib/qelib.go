@@ -6,6 +6,7 @@ package qelib
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -153,6 +154,23 @@ func FindTool(name string) (string, error) {
 	return "", fmt.Errorf("%s: not on PATH", name)
 }
 
+// toolTimeout bounds a sibling invocation — without it a hung tool
+// (blocked on a lock, a wedged socket, an unresponsive subprocess of
+// its own) hangs the whole CLI and every caller upstream of it
+// (quickgui's Process.run, the API daemon). QE_TOOL_TIMEOUT overrides
+// in seconds; 0 disables the bound entirely.
+func toolTimeout() time.Duration {
+	if v := os.Getenv("QE_TOOL_TIMEOUT"); v != "" {
+		if sec, err := strconv.ParseFloat(v, 64); err == nil {
+			if sec <= 0 {
+				return 0
+			}
+			return time.Duration(sec * float64(time.Second))
+		}
+	}
+	return 30 * time.Minute
+}
+
 // Tool runs a sibling quickemu-* binary, capturing stdout for the
 // caller while stderr passes straight through.
 func Tool(name string, env []string, args ...string) (string, error) {
@@ -167,8 +185,53 @@ func Tool(name string, env []string, args ...string) (string, error) {
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
 	cmd.Stderr = os.Stderr
-	err = cmd.Run()
-	return buf.String(), err
+	if d := toolTimeout(); d <= 0 {
+		err = cmd.Run()
+		return buf.String(), err
+	} else {
+		if err := cmd.Start(); err != nil {
+			return "", err
+		}
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }()
+		select {
+		case err = <-done:
+			return buf.String(), err
+		case <-time.After(d):
+			cmd.Process.Kill()
+			<-done
+			return buf.String(), fmt.Errorf("%s: timed out after %s", name, d)
+		}
+	}
+}
+
+// ToolT runs a sibling quickemu-* binary with an explicit timeout,
+// capturing combined stdout+stderr (callers that need the child's
+// error text use this; Tool passes stderr straight through instead).
+func ToolT(name string, d time.Duration, env []string, args ...string) (string, error) {
+	bin, err := FindTool(name)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	defer cancel()
+	cmd := execCommandCtx(ctx, bin, args...)
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
+	}
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() == context.DeadlineExceeded {
+		return "", fmt.Errorf("%s timed out after %s", name, d)
+	}
+	return string(out), err
+}
+
+// Die emits the v1 error envelope for <cmd> and returns the exit
+// code — the shared shape of the per-tool die() helpers.
+func Die(cmd, tool, code, msg string) int {
+	Emit(cmd, tool, false, nil,
+		[]QEError{{Code: code, Message: msg, Severity: "error", Retryable: false}})
+	return 1
 }
 
 // ParamCheckConf: commands.sh parity — resolution_param_check,

@@ -41,7 +41,7 @@ func runtimeCleanup() {
 	// Op-journal reconnect (QE-004): ops whose worker died — or whose
 	// bootId predates this boot — are marked failed; output stays in
 	// the journal, not on the CLI's stdout contract.
-	if fileExists(filepath.Join(vmdir(), "ops")) {
+	if qelib.FileExists(filepath.Join(vmdir(), "ops")) {
 		tool("quickemu-ops", "recover", "--vmdir", vmdir())
 	}
 	if !(readPID() > 0 && !vmPidAlive()) {

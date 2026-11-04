@@ -52,7 +52,7 @@ func actCapabilities() int {
 // actHostInfo: host_info parity — machine-readable host inventory
 // (acceleration, deps, machine facts) for QuickGUI.
 func actHostInfo() int {
-	kvm := fileExists("/dev/kvm")
+	kvm := qelib.FileExists("/dev/kvm")
 	iommu := false
 	if ents, err := os.ReadDir("/sys/kernel/iommu_groups"); err == nil {
 		for _, e := range ents {
