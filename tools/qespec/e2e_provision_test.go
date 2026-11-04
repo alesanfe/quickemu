@@ -772,9 +772,10 @@ var provisionMatrix = []provisionCase{
 		name: "harvester", os: "harvester", release: "latest",
 		wantProvide: "harvester-configurl",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  60, sshMin: 30, minRAM: "8G", minDisk: "64G",
+		installMin:  60, sshMin: 30, minRAM: "5G", minDisk: "250G",
 		notes: "mode=install hypervisor-only (no VIP/cluster); " +
-			"installer reboots — serial shutdown lines are the marker",
+			"installer reboots — serial shutdown lines are the marker; " +
+			"5G (skipchecks bypasses harvester's documented 8G floor)",
 	},
 	{
 		name: "kairos", os: "kairos", release: "latest",
