@@ -179,9 +179,12 @@ func (a *anacondaKickstart) prepare(r *runCtx) error {
 		render:  renderKickstart,
 		// inst.stage2=cdrom: the DVD carries LiveOS/squashfs so anaconda
 		// finds it on the install media itself; `cdrom` in the ks file
-		// then makes the same media the package source.
+		// then makes the same media the package source. inst.cmdline
+		// answers every prompt from the cmdline alone — without it
+		// anaconda stops at the interactive VNC/text display-mode
+		// question on serial-only guests (qubes hit this live).
 		bootArgs: func(url string) string {
-			return url + " inst.stage2=cdrom console=ttyS0"
+			return "inst.ks=" + url + " inst.cmdline inst.stage2=cdrom console=ttyS0"
 		},
 	})
 }
