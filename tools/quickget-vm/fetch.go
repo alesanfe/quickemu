@@ -87,6 +87,30 @@ func seedStage(src, part string) bool {
 	return out.Close() == nil
 }
 
+// stagedComplete reports whether a .part staged by seedStage already
+// carries the whole payload: hash-verify it when wantSHA is known,
+// else compare its size against a HEAD probe (a mirror that ignores
+// Range on GET usually still answers HEAD with Content-Length).
+func stagedComplete(url, part, wantSHA string, have int64) bool {
+	if wantSHA != "" {
+		return fetchVerify(part, wantSHA) == 0
+	}
+	req, err := http.NewRequest("HEAD", url, nil)
+	if err != nil {
+		return false
+	}
+	resp, err := httpDL.Do(req)
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	// NOTE: x-goog-stored-content-length is deliberately not used —
+	// on transcoded (gzip-stored → identity-served) objects it reports
+	// the stored size, which never matches the served byte count.
+	return resp.StatusCode == 200 && resp.ContentLength > 0 &&
+		resp.ContentLength == have
+}
+
 func fetchOnce(url, part, wantSHA string) int {
 	var have int64
 	if st, err := os.Stat(part); err == nil {
@@ -116,14 +140,25 @@ func fetchOnce(url, part, wantSHA string) int {
 		fmt.Printf("download failed: HTTP %d\n", resp.StatusCode)
 		return 1
 	}
-	// Server ignored Range -> restart the staging file.
+	// Server ignored Range -> restart the staging file — unless the
+	// .part already carries the complete payload (seedStage hardlinked
+	// it in): prove completeness by hash when we have one, else by a
+	// HEAD size probe — Content-Length on this 200 is unreliable
+	// (chunked bodies report -1).
 	if have > 0 && resp.StatusCode != http.StatusPartialContent {
+		if stagedComplete(url, part, wantSHA, have) {
+			return fetchVerify(part, wantSHA)
+		}
 		have = 0
 	}
 	flag := os.O_CREATE | os.O_WRONLY
 	if have > 0 {
 		flag |= os.O_APPEND
 	} else {
+		// Unlink before truncating: a staged .part may share its
+		// inode with the QE_FETCH_SEED stash — O_TRUNC would write
+		// through the hardlink and destroy the seed.
+		os.Remove(part)
 		flag |= os.O_TRUNC
 	}
 	f, err := os.OpenFile(part, flag, 0644)
