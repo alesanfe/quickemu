@@ -1,0 +1,74 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+// provider_serial_nixos.go — serial-console installer driver.
+
+// --- NixOS serial-driven nixos-install --------------------------------
+//
+// nixosSerial: the minimal ISO drops to a root shell on console, and
+// the whole install is declarative — the run types fetch+run of a
+// script that partitions, generates the hardware config, pulls our
+// configuration.nix over slirp and nixos-installs. poweroff is the
+// completion signal.
+type nixosSerial struct{}
+
+func (n *nixosSerial) id() string                 { return "nixos-serial" }
+func (n *nixosSerial) needsSecondBoot() bool      { return true }
+func (n *nixosSerial) interactive() bool          { return false }
+func (n *nixosSerial) completionMode() string     { return "poweroff" }
+func (n *nixosSerial) postInstallFiles() []string { return nil }
+func (n *nixosSerial) dropConfKeys() []string {
+	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}
+}
+func (n *nixosSerial) sshUser(p *Profile) string { return p.Identity.Username }
+
+func (n *nixosSerial) prepare(r *runCtx) error {
+	iso := confGet(r.confPath, "iso")
+	if iso == "" {
+		return fmt.Errorf("conf %s has no iso= — is this a NixOS ISO VM?", r.confPath)
+	}
+	iso = resolveConfPath(r.confPath, iso)
+	got, err := extractBootfiles(iso, "boot", r.vmDir,
+		[]string{"bzImage", "initrd"})
+	if err != nil {
+		return fmt.Errorf("nixos boot files: %w", err)
+	}
+	hash, err := pwHash(r.p)
+	if err != nil {
+		return fmt.Errorf("password hash: %w", err)
+	}
+	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	port, srv, err := startSeedHTTPServer(r.artDir)
+	if err != nil {
+		return err
+	}
+	r.seedSrv = srv
+	r.artPort = port
+	if err := os.WriteFile(filepath.Join(r.artDir, "install.sh"),
+		[]byte(renderNixosInstall(r.p, port)), 0o644); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(r.artDir, "configuration.nix"),
+		[]byte(renderNixosConfig(r.p, hash, keys)), 0o644); err != nil {
+		return err
+	}
+	r.e.progress("prepare",
+		fmt.Sprintf("install script at http://10.0.2.2:%d/install.sh", port))
+	edits := commonConfEdits(r)
+	delete(edits, "seed")
+	edits["kernel"] = got["bzImage"]
+	edits["initrd"] = got["initrd"]
+	edits["boot_args"] = "console=ttyS0"
+	return confSet(r.confPath, edits)
+}
+
+func (n *nixosSerial) driveInstall(ctx context.Context, r *runCtx) error {
+	return driveSerialScript(ctx, r, serialPrompt{
+		loginHint: `nixos login:`, loginReply: "root\n", prompt: `root@nixos`})
+}

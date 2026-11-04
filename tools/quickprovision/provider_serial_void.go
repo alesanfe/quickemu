@@ -1,0 +1,88 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// provider_serial_void.go — serial-console installer driver.
+
+// --- Void Linux serial xbps install ------------------------------------
+//
+// voidXbps: live ISO login root/voidlinux → root shell → script does
+// sfdisk/mkfs/xbps-install -r /mnt base-system from the void mirror.
+type voidXbps struct{}
+
+func (v *voidXbps) id() string                 { return "void-xbps" }
+func (v *voidXbps) needsSecondBoot() bool      { return true }
+func (v *voidXbps) interactive() bool          { return false }
+func (v *voidXbps) completionMode() string     { return "poweroff" }
+func (v *voidXbps) postInstallFiles() []string { return nil }
+func (v *voidXbps) dropConfKeys() []string {
+	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}
+}
+func (v *voidXbps) sshUser(p *Profile) string { return p.Identity.Username }
+
+func (v *voidXbps) prepare(r *runCtx) error {
+	iso := confGet(r.confPath, "iso")
+	if iso == "" {
+		return fmt.Errorf("conf %s has no iso= — is this a Void ISO VM?", r.confPath)
+	}
+	iso = resolveConfPath(r.confPath, iso)
+	got, err := extractCandidates(iso, r.vmDir, [][]string{
+		{"boot", "vmlinuz", "initrd"},
+		{"boot", "vmlinuz", "initramfs"},
+		{"boot", "vmlinux", "initrd"},
+	})
+	if err != nil {
+		return fmt.Errorf("void boot files: %w", err)
+	}
+	hash, err := pwHash(r.p)
+	if err != nil {
+		return fmt.Errorf("password hash: %w", err)
+	}
+	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	// musl editions pull from a different repo path.
+	musl := strings.Contains(strings.ToLower(r.p.System.Edition), "musl")
+	if err := os.WriteFile(filepath.Join(r.artDir, "install.sh"),
+		[]byte(renderVoidInstall(r.p, hash, keys, musl)), 0o644); err != nil {
+		return err
+	}
+	port, srv, err := startSeedHTTPServer(r.artDir)
+	if err != nil {
+		return err
+	}
+	r.seedSrv = srv
+	r.artPort = port
+	r.e.progress("prepare",
+		fmt.Sprintf("install script at http://10.0.2.2:%d/install.sh", port))
+	edits := commonConfEdits(r)
+	delete(edits, "seed")
+	edits["kernel"] = firstOf(got, "vmlinuz", "vmlinux")
+	edits["initrd"] = firstOf(got, "initrd", "initramfs")
+	// The live image mounts its own rootfs — console=ttyS0 puts the
+	// login prompt on serial for driveInstall.
+	edits["boot_args"] = "console=ttyS0"
+	return confSet(r.confPath, edits)
+}
+
+func (v *voidXbps) driveInstall(ctx context.Context, r *runCtx) error {
+	// void-live login is root/voidlinux — two lines sent as one reply.
+	return driveSerialScript(ctx, r, serialPrompt{
+		loginHint:  `void-live login:|login:`,
+		loginReply: "root\nvoidlinux\n",
+		prompt:     `root@void-live|]#`})
+}
+
+// firstOf returns the extracted path for the first key present.
+func firstOf(got map[string]string, keys ...string) string {
+	for _, k := range keys {
+		if got[k] != "" {
+			return got[k]
+		}
+	}
+	return ""
+}
