@@ -12,7 +12,7 @@ import (
 
 // indexAMResolvers maps OS name → directory-index/mirror resolver; the
 // bodies are the original scrapeIndexAM switch cases, verbatim.
-var indexAMResolvers = map[string]func(release, edition, arch string) (string, string, error){
+var indexAMResolvers = map[string]osResolver{
 	"aerynos": func(release, edition, arch string) (string, string, error) {
 		// cdn.aerynos.dev/isos/: AerynOS-<ver>-GNOME-live-x86_64.iso + .sha256sum.
 		return indexISOsum("https://cdn.aerynos.dev/isos/",

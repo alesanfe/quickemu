@@ -13,7 +13,7 @@ import (
 
 // htmlAMResolvers maps OS name → HTML/regex page-scrape resolver; the
 // bodies are the original scrapeHTMLAM switch cases, verbatim.
-var htmlAMResolvers = map[string]func(release, edition, arch string) (string, string, error){
+var htmlAMResolvers = map[string]osResolver{
 	"artixlinux": func(release, edition, arch string) (string, string, error) {
 		// get_artixlinux: sha256sums file, grep for the ISO name
 		u := "https://iso.artixlinux.org/iso"

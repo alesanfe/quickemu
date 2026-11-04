@@ -11,7 +11,7 @@ import (
 
 // indexNZResolvers maps OS name → directory-index/mirror resolver; the
 // bodies are the original scrapeIndexNZ switch cases, verbatim.
-var indexNZResolvers = map[string]func(release, edition, arch string) (string, string, error){
+var indexNZResolvers = map[string]osResolver{
 	"photonos": func(release, edition, arch string) (string, string, error) {
 		// 5.0 names carry an arch infix; 1.0-4.0 GA isos are
 		// photon-<rel>-<hexhash>.iso (hex guard drops .debug.iso).

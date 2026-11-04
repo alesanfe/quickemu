@@ -9,7 +9,7 @@ import (
 
 // ghResolvers maps OS name → GitHub releases resolver; the bodies are
 // the original scrapeGH switch cases, verbatim.
-var ghResolvers = map[string]func(release, edition, arch string) (string, string, error){
+var ghResolvers = map[string]osResolver{
 	"athenaos": func(release, edition, arch string) (string, string, error) {
 		return ghISOsha("Athena-OS/athena", `athenaos-live-x86_64\.iso`, `athenaos-live-x86_64\.iso\.sha256`)
 	},

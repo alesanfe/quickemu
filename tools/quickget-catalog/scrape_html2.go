@@ -13,7 +13,7 @@ import (
 
 // htmlNZResolvers maps OS name → HTML/regex page-scrape resolver; the
 // bodies are the original scrapeHTMLNZ switch cases, verbatim.
-var htmlNZResolvers = map[string]func(release, edition, arch string) (string, string, error){
+var htmlNZResolvers = map[string]osResolver{
 	"reactos": func(release, edition, arch string) (string, string, error) {
 		// get_reactos: sourceforge latest-download redirect, no hash.
 		u, err := finalURL("https://sourceforge.net/projects/reactos/files/latest/download")

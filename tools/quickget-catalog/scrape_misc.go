@@ -12,7 +12,12 @@ import (
 
 // miscResolvers maps OS name → one-off resolver; the bodies are the
 // original scrapeMisc switch cases, verbatim.
-var miscResolvers = map[string]func(release, edition, arch string) (string, string, error){
+// osResolver resolves an OS download (isoURL, checksumURL-or-file)
+// for a release/edition/arch tuple — the shared contract of every
+// scrape_*Resolvers map.
+type osResolver func(release, edition, arch string) (string, string, error)
+
+var miscResolvers = map[string]osResolver{
 	"bazzite": func(release, edition, arch string) (string, string, error) {
 		// get_bazzite: edition→iso map (names aren't prefix-consistent:
 		// plasma loses its suffix, deck-* keeps only -deck).

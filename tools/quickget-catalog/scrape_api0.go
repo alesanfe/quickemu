@@ -13,7 +13,7 @@ import (
 
 // api0Resolvers maps OS name → JSON/YAML API resolver; the bodies are
 // the original scrapeAPI0 switch cases, verbatim.
-var api0Resolvers = map[string]func(release, edition, arch string) (string, string, error){
+var api0Resolvers = map[string]osResolver{
 	"alpine": func(release, edition, arch string) (string, string, error) {
 		// get_alpine: fetch latest-releases.yaml, extract the
 		// alpine-virt flavor's version + sha256 (real YAML parse —

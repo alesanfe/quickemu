@@ -9,7 +9,7 @@ import (
 
 // sfResolvers maps OS name → SourceForge resolver; the bodies are the
 // original scrapeSF switch cases, verbatim.
-var sfResolvers = map[string]func(release, edition, arch string) (string, string, error){
+var sfResolvers = map[string]osResolver{
 	"mocaccinoos": func(release, edition, arch string) (string, string, error) {
 		// SF: files/<ver>/MocaccinoOS-<EDITION>-<ver>.iso + .sha256.
 		ed := map[string]string{"mate": "MATE", "cosmic": "Cosmic", "gnome": "GNOME", "kde": "KDE", "xfce": "XFCE"}[edition]
