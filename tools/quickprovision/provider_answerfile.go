@@ -300,6 +300,49 @@ func (k *kairosConfigURL) prepare(r *runCtx) error {
 	})
 }
 
+// --- Harvester config_url ---------------------------------------------
+//
+// harvesterConfigURL rides the same elemental datasource chain as
+// kairos: harvester.install.automatic + harvester.install.config_url
+// on the cmdline make the installer fetch a YAML over slirp. Mode
+// `install` writes just the hypervisor — no VIP/rancherd cluster
+// setup — which is all this E2E needs; the installer reboots at the
+// end, so completion watches the kernel shutdown lines.
+type harvesterConfigURL struct{}
+
+func (h *harvesterConfigURL) id() string            { return "harvester-configurl" }
+func (h *harvesterConfigURL) needsSecondBoot() bool { return true }
+func (h *harvesterConfigURL) interactive() bool     { return false }
+func (h *harvesterConfigURL) completionMode() string {
+	return `serial:reboot: Restarting system|reboot: Power down`
+}
+func (h *harvesterConfigURL) postInstallFiles() []string { return nil }
+func (h *harvesterConfigURL) dropConfKeys() []string {
+	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}
+}
+func (h *harvesterConfigURL) sshUser(p *Profile) string { return "root" }
+
+func (h *harvesterConfigURL) prepare(r *runCtx) error {
+	return prepareSeedBoot(r, seedBootSpec{
+		noISO:   "is this a harvester ISO VM?",
+		isoDir:  "boot/x86_64/loader",
+		kernel:  "linux",
+		initrd:  "initrd",
+		bootErr: "harvester boot files",
+		answer:  "config.yaml",
+		label:   "harvester config",
+		render:  renderHarvesterConfig,
+		bootArgs: func(url string) string {
+			return "cdroot root=live:CDLABEL=COS_LIVE rd.live.dir=/ " +
+				"rd.live.squashimg=rootfs.squashfs console=ttyS0 " +
+				"rd.cos.disable net.ifnames=1 " +
+				"harvester.install.automatic=true " +
+				"harvester.install.skipchecks=true " +
+				"harvester.install.config_url=" + url
+		},
+	})
+}
+
 // --- Ubiquity preseed (linuxmint, zorin, xubuntu, ubuntu-mate) -------
 //
 // ubiquityPreseed rides ubiquity's own unattended mode: casper boots

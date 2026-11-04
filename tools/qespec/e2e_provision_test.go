@@ -769,6 +769,14 @@ var provisionMatrix = []provisionCase{
 
 	// --- elemental datasource family ---
 	{
+		name: "harvester", os: "harvester", release: "latest",
+		wantProvide: "harvester-configurl",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  60, sshMin: 30, minRAM: "8G", minDisk: "64G",
+		notes: "mode=install hypervisor-only (no VIP/cluster); " +
+			"installer reboots — serial shutdown lines are the marker",
+	},
+	{
 		name: "kairos", os: "kairos", release: "latest",
 		wantProvide: "kairos-configurl",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},

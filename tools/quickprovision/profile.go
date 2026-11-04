@@ -254,6 +254,9 @@ var staticProviders = map[string]string{
 	// Elemental install ISO — config_url datasource carries a cloud
 	// config with install.auto; the agent AutoInstalls unattended.
 	"kairos": "kairos-configurl",
+	// Same elemental datasource chain — mode=install writes only the
+	// hypervisor (no VIP/cluster), root gets the run key.
+	"harvester": "harvester-configurl",
 	// Live root shell — serial-driven nixos-install.
 	"nixos": "nixos-serial",
 	// No answer file exists — serial-driven pacstrap instead.

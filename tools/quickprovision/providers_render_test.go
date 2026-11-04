@@ -600,3 +600,24 @@ func TestRenderKairosConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderHarvesterConfig(t *testing.T) {
+	var p Profile
+	p.Identity.Hostname = "harv1"
+	p.Identity.Username = "dev"
+	p.Identity.Password = "pw123"
+	cfg := renderHarvesterConfig(&p, "$6$salt$hash",
+		[]string{"ssh-ed25519 AAAA"})
+	for _, want := range []string{
+		"scheme_version: 1",
+		"hostname: harv1",
+		"password: pw123",
+		"ssh-ed25519 AAAA",
+		"mode: install",
+		"device: /dev/vda",
+	} {
+		if !strings.Contains(cfg, want) {
+			t.Fatalf("harvester config missing %q:\n%s", want, cfg)
+		}
+	}
+}

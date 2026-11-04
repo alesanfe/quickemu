@@ -506,3 +506,31 @@ func renderKairosConfig(p *Profile, hash string, keys []string) string {
 	sb.WriteString("        - systemctl enable --now sshd || systemctl enable --now ssh || true\n")
 	return sb.String()
 }
+
+// --- Harvester OS config ----------------------------------------------
+
+// renderHarvesterConfig writes the config.yaml served over slirp for
+// harvester.install.config_url — scheme_version 1 with mode "install"
+// (hypervisor only, no cluster/VIP) and root ssh keys in os.*.
+// harvester wants the password in clear, not a hash.
+func renderHarvesterConfig(p *Profile, hash string, keys []string) string {
+	var sb strings.Builder
+	pw := p.Identity.Password
+	if pw == "" {
+		pw = hash // opaque fallback — ssh keys are the real channel
+	}
+	sb.WriteString("scheme_version: 1\n")
+	sb.WriteString("os:\n")
+	sb.WriteString("  hostname: " + p.Identity.Hostname + "\n")
+	sb.WriteString("  password: " + pw + "\n")
+	sb.WriteString("  ntp_servers: []\n")
+	sb.WriteString("  dns_nameservers: []\n")
+	sb.WriteString("  ssh_authorized_keys:\n")
+	for _, k := range keys {
+		fmt.Fprintf(&sb, "    - %s\n", strings.TrimSpace(k))
+	}
+	sb.WriteString("install:\n")
+	sb.WriteString("  mode: install\n")
+	sb.WriteString("  device: /dev/vda\n")
+	return sb.String()
+}
