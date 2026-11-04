@@ -480,10 +480,11 @@ func writeAlpineApkovl(path string, p *Profile, pubkeys, release string) error {
 func renderKairosConfig(p *Profile, hash string, keys []string) string {
 	var sb strings.Builder
 	sb.WriteString("#cloud-config\n")
+	sb.WriteString("debug: true\n")
 	sb.WriteString("hostname: " + p.Identity.Hostname + "\n")
 	sb.WriteString("install:\n")
 	sb.WriteString("  auto: true\n")
-	sb.WriteString("  device: \"auto\"\n")
+	sb.WriteString("  device: \"/dev/vda\"\n")
 	sb.WriteString("  poweroff: true\n")
 	sb.WriteString("  grub_options:\n")
 	sb.WriteString("    default_cmdline: \"console=ttyS0 console=tty1\"\n")

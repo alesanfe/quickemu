@@ -294,7 +294,9 @@ func (k *kairosConfigURL) prepare(r *runCtx) error {
 		label:   "kairos config",
 		render:  renderKairosConfig,
 		bootArgs: func(url string) string {
-			return "cdroot root=live:CDLABEL=COS_LIVE rd.live.dir=/ " +
+			// ip=dhcp brings the link up in initramfs — the config_url
+			// datasource runs inside immucore, before network-online.
+			return "ip=dhcp cdroot root=live:CDLABEL=COS_LIVE rd.live.dir=/ " +
 				"rd.live.squashimg=rootfs.squashfs net.ifnames=1 " +
 				"console=ttyS0 rd.cos.disable nomodeset " +
 				"install-mode-interactive selinux=0 " +
@@ -336,7 +338,9 @@ func (h *harvesterConfigURL) prepare(r *runCtx) error {
 		label:   "harvester config",
 		render:  renderHarvesterConfig,
 		bootArgs: func(url string) string {
-			return "cdroot root=live:CDLABEL=COS_LIVE rd.live.dir=/ " +
+			// ip=dhcp brings the link up in initramfs — the config_url
+			// fetch happens inside the installer before network-online.
+			return "ip=dhcp cdroot root=live:CDLABEL=COS_LIVE rd.live.dir=/ " +
 				"rd.live.squashimg=rootfs.squashfs console=ttyS0 " +
 				"rd.cos.disable net.ifnames=1 " +
 				"harvester.install.automatic=true " +
