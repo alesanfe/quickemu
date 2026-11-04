@@ -469,3 +469,40 @@ func writeAlpineApkovl(path string, p *Profile, pubkeys, release string) error {
 	// caller writes it there; keep the mode readable.
 	return os.Chmod(filepath.Clean(path), 0o644)
 }
+
+// --- Kairos cloud config ----------------------------------------------
+
+// renderKairosConfig writes the config.yaml served over slirp: the
+// kairos agent installs when install.auto is set, powers off when
+// done and lands the serial console on the installed system via
+// grub_options. The boot stage drops passwordless sudo for the run
+// user and makes sure sshd is up — hadron ships it disabled.
+func renderKairosConfig(p *Profile, hash string, keys []string) string {
+	var sb strings.Builder
+	sb.WriteString("#cloud-config\n")
+	sb.WriteString("hostname: " + p.Identity.Hostname + "\n")
+	sb.WriteString("install:\n")
+	sb.WriteString("  auto: true\n")
+	sb.WriteString("  device: \"auto\"\n")
+	sb.WriteString("  poweroff: true\n")
+	sb.WriteString("  grub_options:\n")
+	sb.WriteString("    default_cmdline: \"console=ttyS0 console=tty1\"\n")
+	sb.WriteString("users:\n")
+	sb.WriteString("  - name: " + p.Identity.Username + "\n")
+	sb.WriteString("    passwd: " + hash + "\n")
+	sb.WriteString("    groups:\n      - sudo\n")
+	sb.WriteString("    ssh_authorized_keys:\n")
+	for _, k := range keys {
+		fmt.Fprintf(&sb, "      - %s\n", strings.TrimSpace(k))
+	}
+	sb.WriteString("stages:\n")
+	sb.WriteString("  boot:\n")
+	sb.WriteString("    - name: \"quickprovision ssh+sudo\"\n")
+	sb.WriteString("      files:\n")
+	sb.WriteString("        - path: /etc/sudoers.d/" + p.Identity.Username + "\n")
+	sb.WriteString("          content: \"" + p.Identity.Username + " ALL=(ALL) NOPASSWD:ALL\"\n")
+	sb.WriteString("          permission: 440\n")
+	sb.WriteString("      commands:\n")
+	sb.WriteString("        - systemctl enable --now sshd || systemctl enable --now ssh || true\n")
+	return sb.String()
+}

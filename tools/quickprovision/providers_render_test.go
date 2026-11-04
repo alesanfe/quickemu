@@ -574,3 +574,29 @@ func TestRenderOpenwrtRouteros(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderKairosConfig(t *testing.T) {
+	var p Profile
+	p.Identity.Hostname = "kai1"
+	p.Identity.Username = "dev"
+	cfg := renderKairosConfig(&p, "$6$salt$hash",
+		[]string{"ssh-ed25519 AAAA", "ssh-ed25519 BBBB"})
+	for _, want := range []string{
+		"#cloud-config",
+		"hostname: kai1",
+		"auto: true",
+		"poweroff: true",
+		"console=ttyS0",
+		"name: dev",
+		"passwd: $6$salt$hash",
+		"ssh-ed25519 AAAA",
+		"ssh-ed25519 BBBB",
+		"/etc/sudoers.d/dev",
+		"dev ALL=(ALL) NOPASSWD:ALL",
+		"systemctl enable --now sshd",
+	} {
+		if !strings.Contains(cfg, want) {
+			t.Fatalf("kairos config missing %q:\n%s", want, cfg)
+		}
+	}
+}

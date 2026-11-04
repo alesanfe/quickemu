@@ -767,6 +767,16 @@ var provisionMatrix = []provisionCase{
 		notes: "stock bsdinstall menus on the hardened fork",
 	},
 
+	// --- elemental datasource family ---
+	{
+		name: "kairos", os: "kairos", release: "latest",
+		wantProvide: "kairos-configurl",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  45, sshMin: 30,
+		notes: "config_url datasource → agent AutoInstall; hadron " +
+			"core ships sshd disabled — enabled by a boot stage",
+	},
+
 	// --- network-OS serial drivers ---
 	{
 		name: "vyos", os: "vyos", release: "latest",

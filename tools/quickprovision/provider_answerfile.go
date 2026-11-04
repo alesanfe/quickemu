@@ -260,6 +260,46 @@ func (o *opensuseAutoyast) prepare(r *runCtx) error {
 	})
 }
 
+// --- Kairos config_url ------------------------------------------------
+//
+// kairosConfigURL rides kairos' own datasource chain: the live system
+// fetches `config_url` over slirp and the agent's install dispatcher
+// runs AutoInstall first — `install.auto: true` means no prompt ever.
+// `install.poweroff` gives the same completion contract as the other
+// answer-file providers; grub_options carries the serial console into
+// the installed system.
+type kairosConfigURL struct{}
+
+func (k *kairosConfigURL) id() string                 { return "kairos-configurl" }
+func (k *kairosConfigURL) needsSecondBoot() bool      { return true }
+func (k *kairosConfigURL) interactive() bool          { return false }
+func (k *kairosConfigURL) completionMode() string     { return "poweroff" }
+func (k *kairosConfigURL) postInstallFiles() []string { return nil }
+func (k *kairosConfigURL) dropConfKeys() []string {
+	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}
+}
+func (k *kairosConfigURL) sshUser(p *Profile) string { return p.Identity.Username }
+
+func (k *kairosConfigURL) prepare(r *runCtx) error {
+	return prepareSeedBoot(r, seedBootSpec{
+		noISO:   "is this a kairos ISO VM?",
+		isoDir:  "boot",
+		kernel:  "kernel",
+		initrd:  "initrd",
+		bootErr: "kairos boot files",
+		answer:  "config.yaml",
+		label:   "kairos config",
+		render:  renderKairosConfig,
+		bootArgs: func(url string) string {
+			return "cdroot root=live:CDLABEL=COS_LIVE rd.live.dir=/ " +
+				"rd.live.squashimg=rootfs.squashfs net.ifnames=1 " +
+				"console=ttyS0 rd.cos.disable nomodeset " +
+				"install-mode-interactive selinux=0 " +
+				"rd.live.overlay.overlayfs config_url=" + url
+		},
+	})
+}
+
 // --- Ubiquity preseed (linuxmint, zorin, xubuntu, ubuntu-mate) -------
 //
 // ubiquityPreseed rides ubiquity's own unattended mode: casper boots

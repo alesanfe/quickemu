@@ -251,6 +251,9 @@ var staticProviders = map[string]string{
 	// (fedoracore is legacy Fedora Core 1-6 — anaconda, handled
 	// with the RHEL family above.)
 	"fedora-coreos": "coreos-ignition",
+	// Elemental install ISO — config_url datasource carries a cloud
+	// config with install.auto; the agent AutoInstalls unattended.
+	"kairos": "kairos-configurl",
 	// Live root shell — serial-driven nixos-install.
 	"nixos": "nixos-serial",
 	// No answer file exists — serial-driven pacstrap instead.
