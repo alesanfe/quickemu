@@ -491,7 +491,9 @@ func renderKairosConfig(p *Profile, hash string, keys []string) string {
 	sb.WriteString("users:\n")
 	sb.WriteString("  - name: " + p.Identity.Username + "\n")
 	sb.WriteString("    passwd: " + hash + "\n")
-	sb.WriteString("    groups:\n      - sudo\n")
+	// Kairos ≥3.3 refuses to install with no admin-group user —
+	// `admin` is its sudo-capable group.
+	sb.WriteString("    groups:\n      - admin\n")
 	sb.WriteString("    ssh_authorized_keys:\n")
 	for _, k := range keys {
 		fmt.Fprintf(&sb, "      - %s\n", strings.TrimSpace(k))

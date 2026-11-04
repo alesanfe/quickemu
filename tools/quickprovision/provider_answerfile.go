@@ -302,18 +302,55 @@ func (k *kairosConfigURL) prepare(r *runCtx) error {
 	}
 	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
 	ud := renderKairosConfig(r.p, hash, keys)
-	if _, err := buildSeed(r.vmDir, ud, baseMetaData(r.p, r), ""); err != nil {
+	// Dual datasource — the agent picks whichever it sees first:
+	//  * CIDATA volume on a real cdrom (/dev/sr*): hadron's scanner
+	//    only looks at sr devices, and compares against the
+	//    uppercase volume id — buildSeed's lowercase "cidata" on
+	//    virtio-blk /dev/vdb is never found. fixed_iso rides the
+	//    IDE cdrom index=1 path instead of the `seed` conf key.
+	//  * kairos.config_url= over slirp HTTP: documented hadron
+	//    flag (the bare config_url= form is ignored) fetched by
+	//    the agent once networkd has an address.
+	udPath := filepath.Join(r.vmDir, "user-data")
+	mdPath := filepath.Join(r.vmDir, "meta-data")
+	if err := os.WriteFile(udPath, []byte(ud), 0o644); err != nil {
 		return err
 	}
+	if err := os.WriteFile(mdPath, []byte(baseMetaData(r.p, r)), 0o644); err != nil {
+		return err
+	}
+	seed := filepath.Join(r.vmDir, "seed.iso")
+	if err := writeFilesISO(seed, "CIDATA", map[string]string{
+		"/user-data": udPath, "/userdata": udPath,
+		"/meta-data": mdPath, "/metadata": mdPath,
+	}); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(r.artDir, "config.yaml"),
+		[]byte(ud), 0o644); err != nil {
+		return err
+	}
+	port, srv, err := startSeedHTTPServer(r.artDir)
+	if err != nil {
+		return err
+	}
+	r.seedSrv = srv
+	url := fmt.Sprintf("http://10.0.2.2:%d/config.yaml", port)
+	r.e.progress("prepare", fmt.Sprintf("kairos config served at %s", url))
 	edits := commonConfEdits(r)
+	delete(edits, "seed")
+	edits["fixed_iso"] = seed
 	edits["kernel"] = got["kernel"]
 	edits["initrd"] = got["initrd"]
-	// install-mode-interactive selects the dispatcher entry — it runs
-	// AutoInstall before any prompt when the config carries auto.
+	// install-mode selects the plain kairos-agent install service —
+	// it installs straight from the merged config and, unlike the
+	// interactive dispatcher, fails loudly on serial when no
+	// datasource landed (better evidence than a silent TUI).
 	edits["boot_args"] = "cdroot root=live:CDLABEL=COS_LIVE rd.live.dir=/ " +
 		"rd.live.squashimg=rootfs.squashfs net.ifnames=1 console=ttyS0 " +
-		"rd.cos.disable nomodeset install-mode-interactive selinux=0 " +
-		"rd.live.overlay.overlayfs"
+		"rd.cos.disable nomodeset install-mode selinux=0 " +
+		"ip=dhcp rd.live.overlay.overlayfs " +
+		"kairos.config_url=" + url
 	return confSet(r.confPath, edits)
 }
 
