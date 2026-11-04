@@ -22,7 +22,7 @@ type freebsdShell struct{}
 func (f *freebsdShell) id() string                 { return "freebsd-shell" }
 func (f *freebsdShell) needsSecondBoot() bool      { return true }
 func (f *freebsdShell) interactive() bool          { return false }
-func (f *freebsdShell) completionMode() string     { return "poweroff" }
+func (f *freebsdShell) completion() completion     { return completion{kind: completePoweroff} }
 func (f *freebsdShell) postInstallFiles() []string { return nil }
 func (f *freebsdShell) dropConfKeys() []string {
 	return []string{"iso", "fixed_iso"}

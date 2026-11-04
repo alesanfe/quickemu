@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -304,7 +303,7 @@ func TestPickProviderNew(t *testing.T) {
 func TestProviderMetaNew(t *testing.T) {
 	w := &windowsAutounattend{}
 	if !w.needsSecondBoot() || w.interactive() ||
-		w.completionMode() != "poweroff" {
+		w.completion().kind != completePoweroff {
 		t.Fatal("windows meta")
 	}
 	if got := w.postInstallFiles(); len(got) != 1 || got[0] != "unattended.iso" {
@@ -314,12 +313,12 @@ func TestProviderMetaNew(t *testing.T) {
 		t.Fatalf("windows drop keys %v", got)
 	}
 	d := &debianPreseed{}
-	if !d.needsSecondBoot() || d.completionMode() != "poweroff" ||
+	if !d.needsSecondBoot() || d.completion().kind != completePoweroff ||
 		len(d.dropConfKeys()) != 5 {
 		t.Fatal("preseed meta")
 	}
 	u := &ubuntuDesktopAutoinstall{}
-	if !u.needsSecondBoot() || !strings.HasPrefix(u.completionMode(), "serial:") {
+	if !u.needsSecondBoot() || u.completion().kind != completeSerial {
 		t.Fatal("desktop must signal completion via serial marker")
 	}
 	v := &visualProvider{}
@@ -328,34 +327,34 @@ func TestProviderMetaNew(t *testing.T) {
 	}
 	a := &anacondaKickstart{}
 	if !a.needsSecondBoot() || a.interactive() ||
-		a.completionMode() != "poweroff" || len(a.dropConfKeys()) != 5 {
+		a.completion().kind != completePoweroff || len(a.dropConfKeys()) != 5 {
 		t.Fatal("kickstart meta")
 	}
 	s := &opensuseAutoyast{}
 	if !s.needsSecondBoot() || s.interactive() ||
-		s.completionMode() != "poweroff" || len(s.dropConfKeys()) != 5 {
+		s.completion().kind != completePoweroff || len(s.dropConfKeys()) != 5 {
 		t.Fatal("autoyast meta")
 	}
 	al := &alpineUnattended{}
 	if !al.needsSecondBoot() || al.interactive() ||
-		al.completionMode() != "poweroff" || len(al.dropConfKeys()) != 5 {
+		al.completion().kind != completePoweroff || len(al.dropConfKeys()) != 5 {
 		t.Fatal("alpine meta")
 	}
 	ar := &archPacstrap{}
 	if !ar.needsSecondBoot() || ar.interactive() ||
-		ar.completionMode() != "poweroff" || len(ar.dropConfKeys()) != 5 {
+		ar.completion().kind != completePoweroff || len(ar.dropConfKeys()) != 5 {
 		t.Fatal("arch meta")
 	}
 	var _ serialDriver = ar // must implement the serial-driving hook
 	nx := &nixosSerial{}
 	if !nx.needsSecondBoot() || nx.interactive() ||
-		nx.completionMode() != "poweroff" || len(nx.dropConfKeys()) != 5 {
+		nx.completion().kind != completePoweroff || len(nx.dropConfKeys()) != 5 {
 		t.Fatal("nixos meta")
 	}
 	var _ serialDriver = nx
 	px := &proxmoxAutoInstall{}
 	if !px.needsSecondBoot() || px.interactive() ||
-		px.completionMode() != "webhook" || len(px.dropConfKeys()) != 2 {
+		px.completion().kind != completeWebhook || len(px.dropConfKeys()) != 2 {
 		t.Fatal("proxmox meta")
 	}
 	if got := px.postInstallFiles(); len(got) != 1 ||
@@ -364,31 +363,31 @@ func TestProviderMetaNew(t *testing.T) {
 	}
 	ob := &openbsdAutoinstall{}
 	if !ob.needsSecondBoot() || ob.interactive() ||
-		!strings.HasPrefix(ob.completionMode(), "serial:") {
+		ob.completion().kind != completeSerial {
 		t.Fatal("openbsd meta")
 	}
 	var _ serialDriver = ob
 	fb := &freebsdShell{}
 	if !fb.needsSecondBoot() || fb.interactive() ||
-		fb.completionMode() != "poweroff" || len(fb.dropConfKeys()) != 2 {
+		fb.completion().kind != completePoweroff || len(fb.dropConfKeys()) != 2 {
 		t.Fatal("freebsd meta")
 	}
 	var _ serialDriver = fb
 	vx := &voidXbps{}
 	if !vx.needsSecondBoot() || vx.interactive() ||
-		vx.completionMode() != "poweroff" || len(vx.dropConfKeys()) != 5 {
+		vx.completion().kind != completePoweroff || len(vx.dropConfKeys()) != 5 {
 		t.Fatal("void meta")
 	}
 	var _ serialDriver = vx
 	gt := &gentooStage3{}
 	if !gt.needsSecondBoot() || gt.interactive() ||
-		gt.completionMode() != "poweroff" || len(gt.dropConfKeys()) != 5 {
+		gt.completion().kind != completePoweroff || len(gt.dropConfKeys()) != 5 {
 		t.Fatal("gentoo meta")
 	}
 	var _ serialDriver = gt
 	fc := &flatcarIgnition{}
 	if !fc.needsSecondBoot() || fc.interactive() ||
-		!strings.HasPrefix(fc.completionMode(), "serial:") {
+		fc.completion().kind != completeSerial {
 		t.Fatal("flatcar meta")
 	}
 	var _ serialDriver = fc
@@ -399,54 +398,54 @@ func TestProviderMetaNew(t *testing.T) {
 	}
 	ub := &ubiquityPreseed{}
 	if !ub.needsSecondBoot() || ub.interactive() ||
-		ub.completionMode() != "poweroff" || len(ub.dropConfKeys()) != 5 {
+		ub.completion().kind != completePoweroff || len(ub.dropConfKeys()) != 5 {
 		t.Fatal("ubiquity meta")
 	}
 	sk := &slackwareLive{}
 	if !sk.needsSecondBoot() || sk.interactive() ||
-		sk.completionMode() != "poweroff" || len(sk.dropConfKeys()) != 5 {
+		sk.completion().kind != completePoweroff || len(sk.dropConfKeys()) != 5 {
 		t.Fatal("slackware meta")
 	}
 	var _ serialDriver = sk
 	ax := &artixBasestrap{}
 	if !ax.needsSecondBoot() || ax.interactive() ||
-		ax.completionMode() != "poweroff" || len(ax.dropConfKeys()) != 5 {
+		ax.completion().kind != completePoweroff || len(ax.dropConfKeys()) != 5 {
 		t.Fatal("artix meta")
 	}
 	var _ serialDriver = ax
 	cl := &calculateClinstall{}
 	if !cl.needsSecondBoot() || cl.interactive() ||
-		cl.completionMode() != "poweroff" || len(cl.dropConfKeys()) != 5 {
+		cl.completion().kind != completePoweroff || len(cl.dropConfKeys()) != 5 {
 		t.Fatal("calculate meta")
 	}
 	var _ serialDriver = cl
 	gx := &guixSerial{}
 	if !gx.needsSecondBoot() || gx.interactive() ||
-		gx.completionMode() != "poweroff" || len(gx.dropConfKeys()) != 5 {
+		gx.completion().kind != completePoweroff || len(gx.dropConfKeys()) != 5 {
 		t.Fatal("guix meta")
 	}
 	var _ serialDriver = gx
 	nb := &netbsdSets{}
 	if !nb.needsSecondBoot() || nb.interactive() ||
-		nb.completionMode() != "poweroff" || len(nb.dropConfKeys()) != 2 {
+		nb.completion().kind != completePoweroff || len(nb.dropConfKeys()) != 2 {
 		t.Fatal("netbsd meta")
 	}
 	var _ serialDriver = nb
 	vy := &vyosLive{}
 	if !vy.needsSecondBoot() || vy.interactive() ||
-		vy.completionMode() != "poweroff" || len(vy.dropConfKeys()) != 5 {
+		vy.completion().kind != completePoweroff || len(vy.dropConfKeys()) != 5 {
 		t.Fatal("vyos meta")
 	}
 	var _ serialDriver = vy
 	ow := &openwrtSerial{}
 	if !ow.needsSecondBoot() || ow.interactive() ||
-		ow.completionMode() != "poweroff" {
+		ow.completion().kind != completePoweroff {
 		t.Fatal("openwrt meta")
 	}
 	var _ serialDriver = ow
 	mk := &routerosChr{}
 	if !mk.needsSecondBoot() || mk.interactive() ||
-		mk.completionMode() != "poweroff" {
+		mk.completion().kind != completePoweroff {
 		t.Fatal("routeros meta")
 	}
 	var _ serialDriver = mk

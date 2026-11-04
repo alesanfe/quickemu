@@ -21,7 +21,7 @@ type nixosSerial struct{}
 func (n *nixosSerial) id() string                 { return "nixos-serial" }
 func (n *nixosSerial) needsSecondBoot() bool      { return true }
 func (n *nixosSerial) interactive() bool          { return false }
-func (n *nixosSerial) completionMode() string     { return "poweroff" }
+func (n *nixosSerial) completion() completion     { return completion{kind: completePoweroff} }
 func (n *nixosSerial) postInstallFiles() []string { return nil }
 func (n *nixosSerial) dropConfKeys() []string {
 	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}

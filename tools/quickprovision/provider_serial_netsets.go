@@ -24,7 +24,7 @@ type netbsdSets struct{}
 func (n *netbsdSets) id() string                 { return "netbsd-sets" }
 func (n *netbsdSets) needsSecondBoot() bool      { return true }
 func (n *netbsdSets) interactive() bool          { return false }
-func (n *netbsdSets) completionMode() string     { return "poweroff" }
+func (n *netbsdSets) completion() completion     { return completion{kind: completePoweroff} }
 func (n *netbsdSets) postInstallFiles() []string { return nil }
 func (n *netbsdSets) dropConfKeys() []string {
 	return []string{"iso", "fixed_iso"}

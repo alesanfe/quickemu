@@ -18,7 +18,7 @@ type windowsAutounattend struct{}
 func (w *windowsAutounattend) id() string                 { return "windows-autounattend" }
 func (w *windowsAutounattend) needsSecondBoot() bool      { return true }
 func (w *windowsAutounattend) interactive() bool          { return false }
-func (w *windowsAutounattend) completionMode() string     { return "poweroff" }
+func (w *windowsAutounattend) completion() completion     { return completion{kind: completePoweroff} }
 func (w *windowsAutounattend) postInstallFiles() []string { return []string{"unattended.iso"} }
 func (w *windowsAutounattend) dropConfKeys() []string {
 	return []string{"iso", "fixed_iso"}
@@ -70,7 +70,7 @@ type debianPreseed struct {
 func (d *debianPreseed) id() string                 { return "debian-preseed" }
 func (d *debianPreseed) needsSecondBoot() bool      { return true }
 func (d *debianPreseed) interactive() bool          { return false }
-func (d *debianPreseed) completionMode() string     { return "poweroff" }
+func (d *debianPreseed) completion() completion     { return completion{kind: completePoweroff} }
 func (d *debianPreseed) postInstallFiles() []string { return nil }
 func (d *debianPreseed) dropConfKeys() []string {
 	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}
@@ -160,7 +160,7 @@ type anacondaKickstart struct{}
 func (a *anacondaKickstart) id() string                 { return "anaconda-kickstart" }
 func (a *anacondaKickstart) needsSecondBoot() bool      { return true }
 func (a *anacondaKickstart) interactive() bool          { return false }
-func (a *anacondaKickstart) completionMode() string     { return "poweroff" }
+func (a *anacondaKickstart) completion() completion     { return completion{kind: completePoweroff} }
 func (a *anacondaKickstart) postInstallFiles() []string { return nil }
 func (a *anacondaKickstart) dropConfKeys() []string {
 	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}
@@ -201,7 +201,7 @@ type mageiaAutoinst struct{}
 func (m *mageiaAutoinst) id() string                 { return "mageia-autoinst" }
 func (m *mageiaAutoinst) needsSecondBoot() bool      { return true }
 func (m *mageiaAutoinst) interactive() bool          { return false }
-func (m *mageiaAutoinst) completionMode() string     { return "poweroff" }
+func (m *mageiaAutoinst) completion() completion     { return completion{kind: completePoweroff} }
 func (m *mageiaAutoinst) postInstallFiles() []string { return nil }
 func (m *mageiaAutoinst) dropConfKeys() []string {
 	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}
@@ -240,7 +240,7 @@ type opensuseAutoyast struct{}
 func (o *opensuseAutoyast) id() string                 { return "opensuse-autoyast" }
 func (o *opensuseAutoyast) needsSecondBoot() bool      { return true }
 func (o *opensuseAutoyast) interactive() bool          { return false }
-func (o *opensuseAutoyast) completionMode() string     { return "poweroff" }
+func (o *opensuseAutoyast) completion() completion     { return completion{kind: completePoweroff} }
 func (o *opensuseAutoyast) postInstallFiles() []string { return nil }
 func (o *opensuseAutoyast) dropConfKeys() []string {
 	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}
@@ -278,7 +278,7 @@ type kairosConfigURL struct{}
 func (k *kairosConfigURL) id() string                 { return "kairos-configurl" }
 func (k *kairosConfigURL) needsSecondBoot() bool      { return true }
 func (k *kairosConfigURL) interactive() bool          { return false }
-func (k *kairosConfigURL) completionMode() string     { return "poweroff" }
+func (k *kairosConfigURL) completion() completion     { return completion{kind: completePoweroff} }
 func (k *kairosConfigURL) postInstallFiles() []string { return nil }
 func (k *kairosConfigURL) dropConfKeys() []string {
 	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso", "seed"}
@@ -367,8 +367,8 @@ type harvesterConfigURL struct{}
 func (h *harvesterConfigURL) id() string            { return "harvester-configurl" }
 func (h *harvesterConfigURL) needsSecondBoot() bool { return true }
 func (h *harvesterConfigURL) interactive() bool     { return false }
-func (h *harvesterConfigURL) completionMode() string {
-	return `serial:reboot: Restarting system|reboot: Power down`
+func (h *harvesterConfigURL) completion() completion {
+	return completion{kind: completeSerial, serialRegex: `reboot: Restarting system|reboot: Power down`}
 }
 func (h *harvesterConfigURL) postInstallFiles() []string { return nil }
 func (h *harvesterConfigURL) dropConfKeys() []string {
@@ -411,7 +411,7 @@ type ubiquityPreseed struct{}
 func (u *ubiquityPreseed) id() string                 { return "ubiquity-preseed" }
 func (u *ubiquityPreseed) needsSecondBoot() bool      { return true }
 func (u *ubiquityPreseed) interactive() bool          { return false }
-func (u *ubiquityPreseed) completionMode() string     { return "poweroff" }
+func (u *ubiquityPreseed) completion() completion     { return completion{kind: completePoweroff} }
 func (u *ubiquityPreseed) postInstallFiles() []string { return nil }
 func (u *ubiquityPreseed) dropConfKeys() []string {
 	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}

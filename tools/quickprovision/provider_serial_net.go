@@ -70,7 +70,7 @@ type vyosLive struct{}
 func (y *vyosLive) id() string                 { return "vyos-live" }
 func (y *vyosLive) needsSecondBoot() bool      { return true }
 func (y *vyosLive) interactive() bool          { return false }
-func (y *vyosLive) completionMode() string     { return "poweroff" }
+func (y *vyosLive) completion() completion     { return completion{kind: completePoweroff} }
 func (y *vyosLive) postInstallFiles() []string { return nil }
 func (y *vyosLive) dropConfKeys() []string {
 	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}
@@ -147,7 +147,7 @@ type openwrtSerial struct{}
 func (o *openwrtSerial) id() string                 { return "openwrt-serial" }
 func (o *openwrtSerial) needsSecondBoot() bool      { return true }
 func (o *openwrtSerial) interactive() bool          { return false }
-func (o *openwrtSerial) completionMode() string     { return "poweroff" }
+func (o *openwrtSerial) completion() completion     { return completion{kind: completePoweroff} }
 func (o *openwrtSerial) postInstallFiles() []string { return nil }
 func (o *openwrtSerial) dropConfKeys() []string     { return nil }
 func (o *openwrtSerial) sshUser(p *Profile) string  { return "root" }
@@ -214,7 +214,7 @@ type routerosChr struct{}
 func (m *routerosChr) id() string                 { return "routeros-chr" }
 func (m *routerosChr) needsSecondBoot() bool      { return true }
 func (m *routerosChr) interactive() bool          { return false }
-func (m *routerosChr) completionMode() string     { return "poweroff" }
+func (m *routerosChr) completion() completion     { return completion{kind: completePoweroff} }
 func (m *routerosChr) postInstallFiles() []string { return nil }
 func (m *routerosChr) dropConfKeys() []string     { return nil }
 func (m *routerosChr) sshUser(p *Profile) string  { return "admin" }

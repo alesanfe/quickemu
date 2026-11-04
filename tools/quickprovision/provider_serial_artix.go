@@ -20,7 +20,7 @@ type artixBasestrap struct{}
 func (a *artixBasestrap) id() string                 { return "artix-basestrap" }
 func (a *artixBasestrap) needsSecondBoot() bool      { return true }
 func (a *artixBasestrap) interactive() bool          { return false }
-func (a *artixBasestrap) completionMode() string     { return "poweroff" }
+func (a *artixBasestrap) completion() completion     { return completion{kind: completePoweroff} }
 func (a *artixBasestrap) postInstallFiles() []string { return nil }
 func (a *artixBasestrap) dropConfKeys() []string {
 	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}

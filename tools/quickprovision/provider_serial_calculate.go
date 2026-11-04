@@ -20,7 +20,7 @@ type calculateClinstall struct{}
 func (c *calculateClinstall) id() string                 { return "calculate-clinstall" }
 func (c *calculateClinstall) needsSecondBoot() bool      { return true }
 func (c *calculateClinstall) interactive() bool          { return false }
-func (c *calculateClinstall) completionMode() string     { return "poweroff" }
+func (c *calculateClinstall) completion() completion     { return completion{kind: completePoweroff} }
 func (c *calculateClinstall) postInstallFiles() []string { return nil }
 func (c *calculateClinstall) dropConfKeys() []string {
 	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}

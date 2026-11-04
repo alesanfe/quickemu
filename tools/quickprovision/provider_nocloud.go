@@ -18,7 +18,7 @@ type ubuntuAutoinstall struct{}
 func (u *ubuntuAutoinstall) id() string                 { return "ubuntu-autoinstall" }
 func (u *ubuntuAutoinstall) needsSecondBoot() bool      { return true }
 func (u *ubuntuAutoinstall) interactive() bool          { return false }
-func (u *ubuntuAutoinstall) completionMode() string     { return "poweroff" }
+func (u *ubuntuAutoinstall) completion() completion     { return completion{kind: completePoweroff} }
 func (u *ubuntuAutoinstall) postInstallFiles() []string { return nil }
 
 func (u *ubuntuAutoinstall) dropConfKeys() []string {
@@ -85,7 +85,7 @@ type noCloudImage struct{}
 func (n *noCloudImage) id() string                 { return "nocloud-image" }
 func (n *noCloudImage) needsSecondBoot() bool      { return false }
 func (n *noCloudImage) interactive() bool          { return false }
-func (n *noCloudImage) completionMode() string     { return "poweroff" }
+func (n *noCloudImage) completion() completion     { return completion{kind: completePoweroff} }
 func (n *noCloudImage) postInstallFiles() []string { return nil }
 func (n *noCloudImage) dropConfKeys() []string {
 	return []string{"seed"}
@@ -151,12 +151,13 @@ type ubuntuDesktopAutoinstall struct{}
 func (u *ubuntuDesktopAutoinstall) id() string            { return "ubuntu-desktop-autoinstall" }
 func (u *ubuntuDesktopAutoinstall) needsSecondBoot() bool { return true }
 func (u *ubuntuDesktopAutoinstall) interactive() bool     { return false }
-func (u *ubuntuDesktopAutoinstall) completionMode() string {
+func (u *ubuntuDesktopAutoinstall) completion() completion {
 	// DONE fires when the flutter client logs subiquity_status to
 	// journald (ubuntu, budgie, studio, edubuntu). Snap-delivered
 	// variants (xubuntu) never log that — their installer reboots
 	// the guest instead, so match the kernel shutdown lines too.
-	return `serial:ApplicationState\.DONE|reboot: Restarting system|reboot: Power down`
+	return completion{kind: completeSerial,
+		serialRegex: `ApplicationState\.DONE|reboot: Restarting system|reboot: Power down`}
 }
 func (u *ubuntuDesktopAutoinstall) postInstallFiles() []string { return nil }
 
@@ -209,7 +210,7 @@ type combustionConfig struct{}
 func (c *combustionConfig) id() string                 { return "combustion" }
 func (c *combustionConfig) needsSecondBoot() bool      { return false }
 func (c *combustionConfig) interactive() bool          { return false }
-func (c *combustionConfig) completionMode() string     { return "poweroff" }
+func (c *combustionConfig) completion() completion     { return completion{kind: completePoweroff} }
 func (c *combustionConfig) postInstallFiles() []string { return nil }
 func (c *combustionConfig) dropConfKeys() []string     { return []string{"extra_args"} }
 func (c *combustionConfig) sshUser(p *Profile) string  { return p.Identity.Username }
@@ -237,7 +238,7 @@ type coreosIgnition struct{}
 func (c *coreosIgnition) id() string                 { return "coreos-ignition" }
 func (c *coreosIgnition) needsSecondBoot() bool      { return false }
 func (c *coreosIgnition) interactive() bool          { return false }
-func (c *coreosIgnition) completionMode() string     { return "poweroff" }
+func (c *coreosIgnition) completion() completion     { return completion{kind: completePoweroff} }
 func (c *coreosIgnition) postInstallFiles() []string { return nil }
 func (c *coreosIgnition) dropConfKeys() []string     { return []string{"extra_args"} }
 func (c *coreosIgnition) sshUser(p *Profile) string  { return p.Identity.Username }

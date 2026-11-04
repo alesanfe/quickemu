@@ -25,7 +25,7 @@ type guixSerial struct{}
 func (g *guixSerial) id() string                 { return "guix-serial" }
 func (g *guixSerial) needsSecondBoot() bool      { return true }
 func (g *guixSerial) interactive() bool          { return false }
-func (g *guixSerial) completionMode() string     { return "poweroff" }
+func (g *guixSerial) completion() completion     { return completion{kind: completePoweroff} }
 func (g *guixSerial) postInstallFiles() []string { return nil }
 func (g *guixSerial) dropConfKeys() []string {
 	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}

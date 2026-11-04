@@ -118,14 +118,14 @@ func (r *runCtx) awaitInstall(ctx context.Context) error {
 	if d, ok := r.prov.(serialDriver); ok {
 		return d.driveInstall(ctx, r)
 	}
-	mode := r.prov.completionMode()
-	if strings.HasPrefix(mode, "serial:") {
-		return r.awaitSerialMarker(ctx, strings.TrimPrefix(mode, "serial:"), timeout)
-	}
-	if mode == "webhook" {
+	switch c := r.prov.completion(); c.kind {
+	case completeSerial:
+		return r.awaitSerialMarker(ctx, c.serialRegex, timeout)
+	case completeWebhook:
 		return r.awaitWebhook(ctx, timeout)
+	default:
+		return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout)
 	}
-	return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout)
 }
 
 // awaitWebhook watches for the .install-done marker an installer

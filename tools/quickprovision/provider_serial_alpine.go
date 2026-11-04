@@ -24,7 +24,7 @@ type alpineUnattended struct{}
 func (a *alpineUnattended) id() string                 { return "alpine-unattended" }
 func (a *alpineUnattended) needsSecondBoot() bool      { return true }
 func (a *alpineUnattended) interactive() bool          { return false }
-func (a *alpineUnattended) completionMode() string     { return "poweroff" }
+func (a *alpineUnattended) completion() completion     { return completion{kind: completePoweroff} }
 func (a *alpineUnattended) postInstallFiles() []string { return nil }
 func (a *alpineUnattended) dropConfKeys() []string {
 	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}

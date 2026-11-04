@@ -21,7 +21,7 @@ type proxmoxAutoInstall struct{}
 func (p *proxmoxAutoInstall) id() string             { return "proxmox-autoinstall" }
 func (p *proxmoxAutoInstall) needsSecondBoot() bool  { return true }
 func (p *proxmoxAutoInstall) interactive() bool      { return false }
-func (p *proxmoxAutoInstall) completionMode() string { return "webhook" }
+func (p *proxmoxAutoInstall) completion() completion { return completion{kind: completeWebhook} }
 func (p *proxmoxAutoInstall) postInstallFiles() []string {
 	return []string{"proxmox-answer.iso"}
 }
@@ -83,8 +83,8 @@ type openbsdAutoinstall struct{}
 func (o *openbsdAutoinstall) id() string            { return "openbsd-autoinstall" }
 func (o *openbsdAutoinstall) needsSecondBoot() bool { return true }
 func (o *openbsdAutoinstall) interactive() bool     { return false }
-func (o *openbsdAutoinstall) completionMode() string {
-	return `serial:rebooting|install.*(done|complete)|CONGRATULATIONS`
+func (o *openbsdAutoinstall) completion() completion {
+	return completion{kind: completeSerial, serialRegex: `rebooting|install.*(done|complete)|CONGRATULATIONS`}
 }
 func (o *openbsdAutoinstall) postInstallFiles() []string { return nil }
 func (o *openbsdAutoinstall) dropConfKeys() []string {
@@ -151,8 +151,8 @@ type flatcarIgnition struct{}
 func (f *flatcarIgnition) id() string            { return "flatcar-ignition" }
 func (f *flatcarIgnition) needsSecondBoot() bool { return true }
 func (f *flatcarIgnition) interactive() bool     { return false }
-func (f *flatcarIgnition) completionMode() string {
-	return `serial:reboot|Restarting|Powering`
+func (f *flatcarIgnition) completion() completion {
+	return completion{kind: completeSerial, serialRegex: `reboot|Restarting|Powering`}
 }
 func (f *flatcarIgnition) postInstallFiles() []string { return nil }
 func (f *flatcarIgnition) dropConfKeys() []string {
@@ -222,7 +222,7 @@ type visualProvider struct{}
 func (v *visualProvider) id() string                 { return "visual" }
 func (v *visualProvider) needsSecondBoot() bool      { return false }
 func (v *visualProvider) interactive() bool          { return true }
-func (v *visualProvider) completionMode() string     { return "poweroff" }
+func (v *visualProvider) completion() completion     { return completion{kind: completePoweroff} }
 func (v *visualProvider) postInstallFiles() []string { return nil }
 func (v *visualProvider) dropConfKeys() []string     { return nil }
 func (v *visualProvider) sshUser(p *Profile) string  { return p.Identity.Username }

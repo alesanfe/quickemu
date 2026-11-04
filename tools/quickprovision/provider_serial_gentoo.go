@@ -19,7 +19,7 @@ type gentooStage3 struct{}
 func (g *gentooStage3) id() string                 { return "gentoo-stage3" }
 func (g *gentooStage3) needsSecondBoot() bool      { return true }
 func (g *gentooStage3) interactive() bool          { return false }
-func (g *gentooStage3) completionMode() string     { return "poweroff" }
+func (g *gentooStage3) completion() completion     { return completion{kind: completePoweroff} }
 func (g *gentooStage3) postInstallFiles() []string { return nil }
 func (g *gentooStage3) dropConfKeys() []string {
 	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}

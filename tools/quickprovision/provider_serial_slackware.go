@@ -21,7 +21,7 @@ type slackwareLive struct{}
 func (s *slackwareLive) id() string                 { return "slackware-live" }
 func (s *slackwareLive) needsSecondBoot() bool      { return true }
 func (s *slackwareLive) interactive() bool          { return false }
-func (s *slackwareLive) completionMode() string     { return "poweroff" }
+func (s *slackwareLive) completion() completion     { return completion{kind: completePoweroff} }
 func (s *slackwareLive) postInstallFiles() []string { return nil }
 func (s *slackwareLive) dropConfKeys() []string {
 	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}

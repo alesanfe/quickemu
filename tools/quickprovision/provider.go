@@ -34,16 +34,38 @@ type provider interface {
 	// boot and relaunch (ISO installers) or boots straight into the
 	// final system (pre-imaged disks).
 	needsSecondBoot() bool
-	// completionMode says how await-install learns the installer is
-	// done: "poweroff" waits for the qemu exit the answer file
-	// arranges; "serial:<regex>" watches the captured serial log for
-	// a finished marker and the run kills the guest itself.
-	completionMode() string
+	// completion says how await-install learns the installer is done —
+	// a typed plan, not a "serial:<regex>" string the consumer would
+	// re-parse (a misspelt prefix silently degrades to poweroff and
+	// the run waits out the timeout for an exit that never comes).
+	completion() completion
 	// interactive reports whether the run ends at launch — the user
 	// completes a graphical installer by hand (macOS and friends).
 	interactive() bool
 	// sshUser is the login the seed arranges.
 	sshUser(p *Profile) string
+}
+
+// completionKind enumerates the install-completion signals.
+type completionKind int
+
+const (
+	// completePoweroff waits for the qemu exit the answer file arranges.
+	completePoweroff completionKind = iota
+	// completeWebhook watches for the .install-done marker an installer
+	// webhook POSTs to the seed server (or a poweroff — first wins).
+	completeWebhook
+	// completeSerial watches the captured serial log for a finished
+	// regex; on match the run kills the guest itself.
+	completeSerial
+)
+
+// completion is the provider's install-completion plan: kind selects
+// the await mechanism, serialRegex the marker pattern when kind is
+// completeSerial.
+type completion struct {
+	kind        completionKind
+	serialRegex string
 }
 
 // providerCtors maps the automation.provider token to its

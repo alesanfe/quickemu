@@ -19,7 +19,7 @@ type voidXbps struct{}
 func (v *voidXbps) id() string                 { return "void-xbps" }
 func (v *voidXbps) needsSecondBoot() bool      { return true }
 func (v *voidXbps) interactive() bool          { return false }
-func (v *voidXbps) completionMode() string     { return "poweroff" }
+func (v *voidXbps) completion() completion     { return completion{kind: completePoweroff} }
 func (v *voidXbps) postInstallFiles() []string { return nil }
 func (v *voidXbps) dropConfKeys() []string {
 	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}

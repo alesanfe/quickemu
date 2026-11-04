@@ -28,7 +28,7 @@ type archPacstrap struct{}
 func (a *archPacstrap) id() string                 { return "arch-pacstrap" }
 func (a *archPacstrap) needsSecondBoot() bool      { return true }
 func (a *archPacstrap) interactive() bool          { return false }
-func (a *archPacstrap) completionMode() string     { return "poweroff" }
+func (a *archPacstrap) completion() completion     { return completion{kind: completePoweroff} }
 func (a *archPacstrap) postInstallFiles() []string { return nil }
 func (a *archPacstrap) dropConfKeys() []string {
 	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}
