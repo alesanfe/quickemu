@@ -102,3 +102,44 @@ func TestReportTextMode(t *testing.T) {
 		t.Fatal("text report file must be teed")
 	}
 }
+
+func TestRedactCredsMACAndHost(t *testing.T) {
+	// credentialed URLs must keep scheme+host but drop user:pass.
+	r := qrRedact("fetch https://alice:s3cret@mirror.example/iso and http://u:p@h/x")
+	if strings.Contains(r, "alice") || strings.Contains(r, "s3cret") ||
+		strings.Contains(r, "u:p@") {
+		t.Fatalf("creds leaked: %q", r)
+	}
+	if !strings.Contains(r, "https://<creds>@mirror.example") {
+		t.Fatalf("scheme/host mangled: %q", r)
+	}
+	// MACs are host-identifying — masked.
+	if r := qrRedact("nic 52:54:00:ab:cd:ef up"); strings.Contains(r, "52:54:00") {
+		t.Fatalf("mac leaked: %q", r)
+	}
+	// hostname masked in both fqdn and short forms.
+	if h, err := os.Hostname(); err == nil && h != "" {
+		if r := qrRedact("ran on " + h + " ok"); strings.Contains(r, h) {
+			t.Fatalf("host leaked: %q", r)
+		}
+	}
+}
+
+func TestProbeQemuArchMap(t *testing.T) {
+	// amd64→x86_64, arm64→aarch64 are the contract renames; anything
+	// else passes through the GOARCH name.
+	switch runtime.GOARCH {
+	case "amd64":
+		if probeQemuArch() != "x86_64" {
+			t.Fatal(probeQemuArch())
+		}
+	case "arm64":
+		if probeQemuArch() != "aarch64" {
+			t.Fatal(probeQemuArch())
+		}
+	default:
+		if probeQemuArch() != runtime.GOARCH {
+			t.Fatal(probeQemuArch())
+		}
+	}
+}
