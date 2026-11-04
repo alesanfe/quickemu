@@ -1,0 +1,211 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"github.com/alesanfe/quickemu/tools/qelib"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// runner_vm.go: runCtx VM lifecycle — resource resolve, lock
+// acquire, QEMU launch, serial waiters and post-install reboot
+// handling.
+
+func (r *runCtx) resolve() error {
+	if r.vmDir != "" {
+		if id, err := opNew(r.vmDir, r.vmName); err == nil {
+			r.opID = id
+		}
+	}
+	r.e.emit("plan.resolved", map[string]any{
+		"conf": r.confPath, "sshPort": r.sshPort,
+		"steps": planSteps(r.prov)})
+	return nil
+}
+
+// acquire pulls the OS image via quickget — sibling binary, same
+// trust/hash pipeline a manual download would take.
+func (r *runCtx) acquire() error {
+	if r.confPath != "" {
+		r.e.progress("acquire-image", "reusing existing "+r.confPath)
+		if r.vmDir != "" && r.opID == "" {
+			if id, err := opNew(r.vmDir, r.vmName); err == nil {
+				r.opID = id
+			}
+		}
+		return nil
+	}
+	args := []string{"--disable-unattended", r.p.System.OS, r.p.System.Release}
+	if r.p.System.Edition != "" {
+		args = append(args, r.p.System.Edition)
+	}
+	err := toolRun(r.workdir, "quickget", func(line string) {
+		if strings.Contains(line, "%") || strings.Contains(line, "Downloading") {
+			r.e.progress("acquire-image", line)
+		}
+	}, args...)
+	if err != nil {
+		return fmt.Errorf("quickget: %w", err)
+	}
+	confPath, vmDir, vmName, err := findVMConf(r.workdir)
+	if err != nil {
+		return err
+	}
+	r.confPath, r.vmDir, r.vmName = confPath, vmDir, vmName
+	r.e.setVM(vmName, vmDir)
+	// artifacts move next to the real VM dir now that it exists
+	newArt := filepath.Join(vmDir, ".quickprovision", r.runID)
+	if r.artDir != newArt {
+		os.MkdirAll(newArt, 0o755)
+		if r.kp.privPath != "" {
+			moveFile(r.kp.privPath, filepath.Join(newArt, "id_ed25519"))
+			r.kp.privPath = filepath.Join(newArt, "id_ed25519")
+		}
+		r.artDir = newArt
+		r.e.close()
+		r.e = newEmitter(r.runID, vmName, vmDir, r.artDir, false)
+	}
+	if id, err := opNew(vmDir, vmName); err == nil {
+		r.opID = id
+	}
+	if r.p.Machine.DiskSize != "" {
+		_ = confSet(r.confPath, map[string]string{"disk_size": r.p.Machine.DiskSize})
+	}
+	return nil
+}
+
+// launch starts the VM headless — quickemu spawns qemu detached and
+// exits, the .pid/qmp/serial sockets are the observable handles.
+func (r *runCtx) launch(ctx context.Context) error {
+	if _, err := toolOut("quickemu", "--vm", r.confPath); err != nil {
+		return fmt.Errorf("quickemu --vm: %w", err)
+	}
+	// wait for the pidfile/sockets to materialise — and remember the
+	// pid WE spawned: a stale quickprovision sharing the VM must never
+	// signal a qemu a newer run just launched under the same pidfile.
+	deadline := time.Now().Add(60 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(filepath.Join(r.vmDir, r.vmName+".pid")); err == nil {
+			r.qemuPID = readPidFile(r.vmDir, r.vmName)
+			if r.ser == nil {
+				r.ser = &serialTap{}
+			}
+			go tailSerial(ctx, qelib.SockPath(r.vmDir, r.vmName, qelib.SockSerial),
+				filepath.Join(r.artDir, "serial.log"), r.e, r.ser)
+			return nil
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	return fmt.Errorf("VM did not start (no pidfile after 60s)")
+}
+
+// awaitInstall: most answer files end the install by powering the
+// guest off, making completion a plain qemu exit — no OCR, no serial
+// scraping needed for the control flow (serial is still captured for
+// diagnostics). Providers whose installer reboots instead declare a
+// "serial:<regex>" completion mode: the run watches the captured
+// serial log for the finished marker, then kills the guest itself —
+// a guest reboot at that point would re-enter the installer kernel
+// and wipe the disk it just wrote.
+func (r *runCtx) awaitInstall(ctx context.Context) error {
+	timeout := time.Duration(r.p.Automation.InstallTimeoutMin) * time.Minute
+	// Providers that type into the guest over the serial console
+	// (archlinux pacstrap) drive the install themselves.
+	if d, ok := r.prov.(serialDriver); ok {
+		return d.driveInstall(ctx, r)
+	}
+	mode := r.prov.completionMode()
+	if strings.HasPrefix(mode, "serial:") {
+		return r.awaitSerialMarker(ctx, strings.TrimPrefix(mode, "serial:"), timeout)
+	}
+	if mode == "webhook" {
+		return r.awaitWebhook(ctx, timeout)
+	}
+	return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout)
+}
+
+// awaitWebhook watches for the .install-done marker an installer
+// webhook POSTs to the seed server, or a guest poweroff — whichever
+// lands first. On the marker the run kills the guest itself (the
+// installer would otherwise reboot and re-enter, wiping its work).
+func (r *runCtx) awaitWebhook(ctx context.Context, timeout time.Duration) error {
+	marker := filepath.Join(r.artDir, ".install-done")
+	pidFile := filepath.Join(r.vmDir, r.vmName+".pid")
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(marker); err == nil {
+			r.e.progress("await-install", "installer finished (webhook)")
+			r.shutdownVM()
+			return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, 3*time.Minute)
+		}
+		if pid := readPidFile(r.vmDir, r.vmName); pid > 0 && !pidAlive(pid) {
+			return nil // powered off on its own
+		}
+		if _, err := os.Stat(pidFile); os.IsNotExist(err) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Second):
+		}
+	}
+	return fmt.Errorf("no install-done webhook within %v", timeout)
+}
+
+// waitSerialPattern polls the serial capture until the pattern
+// appears or the deadline hits — the shared primitive for both the
+// serial completion marker and the interactive prompt waits.
+func (r *runCtx) waitSerialPattern(ctx context.Context, pattern string, timeout time.Duration) error {
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return fmt.Errorf("serial pattern: %w", err)
+	}
+	log := filepath.Join(r.artDir, "serial.log")
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if b, err := os.ReadFile(log); err == nil {
+			if loc := re.FindIndex(b); loc != nil {
+				// report the matching line — a premature marker is
+				// otherwise indistinguishable from a real finish.
+				start := loc[0]
+				for start > 0 && b[start-1] != '\n' {
+					start--
+				}
+				end := loc[1]
+				for end < len(b) && b[end] != '\n' {
+					end++
+				}
+				r.e.progress("await-install",
+					"serial marker matched: "+strings.TrimSpace(string(b[start:end])))
+				return nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Second):
+		}
+	}
+	return fmt.Errorf("pattern %q not seen on serial within %v", pattern, timeout)
+}
+
+// awaitSerialMarker polls the serial capture for the provider's
+// install-finished pattern, then stops the guest (ACPI → TERM → KILL,
+// the same escalation as shutdownVM) and waits for the pid to exit.
+func (r *runCtx) awaitSerialMarker(ctx context.Context, pattern string, timeout time.Duration) error {
+	if err := r.waitSerialPattern(ctx, pattern, timeout); err != nil {
+		return err
+	}
+	r.e.progress("await-install", "installer finished (serial marker)")
+	r.shutdownVM()
+	return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, 3*time.Minute)
+}
+
+// reconfigure undoes the install-boot wiring: drop the conf keys that
+// would re-trigger the installer, delete auto-attached media files,
+// and stop the preseed HTTP server if one ran.
