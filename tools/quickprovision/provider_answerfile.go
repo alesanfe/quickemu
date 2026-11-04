@@ -263,14 +263,16 @@ func (o *opensuseAutoyast) prepare(r *runCtx) error {
 	})
 }
 
-// --- Kairos config_url ------------------------------------------------
+// --- Kairos cidata datasource -----------------------------------------
 //
-// kairosConfigURL rides kairos' own datasource chain: the live system
-// fetches `config_url` over slirp and the agent's install dispatcher
-// runs AutoInstall first — `install.auto: true` means no prompt ever.
-// `install.poweroff` gives the same completion contract as the other
-// answer-file providers; grub_options carries the serial console into
-// the installed system.
+// kairosConfigURL feeds kairos its cloud config via a cidata seed —
+// the live system scans datasource-labeled media and applies the
+// user-data, and the agent's install dispatcher runs AutoInstall
+// first when install.auto is set. `install.poweroff` gives the same
+// completion contract as the answer-file providers; grub_options
+// carries the serial console into the installed system. (config_url
+// was tried first and never applied — hadron's agent ignores it on
+// the ISO path; cidata needs no network ordering at all.)
 type kairosConfigURL struct{}
 
 func (k *kairosConfigURL) id() string                 { return "kairos-configurl" }
@@ -279,30 +281,40 @@ func (k *kairosConfigURL) interactive() bool          { return false }
 func (k *kairosConfigURL) completionMode() string     { return "poweroff" }
 func (k *kairosConfigURL) postInstallFiles() []string { return nil }
 func (k *kairosConfigURL) dropConfKeys() []string {
-	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}
+	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso", "seed"}
 }
 func (k *kairosConfigURL) sshUser(p *Profile) string { return p.Identity.Username }
 
 func (k *kairosConfigURL) prepare(r *runCtx) error {
-	return prepareSeedBoot(r, seedBootSpec{
-		noISO:   "is this a kairos ISO VM?",
-		isoDir:  "boot",
-		kernel:  "kernel",
-		initrd:  "initrd",
-		bootErr: "kairos boot files",
-		answer:  "config.yaml",
-		label:   "kairos config",
-		render:  renderKairosConfig,
-		bootArgs: func(url string) string {
-			// ip=dhcp brings the link up in initramfs — the config_url
-			// datasource runs inside immucore, before network-online.
-			return "ip=dhcp cdroot root=live:CDLABEL=COS_LIVE rd.live.dir=/ " +
-				"rd.live.squashimg=rootfs.squashfs net.ifnames=1 " +
-				"console=ttyS0 rd.cos.disable nomodeset " +
-				"install-mode-interactive selinux=0 " +
-				"rd.live.overlay.overlayfs config_url=" + url
-		},
-	})
+	iso := confGet(r.confPath, "iso")
+	if iso == "" {
+		return fmt.Errorf("conf %s has no iso= — is this a kairos ISO VM?", r.confPath)
+	}
+	iso = resolveConfPath(r.confPath, iso)
+	got, err := extractBootfiles(iso, "boot", r.vmDir,
+		[]string{"kernel", "initrd"})
+	if err != nil {
+		return fmt.Errorf("kairos boot files: %w", err)
+	}
+	hash, err := pwHash(r.p)
+	if err != nil {
+		return fmt.Errorf("password hash: %w", err)
+	}
+	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	ud := renderKairosConfig(r.p, hash, keys)
+	if _, err := buildSeed(r.vmDir, ud, baseMetaData(r.p, r), ""); err != nil {
+		return err
+	}
+	edits := commonConfEdits(r)
+	edits["kernel"] = got["kernel"]
+	edits["initrd"] = got["initrd"]
+	// install-mode-interactive selects the dispatcher entry — it runs
+	// AutoInstall before any prompt when the config carries auto.
+	edits["boot_args"] = "cdroot root=live:CDLABEL=COS_LIVE rd.live.dir=/ " +
+		"rd.live.squashimg=rootfs.squashfs net.ifnames=1 console=ttyS0 " +
+		"rd.cos.disable nomodeset install-mode-interactive selinux=0 " +
+		"rd.live.overlay.overlayfs"
+	return confSet(r.confPath, edits)
 }
 
 // --- Harvester config_url ---------------------------------------------
