@@ -402,3 +402,23 @@ func workspaceDrift(r string, mods []string) []string {
 	}
 	return missing
 }
+
+// ---- metrics ----
+
+func cmdMetrics(args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, "usage: qedev metrics chaoss|record|trend|structure [k=v...]")
+		return 2
+	}
+	switch args[0] {
+	case "chaoss":
+		return metricChaoss()
+	case "record":
+		return metricRecord(args[1:])
+	case "trend":
+		return metricTrend()
+	case "structure":
+		return metricStructure()
+	}
+	return 2
+}
