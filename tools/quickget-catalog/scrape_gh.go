@@ -31,7 +31,7 @@ var ghResolvers = map[string]func(release, edition, arch string) (string, string
 		if err != nil {
 			return "", "", err
 		}
-		return fmt.Sprintf("https://releases.rancher.com/harvester/%s/harvester-%s-amd64.iso", tag, tag), "", nil
+		return fmt.Sprintf("https://releases.rancher.com/harvester/%s/harvester-%s-amd64.iso", tag, tag), harvesterSHA256[tag], nil
 	},
 	"hellosystem": func(release, edition, arch string) (string, string, error) {
 		// hello-<ver>_<build>-FreeBSD-<ver>-amd64.iso + .iso.sha256 sidecar.
@@ -129,6 +129,13 @@ var ghResolvers = map[string]func(release, edition, arch string) (string, string
 		// harvey-cdrom.iso.bz2 under the "latest" tag (Plan 9 fork).
 		return ghISO("Harvey-OS/harvey", `harvey-cdrom\.iso\.bz2`)
 	},
+}
+
+// harvesterSHA256 pins verified ISO digests: releases.rancher.com
+// publishes no checksum sidecars, so known releases carry the sha256
+// here and unknown tags fall back to transport-only trust.
+var harvesterSHA256 = map[string]string{
+	"v1.9.0": "33fa99d6563d2d1310c63141cc9ed15f03a37d7b11a9b92da68ff1c2bcacf216",
 }
 
 func scrapeGH(osName, release, edition, arch string) (string, string, error) {
