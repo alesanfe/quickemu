@@ -132,30 +132,8 @@ func runExecute(socket, command string, timeout time.Duration) int {
 	defer q.c.Close()
 	q.c.SetDeadline(time.Now().Add(timeout))
 
-	// greeting
-	if _, _, err := q.readMsg(); err != nil {
-		return emit("qmp.execute", nil, "QMP_GREETING", err.Error())
-	}
-	// capabilities negotiation
-	if err := q.write(map[string]any{"execute": "qmp_capabilities"}); err != nil {
-		return emit("qmp.execute", nil, "QMP_CAPABILITIES", err.Error())
-	}
-	// find the capabilities reply; async events still land in the log
-	for i := 0; i < 64; i++ {
-		m, ev, err := q.readMsg()
-		if err != nil {
-			return emit("qmp.execute", nil, "QMP_CAPABILITIES", err.Error())
-		}
-		if ev != nil {
-			qmpEventSink(socket, ev)
-		}
-		if m != nil {
-			if e, ok := m["error"]; ok {
-				b, _ := json.Marshal(e)
-				return emit("qmp.execute", nil, "QMP_CAPABILITIES", string(b))
-			}
-			break
-		}
+	if rc, ok := qmpHandshake(q, socket); !ok {
+		return rc
 	}
 	// the actual command — attach a correlation id so an interleaved
 	// async event or a stale reply can never be mistaken for ours.
@@ -165,6 +143,43 @@ func runExecute(socket, command string, timeout time.Duration) int {
 	if err := q.write(cmd); err != nil {
 		return emit("qmp.execute", nil, "QMP_WRITE", err.Error())
 	}
+	return qmpAwaitReply(q, socket, wantID)
+}
+
+// qmpHandshake: greeting read + capabilities negotiation; async
+// events interleaved with the reply still land in the event log.
+func qmpHandshake(q *qmpConn, socket string) (int, bool) {
+	if _, _, err := q.readMsg(); err != nil {
+		return emit("qmp.execute", nil, "QMP_GREETING", err.Error()), false
+	}
+	if err := q.write(map[string]any{"execute": "qmp_capabilities"}); err != nil {
+		return emit("qmp.execute", nil, "QMP_CAPABILITIES", err.Error()), false
+	}
+	// find the capabilities reply; async events still land in the log
+	for i := 0; i < 64; i++ {
+		m, ev, err := q.readMsg()
+		if err != nil {
+			return emit("qmp.execute", nil, "QMP_CAPABILITIES", err.Error()), false
+		}
+		if ev != nil {
+			qmpEventSink(socket, ev)
+		}
+		if m != nil {
+			if e, ok := m["error"]; ok {
+				b, _ := json.Marshal(e)
+				return emit("qmp.execute", nil, "QMP_CAPABILITIES", string(b)), false
+			}
+			return 0, true
+		}
+	}
+	return 0, true // no reply in window — the command send proceeds anyway.
+}
+
+// qmpAwaitReply: read messages until the reply bearing wantID lands.
+// A reply with a different id is a stale/async artifact — skipped
+// instead of desynchronising the channel; async events are logged
+// and strictly separated from the response stream.
+func qmpAwaitReply(q *qmpConn, socket, wantID string) int {
 	for i := 0; i < 1024; i++ {
 		m, ev, err := q.readMsg()
 		if err != nil {
@@ -178,8 +193,6 @@ func runExecute(socket, command string, timeout time.Duration) int {
 		if m == nil {
 			continue
 		}
-		// correlate: a reply bearing a different id is a stale/async
-		// artifact — skip it instead of desynchronising the channel.
 		if rid, ok := m["id"]; ok && rid != wantID {
 			continue
 		}

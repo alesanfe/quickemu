@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"hash"
 	"io"
 	"os"
 	"path/filepath"
@@ -214,43 +215,8 @@ func (cl *Client) Pull(ctx context.Context, guestPath, local string, o TransferO
 		cl.FileClose(context.Background(), h)
 		return res, err
 	}
-	for {
-		var rd fileRead
-		if err := cl.fileOp(ctx, "guest-file-read", map[string]any{
-			"handle": h, "count": o.Block,
-		}, &rd); err != nil {
-			return fail(err)
-		}
-		if rd.Count > 0 {
-			b, derr := base64.StdEncoding.DecodeString(rd.Buf)
-			if derr != nil {
-				return fail(fmt.Errorf("%w: bad buf-b64 in guest-file-read", ErrBadResponse))
-			}
-			if len(b) > rd.Count {
-				b = b[:rd.Count]
-			}
-			if res.Bytes+int64(len(b)) > o.MaxBytes {
-				b = b[:o.MaxBytes-res.Bytes]
-				res.Trunc = true
-			}
-			if _, werr := out.Write(b); werr != nil {
-				return fail(werr)
-			}
-			hs.Write(b)
-			res.Bytes += int64(len(b))
-		}
-		if rd.EOF || res.Trunc || res.Bytes >= o.MaxBytes {
-			break
-		}
-		if rd.Count == 0 {
-			// No data and no EOF — the agent is stalling; wait a tick
-			// and let ctx bound the total time rather than spin.
-			select {
-			case <-ctx.Done():
-				return fail(fmt.Errorf("%w: guest-file-read stalled", ErrTimeout))
-			case <-time.After(50 * time.Millisecond):
-			}
-		}
+	if _, err := cl.pullBlocks(ctx, h, out, o, res, hs); err != nil {
+		return fail(err)
 	}
 	if err := cl.FileClose(ctx, h); err != nil {
 		out.Close()
@@ -313,4 +279,48 @@ func PathIsUnder(dir, child string) bool {
 		return true
 	}
 	return strings.HasPrefix(c, d+string(filepath.Separator))
+}
+
+// pullBlocks: guest-file-read loop — b64 chunks bounded by MaxBytes
+// land in out while the sha256 accumulates. A count==0 reply without
+// EOF means the agent is stalling; wait a tick and let ctx bound the
+// total time rather than spin.
+func (cl *Client) pullBlocks(ctx context.Context, h int, out *os.File,
+	o TransferOpts, res *TransferResult, hs hash.Hash) (*TransferResult, error) {
+	for {
+		var rd fileRead
+		if err := cl.fileOp(ctx, "guest-file-read", map[string]any{
+			"handle": h, "count": o.Block,
+		}, &rd); err != nil {
+			return res, err
+		}
+		if rd.Count > 0 {
+			b, derr := base64.StdEncoding.DecodeString(rd.Buf)
+			if derr != nil {
+				return res, fmt.Errorf("%w: bad buf-b64 in guest-file-read", ErrBadResponse)
+			}
+			if len(b) > rd.Count {
+				b = b[:rd.Count]
+			}
+			if res.Bytes+int64(len(b)) > o.MaxBytes {
+				b = b[:o.MaxBytes-res.Bytes]
+				res.Trunc = true
+			}
+			if _, werr := out.Write(b); werr != nil {
+				return res, werr
+			}
+			hs.Write(b)
+			res.Bytes += int64(len(b))
+		}
+		if rd.EOF || res.Trunc || res.Bytes >= o.MaxBytes {
+			return res, nil
+		}
+		if rd.Count == 0 {
+			select {
+			case <-ctx.Done():
+				return res, fmt.Errorf("%w: guest-file-read stalled", ErrTimeout)
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+	}
 }

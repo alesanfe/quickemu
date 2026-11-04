@@ -119,13 +119,7 @@ func (s *Server) serve(c net.Conn, h Handler) {
 		s.reqs = append(s.reqs, req)
 		s.mu.Unlock()
 		if req["execute"] == "guest-sync-delimited" {
-			// 0xFF sentinel + echo of the client's token.
-			var tok any
-			if a, ok := req["arguments"].(map[string]any); ok {
-				tok = a["id"]
-			}
-			resp, _ := json.Marshal(map[string]any{"return": tok})
-			if _, err := c.Write(append([]byte{0xFF}, append(resp, '\n')...)); err != nil {
+			if sendSync(c, req) != nil {
 				return
 			}
 			continue
@@ -141,38 +135,8 @@ func (s *Server) serve(c net.Conn, h Handler) {
 		if rep.Close && rep.Silent {
 			return
 		}
-		if !rep.Silent {
-			for _, b := range rep.Before {
-				m, _ := json.Marshal(b)
-				if _, err := c.Write(append(m, '\n')); err != nil {
-					return
-				}
-			}
-			out := rep.Raw
-			if out == nil {
-				var m map[string]any
-				if rep.Error != nil {
-					m = map[string]any{"error": rep.Error}
-				} else {
-					m = map[string]any{"return": rep.Return}
-				}
-				if id, ok := req["id"]; ok {
-					m["id"] = id
-				}
-				out, _ = json.Marshal(m)
-				out = append(out, '\n')
-			}
-			if rep.Split > 1 {
-				n := rep.Split
-				for i := 0; i < n; i++ {
-					if writeChunked(c, out, i, n) {
-						return
-					}
-					time.Sleep(5 * time.Millisecond)
-				}
-			} else if _, err := c.Write(out); err != nil {
-				return
-			}
+		if !rep.Silent && writeReply(c, req, rep) {
+			return
 		}
 		if rep.Close {
 			return
@@ -237,4 +201,54 @@ func OccupiedSocket(t *testing.T) string {
 	}
 	t.Cleanup(func() { ln.Close() })
 	return sock
+}
+
+// sendSync: guest-sync-delimited gets the 0xFF sentinel + an echo of
+// the client's token.
+func sendSync(c net.Conn, req map[string]any) error {
+	var tok any
+	if a, ok := req["arguments"].(map[string]any); ok {
+		tok = a["id"]
+	}
+	resp, _ := json.Marshal(map[string]any{"return": tok})
+	_, err := c.Write(append([]byte{0xFF}, append(resp, '\n')...))
+	return err
+}
+
+// writeReply serialises rep and writes it — either as one blob or
+// Split interleaved fragments. Returns true when a write failed
+// (the connection is gone; the caller returns).
+func writeReply(c net.Conn, req map[string]any, rep Reply) bool {
+	for _, b := range rep.Before {
+		m, _ := json.Marshal(b)
+		if _, err := c.Write(append(m, '\n')); err != nil {
+			return true
+		}
+	}
+	out := rep.Raw
+	if out == nil {
+		var m map[string]any
+		if rep.Error != nil {
+			m = map[string]any{"error": rep.Error}
+		} else {
+			m = map[string]any{"return": rep.Return}
+		}
+		if id, ok := req["id"]; ok {
+			m["id"] = id
+		}
+		out, _ = json.Marshal(m)
+		out = append(out, '\n')
+	}
+	if rep.Split > 1 {
+		n := rep.Split
+		for i := 0; i < n; i++ {
+			if writeChunked(c, out, i, n) {
+				return true
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		return false
+	}
+	_, err := c.Write(out)
+	return err != nil
 }
