@@ -29,7 +29,7 @@ func (r *runCtx) resolve() error {
 
 // acquire pulls the OS image via quickget — sibling binary, same
 // trust/hash pipeline a manual download would take.
-func (r *runCtx) acquire() error {
+func (r *runCtx) acquire(ctx context.Context) error {
 	if r.confPath != "" {
 		r.e.progress("acquire-image", "reusing existing "+r.confPath)
 		if r.vmDir != "" && r.opID == "" {
@@ -43,7 +43,7 @@ func (r *runCtx) acquire() error {
 	if r.p.System.Edition != "" {
 		args = append(args, r.p.System.Edition)
 	}
-	err := toolRun(r.workdir, "quickget", func(line string) {
+	err := toolRun(ctx, r.workdir, "quickget", func(line string) {
 		if strings.Contains(line, "%") || strings.Contains(line, "Downloading") {
 			r.e.progress("acquire-image", line)
 		}
@@ -81,7 +81,7 @@ func (r *runCtx) acquire() error {
 // launch starts the VM headless — quickemu spawns qemu detached and
 // exits, the .pid/qmp/serial sockets are the observable handles.
 func (r *runCtx) launch(ctx context.Context) error {
-	if _, err := toolOut("quickemu", "--vm", r.confPath); err != nil {
+	if _, err := toolOut(ctx, "quickemu", "--vm", r.confPath); err != nil {
 		return fmt.Errorf("quickemu --vm: %w", err)
 	}
 	// wait for the pidfile/sockets to materialise — and remember the
@@ -168,6 +168,11 @@ func (r *runCtx) waitSerialPattern(ctx context.Context, pattern string, timeout 
 	log := filepath.Join(r.artDir, "serial.log")
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
+		// A guest that already exited can never print the marker —
+		// fail now instead of burning the whole install timeout.
+		if pid := r.qemuPID; pid > 0 && !pidAlive(pid) {
+			return fmt.Errorf("guest exited before serial marker %q", pattern)
+		}
 		if b, err := os.ReadFile(log); err == nil {
 			if loc := re.FindIndex(b); loc != nil {
 				// report the matching line — a premature marker is

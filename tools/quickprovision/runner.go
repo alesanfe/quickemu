@@ -192,7 +192,7 @@ func (r *runCtx) dispatch(ctx context.Context, id string) error {
 	case "resolve":
 		return r.resolve()
 	case "acquire-image":
-		return r.acquire()
+		return r.acquire(ctx)
 	case "prepare":
 		return r.prov.prepare(r)
 	case "launch-install", "launch":

@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,12 +21,16 @@ import (
 
 // toolOut runs a sibling quickemu-* binary and captures stdout —
 // qelib.Tool resolves dev-tree and packaged layouts via FindTool.
-func toolOut(name string, args ...string) (string, error) {
+// The child runs in its own process group so cancellation kills the
+// whole tree: a grandchild keeping the stdout fd would otherwise pin
+// the pipe open and block Wait() long after the child is dead.
+func toolOut(ctx context.Context, name string, args ...string) (string, error) {
 	bin, err := qelib.FindTool(name)
 	if err != nil {
 		return "", err
 	}
-	cmd := exec.Command(bin, args...)
+	cmd := exec.CommandContext(ctx, bin, args...)
+	groupKill(cmd)
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
 	cmd.Stderr = os.Stderr
@@ -34,13 +39,15 @@ func toolOut(name string, args ...string) (string, error) {
 }
 
 // toolRun streams a sibling's stdout through fn line by line — used
-// for quickget downloads whose progress belongs in events.
-func toolRun(dir, name string, fn func(string), args ...string) error {
+// for quickget downloads whose progress belongs in events. Same
+// process-group contract as toolOut.
+func toolRun(ctx context.Context, dir, name string, fn func(string), args ...string) error {
 	bin, err := qelib.FindTool(name)
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(bin, args...)
+	cmd := exec.CommandContext(ctx, bin, args...)
+	groupKill(cmd)
 	cmd.Dir = dir
 	out, err := cmd.StdoutPipe()
 	if err != nil {
@@ -73,6 +80,19 @@ func toolRun(dir, name string, fn func(string), args ...string) error {
 		fn(string(bytes.TrimSpace(lbuf)))
 	}
 	return cmd.Wait()
+}
+
+// groupKill arms cmd so cancellation kills the process group, not
+// just the direct child — exec.CommandContext's default Process.Kill
+// leaves grandchildren holding inherited pipes.
+func groupKill(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
+		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
 }
 
 // dataFile resolves a repo data file (catalog, schemas) through the

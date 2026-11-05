@@ -5,6 +5,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -120,7 +121,7 @@ func (e *emitter) progress(id, msg string) {
 // quickemu --status and Quickgui's operationStatus() already read, so
 // a UI gets list/cancel/watch of automation runs for free.
 func opNew(vmDir, vm string) (string, error) {
-	id, err := toolOut("quickemu-ops", "new", "--vmdir", vmDir,
+	id, err := toolOut(context.Background(), "quickemu-ops", "new", "--vmdir", vmDir,
 		"--type", "quickprovision", "--vm", vm)
 	if err != nil {
 		return "", err
@@ -129,17 +130,17 @@ func opNew(vmDir, vm string) (string, error) {
 }
 
 func opSet(vmDir, id, state string, progress int) {
-	_, _ = toolOut("quickemu-ops", "set", "--vmdir", vmDir, "--id", id,
+	_, _ = toolOut(context.Background(), "quickemu-ops", "set", "--vmdir", vmDir, "--id", id,
 		"--state", state, "--progress", fmt.Sprint(progress),
 		"--worker-pid", fmt.Sprint(os.Getpid()))
 }
 
 func opDone(vmDir, id string) {
-	_, _ = toolOut("quickemu-ops", "done", "--vmdir", vmDir, "--id", id)
+	_, _ = toolOut(context.Background(), "quickemu-ops", "done", "--vmdir", vmDir, "--id", id)
 }
 
 func opFail(vmDir, id, code, msg string) {
-	_, _ = toolOut("quickemu-ops", "fail", "--vmdir", vmDir, "--id", id,
+	_, _ = toolOut(context.Background(), "quickemu-ops", "fail", "--vmdir", vmDir, "--id", id,
 		"--code", code, "--message", msg)
 }
 

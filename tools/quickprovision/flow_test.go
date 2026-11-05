@@ -40,12 +40,12 @@ func TestToolOutRun(t *testing.T) {
 	fakeTool(t, "fakesib", `echo "line1"
 echo "line2"
 echo -n "tail-no-newline"`)
-	out, err := toolOut("fakesib", "x")
+	out, err := toolOut(context.Background(), "fakesib", "x")
 	if err != nil || !strings.Contains(out, "line1") {
 		t.Fatalf("toolOut %q %v", out, err)
 	}
 	var lines []string
-	if err := toolRun(t.TempDir(), "fakesib", func(l string) {
+	if err := toolRun(context.Background(), t.TempDir(), "fakesib", func(l string) {
 		lines = append(lines, l)
 	}); err != nil {
 		t.Fatal(err)
@@ -54,19 +54,19 @@ echo -n "tail-no-newline"`)
 		t.Fatalf("streamed %v", lines)
 	}
 	// nil callback also drains.
-	if err := toolRun(t.TempDir(), "fakesib", nil); err != nil {
+	if err := toolRun(context.Background(), t.TempDir(), "fakesib", nil); err != nil {
 		t.Fatal(err)
 	}
 	// missing sibling → FindTool error propagates.
-	if _, err := toolOut("no-such-tool-zzz"); err == nil {
+	if _, err := toolOut(context.Background(), "no-such-tool-zzz"); err == nil {
 		t.Fatal("missing tool must fail")
 	}
-	if err := toolRun(t.TempDir(), "no-such-tool-zzz", nil); err == nil {
+	if err := toolRun(context.Background(), t.TempDir(), "no-such-tool-zzz", nil); err == nil {
 		t.Fatal("missing tool must fail")
 	}
 	// non-zero exit propagates.
 	fakeTool(t, "failsib", "exit 3")
-	if _, err := toolOut("failsib"); err == nil {
+	if _, err := toolOut(context.Background(), "failsib"); err == nil {
 		t.Fatal("rc!=0 must propagate")
 	}
 }
@@ -179,7 +179,7 @@ guest_os="linux"
 disk_img="disk.qcow2"
 EOF`)
 	r.p.Machine.DiskSize = "10G"
-	if err := r.acquire(); err != nil {
+	if err := r.acquire(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if r.confPath != conf || r.vmName != "cirros-0.6" {
@@ -195,7 +195,7 @@ EOF`)
 	r2.workdir = t.TempDir()
 	r2.confPath = ""
 	r2.e = newEmitter("r2", "", "", "", true)
-	if err := r2.acquire(); err == nil || !strings.Contains(err.Error(), "quickget") {
+	if err := r2.acquire(context.Background()); err == nil || !strings.Contains(err.Error(), "quickget") {
 		t.Fatalf("acquire %v", err)
 	}
 }

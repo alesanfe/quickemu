@@ -9,6 +9,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -163,7 +164,7 @@ func cmdStatus(args []string) int {
 		emitErr("BAD_ARGS", "--vmdir and --id required")
 		return 1
 	}
-	out, err := toolOut("quickemu-ops", "status", "--vmdir", vmdir, "--id", id)
+	out, err := toolOut(context.Background(), "quickemu-ops", "status", "--vmdir", vmdir, "--id", id)
 	if err != nil {
 		emitErr("OP_LOOKUP", err.Error())
 		return 1
@@ -184,7 +185,7 @@ func cmdCancel(args []string) int {
 	}
 	// ops set --state cancelled maps to the cancelRequested transition;
 	// the runner checks the journal at each step boundary.
-	_, err := toolOut("quickemu-ops", "set", "--vmdir", vmdir, "--id", id,
+	_, err := toolOut(context.Background(), "quickemu-ops", "set", "--vmdir", vmdir, "--id", id,
 		"--state", "cancelled")
 	if err != nil {
 		emitErr("OP_CANCEL", err.Error())
