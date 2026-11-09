@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -134,6 +135,46 @@ func tailSerial(ctx context.Context, sockPath, logPath string, e *emitter, tap *
 			}
 		}
 		time.Sleep(2 * time.Second)
+	}
+}
+
+// watchHostDisk cancels the run when the filesystem holding the
+// workdir falls below the floor. Every long wait selects on ctx, so
+// one cancel reaches them all. QE_MIN_HOST_FREE_MB overrides the 5
+// GiB default; 0 disables the check entirely.
+func (r *runCtx) watchHostDisk(ctx context.Context, cancel context.CancelFunc) {
+	floor := int64(5 << 30)
+	if v := os.Getenv("QE_MIN_HOST_FREE_MB"); v != "" {
+		var mb int64
+		if _, err := fmt.Sscanf(v, "%d", &mb); err == nil {
+			if mb <= 0 {
+				return
+			}
+			floor = mb << 20
+		}
+	}
+	tick := time.NewTicker(10 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		var st syscall.Statfs_t
+		if err := syscall.Statfs(r.workdir, &st); err != nil {
+			continue
+		}
+		free := int64(st.Bavail) * st.Bsize
+		if free < floor {
+			if r.e != nil {
+				r.e.progress("watchdog",
+					fmt.Sprintf("host free space %d MiB < %d MiB — aborting run to protect the host",
+						free>>20, floor>>20))
+			}
+			cancel()
+			return
+		}
 	}
 }
 

@@ -99,6 +99,12 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 		profileDir: profileDir, runID: newRunID()}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	// Host safety net: a guest disk write can outgrow the free space
+	// underneath it (a sparse 250G qcow2 does NOT bound what an
+	// installer actually writes). Below the floor, cancelling the run
+	// fails the step, shuts the guest down and cleans up — vastly
+	// better than an ENOSPC that stalls qemu and hurts the host.
+	go r.watchHostDisk(ctx, cancel)
 
 	// Step 1: resolve — find (or plan to create) the VM conf before
 	// the journal opens; we need vmDir for the ops store.
