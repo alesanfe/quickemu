@@ -3207,7 +3207,8 @@
   {
    "os": "harvester",
    "releases": [
-    "latest"
+    "latest",
+    "v1.2.2"
    ],
    "editions": [],
    "arch": [

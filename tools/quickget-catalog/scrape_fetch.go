@@ -99,6 +99,15 @@ func ghLatestTag(repo string) (string, error) {
 	return m[0], nil
 }
 
+// ghReleaseTags lists a repo's recent release tags, newest first.
+func ghReleaseTags(repo string) []string {
+	body, err := fetchString("https://api.github.com/repos/" + repo + "/releases?per_page=20")
+	if err != nil {
+		return nil
+	}
+	return matchAll(body, `"tag_name": ?"([^"]+)"`)
+}
+
 // indexISO fetches a directory-index/page and returns the version-sorted
 // greatest href/filename matching re, joined onto base.
 func indexISO(base, re string) (string, string, error) {

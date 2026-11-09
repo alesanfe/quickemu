@@ -26,10 +26,15 @@ var ghResolvers = map[string]osResolver{
 		return ghISO("home-assistant/operating-system", `haos_ova-.*\.ova`)
 	},
 	"harvester": func(release, edition, arch string) (string, string, error) {
-		// ISOs are hosted on releases.rancher.com keyed by release tag.
-		tag, err := ghLatestTag("harvester/harvester")
-		if err != nil {
-			return "", "", err
+		// ISOs are hosted on releases.rancher.com keyed by release tag;
+		// an explicit release pins that tag (older ISOs are much
+		// smaller — useful on capacity-constrained hosts).
+		tag := release
+		if tag == "" || tag == "latest" {
+			var err error
+			if tag, err = ghLatestTag("harvester/harvester"); err != nil {
+				return "", "", err
+			}
 		}
 		return fmt.Sprintf("https://releases.rancher.com/harvester/%s/harvester-%s-amd64.iso", tag, tag), harvesterSHA256[tag], nil
 	},

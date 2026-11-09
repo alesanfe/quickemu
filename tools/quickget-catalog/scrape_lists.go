@@ -20,6 +20,10 @@ func scrapeReleases(osName string) []string {
 		return releasesRocky()
 	case "slitaz":
 		return releasesSlitaz()
+	case "harvester":
+		// GitHub tags are valid releases too — older ISOs are far
+		// smaller and lighter to install.
+		return ghReleaseTags("harvester/harvester")
 	}
 	return nil
 }

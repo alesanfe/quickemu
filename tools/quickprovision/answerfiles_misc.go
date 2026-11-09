@@ -535,9 +535,9 @@ func renderHarvesterConfig(p *Profile, hash string, keys []string) string {
 	sb.WriteString("install:\n")
 	sb.WriteString("  mode: install\n")
 	sb.WriteString("  device: /dev/vda\n")
-	// 150Gi is the hardcoded minimum — explicit so the intent (and the
-	// floor) is visible; poweroff ends the install deterministically.
-	sb.WriteString("  persistent_partition_size: 150Gi\n")
+	// poweroff ends the install deterministically; persistent size is
+	// left at the version's default (>=v1.3 floors at 150Gi, older
+	// releases partition much lighter).
 	sb.WriteString("  poweroff: true\n")
 	return sb.String()
 }

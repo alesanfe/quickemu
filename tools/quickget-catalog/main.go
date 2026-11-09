@@ -179,6 +179,19 @@ func cmdReleases(cat *Catalog, args []string) int {
 		rels := e.Releases
 		if len(rels) == 0 {
 			rels = scrapeReleases(e.OS)
+		} else {
+			// Entries with a live list keep their static releases AND
+			// expose scraped ones — "latest" stays valid for OSes that
+			// also accept pinned tags (harvester).
+			seen := map[string]bool{}
+			for _, r := range rels {
+				seen[r] = true
+			}
+			for _, r := range scrapeReleases(e.OS) {
+				if !seen[r] {
+					rels = append(rels, r)
+				}
+			}
 		}
 		fmt.Println(strings.Join(rels, " "))
 	}
