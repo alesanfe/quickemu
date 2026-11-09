@@ -30,7 +30,7 @@ func dispatch(act string) func() int {
 	return nil
 }
 
-// dispatchLifecycle: power-state and status actions.
+// dispatchLifecycle: power-state and status cli.actions.
 func dispatchLifecycle(act string) func() int {
 	switch act {
 	case "status_vm":
@@ -57,7 +57,7 @@ func dispatchLifecycle(act string) func() int {
 	return nil
 }
 
-// dispatchMonitor: guest-interaction actions (QMP/HMP driven).
+// dispatchMonitor: guest-interaction cli.actions (QMP/HMP driven).
 func dispatchMonitor(act string) func() int {
 	switch act {
 	case "monitor_cmd":
@@ -83,11 +83,11 @@ func dispatchAdmin(act string) func() int {
 			// dies mid-way reconciles back instead of lying "stopped".
 			machineTransition(stDeleting, "delete", "quickemu-cli")
 			a := []string{"delete", vmdir()}
-			if trashFlag {
+			if cli.trashFlag {
 				a = append(a, "--trash")
 			}
-			if extra["plan-id"] != "" {
-				a = append(a, "--plan-id="+extra["plan-id"])
+			if cli.extra["plan-id"] != "" {
+				a = append(a, "--plan-id="+cli.extra["plan-id"])
 			}
 			r := vmOp(a[0], a[1:]...)()
 			if r != 0 {
@@ -99,18 +99,18 @@ func dispatchAdmin(act string) func() int {
 		}
 	case "clone_vm":
 		return func() int {
-			a := []string{"clone", vmdir(), extra["clone"]}
-			if extra["full"] != "" {
+			a := []string{"clone", vmdir(), cli.extra["clone"]}
+			if cli.extra["full"] != "" {
 				a = append(a, "--full")
 			}
 			return vmOp(a[0], a[1:]...)()
 		}
 	case "linked_clone_vm":
-		return vmOp("linked-clone", vmdir(), extra["linked-clone"])
+		return vmOp("linked-clone", vmdir(), cli.extra["linked-clone"])
 	case "rename_vm":
-		return vmOp("rename", vmdir(), extra["rename"])
+		return vmOp("rename", vmdir(), cli.extra["rename"])
 	case "move_vm":
-		return vmOp("move", vmdir(), extra["move"])
+		return vmOp("move", vmdir(), cli.extra["move"])
 	case "vfio_scan":
 		return vmOp("vfio-scan", vmdir())
 	case "autostart_vm":
@@ -118,12 +118,12 @@ func dispatchAdmin(act string) func() int {
 	case "shortcut_create":
 		return func() int {
 			a := []string{"shortcut", vmdir()}
-			return vmOp(a[0], append(a[1:], shortcutOpts...)...)()
+			return vmOp(a[0], append(a[1:], cli.shortcutOpts...)...)()
 		}
 	case "delete_shortcut":
 		return vmOp("shortcut-delete", vmdir())
 	case "delete_plan":
-		return vmOp("delete-plan", vmdir(), "--format", outFmt)
+		return vmOp("delete-plan", vmdir(), "--format", cli.outFmt)
 	case "ignore_msrs_always":
 		return actIgnoreMSRsAlways
 	}
@@ -140,19 +140,19 @@ func dispatchBackup(act string) func() int {
 	case "trash_list":
 		return vmOp("trash-list", vmdir())
 	case "export_vm":
-		return func() int { return machineOpWrap(stExporting, "export", vmOp("export", vmdir(), extra["export"])) }
+		return func() int { return machineOpWrap(stExporting, "export", vmOp("export", vmdir(), cli.extra["export"])) }
 	case "import_vm":
-		return func() int { return machineOpWrap(stImporting, "import", vmOp("import", vmdir(), extra["import"])) }
+		return func() int { return machineOpWrap(stImporting, "import", vmOp("import", vmdir(), cli.extra["import"])) }
 	case "backup_verify":
-		return func() int { return vmOp("backup-verify", vmdir(), extra["backup-verify"])() }
+		return func() int { return vmOp("backup-verify", vmdir(), cli.extra["backup-verify"])() }
 	case "backup_restore":
-		return func() int { return vmOp("backup-restore", vmdir(), extra["backup-restore"], ".")() }
+		return func() int { return vmOp("backup-restore", vmdir(), cli.extra["backup-restore"], ".")() }
 	case "backup_prune":
-		return func() int { return vmOp("backup-prune", vmdir(), extra["backup-prune"])() }
+		return func() int { return vmOp("backup-prune", vmdir(), cli.extra["backup-prune"])() }
 	case "trash_empty":
 		return vmOp("trash-empty", vmdir())
 	case "trash_restore":
-		return func() int { return vmOp("trash-restore", vmdir(), extra["trash-restore"])() }
+		return func() int { return vmOp("trash-restore", vmdir(), cli.extra["trash-restore"])() }
 	}
 	return nil
 }
@@ -171,22 +171,22 @@ func dispatchSnapshotDisk(act string) func() int {
 				prev = r.State
 			}
 			saved := machineTransition(stSaving, "snapshot-create", "quickemu-cli")
-			r := vmOp("snapshot-create", vmdir(), extra["snapshot-create"])()
+			r := vmOp("snapshot-create", vmdir(), cli.extra["snapshot-create"])()
 			if saved && prev != "" {
 				machineTransitionF(prev, "snapshot-done", "quickemu-cli", true)
 			}
 			return r
 		}
 	case "snapshot_apply":
-		return vmOp("snapshot-apply", vmdir(), extra["snapshot-apply"])
+		return vmOp("snapshot-apply", vmdir(), cli.extra["snapshot-apply"])
 	case "snapshot_delete":
-		return vmOp("snapshot-delete", vmdir(), extra["snapshot-delete"])
+		return vmOp("snapshot-delete", vmdir(), cli.extra["snapshot-delete"])
 	case "snapshot_list":
 		return vmOp("snapshot-list", vmdir())
 	case "disk_compact":
 		return vmOp("compact", vmdir())
 	case "disk_resize":
-		return vmOp("resize", vmdir(), extra["disk-resize"])
+		return vmOp("resize", vmdir(), cli.extra["disk-resize"])
 	case "disk_resize_commit":
 		return vmOp("resize-commit", vmdir())
 	case "delete_disk":
@@ -207,7 +207,7 @@ func dispatchSnapshotDisk(act string) func() int {
 	return nil
 }
 
-// dispatchInfo: host/report actions plus the doctor check.
+// dispatchInfo: host/report cli.actions plus the doctor check.
 func dispatchInfo(act string) func() int {
 	switch act {
 	case "host_info":
@@ -232,7 +232,7 @@ func dispatchInfo(act string) func() int {
 	return nil
 }
 
-// dispatchOps: device hotplug and op-journal actions.
+// dispatchOps: device hotplug and op-journal cli.actions.
 func dispatchOps(act string) func() int {
 	switch act {
 	case "vm_hotplug_usb":
@@ -242,11 +242,11 @@ func dispatchOps(act string) func() int {
 	case "vm_hotunplug":
 		return actHotunplug
 	case "operation_status":
-		return opsOp("status", "--id", extra["op-status"])
+		return opsOp("status", "--id", cli.extra["op-status"])
 	case "operation_list":
 		return opsOp("list")
 	case "operation_cancel":
-		return opsOp("cancel", "--id", extra["op-cancel"])
+		return opsOp("cancel", "--id", cli.extra["op-cancel"])
 	case "operation_watch":
 		return opsOp("watch")
 	}
@@ -276,10 +276,10 @@ func dispatchViewers(act string) func() int {
 func actTrashVm() int {
 	machineTransition(stDeleting, "delete", "quickemu-cli")
 	a := []string{"delete", vmdir(), "--trash"}
-	if extra["plan-id"] != "" {
-		a = append(a, "--plan-id="+extra["plan-id"])
+	if cli.extra["plan-id"] != "" {
+		a = append(a, "--plan-id="+cli.extra["plan-id"])
 	}
-	if outFmt != "json" {
+	if cli.outFmt != "json" {
 		r := vmOp(a[0], a[1:]...)()
 		if r != 0 {
 			machineTransition(stError, "delete-failed", "quickemu-cli")

@@ -46,12 +46,12 @@ func agentSock(t *testing.T, h qgatest.Handler) *qgatest.Server {
 }
 
 func guestReset() {
-	actions = nil
-	guestVerbState.exec = guestExecOpts{}
-	guestVerbState.xfer = guestXferOpts{}
-	guestVerbState.power = guestPowerOpts{}
-	guestVerbState.freeze = guestFreezeOpts{}
-	guestVerbState.ip = guestIPOpts{}
+	cli.actions = nil
+	cli.guest.exec = guestExecOpts{}
+	cli.guest.xfer = guestXferOpts{}
+	cli.guest.power = guestPowerOpts{}
+	cli.guest.freeze = guestFreezeOpts{}
+	cli.guest.ip = guestIPOpts{}
 }
 
 // ---------- parse coverage ----------
@@ -60,61 +60,61 @@ func TestGuestInterceptVerbs(t *testing.T) {
 	if !guestIntercept([]string{"guest", "ping", "--vm", "x.conf"}) {
 		t.Fatal("guest ping must intercept")
 	}
-	if actions[0] != "guest_ping" || vmConf != "x.conf" {
-		t.Fatalf("ping parse: %v vm=%q", actions, vmConf)
+	if cli.actions[0] != "guest_ping" || cli.vmConf != "x.conf" {
+		t.Fatalf("ping parse: %v vm=%q", cli.actions, cli.vmConf)
 	}
 	guestReset()
 	guestIntercept([]string{"guest", "exec", "--shell", "--env", "A=1",
 		"--timeout", "5s", "--max-output", "2K", "--vm", "v.conf",
 		"--", "ls", "-la"})
-	if actions[0] != "guest_exec" || !guestVerbState.exec.shell ||
-		guestVerbState.exec.argv[0] != "ls" ||
-		guestVerbState.exec.argv[1] != "-la" ||
-		guestVerbState.exec.env[0] != "A=1" ||
-		guestVerbState.exec.timeout != 5*time.Second ||
-		guestVerbState.exec.maxOutput != 2048 {
-		t.Fatalf("exec parse: %+v", guestVerbState.exec)
+	if cli.actions[0] != "guest_exec" || !cli.guest.exec.shell ||
+		cli.guest.exec.argv[0] != "ls" ||
+		cli.guest.exec.argv[1] != "-la" ||
+		cli.guest.exec.env[0] != "A=1" ||
+		cli.guest.exec.timeout != 5*time.Second ||
+		cli.guest.exec.maxOutput != 2048 {
+		t.Fatalf("exec parse: %+v", cli.guest.exec)
 	}
 	guestReset()
 	guestIntercept([]string{"guest", "exec", "uname", "-a"})
-	if guestVerbState.exec.argv[0] != "uname" || guestVerbState.exec.argv[1] != "-a" {
-		t.Fatalf("bare argv: %v", guestVerbState.exec.argv)
+	if cli.guest.exec.argv[0] != "uname" || cli.guest.exec.argv[1] != "-a" {
+		t.Fatalf("bare argv: %v", cli.guest.exec.argv)
 	}
 	guestReset()
 	guestIntercept([]string{"guest", "push", "/tmp/a", "/tmp/b", "--verify"})
-	if actions[0] != "guest_push" || guestVerbState.xfer.src != "/tmp/a" ||
-		guestVerbState.xfer.dst != "/tmp/b" || !guestVerbState.xfer.verify ||
-		!guestVerbState.xfer.restricted {
-		t.Fatalf("push parse: %+v", guestVerbState.xfer)
+	if cli.actions[0] != "guest_push" || cli.guest.xfer.src != "/tmp/a" ||
+		cli.guest.xfer.dst != "/tmp/b" || !cli.guest.xfer.verify ||
+		!cli.guest.xfer.restricted {
+		t.Fatalf("push parse: %+v", cli.guest.xfer)
 	}
 	guestReset()
 	guestIntercept([]string{"guest", "pull", "/g", "/l", "--force", "--restricted"})
-	if actions[0] != "guest_pull" || !guestVerbState.xfer.force ||
-		!guestVerbState.xfer.restricted || guestVerbState.xfer.maxSize <= 0 {
-		t.Fatalf("pull parse: %+v", guestVerbState.xfer)
+	if cli.actions[0] != "guest_pull" || !cli.guest.xfer.force ||
+		!cli.guest.xfer.restricted || cli.guest.xfer.maxSize <= 0 {
+		t.Fatalf("pull parse: %+v", cli.guest.xfer)
 	}
 	guestReset()
 	guestIntercept([]string{"guest", "shutdown", "--timeout", "10", "--force"})
-	if actions[0] != "guest_shutdown" || guestVerbState.power.timeout != 10*time.Second ||
-		!guestVerbState.power.force {
-		t.Fatalf("shutdown parse: %+v", guestVerbState.power)
+	if cli.actions[0] != "guest_shutdown" || cli.guest.power.timeout != 10*time.Second ||
+		!cli.guest.power.force {
+		t.Fatalf("shutdown parse: %+v", cli.guest.power)
 	}
 	guestReset()
 	guestIntercept([]string{"guest", "reboot"})
-	if actions[0] != "guest_reboot" {
-		t.Fatalf("reboot: %v", actions)
+	if cli.actions[0] != "guest_reboot" {
+		t.Fatalf("reboot: %v", cli.actions)
 	}
 	guestReset()
 	guestIntercept([]string{"guest", "fsfreeze", "freeze", "--hold", "30s"})
-	if actions[0] != "guest_fsfreeze" || guestVerbState.freeze.sub != "freeze" ||
-		guestVerbState.freeze.hold != 30*time.Second {
-		t.Fatalf("freeze parse: %+v", guestVerbState.freeze)
+	if cli.actions[0] != "guest_fsfreeze" || cli.guest.freeze.sub != "freeze" ||
+		cli.guest.freeze.hold != 30*time.Second {
+		t.Fatalf("freeze parse: %+v", cli.guest.freeze)
 	}
 	guestReset()
 	guestIntercept([]string{"ip", "--iface", "eth0", "-6"})
-	if actions[0] != "guest_ip" || guestVerbState.ip.iface != "eth0" ||
-		!guestVerbState.ip.v6 {
-		t.Fatalf("ip parse: %+v", guestVerbState.ip)
+	if cli.actions[0] != "guest_ip" || cli.guest.ip.iface != "eth0" ||
+		!cli.guest.ip.v6 {
+		t.Fatalf("ip parse: %+v", cli.guest.ip)
 	}
 }
 
@@ -130,8 +130,8 @@ func TestGuestInterceptSkipsForeign(t *testing.T) {
 	if guestIntercept([]string{"--monitor-cmd", "ip link"}) {
 		t.Fatal("--monitor-cmd value must not intercept")
 	}
-	if len(actions) != 0 {
-		t.Fatalf("foreign args queued actions: %v", actions)
+	if len(cli.actions) != 0 {
+		t.Fatalf("foreign args queued cli.actions: %v", cli.actions)
 	}
 }
 
@@ -239,14 +239,14 @@ func TestGuestPingInfo(t *testing.T) {
 	if !strings.Contains(out, "testvm") || !strings.Contains(out, "TestOS 1") {
 		t.Fatalf("info output: %s", out)
 	}
-	old := outFmt
-	outFmt = "json"
+	old := cli.outFmt
+	cli.outFmt = "json"
 	out = captureOut(t, func() {
 		if rc := actGuestInfo(); rc != 0 {
 			t.Fatalf("info json rc=%d", rc)
 		}
 	})
-	outFmt = old
+	cli.outFmt = old
 	if !strings.Contains(out, `"command":"guest.info"`) ||
 		!strings.Contains(out, `"hostname":"testvm"`) {
 		t.Fatalf("info envelope: %s", out)
@@ -287,7 +287,7 @@ func TestGuestIPOutput(t *testing.T) {
 		t.Fatal("ip cache not written")
 	}
 	// -6 lists the v6 family.
-	guestVerbState.ip.v6 = true
+	cli.guest.ip.v6 = true
 	out = captureOut(t, func() {
 		if rc := actGuestIP(); rc != 0 {
 			t.Fatalf("ip -6 rc=%d", rc)
@@ -297,16 +297,16 @@ func TestGuestIPOutput(t *testing.T) {
 		t.Fatalf("v6 output: %s", out)
 	}
 	// --iface picks one interface.
-	guestVerbState.ip = guestIPOpts{iface: "eth0"}
-	old := outFmt
-	outFmt = "json"
+	cli.guest.ip = guestIPOpts{iface: "eth0"}
+	old := cli.outFmt
+	cli.outFmt = "json"
 	out = captureOut(t, func() {
 		if rc := actGuestIP(); rc != 0 {
 			t.Fatalf("ip --iface rc=%d", rc)
 		}
 	})
-	outFmt = old
-	guestVerbState.ip = guestIPOpts{}
+	cli.outFmt = old
+	cli.guest.ip = guestIPOpts{}
 	if !strings.Contains(out, "192.168.1.10") {
 		t.Fatalf("iface output: %s", out)
 	}
@@ -333,7 +333,7 @@ func TestGuestExec(t *testing.T) {
 		return qgatest.Reply{Return: map[string]any{}}
 	})
 	_ = srv
-	guestVerbState.exec = guestExecOpts{argv: []string{"/usr/bin/foo", "bar"},
+	cli.guest.exec = guestExecOpts{argv: []string{"/usr/bin/foo", "bar"},
 		timeout: 10 * time.Second}
 	out := captureOut(t, func() {
 		if rc := actGuestExec(); rc != 3 {
@@ -345,7 +345,7 @@ func TestGuestExec(t *testing.T) {
 	}
 	// Agent-side error surfaces through the classifier.
 	srv.Close()
-	guestVerbState.exec.argv = []string{"/usr/bin/foo"}
+	cli.guest.exec.argv = []string{"/usr/bin/foo"}
 	if rc := actGuestExec(); rc == 0 {
 		t.Fatal("dead agent exec must fail")
 	}
@@ -388,13 +388,13 @@ func TestGuestXfer(t *testing.T) {
 		return qgatest.Reply{Return: map[string]any{}}
 	})
 	// push restricted target → refused before touching the agent.
-	guestVerbState.xfer = guestXferOpts{src: local, dst: "/etc/shadow",
+	cli.guest.xfer = guestXferOpts{src: local, dst: "/etc/shadow",
 		restricted: true, maxSize: 1 << 20}
 	if rc := actGuestXfer(true); rc == 0 {
 		t.Fatal("restricted push must refuse")
 	}
 	// Happy push into a guest-visible tmp path.
-	guestVerbState.xfer = guestXferOpts{src: local, dst: "/tmp/up.txt",
+	cli.guest.xfer = guestXferOpts{src: local, dst: "/tmp/up.txt",
 		restricted: true, maxSize: 1 << 20}
 	if rc := actGuestXfer(true); rc != 0 {
 		t.Fatalf("push rc=%d", rc)
@@ -404,7 +404,7 @@ func TestGuestXfer(t *testing.T) {
 	}
 	// Pull it back into a different local name.
 	dst := filepath.Join(dir, "down.txt")
-	guestVerbState.xfer = guestXferOpts{src: "/tmp/up.txt", dst: dst, maxSize: 1 << 20}
+	cli.guest.xfer = guestXferOpts{src: "/tmp/up.txt", dst: dst, maxSize: 1 << 20}
 	if rc := actGuestXfer(false); rc != 0 {
 		t.Fatalf("pull rc=%d", rc)
 	}
@@ -412,7 +412,7 @@ func TestGuestXfer(t *testing.T) {
 		t.Fatalf("pulled %q", b)
 	}
 	// Existing destination refuses without --force.
-	guestVerbState.xfer = guestXferOpts{src: "/tmp/up.txt", dst: dst, maxSize: 1 << 20}
+	cli.guest.xfer = guestXferOpts{src: "/tmp/up.txt", dst: dst, maxSize: 1 << 20}
 	if rc := actGuestXfer(false); rc == 0 {
 		t.Fatal("pull over existing must refuse without --force")
 	}
@@ -425,7 +425,7 @@ func TestGuestFSFreezeVerbs(t *testing.T) {
 		"guest-fsfreeze-freeze": float64(4),
 		"guest-fsfreeze-thaw":   float64(4),
 	}))
-	guestVerbState.freeze = guestFreezeOpts{sub: "status"}
+	cli.guest.freeze = guestFreezeOpts{sub: "status"}
 	out := captureOut(t, func() {
 		if rc := actGuestFSFreeze(); rc != 0 {
 			t.Fatalf("status rc=%d", rc)
@@ -434,19 +434,19 @@ func TestGuestFSFreezeVerbs(t *testing.T) {
 	if !strings.Contains(out, "thawed") {
 		t.Fatalf("status out: %s", out)
 	}
-	guestVerbState.freeze = guestFreezeOpts{sub: "freeze"}
+	cli.guest.freeze = guestFreezeOpts{sub: "freeze"}
 	if rc := actGuestFSFreeze(); rc != 0 {
 		t.Fatalf("freeze rc=%d", rc)
 	}
-	guestVerbState.freeze = guestFreezeOpts{sub: "freeze", hold: 50 * time.Millisecond}
+	cli.guest.freeze = guestFreezeOpts{sub: "freeze", hold: 50 * time.Millisecond}
 	if rc := actGuestFSFreeze(); rc != 0 {
 		t.Fatalf("freeze --hold rc=%d", rc)
 	}
-	guestVerbState.freeze = guestFreezeOpts{sub: "thaw"}
+	cli.guest.freeze = guestFreezeOpts{sub: "thaw"}
 	if rc := actGuestFSFreeze(); rc != 0 {
 		t.Fatalf("thaw rc=%d", rc)
 	}
-	guestVerbState.freeze = guestFreezeOpts{sub: "bogus"}
+	cli.guest.freeze = guestFreezeOpts{sub: "bogus"}
 	if rc := actGuestFSFreeze(); rc != 1 {
 		t.Fatal("bogus sub must fail")
 	}
@@ -458,7 +458,7 @@ func TestGuestPower(t *testing.T) {
 	// No agent: the QMP channel (live socket + stubbed quickemu-qmp)
 	// takes the ACPI fallback.
 	monSock(t, "-qmp.socket")
-	guestVerbState.power = guestPowerOpts{noWait: true, timeout: time.Second}
+	cli.guest.power = guestPowerOpts{noWait: true, timeout: time.Second}
 	if rc := actGuestPower(qga.ShutdownPowerdown); rc != 0 {
 		t.Fatalf("monitor fallback rc=%d", rc)
 	}
@@ -503,14 +503,14 @@ func TestGuestErrorClassification(t *testing.T) {
 			defer c.Close()
 		}
 	}()
-	old := outFmt
-	outFmt = "json"
+	old := cli.outFmt
+	cli.outFmt = "json"
 	out = captureOut(t, func() {
 		if rc := actGuestPing(); rc != 1 {
 			t.Fatalf("hung agent rc=%d", rc)
 		}
 	})
-	outFmt = old
+	cli.outFmt = old
 	if !strings.Contains(out, `"code":"agent_not_ready"`) {
 		t.Fatalf("not-ready envelope: %s", out)
 	}
@@ -574,9 +574,9 @@ func TestGuestFailClassify(t *testing.T) {
 			t.Fatalf("%v -> %q (want %q)", tc.err, out, tc.want)
 		}
 	}
-	old := outFmt
-	outFmt = "json"
-	defer func() { outFmt = old }()
+	old := cli.outFmt
+	cli.outFmt = "json"
+	defer func() { cli.outFmt = old }()
 	for _, tc := range []struct {
 		err  error
 		want string

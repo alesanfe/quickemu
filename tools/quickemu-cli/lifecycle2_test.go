@@ -114,9 +114,9 @@ func TestScreenshotViaMonitor(t *testing.T) {
 		}
 	})
 	ppm := filepath.Join(vd, "shot.ppm")
-	old := extra["screenshot"]
-	defer func() { extra["screenshot"] = old }()
-	extra["screenshot"] = ppm
+	old := cli.extra["screenshot"]
+	defer func() { cli.extra["screenshot"] = old }()
+	cli.extra["screenshot"] = ppm
 	if rc := actScreenshot(); rc != 0 {
 		t.Fatalf("screenshot rc=%d", rc)
 	}
@@ -124,7 +124,7 @@ func TestScreenshotViaMonitor(t *testing.T) {
 		t.Fatal("ppm not produced")
 	}
 	// .png target → conversion branch (convert/pnmtopng or PPM warning).
-	extra["screenshot"] = filepath.Join(vd, "shot.png")
+	cli.extra["screenshot"] = filepath.Join(vd, "shot.png")
 	if rc := actScreenshot(); rc != 0 {
 		t.Fatalf("screenshot png rc=%d", rc)
 	}

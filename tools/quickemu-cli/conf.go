@@ -11,46 +11,47 @@ import (
 // confKV caches the parsed conf keyed on path+mtime+size — ~10
 // call sites per command no longer re-read and re-parse the file
 // each time, while an on-disk change is still picked up.
-var confKVCache = struct {
+// confCache: the confKV memo (cli.confCache) — path/mtime/size guard.
+type confCache struct {
 	sync.Mutex
 	path    string
 	modTime int64
 	size    int64
 	m       map[string]string
-}{}
+}
 
 func confKV() map[string]string {
-	confKVCache.Lock()
-	defer confKVCache.Unlock()
+	cli.confCache.Lock()
+	defer cli.confCache.Unlock()
 	var mt, sz int64
-	if st, err := os.Stat(vmConf); err == nil {
+	if st, err := os.Stat(cli.vmConf); err == nil {
 		mt, sz = st.ModTime().UnixNano(), st.Size()
 	}
-	if confKVCache.path == vmConf && confKVCache.modTime == mt &&
-		confKVCache.size == sz && confKVCache.m != nil {
-		return confKVCache.m
+	if cli.confCache.path == cli.vmConf && cli.confCache.modTime == mt &&
+		cli.confCache.size == sz && cli.confCache.m != nil {
+		return cli.confCache.m
 	}
 	m := map[string]string{}
-	if b, err := os.ReadFile(vmConf); err == nil {
+	if b, err := os.ReadFile(cli.vmConf); err == nil {
 		for _, l := range strings.Split(string(b), "\n") {
 			if i := strings.Index(l, "="); i > 0 && !strings.HasPrefix(l, "#") {
 				m[strings.TrimSpace(l[:i])] = strings.Trim(strings.TrimSpace(l[i+1:]), `"'`)
 			}
 		}
 	}
-	confKVCache.path, confKVCache.modTime, confKVCache.size, confKVCache.m = vmConf, mt, sz, m
+	cli.confCache.path, cli.confCache.modTime, cli.confCache.size, cli.confCache.m = cli.vmConf, mt, sz, m
 	return m
 }
 
 // actInspectConf: inspect_conf parity — read the conf WITHOUT
 // executing it (confs are data to Go; foreign confs must be inspected).
 func actInspectConf() int {
-	b, err := os.ReadFile(vmConf)
+	b, err := os.ReadFile(cli.vmConf)
 	if err != nil {
-		if outFmt == "json" {
-			emitFail("vm.config", "not_found", vmConf+" not found.")
+		if cli.outFmt == "json" {
+			emitFail("vm.config", "not_found", cli.vmConf+" not found.")
 		} else {
-			fmt.Fprintf(os.Stderr, "ERROR! %s not found.\n", vmConf)
+			fmt.Fprintf(os.Stderr, "ERROR! %s not found.\n", cli.vmConf)
 		}
 		return 1
 	}
@@ -72,13 +73,13 @@ func actInspectConf() int {
 		if len(kv) == 2 && keys[strings.TrimSpace(kv[0])] {
 			k, v := strings.TrimSpace(kv[0]), strings.TrimSpace(kv[1])
 			entries[k] = v
-			if outFmt != "json" {
+			if cli.outFmt != "json" {
 				fmt.Printf("%s=%s\n", k, v)
 			}
 		}
 	}
-	if outFmt == "json" {
-		emitOK("vm.config", map[string]any{"conf": vmConf, "entries": entries})
+	if cli.outFmt == "json" {
+		emitOK("vm.config", map[string]any{"conf": cli.vmConf, "entries": entries})
 	}
 	return 0
 }
@@ -86,21 +87,21 @@ func actInspectConf() int {
 // actMigrateConf: migrate_conf parity — write a TOML migration of the
 // conf next to it; --dry-run prints the TOML (or a diff vs existing).
 func actMigrateConf() int {
-	out := strings.TrimSuffix(vmConf, ".conf") + ".toml"
-	if dryRunFlag {
+	out := strings.TrimSuffix(cli.vmConf, ".conf") + ".toml"
+	if cli.dryRunFlag {
 		if _, err := os.Stat(out); err == nil {
-			t, _ := tool("quickemu-toml", "from-conf", "--file", vmConf)
+			t, _ := tool("quickemu-toml", "from-conf", "--file", cli.vmConf)
 			fmt.Println("Diff (existing " + out + " vs regenerated):")
 			fmt.Print(t)
 		} else {
-			t, terr := tool("quickemu-toml", "from-conf", "--file", vmConf)
-			if outFmt == "json" {
+			t, terr := tool("quickemu-toml", "from-conf", "--file", cli.vmConf)
+			if cli.outFmt == "json" {
 				if terr != nil {
 					emitFail("vm.migrate-conf", "CONVERT_FAILED", terr.Error())
 					return 1
 				}
 				emitOK("vm.migrate-conf", map[string]any{
-					"conf": vmConf, "toml": t, "dryRun": true})
+					"conf": cli.vmConf, "toml": t, "dryRun": true})
 				return 0
 			}
 			fmt.Print(t)
@@ -111,7 +112,7 @@ func actMigrateConf() int {
 		return 0
 	}
 	if _, err := os.Stat(out); err == nil {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail("vm.migrate-conf", "ALREADY_EXISTS",
 				out+" already exists")
 		} else {
@@ -119,9 +120,9 @@ func actMigrateConf() int {
 		}
 		return 1
 	}
-	t, err := tool("quickemu-toml", "from-conf", "--file", vmConf)
+	t, err := tool("quickemu-toml", "from-conf", "--file", cli.vmConf)
 	if err != nil {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail("vm.migrate-conf", "CONVERT_FAILED", err.Error())
 		} else {
 			fmt.Print(t)
@@ -129,18 +130,18 @@ func actMigrateConf() int {
 		return 1
 	}
 	if err := os.WriteFile(out, []byte(t), 0644); err != nil {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail("vm.migrate-conf", "WRITE_FAILED", err.Error())
 		} else {
 			fmt.Fprintln(os.Stderr, "ERROR! "+err.Error())
 		}
 		return 1
 	}
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("vm.migrate-conf", map[string]any{
-			"conf": vmConf, "toml": out})
+			"conf": cli.vmConf, "toml": out})
 	} else {
-		fmt.Println(" - Migrated " + vmConf + " -> " + out + " (original kept)")
+		fmt.Println(" - Migrated " + cli.vmConf + " -> " + out + " (original kept)")
 	}
 	return 0
 }
@@ -149,12 +150,12 @@ func actMigrateConf() int {
 // overrides into the .conf (the Bash "save state" the GUI menu
 // invokes) instead of booting the VM.
 func actStatusQuo() int {
-	b, err := os.ReadFile(vmConf)
+	b, err := os.ReadFile(cli.vmConf)
 	if err != nil {
-		if outFmt == "json" {
-			emitFail("vm.status-quo", "not_found", vmConf+" not found.")
+		if cli.outFmt == "json" {
+			emitFail("vm.status-quo", "not_found", cli.vmConf+" not found.")
 		} else {
-			fmt.Println("ERROR! " + vmConf + " not found.")
+			fmt.Println("ERROR! " + cli.vmConf + " not found.")
 		}
 		return 1
 	}
@@ -162,33 +163,33 @@ func actStatusQuo() int {
 	seen := map[string]bool{}
 	for i, l := range lines {
 		k := strings.SplitN(l, "=", 2)[0]
-		if v, ok := confOpts[k]; ok {
+		if v, ok := cli.confOpts[k]; ok {
 			lines[i] = k + "=\"" + v + "\""
 			seen[k] = true
 		}
 	}
-	keys := make([]string, 0, len(confOpts))
-	for k := range confOpts {
+	keys := make([]string, 0, len(cli.confOpts))
+	for k := range cli.confOpts {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
 		if !seen[k] {
-			lines = append(lines, k+"=\""+confOpts[k]+"\"")
+			lines = append(lines, k+"=\""+cli.confOpts[k]+"\"")
 		}
 	}
-	if err := os.WriteFile(vmConf, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
-		if outFmt == "json" {
+	if err := os.WriteFile(cli.vmConf, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		if cli.outFmt == "json" {
 			emitFail("vm.status-quo", "write_failed", err.Error())
 		} else {
-			fmt.Println("ERROR! could not write " + vmConf + ": " + err.Error())
+			fmt.Println("ERROR! could not write " + cli.vmConf + ": " + err.Error())
 		}
 		return 1
 	}
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("vm.status-quo", map[string]any{"vm": vmname(), "written": keys})
 	} else {
-		fmt.Printf(" - Saved %d option(s) to %s.\n", len(keys), vmConf)
+		fmt.Printf(" - Saved %d option(s) to %s.\n", len(keys), cli.vmConf)
 	}
 	return 0
 }

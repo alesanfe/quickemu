@@ -24,7 +24,7 @@ func actPlugins() int {
 			}
 		}
 	}
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("vm.plugins", map[string]any{"plugins": names})
 		return 0
 	}
@@ -41,7 +41,7 @@ func actPlugin(name string, pargs []string) int {
 	// turns LookPath into a relative-path exec.
 	if name == "" || strings.ContainsAny(name, `/\`) ||
 		strings.Contains(name, "..") || strings.HasPrefix(name, "-") {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail("vm.plugin", "INVALID_ARGUMENT", "invalid plugin name")
 		} else {
 			fmt.Fprintf(os.Stderr, "ERROR! Invalid plugin name %q.\n", name)
@@ -50,7 +50,7 @@ func actPlugin(name string, pargs []string) int {
 	}
 	bin, err := exec.LookPath("quickemu-plugin-" + name)
 	if err != nil {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail("vm.plugin", "NOT_FOUND", "plugin '"+name+"' not installed")
 		} else {
 			fmt.Fprintf(os.Stderr, "ERROR! Plugin 'quickemu-plugin-%s' not found on PATH.\n", name)
@@ -61,7 +61,7 @@ func actPlugin(name string, pargs []string) int {
 	cmd.Stdout, cmd.Stderr, cmd.Stdin = os.Stdout, os.Stderr, os.Stdin
 	cmd.Env = append(os.Environ(),
 		"VMDIR="+vmdir(), "VMNAME="+vmname(),
-		"OUTPUT_FORMAT="+outFmt, "QE_SCHEMA_VERSION=1")
+		"OUTPUT_FORMAT="+cli.outFmt, "QE_SCHEMA_VERSION=1")
 	if err := cmd.Run(); err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
 			return ee.ExitCode()

@@ -316,7 +316,7 @@ func fingerprintAugment(pid int) {
 			}
 		}
 	}
-	set("configPath", vmConf)
+	set("configPath", cli.vmConf)
 	set("vmId", vmname())
 	out, err := json.Marshal(m)
 	if err != nil {

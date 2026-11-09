@@ -89,14 +89,14 @@ func TestInspectAndMigrate(t *testing.T) {
 	if rc := actInspectConf(); rc != 0 {
 		t.Fatalf("inspect rc=%d", rc)
 	}
-	old := vmConf
-	vmConf = filepath.Join(root, "missing.conf")
+	old := cli.vmConf
+	cli.vmConf = filepath.Join(root, "missing.conf")
 	if rc := actInspectConf(); rc != 1 {
 		t.Fatalf("inspect missing rc=%d", rc)
 	}
-	vmConf = old
-	dryRunFlag = true
-	defer func() { dryRunFlag = false }()
+	cli.vmConf = old
+	cli.dryRunFlag = true
+	defer func() { cli.dryRunFlag = false }()
 	// Without a toml tool on PATH the dry-run diff can't render →
 	// rc 1; with the tool present it renders → rc 0.
 	if _, err := exec.LookPath("quickemu-toml"); err != nil {
@@ -130,16 +130,16 @@ func TestEventsAndQEEvent(t *testing.T) {
 		t.Fatalf("seqs %v", seqs)
 	}
 	// actEvents replays lines > cursor.
-	old := extra["events"]
-	extra["events"] = "0"
+	old := cli.extra["events"]
+	cli.extra["events"] = "0"
 	if rc := actEvents(); rc != 0 {
 		t.Fatalf("events rc=%d", rc)
 	}
-	extra["events"] = "99" // nothing newer — still rc 0
+	cli.extra["events"] = "99" // nothing newer — still rc 0
 	if rc := actEvents(); rc != 0 {
 		t.Fatalf("events99 rc=%d", rc)
 	}
-	extra["events"] = old
+	cli.extra["events"] = old
 }
 
 func TestInventoryStatsCaps(t *testing.T) {
@@ -147,19 +147,19 @@ func TestInventoryStatsCaps(t *testing.T) {
 	if rc := actInventory(); rc != 0 {
 		t.Fatalf("inventory rc=%d", rc)
 	}
-	old := outFmt
-	outFmt = "json"
+	old := cli.outFmt
+	cli.outFmt = "json"
 	if rc := actInventory(); rc != 0 {
 		t.Fatalf("inventory json rc=%d", rc)
 	}
 	if rc := actStats(); rc != 1 {
 		t.Fatalf("stats no-sock rc=%d", rc)
 	}
-	outFmt = ""
+	cli.outFmt = ""
 	if rc := actStats(); rc != 1 {
 		t.Fatalf("stats text rc=%d", rc)
 	}
-	outFmt = old
+	cli.outFmt = old
 	if rc := actCapabilities(); rc != 0 {
 		t.Fatalf("caps rc=%d", rc)
 	}
@@ -185,27 +185,27 @@ func TestPluginsAndSnapshotDispatch(t *testing.T) {
 	if rc := actPlugin("missing", nil); rc != 1 {
 		t.Fatalf("plugin missing rc=%d", rc)
 	}
-	old := outFmt
-	outFmt = "json"
+	old := cli.outFmt
+	cli.outFmt = "json"
 	if rc := actPlugin("missing", nil); rc != 1 {
 		t.Fatalf("plugin missing json rc=%d", rc)
 	}
-	outFmt = old
+	cli.outFmt = old
 
-	// Snapshot dispatch: valid actions shell to quickemu-vm — absent
+	// Snapshot dispatch: valid cli.actions shell to quickemu-vm — absent
 	// here, so they must fail nonzero; an unknown action is rejected
 	// by the CLI itself with rc 1.
 	for _, act := range []string{"tree", "verify", "info"} {
-		snapshotAct = act
+		cli.snapshotAct = act
 		if rc := actSnapshotCmd(); rc == 0 {
 			t.Fatalf("snapshot %s rc=0 with no quickemu-vm backend", act)
 		}
 	}
-	snapshotAct = "bogus"
+	cli.snapshotAct = "bogus"
 	if rc := actSnapshotCmd(); rc != 1 {
 		t.Fatalf("snapshot bogus rc=%d want 1", rc)
 	}
-	snapshotAct = ""
+	cli.snapshotAct = ""
 }
 
 func TestHotplugPersist(t *testing.T) {
@@ -229,7 +229,7 @@ func TestHotplugPersist(t *testing.T) {
 		t.Fatalf("usb append %s", b)
 	}
 	// Missing conf → silent no-op.
-	vmConf = filepath.Join(root, "none.conf")
+	cli.vmConf = filepath.Join(root, "none.conf")
 	hotplugPersist("usb", "0:0")
 }
 
@@ -241,28 +241,28 @@ func TestEmitAndSendPaths(t *testing.T) {
 
 	// actType/actSendKeys/actScreenshot exercise vmControl→monitorSendCmd
 	// with no live channel.
-	old := extra["type"]
+	old := cli.extra["type"]
 	// Contract: type_text ignores per-key send failures (the loop
 	// always completes) — rc 0 even with no running VM; each char
 	// still produces the "No qemu-monitor socket" warning.
-	extra["type"] = "Az -"
+	cli.extra["type"] = "Az -"
 	if rc := actType(); rc != 0 {
 		t.Errorf("actType rc=%d: Bash type_text never propagates per-key failures", rc)
 	}
-	extra["type"] = old
+	cli.extra["type"] = old
 	// send_keys propagates the vm_control rc — no live channel → 1.
-	old = extra["send-keys"]
-	extra["send-keys"] = "ret"
+	old = cli.extra["send-keys"]
+	cli.extra["send-keys"] = "ret"
 	if rc := actSendKeys(); rc == 0 {
 		t.Errorf("actSendKeys succeeded with no running VM")
 	}
-	extra["send-keys"] = old
-	old = extra["screenshot"]
-	extra["screenshot"] = ""
+	cli.extra["send-keys"] = old
+	old = cli.extra["screenshot"]
+	cli.extra["screenshot"] = ""
 	if rc := actScreenshot(); rc == 0 {
 		t.Errorf("actScreenshot succeeded with no running VM")
 	}
-	extra["screenshot"] = old
+	cli.extra["screenshot"] = old
 }
 
 func TestDispatchTable(t *testing.T) {

@@ -9,7 +9,7 @@ func memMB(s string) int { return qelib.MemMB(s) }
 // hostFreeMemMB: MemAvailable from /proc/meminfo (host_free_mem_mb).
 func hostFreeMemMB() int { return qelib.HostFreeMemMB() }
 
-// ---------- additional actions (options.sh parity round 2) ----------
+// ---------- additional cli.actions (options.sh parity round 2) ----------
 
 func isNum(s string) bool {
 	if s == "" {

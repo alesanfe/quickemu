@@ -57,9 +57,9 @@ func TestQlogRotation(t *testing.T) {
 }
 
 func TestQlogNoPath(t *testing.T) {
-	old := vmConf
-	vmConf = ""
-	defer func() { vmConf = old }()
+	old := cli.vmConf
+	cli.vmConf = ""
+	defer func() { cli.vmConf = old }()
 	// No VM + no env → no-op, no panic.
 	qlog("info", "noop", "")
 }

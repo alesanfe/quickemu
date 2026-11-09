@@ -42,7 +42,7 @@ func guestIPs(ctx context.Context, cl *qga.Client) (v4, v6 []string, err error) 
 	if err != nil {
 		return nil, nil, err
 	}
-	want := guestVerbState.ip.iface
+	want := cli.guest.ip.iface
 	for _, inf := range ifs {
 		if want != "" && inf.Name != want {
 			continue
@@ -125,7 +125,7 @@ func actGuestIP() int {
 			fmt.Errorf("%w (VM is not running)", qga.ErrSocketMissing))
 	}
 	var v4, v6 []string
-	if c := ipCacheRead(); c != nil && guestVerbState.ip.iface == "" {
+	if c := ipCacheRead(); c != nil && cli.guest.ip.iface == "" {
 		v4, v6 = c.V4, c.V6
 	} else {
 		cl, err := guestDial(5 * time.Second)
@@ -139,15 +139,15 @@ func actGuestIP() int {
 		if err != nil {
 			return guestEmitErr("vm.ip", "ip", err)
 		}
-		if guestVerbState.ip.iface == "" {
+		if cli.guest.ip.iface == "" {
 			ipCacheWrite(v4, v6)
 		}
 	}
-	show4 := !guestVerbState.ip.v6 || guestVerbState.ip.v4
-	show6 := guestVerbState.ip.v6
-	if outFmt == "json" {
+	show4 := !cli.guest.ip.v6 || cli.guest.ip.v4
+	show6 := cli.guest.ip.v6
+	if cli.outFmt == "json" {
 		emitOK("vm.ip", map[string]any{"vm": vmname(),
-			"ipv4": v4, "ipv6": v6, "iface": guestVerbState.ip.iface})
+			"ipv4": v4, "ipv6": v6, "iface": cli.guest.ip.iface})
 		return 0
 	}
 	printed := false

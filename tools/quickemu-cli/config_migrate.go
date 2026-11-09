@@ -9,7 +9,7 @@
 //	quickemu config validate  [--vm x.conf]
 //
 // The .conf (or .toml) target comes from --vm/--file, the global
-// vmConf when set by a preceding --vm, or a positional *.conf.
+// cli.vmConf when set by a preceding --vm, or a positional *.conf.
 package main
 
 import (
@@ -25,7 +25,7 @@ func actConfig(args []string) int {
 	if len(rest) > 0 {
 		verb, rest = rest[0], rest[1:]
 	}
-	file, dry, history, positional := parseConfigArgs(rest, vmConf, dryRunFlag)
+	file, dry, history, positional := parseConfigArgs(rest, cli.vmConf, cli.dryRunFlag)
 	if file == "" {
 		fmt.Fprintln(os.Stderr, "ERROR! config "+verb+" needs a target: --vm <conf>")
 		return 2

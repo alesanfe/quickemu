@@ -29,11 +29,11 @@ func stubTools(t *testing.T) string {
 func withConf(t *testing.T, kv string) string {
 	t.Helper()
 	dir := t.TempDir()
-	old := vmConf
-	vmConf = filepath.Join(dir, "vm1.conf")
-	os.WriteFile(vmConf, []byte(kv), 0o644)
+	old := cli.vmConf
+	cli.vmConf = filepath.Join(dir, "vm1.conf")
+	os.WriteFile(cli.vmConf, []byte(kv), 0o644)
 	os.MkdirAll(vmdir(), 0o755)
-	t.Cleanup(func() { vmConf = old })
+	t.Cleanup(func() { cli.vmConf = old })
 	return vmdir()
 }
 
@@ -102,13 +102,13 @@ func TestPauseResumeStop(t *testing.T) {
 func TestMonitorCmdBranches(t *testing.T) {
 	stubTools(t)
 	vd := withConf(t, "")
-	old := extra["monitor-cmd"]
-	defer func() { extra["monitor-cmd"] = old }()
-	extra["monitor-cmd"] = ""
+	old := cli.extra["monitor-cmd"]
+	defer func() { cli.extra["monitor-cmd"] = old }()
+	cli.extra["monitor-cmd"] = ""
 	if rc := actMonitorCmd(); rc != 1 {
 		t.Fatal("empty msg should fail")
 	}
-	extra["monitor-cmd"] = "info vms"
+	cli.extra["monitor-cmd"] = "info vms"
 	// monitor_send_cmd never touches QMP: monitor=socket default with
 	// no socket → warn + 1.
 	if rc := actMonitorCmd(); rc != 1 {
@@ -130,12 +130,12 @@ func TestMonitorCmdBranches(t *testing.T) {
 	}
 	// monitor=telnet → the socat pipeline swallows dial errors: rc 0
 	// even with nothing listening.
-	os.WriteFile(vmConf, []byte("monitor=\"telnet\"\nmonitor_telnet_host=\"127.0.0.1\"\nmonitor_telnet_port=\"9\"\n"), 0o644)
+	os.WriteFile(cli.vmConf, []byte("monitor=\"telnet\"\nmonitor_telnet_host=\"127.0.0.1\"\nmonitor_telnet_port=\"9\"\n"), 0o644)
 	if rc := actMonitorCmd(); rc != 0 {
 		t.Fatal("telnet send is best-effort — errors do not fail the action")
 	}
 	// monitor=bogus → error path.
-	os.WriteFile(vmConf, []byte("monitor=\"bogus\"\n"), 0o644)
+	os.WriteFile(cli.vmConf, []byte("monitor=\"bogus\"\n"), 0o644)
 	if rc := actMonitorCmd(); rc != 1 {
 		t.Fatal("unknown monitor type should fail")
 	}
@@ -151,27 +151,27 @@ func TestLaunchDryRunSpice(t *testing.T) {
 		t.Fatalf("dry-run rc=%d", rc)
 	}
 	// bad viewer rejected.
-	os.WriteFile(vmConf, []byte("viewer=\"nope\"\n"), 0o644)
+	os.WriteFile(cli.vmConf, []byte("viewer=\"nope\"\n"), 0o644)
 	if rc := actLaunch(); rc != 1 {
 		t.Fatal("bad viewer should fail")
 	}
 	// already-running path: live pid + viewer=none conf.
-	os.WriteFile(vmConf, []byte("viewer=\"none\"\n"), 0o644)
+	os.WriteFile(cli.vmConf, []byte("viewer=\"none\"\n"), 0o644)
 	livePID(t, vd)
 	if rc := actLaunch(); rc != 0 {
 		t.Fatalf("already-running launch rc=%d", rc)
 	}
 	// spice-console on running vm.
-	os.WriteFile(vmConf, []byte("display=\"spice\"\nviewer=\"none\"\n"), 0o644)
+	os.WriteFile(cli.vmConf, []byte("display=\"spice\"\nviewer=\"none\"\n"), 0o644)
 	if rc := actSpiceConsole(); rc != 0 {
 		t.Fatalf("spice-console rc=%d", rc)
 	}
 	// vnc attach on running vnc vm with vncviewer stub.
-	os.WriteFile(vmConf, []byte("display=\"vnc\"\nvnc_listen=\"127.0.0.1:3\"\n"), 0o644)
+	os.WriteFile(cli.vmConf, []byte("display=\"vnc\"\nvnc_listen=\"127.0.0.1:3\"\n"), 0o644)
 	if rc := actVNC(); rc != 0 {
 		t.Fatalf("vnc rc=%d", rc)
 	}
-	os.WriteFile(vmConf, []byte("display=\"vnc\"\nvnc_listen=\"127.0.0.1:abc\"\n"), 0o644)
+	os.WriteFile(cli.vmConf, []byte("display=\"vnc\"\nvnc_listen=\"127.0.0.1:abc\"\n"), 0o644)
 	if rc := actVNC(); rc != 1 {
 		t.Fatal("bad vnc_listen should fail")
 	}
@@ -185,14 +185,14 @@ func TestLaunchDryRunSpice(t *testing.T) {
 	}
 	dead := l.Addr().(*net.TCPAddr).Port
 	l.Close()
-	os.WriteFile(vmConf, []byte("serial=\"telnet\"\nserial_telnet_host=\"127.0.0.1\"\nserial_telnet_port=\""+
+	os.WriteFile(cli.vmConf, []byte("serial=\"telnet\"\nserial_telnet_host=\"127.0.0.1\"\nserial_telnet_port=\""+
 		fmt.Sprint(dead)+"\"\n"), 0o644)
 	if rc := actTelnet("serial"); rc == 0 {
 		t.Error("telnet attach succeeded on a closed port")
 	}
 	// public_dir opens via stub xdg-open.
 	pub := filepath.Join(vd, "pub")
-	os.WriteFile(vmConf, []byte("public_dir=\""+pub+"\"\n"), 0o644)
+	os.WriteFile(cli.vmConf, []byte("public_dir=\""+pub+"\"\n"), 0o644)
 	if rc := actPublicDir(); rc != 0 {
 		t.Fatalf("publicdir rc=%d", rc)
 	}
@@ -201,28 +201,28 @@ func TestLaunchDryRunSpice(t *testing.T) {
 func TestApplyOverridesAndStats(t *testing.T) {
 	stubTools(t)
 	vd := withConf(t, "guest_os=\"linux\"\nram=\"2G\"\n")
-	old := confOpts
-	confOpts = map[string]string{"ram": "4G", "newkey": "v"}
-	defer func() { confOpts = old }()
+	old := cli.confOpts
+	cli.confOpts = map[string]string{"ram": "4G", "newkey": "v"}
+	defer func() { cli.confOpts = old }()
 	ov := applyOverrides()
-	if ov == vmConf {
+	if ov == cli.vmConf {
 		t.Fatal("no override file")
 	}
 	b, _ := os.ReadFile(ov)
 	if !strings.Contains(string(b), `ram="4G"`) || !strings.Contains(string(b), `newkey="v"`) {
 		t.Fatalf("override conf: %s", b)
 	}
-	confOpts = nil
-	if applyOverrides() != vmConf {
-		t.Fatal("empty overrides should return vmConf")
+	cli.confOpts = nil
+	if applyOverrides() != cli.vmConf {
+		t.Fatal("empty overrides should return cli.vmConf")
 	}
 	_ = vd
 }
 
 // An override value is written verbatim as key="v" — a " or newline in
-// it injects extra conf lines (disk_img="/etc/passwd") that the launcher
+// it injects cli.extra conf lines (disk_img="/etc/passwd") that the launcher
 // then honours. Reject the value instead of corrupting the merge conf.
-// actListVMs rewrote the global vmConf to whatever conf it scanned
+// actListVMs rewrote the global cli.vmConf to whatever conf it scanned
 // last — a following --status/--stop on the SAME command line then
 // acted on the wrong VM. The listing must not leak its scratch path.
 func TestListVMsPreservesVMConf(t *testing.T) {
@@ -236,12 +236,12 @@ func TestListVMsPreservesVMConf(t *testing.T) {
 		[]byte("guest_os=\"linux\"\n"), 0o644)
 	sentinel := filepath.Join(d, "mine.conf")
 	os.WriteFile(sentinel, []byte("guest_os=\"linux\"\n"), 0o644)
-	old := vmConf
-	vmConf = sentinel
-	defer func() { vmConf = old }()
+	old := cli.vmConf
+	cli.vmConf = sentinel
+	defer func() { cli.vmConf = old }()
 	actListVMs()
-	if vmConf != sentinel {
-		t.Fatalf("list_vms polluted vmConf -> %s", vmConf)
+	if cli.vmConf != sentinel {
+		t.Fatalf("list_vms polluted cli.vmConf -> %s", cli.vmConf)
 	}
 }
 
@@ -252,24 +252,24 @@ func TestListVMsPreservesVMConf(t *testing.T) {
 func TestVmdirRejectsEscapingDisk(t *testing.T) {
 	stubTools(t)
 	d := withConf(t, "guest_os=\"linux\"\ndisk_img=\"../out/d.qcow2\"\n")
-	if got := vmdir(); !strings.HasPrefix(got, filepath.Dir(vmConf)) {
+	if got := vmdir(); !strings.HasPrefix(got, filepath.Dir(cli.vmConf)) {
 		t.Fatalf("vmdir escaped confdir: %s", got)
 	}
 	// Absolute disk paths are a supported layout — kept.
-	confKVCache.Lock()
-	confKVCache.path = ""
-	confKVCache.Unlock()
-	b, _ := os.ReadFile(vmConf)
-	os.WriteFile(vmConf, append(b, []byte("disk_img=\""+d+"/abs/d.qcow2\"\n")...), 0o644)
+	cli.confCache.Lock()
+	cli.confCache.path = ""
+	cli.confCache.Unlock()
+	b, _ := os.ReadFile(cli.vmConf)
+	os.WriteFile(cli.vmConf, append(b, []byte("disk_img=\""+d+"/abs/d.qcow2\"\n")...), 0o644)
 	if got := vmdir(); got != filepath.Join(d, "abs") {
 		t.Fatalf("absolute disk_img must define vmdir, got %s", got)
 	}
 	// A relative path that stays inside confdir is also legitimate.
-	confKVCache.Lock()
-	confKVCache.path = ""
-	confKVCache.Unlock()
-	os.WriteFile(vmConf, []byte("disk_img=\"vm/d.qcow2\"\n"), 0o644)
-	if got := vmdir(); got != filepath.Join(filepath.Dir(vmConf), "vm") {
+	cli.confCache.Lock()
+	cli.confCache.path = ""
+	cli.confCache.Unlock()
+	os.WriteFile(cli.vmConf, []byte("disk_img=\"vm/d.qcow2\"\n"), 0o644)
+	if got := vmdir(); got != filepath.Join(filepath.Dir(cli.vmConf), "vm") {
 		t.Fatalf("nested relative disk_img must stay under confdir, got %s", got)
 	}
 }
@@ -290,12 +290,12 @@ func TestPluginNameTraversal(t *testing.T) {
 func TestApplyOverridesRejectsInjection(t *testing.T) {
 	stubTools(t)
 	withConf(t, "guest_os=\"linux\"\n")
-	old := confOpts
-	confOpts = map[string]string{
+	old := cli.confOpts
+	cli.confOpts = map[string]string{
 		"ram":   "4G",
 		"width": `800"\ndisk_img="/etc/passwd`,
 	}
-	defer func() { confOpts = old }()
+	defer func() { cli.confOpts = old }()
 	ov := applyOverrides()
 	b, _ := os.ReadFile(ov)
 	if strings.Contains(string(b), "disk_img") {
@@ -375,12 +375,12 @@ func TestVMControlChannels(t *testing.T) {
 func TestActTypeUnmappedAndRc(t *testing.T) {
 	stubTools(t)
 	withConf(t, "")
-	old := extra["type"]
-	defer func() { extra["type"] = old }()
+	old := cli.extra["type"]
+	defer func() { cli.extra["type"] = old }()
 	// '€' is outside the Bash char→sendkey map → "Skipping unmapped
 	// char" + continue; sends still warn on a dead VM, but type_text
 	// ignores per-key failures → rc 0.
-	extra["type"] = "a€z"
+	cli.extra["type"] = "a€z"
 	if rc := actType(); rc != 0 {
 		t.Fatalf("actType rc=%d — type_text never propagates per-key failures", rc)
 	}

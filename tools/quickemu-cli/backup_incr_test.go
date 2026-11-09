@@ -98,20 +98,20 @@ func TestBackupIncrList(t *testing.T) {
 	if rc := actBackupIncrList(); rc != 0 {
 		t.Fatalf("list rc=%d", rc)
 	}
-	old := outFmt
-	outFmt = "json"
-	defer func() { outFmt = old }()
+	old := cli.outFmt
+	cli.outFmt = "json"
+	defer func() { cli.outFmt = old }()
 	if rc := actBackupIncrList(); rc != 0 {
 		t.Fatalf("list json rc=%d", rc)
 	}
 }
 
 func TestBackupIncrParse(t *testing.T) {
-	old := actions
-	actions = nil
-	t.Cleanup(func() { actions = old })
+	old := cli.actions
+	cli.actions = nil
+	t.Cleanup(func() { cli.actions = old })
 	parseArgs([]string{"--vm", "x.conf", "--backup-incr", "--backup-incr-list"})
-	if len(actions) != 2 || actions[0] != "backup_incr" || actions[1] != "backup_incr_list" {
-		t.Fatalf("actions %v", actions)
+	if len(cli.actions) != 2 || cli.actions[0] != "backup_incr" || cli.actions[1] != "backup_incr_list" {
+		t.Fatalf("cli.actions %v", cli.actions)
 	}
 }

@@ -123,14 +123,14 @@ func actInventory() int {
 	db := filepath.Join(qelib.XDGData(), "quickemu", "vms.json")
 	b, err := os.ReadFile(db)
 	if err != nil {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitOK("vm.inventory", map[string]any{})
 		} else {
 			fmt.Println("No VMs registered yet.")
 		}
 		return 0
 	}
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		var m map[string]any
 		if json.Unmarshal(b, &m) != nil {
 			emitFail("vm.inventory", "INVENTORY_CORRUPT",
@@ -185,7 +185,7 @@ func inventoryTouch(state string) {
 // actStats: vm_stats parity — QMP cpus/block/balloon in one envelope.
 func actStats() int {
 	if _, err := os.Stat(qmpSock()); err != nil {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail("vm.stats", "VM_MUST_BE_RUNNING", "no running QMP")
 		} else {
 			fmt.Fprintln(os.Stderr, "ERROR! VM is not running (no QMP socket).")
@@ -209,7 +209,7 @@ func actStats() int {
 		"cpus": get("query-cpus-fast"), "block": get("query-blockstats"), "memory": get("query-balloon"),
 	}
 	b, _ := json.Marshal(out)
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("vm.stats", json.RawMessage(b))
 		return 0
 	}

@@ -15,7 +15,7 @@ import (
 func TestGuestExecPaths(t *testing.T) {
 	guestVM(t)
 	// Empty argv never reaches the dial.
-	guestVerbState.exec = guestExecOpts{}
+	cli.guest.exec = guestExecOpts{}
 	if rc := actGuestExec(); rc != 1 {
 		t.Fatal("empty argv must fail")
 	}
@@ -47,20 +47,20 @@ func TestGuestExecPaths(t *testing.T) {
 		return qgatest.Reply{Return: map[string]any{}}
 	})
 	// --shell wraps in /bin/sh -c; --env layers over the default PATH.
-	guestVerbState.exec = guestExecOpts{argv: []string{"echo hi"}, shell: true,
+	cli.guest.exec = guestExecOpts{argv: []string{"echo hi"}, shell: true,
 		env: []string{"A=1"}, timeout: 5 * time.Second}
 	if rc := actGuestExec(); rc != 0 {
 		t.Fatalf("shell exec rc=%d", rc)
 	}
 	// JSON envelope reports the exited process.
-	old := outFmt
-	outFmt = "json"
+	old := cli.outFmt
+	cli.outFmt = "json"
 	out := captureOut(t, func() {
 		if rc := actGuestExec(); rc != 0 {
 			t.Fatalf("json exec rc=%d", rc)
 		}
 	})
-	outFmt = old
+	cli.outFmt = old
 	if !strings.Contains(out, `"success":true`) || !strings.Contains(out, `"exitCode":0`) {
 		t.Fatalf("exec envelope: %s", out)
 	}
@@ -70,7 +70,7 @@ func TestGuestExecPaths(t *testing.T) {
 		"guest-exec":        map[string]any{"pid": 9},
 		"guest-exec-status": map[string]any{"exited": true, "signal": 9},
 	}))
-	guestVerbState.exec = guestExecOpts{argv: []string{"x"}, timeout: 5 * time.Second}
+	cli.guest.exec = guestExecOpts{argv: []string{"x"}, timeout: 5 * time.Second}
 	if rc := actGuestExec(); rc != 128+9 {
 		t.Fatalf("signal exec rc=%d", rc)
 	}
@@ -90,7 +90,7 @@ func TestGuestExecPaths(t *testing.T) {
 		}
 		return qgatest.Reply{Return: map[string]any{"pid": 5}}
 	})
-	guestVerbState.exec.argv = []string{"x"}
+	cli.guest.exec.argv = []string{"x"}
 	out = captureOut(t, func() {
 		if rc := actGuestExec(); rc != 1 {
 			t.Fatalf("poll-error exec rc=%d", rc)
@@ -99,13 +99,13 @@ func TestGuestExecPaths(t *testing.T) {
 	if !strings.Contains(out, "refused the command") {
 		t.Fatalf("poll-error out: %s", out)
 	}
-	outFmt = "json"
+	cli.outFmt = "json"
 	out = captureOut(t, func() {
 		if rc := actGuestExec(); rc != 1 {
 			t.Fatalf("poll-error json rc=%d", rc)
 		}
 	})
-	outFmt = old
+	cli.outFmt = old
 	if !strings.Contains(out, `"code":"exec_failed"`) {
 		t.Fatalf("poll-error envelope: %s", out)
 	}
@@ -116,7 +116,7 @@ func TestGuestExecPaths(t *testing.T) {
 		"guest-exec-status": map[string]any{
 			"out-data": base64.StdEncoding.EncodeToString([]byte("tick"))},
 	}))
-	guestVerbState.exec = guestExecOpts{argv: []string{"x"}, timeout: 300 * time.Millisecond}
+	cli.guest.exec = guestExecOpts{argv: []string{"x"}, timeout: 300 * time.Millisecond}
 	out = captureOut(t, func() {
 		if rc := actGuestExec(); rc != 1 {
 			t.Fatalf("hung exec rc=%d", rc)
@@ -144,7 +144,7 @@ func TestGuestExecPaths(t *testing.T) {
 func TestGuestIPMore(t *testing.T) {
 	// Stopped VM refuses before dialing.
 	mkLayout(t, "ip2")
-	guestVerbState.ip = guestIPOpts{}
+	cli.guest.ip = guestIPOpts{}
 	if rc := actGuestIP(); rc != 1 {
 		t.Fatal("stopped VM ip must fail")
 	}
@@ -180,13 +180,13 @@ func TestGuestIPMore(t *testing.T) {
 				map[string]any{"ip-address": "10.5.5.5", "ip-address-type": "ipv4"},
 				map[string]any{"ip-address": "fd00::55", "ip-address-type": "ipv6"}}}},
 	}))
-	guestVerbState.ip = guestIPOpts{iface: "eth0", v4: true, v6: true}
+	cli.guest.ip = guestIPOpts{iface: "eth0", v4: true, v6: true}
 	out = captureOut(t, func() {
 		if rc := actGuestIP(); rc != 0 {
 			t.Fatalf("dual ip rc=%d", rc)
 		}
 	})
-	guestVerbState.ip = guestIPOpts{}
+	cli.guest.ip = guestIPOpts{}
 	if !strings.Contains(out, "10.5.5.5") || !strings.Contains(out, "fd00::55") {
 		t.Fatalf("dual out: %s", out)
 	}
@@ -229,18 +229,18 @@ func guestFSHandler(store map[string][]byte) qgatest.Handler {
 func TestGuestXferGuards(t *testing.T) {
 	dir, _ := guestVM(t)
 	// Local-side guards refuse before the agent is even dialled.
-	guestVerbState.xfer = guestXferOpts{src: filepath.Join(dir, "nope"),
+	cli.guest.xfer = guestXferOpts{src: filepath.Join(dir, "nope"),
 		dst: "/tmp/x", maxSize: 1 << 20}
 	if rc := actGuestXfer(true); rc != 1 {
 		t.Fatal("missing src must fail")
 	}
-	guestVerbState.xfer = guestXferOpts{src: dir, dst: "/tmp/x", maxSize: 1 << 20}
+	cli.guest.xfer = guestXferOpts{src: dir, dst: "/tmp/x", maxSize: 1 << 20}
 	if rc := actGuestXfer(true); rc != 1 {
 		t.Fatal("dir src must fail")
 	}
 	big := filepath.Join(dir, "big.bin")
 	os.WriteFile(big, make([]byte, 64), 0o600)
-	guestVerbState.xfer = guestXferOpts{src: big, dst: "/tmp/x", maxSize: 8}
+	cli.guest.xfer = guestXferOpts{src: big, dst: "/tmp/x", maxSize: 8}
 	if rc := actGuestXfer(true); rc != 1 {
 		t.Fatal("oversize src must fail")
 	}
@@ -250,7 +250,7 @@ func TestGuestXferGuards(t *testing.T) {
 	agentSock(t, func(req map[string]any) qgatest.Reply {
 		return qgatest.Reply{Error: &qgatest.ErrorObj{Class: "IOError", Desc: "denied"}}
 	})
-	guestVerbState.xfer = guestXferOpts{src: local, dst: "/tmp/x", maxSize: 1 << 20}
+	cli.guest.xfer = guestXferOpts{src: local, dst: "/tmp/x", maxSize: 1 << 20}
 	if rc := actGuestXfer(true); rc != 1 {
 		t.Fatal("agent refusal must fail")
 	}
@@ -264,7 +264,7 @@ func TestGuestXferVerifyForceJSON(t *testing.T) {
 	srv := agentSock(t, guestFSHandler(store))
 	_ = srv
 	// --verify re-reads the remote copy and compares the hash.
-	guestVerbState.xfer = guestXferOpts{src: local, dst: "/tmp/v.bin",
+	cli.guest.xfer = guestXferOpts{src: local, dst: "/tmp/v.bin",
 		verify: true, maxSize: 1 << 20}
 	out := captureOut(t, func() {
 		if rc := actGuestXfer(true); rc != 0 {
@@ -282,16 +282,16 @@ func TestGuestXferVerifyForceJSON(t *testing.T) {
 	// pull --force over an existing file + the JSON envelope.
 	dst := filepath.Join(dir, "out.bin")
 	os.WriteFile(dst, []byte("old"), 0o600)
-	guestVerbState.xfer = guestXferOpts{src: "/tmp/v.bin", dst: dst,
+	cli.guest.xfer = guestXferOpts{src: "/tmp/v.bin", dst: dst,
 		force: true, maxSize: 1 << 20}
-	old := outFmt
-	outFmt = "json"
+	old := cli.outFmt
+	cli.outFmt = "json"
 	out = captureOut(t, func() {
 		if rc := actGuestXfer(false); rc != 0 {
 			t.Fatalf("force pull rc=%d", rc)
 		}
 	})
-	outFmt = old
+	cli.outFmt = old
 	if !strings.Contains(out, `"success":true`) || !strings.Contains(out, `"sha256"`) {
 		t.Fatalf("pull envelope: %s", out)
 	}
@@ -306,7 +306,7 @@ func TestGuestPowerWaitForce(t *testing.T) {
 	stubTools(t)
 	// Not running at all → the early gate, no agent contact.
 	mkLayout(t, "pw0")
-	guestVerbState.power = guestPowerOpts{}
+	cli.guest.power = guestPowerOpts{}
 	if rc := actGuestPower(qga.ShutdownPowerdown); rc != 1 {
 		t.Fatal("stopped VM power must fail")
 	}
@@ -320,16 +320,16 @@ func TestGuestPowerWaitForce(t *testing.T) {
 		}
 		return qgatest.Reply{Return: map[string]any{}}
 	})
-	guestVerbState.power = guestPowerOpts{noWait: true, timeout: time.Second}
+	cli.guest.power = guestPowerOpts{noWait: true, timeout: time.Second}
 	if rc := actGuestPower(qga.ShutdownHalt); rc != 0 {
 		t.Fatalf("acpi halt rc=%d", rc)
 	}
 	// Graceful ACK, then the VM actually leaves running mid-wait —
 	// the JSON envelope reports via:qga.
 	agentSock(t, qgatest.Static(map[string]any{}))
-	old := outFmt
-	outFmt = "json"
-	guestVerbState.power = guestPowerOpts{timeout: 5 * time.Second}
+	old := cli.outFmt
+	cli.outFmt = "json"
+	cli.guest.power = guestPowerOpts{timeout: 5 * time.Second}
 	out := captureOut(t, func() {
 		done := make(chan int, 1)
 		go func() { done <- actGuestPower(qga.ShutdownPowerdown) }()
@@ -344,7 +344,7 @@ func TestGuestPowerWaitForce(t *testing.T) {
 			t.Fatal("waited shutdown hung")
 		}
 	})
-	outFmt = old
+	cli.outFmt = old
 	if !strings.Contains(out, `"via":"qga"`) {
 		t.Fatalf("waited envelope: %s", out)
 	}
@@ -355,7 +355,7 @@ func TestGuestPowerWaitTimeout(t *testing.T) {
 	guestVM(t)
 	agentSock(t, qgatest.Static(map[string]any{}))
 	// The request lands but the VM never leaves running → guidance.
-	guestVerbState.power = guestPowerOpts{timeout: 400 * time.Millisecond}
+	cli.guest.power = guestPowerOpts{timeout: 400 * time.Millisecond}
 	out := captureOut(t, func() {
 		if rc := actGuestPower(qga.ShutdownPowerdown); rc != 1 {
 			t.Fatalf("linger shutdown rc=%d", rc)
@@ -371,7 +371,7 @@ func TestGuestPowerForceKill(t *testing.T) {
 	guestVM(t)
 	// No agent, no monitor channel: --force escalates straight to the
 	// hard-stop path (monitor quit → SIGKILL as last resort).
-	guestVerbState.power = guestPowerOpts{force: true, timeout: 400 * time.Millisecond}
+	cli.guest.power = guestPowerOpts{force: true, timeout: 400 * time.Millisecond}
 	out := captureOut(t, func() {
 		if rc := actGuestPower(qga.ShutdownPowerdown); rc != 0 {
 			t.Fatalf("forced shutdown rc=%d", rc)
@@ -391,10 +391,10 @@ func TestGuestFSFreezeJSON(t *testing.T) {
 		"guest-fsfreeze-freeze": float64(2),
 		"guest-fsfreeze-thaw":   float64(2),
 	}))
-	old := outFmt
-	outFmt = "json"
-	defer func() { outFmt = old }()
-	guestVerbState.freeze = guestFreezeOpts{sub: "status"}
+	old := cli.outFmt
+	cli.outFmt = "json"
+	defer func() { cli.outFmt = old }()
+	cli.guest.freeze = guestFreezeOpts{sub: "status"}
 	out := captureOut(t, func() {
 		if rc := actGuestFSFreeze(); rc != 0 {
 			t.Fatalf("json status rc=%d", rc)
@@ -403,7 +403,7 @@ func TestGuestFSFreezeJSON(t *testing.T) {
 	if !strings.Contains(out, `"state":"frozen"`) {
 		t.Fatalf("json status: %s", out)
 	}
-	guestVerbState.freeze = guestFreezeOpts{sub: "freeze"}
+	cli.guest.freeze = guestFreezeOpts{sub: "freeze"}
 	out = captureOut(t, func() {
 		if rc := actGuestFSFreeze(); rc != 0 {
 			t.Fatalf("json freeze rc=%d", rc)
@@ -412,7 +412,7 @@ func TestGuestFSFreezeJSON(t *testing.T) {
 	if !strings.Contains(out, `"filesystems":2`) {
 		t.Fatalf("json freeze: %s", out)
 	}
-	guestVerbState.freeze = guestFreezeOpts{sub: "freeze", hold: 20 * time.Millisecond}
+	cli.guest.freeze = guestFreezeOpts{sub: "freeze", hold: 20 * time.Millisecond}
 	out = captureOut(t, func() {
 		if rc := actGuestFSFreeze(); rc != 0 {
 			t.Fatalf("json hold rc=%d", rc)
@@ -421,7 +421,7 @@ func TestGuestFSFreezeJSON(t *testing.T) {
 	if !strings.Contains(out, `"hold":"20ms"`) {
 		t.Fatalf("json hold: %s", out)
 	}
-	guestVerbState.freeze = guestFreezeOpts{sub: "thaw"}
+	cli.guest.freeze = guestFreezeOpts{sub: "thaw"}
 	out = captureOut(t, func() {
 		if rc := actGuestFSFreeze(); rc != 0 {
 			t.Fatalf("json thaw rc=%d", rc)
@@ -434,7 +434,7 @@ func TestGuestFSFreezeJSON(t *testing.T) {
 	agentSock(t, func(req map[string]any) qgatest.Reply {
 		return qgatest.Reply{Error: &qgatest.ErrorObj{Class: "FS", Desc: "busy"}}
 	})
-	guestVerbState.freeze = guestFreezeOpts{sub: "status"}
+	cli.guest.freeze = guestFreezeOpts{sub: "status"}
 	out = captureOut(t, func() {
 		if rc := actGuestFSFreeze(); rc != 1 {
 			t.Fatalf("fsfreeze err rc=%d", rc)
@@ -448,14 +448,14 @@ func TestGuestFSFreezeJSON(t *testing.T) {
 func TestGuestPingJSON(t *testing.T) {
 	guestVM(t)
 	agentSock(t, qgatest.Static(map[string]any{}))
-	old := outFmt
-	outFmt = "json"
+	old := cli.outFmt
+	cli.outFmt = "json"
 	out := captureOut(t, func() {
 		if rc := actGuestPing(); rc != 0 {
 			t.Fatalf("json ping rc=%d", rc)
 		}
 	})
-	outFmt = old
+	cli.outFmt = old
 	if !strings.Contains(out, `"alive":true`) {
 		t.Fatalf("ping envelope: %s", out)
 	}
@@ -476,80 +476,80 @@ func TestGuestPingJSON(t *testing.T) {
 // ---------- verb aliases / flag tails ----------
 
 func TestGuestParseAliases(t *testing.T) {
-	oldVM, oldFmt := vmConf, outFmt
-	defer func() { vmConf, outFmt = oldVM, oldFmt }()
+	oldVM, oldFmt := cli.vmConf, cli.outFmt
+	defer func() { cli.vmConf, cli.outFmt = oldVM, oldFmt }()
 	guestReset()
 	guestIntercept([]string{"guest", "status"})
-	if actions[0] != "guest_info" {
-		t.Fatalf("status alias: %v", actions)
+	if cli.actions[0] != "guest_info" {
+		t.Fatalf("status alias: %v", cli.actions)
 	}
 	guestReset()
 	guestIntercept([]string{"guest", "run", "id"})
-	if actions[0] != "guest_exec" || guestVerbState.exec.argv[0] != "id" {
-		t.Fatalf("run alias: %+v", guestVerbState.exec)
+	if cli.actions[0] != "guest_exec" || cli.guest.exec.argv[0] != "id" {
+		t.Fatalf("run alias: %+v", cli.guest.exec)
 	}
 	guestReset()
 	guestIntercept([]string{"guest", "get", "/g", "/l"})
-	if actions[0] != "guest_pull" {
-		t.Fatalf("get alias: %v", actions)
+	if cli.actions[0] != "guest_pull" {
+		t.Fatalf("get alias: %v", cli.actions)
 	}
 	guestReset()
 	guestIntercept([]string{"guest", "poweroff"})
-	if actions[0] != "guest_shutdown" {
-		t.Fatalf("poweroff alias: %v", actions)
+	if cli.actions[0] != "guest_shutdown" {
+		t.Fatalf("poweroff alias: %v", cli.actions)
 	}
 	guestReset()
 	guestIntercept([]string{"guest", "halt"})
-	if actions[0] != "guest_halt" {
-		t.Fatalf("halt: %v", actions)
+	if cli.actions[0] != "guest_halt" {
+		t.Fatalf("halt: %v", cli.actions)
 	}
 	guestReset()
 	guestIntercept([]string{"guest", "freeze", "thaw"})
-	if actions[0] != "guest_fsfreeze" || guestVerbState.freeze.sub != "thaw" {
-		t.Fatalf("freeze alias: %+v", guestVerbState.freeze)
+	if cli.actions[0] != "guest_fsfreeze" || cli.guest.freeze.sub != "thaw" {
+		t.Fatalf("freeze alias: %+v", cli.guest.freeze)
 	}
 	guestReset()
 	guestIntercept([]string{"guest", "fsfreeze"})
-	if guestVerbState.freeze.sub != "status" {
-		t.Fatalf("bare fsfreeze sub=%q", guestVerbState.freeze.sub)
+	if cli.guest.freeze.sub != "status" {
+		t.Fatalf("bare fsfreeze sub=%q", cli.guest.freeze.sub)
 	}
 	guestReset()
 	guestIntercept([]string{"ip", "--iface", "eth9", "-4", "--ipv6"})
-	if guestVerbState.ip.iface != "eth9" || !guestVerbState.ip.v4 || !guestVerbState.ip.v6 {
-		t.Fatalf("ip flags: %+v", guestVerbState.ip)
+	if cli.guest.ip.iface != "eth9" || !cli.guest.ip.v4 || !cli.guest.ip.v6 {
+		t.Fatalf("ip flags: %+v", cli.guest.ip)
 	}
 	guestReset()
 	// --format human normalises to text; json passes through.
 	guestIntercept([]string{"guest", "ping", "--format", "human"})
-	if outFmt != "text" {
-		t.Fatalf("human normalisation: %q", outFmt)
+	if cli.outFmt != "text" {
+		t.Fatalf("human normalisation: %q", cli.outFmt)
 	}
 	guestReset()
 	guestIntercept([]string{"guest", "ping", "--format", "json"})
-	if outFmt != "json" {
-		t.Fatalf("json fmt: %q", outFmt)
+	if cli.outFmt != "json" {
+		t.Fatalf("json fmt: %q", cli.outFmt)
 	}
-	outFmt = oldFmt
+	cli.outFmt = oldFmt
 	guestReset()
 	// '--' keeps dashed argv literal; --unsafe drops the restricted
 	// push default; --verify/--restricted set on pull.
 	guestIntercept([]string{"guest", "exec", "--", "-x", "-y"})
-	if len(guestVerbState.exec.argv) != 2 || guestVerbState.exec.argv[0] != "-x" {
-		t.Fatalf("dash argv: %v", guestVerbState.exec.argv)
+	if len(cli.guest.exec.argv) != 2 || cli.guest.exec.argv[0] != "-x" {
+		t.Fatalf("dash argv: %v", cli.guest.exec.argv)
 	}
 	guestReset()
 	guestIntercept([]string{"guest", "push", "a", "b", "--unsafe"})
-	if guestVerbState.xfer.restricted {
+	if cli.guest.xfer.restricted {
 		t.Fatal("--unsafe must clear restricted")
 	}
 	guestReset()
 	guestIntercept([]string{"guest", "pull", "a", "b", "--unsafe", "--verify"})
-	if guestVerbState.xfer.restricted || !guestVerbState.xfer.verify {
-		t.Fatalf("pull unsafe+verify: %+v", guestVerbState.xfer)
+	if cli.guest.xfer.restricted || !cli.guest.xfer.verify {
+		t.Fatalf("pull unsafe+verify: %+v", cli.guest.xfer)
 	}
 	guestReset()
 	guestIntercept([]string{"guest", "shutdown", "--no-wait"})
-	if !guestVerbState.power.noWait {
+	if !cli.guest.power.noWait {
 		t.Fatal("--no-wait")
 	}
 	guestReset()

@@ -26,11 +26,10 @@ import (
 func lockDir() string       { return filepath.Join(vmdir(), vmname()+".lock") }
 func lockSharedDir() string { return filepath.Join(vmdir(), vmname()+".lock.shared") }
 
-// exclDepth: nested exclusive holds by this process — a mutating
+// cli.exclDepth: nested exclusive holds by this process — a mutating
 // sub-op dispatched under an already-held act lock must deepen
 // instead of deadlocking on its own claim (same pid + start-time
 // fingerprint in the owner record).
-var exclDepth int
 
 // lockMeta: "<pid> <start-time> <op>" — start-time is the fingerprint
 // bit that survives PID recycling; op feeds the holder report.
@@ -163,7 +162,7 @@ func lockFail(holder string) {
 	if holder != "" {
 		msg += " Held by " + holder + "."
 	}
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitFail("vm.lock", "VM_LOCKED", msg)
 	} else {
 		fmt.Fprintf(os.Stderr, "ERROR! %s\n", msg)
@@ -212,7 +211,7 @@ func vmLockAcquireOp(op string) bool {
 	// start-time fingerprint — a foreign pid can never match both) —
 	// deepen the hold instead of deadlocking on our own claim.
 	if pid, _, live := exclusiveOwner(hd); pid == os.Getpid() && live {
-		exclDepth++
+		cli.exclDepth++
 		return true
 	}
 	tries := lockTries(1)
@@ -253,7 +252,7 @@ func vmLockAcquireOp(op string) bool {
 			// between our mkdir and now — that reader wins; drop the
 			// exclusive claim and retry.
 			if len(sharedHolders(true)) == 0 {
-				exclDepth = 0
+				cli.exclDepth = 0
 				return true
 			}
 			os.RemoveAll(hd)
@@ -267,8 +266,8 @@ func vmLockAcquireOp(op string) bool {
 }
 
 func vmLockRelease() {
-	if exclDepth > 0 {
-		exclDepth--
+	if cli.exclDepth > 0 {
+		cli.exclDepth--
 		return
 	}
 	os.RemoveAll(lockDir())

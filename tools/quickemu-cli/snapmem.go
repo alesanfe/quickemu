@@ -80,9 +80,9 @@ func snapshotDiskFree() int64 {
 // freezes the guest filesystems first (thaw is guaranteed by the
 // client's watchdog even when savevm fails).
 func actSnapshotMemCreate() int {
-	tag := snapshotTag
+	tag := cli.snapshotTag
 	fail := func(code, msg string) int {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail("vm.snapshot.create", code, msg)
 		} else {
 			fmt.Println(" - snapshot: " + msg)
@@ -129,7 +129,7 @@ func actSnapshotMemCreate() int {
 	ctx, cancel := guestCtx(2 * time.Minute)
 	defer cancel()
 	var err error
-	if quiesceFlag {
+	if cli.quiesceFlag {
 		cl, derr := guestDial(8 * time.Second)
 		if derr != nil {
 			return fail("agent_unavailable", "--quiesce needs the guest agent: "+derr.Error())
@@ -144,9 +144,9 @@ func actSnapshotMemCreate() int {
 	}
 	// Record in the sidecar registry so tree/policy see the type —
 	// silent: its envelope must not leak into this command's stdout.
-	vmOpSilent("snapshot-register", vmdir(), tag, "vmstate", snapshotDesc)()
+	vmOpSilent("snapshot-register", vmdir(), tag, "vmstate", cli.snapshotDesc)()
 	qeEvent("vm.snapshot.create", fmt.Sprintf(`{"tag":%q,"memory":true}`, tag))
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("vm.snapshot.create", map[string]any{"vm": vmname(), "tag": tag, "memory": true})
 	} else {
 		fmt.Printf(" - Created memory snapshot '%s' for %s.\n", tag, vmname())
@@ -158,9 +158,9 @@ func actSnapshotMemCreate() int {
 // monitor loadvm (instant revert). Stopped VM → cold boot with
 // -loadvm <tag> via the conf override channel.
 func actSnapshotMemApply() int {
-	tag := snapshotTag
+	tag := cli.snapshotTag
 	fail := func(code, msg string) int {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail("vm.snapshot.apply", code, msg)
 		} else {
 			fmt.Println(" - snapshot apply: " + msg)
@@ -182,7 +182,7 @@ func actSnapshotMemApply() int {
 			}
 			return fail("apply_failed", msg)
 		}
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitOK("vm.snapshot.apply", map[string]any{"vm": vmname(), "tag": tag})
 		} else {
 			fmt.Printf(" - %s reverted to snapshot '%s'.\n", vmname(), tag)
@@ -196,9 +196,9 @@ func actSnapshotMemApply() int {
 		!machineTransition(stStarting, "snapshot-apply", "quickemu-cli") {
 		return fail("bad_state", "cannot boot from the current state.")
 	}
-	confOpts["loadvm"] = tag
+	cli.confOpts["loadvm"] = tag
 	out, err := tool("quickemu-launch", applyOverrides(), "--run")
-	if outFmt != "json" {
+	if cli.outFmt != "json" {
 		fmt.Print(out)
 	}
 	if err != nil {
@@ -207,7 +207,7 @@ func actSnapshotMemApply() int {
 	}
 	machineTransition(stRunning, "snapshot-applied", "quickemu-cli")
 	qeEvent("vm.snapshot.apply", fmt.Sprintf(`{"tag":%q}`, tag))
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("vm.snapshot.apply", map[string]any{"vm": vmname(), "tag": tag, "booted": true})
 	} else {
 		fmt.Printf(" - %s booted into snapshot '%s'.\n", vmname(), tag)
@@ -218,7 +218,7 @@ func actSnapshotMemApply() int {
 // actSnapshotMemDelete: delvm on a running VM (qemu-img -d refuses
 // on a live image); stopped VMs keep the qemu-img path.
 func actSnapshotMemDelete() int {
-	tag := snapshotTag
+	tag := cli.snapshotTag
 	// delvm on a live image + sidecar unregister — the stopped path
 	// delegates to the already-locked qemu-img sub (re-entrant).
 	if !vmLockAcquireOp("snapshot-delete") {
@@ -234,7 +234,7 @@ func actSnapshotMemDelete() int {
 		if err != nil {
 			msg = err.Error()
 		}
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail("vm.snapshot.delete", "delete_failed", msg)
 		} else {
 			fmt.Printf(" - snapshot delete: %s\n", msg)
@@ -242,7 +242,7 @@ func actSnapshotMemDelete() int {
 		return 1
 	}
 	vmOpSilent("snapshot-unregister", vmdir(), tag)()
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("vm.snapshot.delete", map[string]any{"vm": vmname(), "tag": tag})
 	} else {
 		fmt.Printf(" - Deleted snapshot '%s' from %s.\n", tag, vmname())
@@ -261,12 +261,12 @@ func snapshotIsMem(tag string) bool {
 // actSnapshotPolicy: QE-022 — the policy engine lives in
 // quickemu-vm (qemu-img internals); the CLI only routes.
 func actSnapshotPolicy() int {
-	verb := policyVerb
+	verb := cli.policyVerb
 	if verb == "" {
 		verb = "run"
 	}
 	args := []string{"snapshot-policy", vmdir(), verb}
-	if dryRunFlag {
+	if cli.dryRunFlag {
 		args = append(args, "--dry")
 	}
 	return vmOp(args[0], args[1:]...)()

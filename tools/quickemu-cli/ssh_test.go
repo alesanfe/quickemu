@@ -25,10 +25,10 @@ func sshFixture(t *testing.T, confBody string) (dir string) {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	oldConf, oldFmt := vmConf, outFmt
-	oldState := sshVerbState
-	vmConf, outFmt = conf, "text"
-	sshVerbState = struct {
+	oldConf, oldFmt := cli.vmConf, cli.outFmt
+	oldState := cli.ssh
+	cli.vmConf, cli.outFmt = conf, "text"
+	cli.ssh = struct {
 		user     string
 		port     string
 		jump     string
@@ -39,7 +39,7 @@ func sshFixture(t *testing.T, confBody string) (dir string) {
 		pos      []string
 		passthru []string
 	}{}
-	t.Cleanup(func() { vmConf, outFmt, sshVerbState = oldConf, oldFmt, oldState })
+	t.Cleanup(func() { cli.vmConf, cli.outFmt, cli.ssh = oldConf, oldFmt, oldState })
 	return dir
 }
 
@@ -103,7 +103,7 @@ func TestSSHResolveConfPortFallback(t *testing.T) {
 func TestSSHResolveFlagWins(t *testing.T) {
 	dir := sshFixture(t, "ssh_port=22225\n")
 	writePorts(t, dir, "ssh,22221,127.0.0.1\n")
-	sshVerbState.port = "22229"
+	cli.ssh.port = "22229"
 	tg, err := sshResolve()
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
@@ -115,7 +115,7 @@ func TestSSHResolveFlagWins(t *testing.T) {
 
 func TestSSHResolveBadFlagPort(t *testing.T) {
 	sshFixture(t, "")
-	sshVerbState.port = "-oProxyCommand=evil" // option-shaped injection
+	cli.ssh.port = "-oProxyCommand=evil" // option-shaped injection
 	if _, err := sshResolve(); err == nil {
 		t.Fatal("invalid port must fail, not land in argv")
 	}
@@ -169,8 +169,8 @@ func TestActSSHArgv(t *testing.T) {
 	}
 	dir := sshFixture(t, "ssh_user=debian\n")
 	writePorts(t, dir, "ssh,22220,127.0.0.1\n")
-	sshVerbState.agent = true
-	sshVerbState.jump = "bastion"
+	cli.ssh.agent = true
+	cli.ssh.jump = "bastion"
 	got := stubExec(t)
 	if rc := actSSH(); rc != 0 {
 		t.Fatalf("actSSH rc=%d", rc)
@@ -197,7 +197,7 @@ func TestActSCPPushReshape(t *testing.T) {
 	writePorts(t, dir, "ssh,22220,127.0.0.1\n")
 	local := filepath.Join(dir, "file.txt")
 	os.WriteFile(local, []byte("x"), 0644)
-	sshVerbState.pos = []string{local, "/home/user/"}
+	cli.ssh.pos = []string{local, "/home/user/"}
 	got := stubExec(t)
 	if rc := actSCP(); rc != 0 {
 		t.Fatalf("actSCP rc=%d", rc)
@@ -222,7 +222,7 @@ func TestActSCPPullReshape(t *testing.T) {
 	writePorts(t, dir, "ssh,22220,127.0.0.1\n")
 	// ':' marker = unambiguous remote src (a same-named host path
 	// can't fool the heuristic).
-	sshVerbState.pos = []string{":/var/log/syslog", dir}
+	cli.ssh.pos = []string{":/var/log/syslog", dir}
 	got := stubExec(t)
 	if rc := actSCP(); rc != 0 {
 		t.Fatalf("actSCP rc=%d", rc)
@@ -295,9 +295,9 @@ func TestSSHRunMissingBinary(t *testing.T) {
 }
 
 func TestSSHInterceptVerbs(t *testing.T) {
-	old := actions
-	actions = nil
-	t.Cleanup(func() { actions = old })
+	old := cli.actions
+	cli.actions = nil
+	t.Cleanup(func() { cli.actions = old })
 	for _, tc := range []struct {
 		args []string
 		want string
@@ -308,12 +308,12 @@ func TestSSHInterceptVerbs(t *testing.T) {
 		{[]string{"ssh-config"}, "vm_ssh_config"},
 		{[]string{"ssh-forget"}, "vm_ssh_forget"},
 	} {
-		actions = nil
+		cli.actions = nil
 		if !sshIntercept(tc.args) {
 			t.Fatalf("%v not intercepted", tc.args)
 		}
-		if len(actions) != 1 || actions[0] != tc.want {
-			t.Fatalf("%v → actions %v, want [%s]", tc.args, actions, tc.want)
+		if len(cli.actions) != 1 || cli.actions[0] != tc.want {
+			t.Fatalf("%v → cli.actions %v, want [%s]", tc.args, cli.actions, tc.want)
 		}
 	}
 }
@@ -329,13 +329,13 @@ func TestSSHInterceptValueTokens(t *testing.T) {
 }
 
 func TestSSHParseUserAndJump(t *testing.T) {
-	old := actions
-	actions = nil
-	t.Cleanup(func() { actions = old })
+	old := cli.actions
+	cli.actions = nil
+	t.Cleanup(func() { cli.actions = old })
 	sshFixture(t, "")
 	sshIntercept([]string{"ssh", "-l", "admin", "-J", "jump@host", "-A"})
-	if sshVerbState.user != "admin" || sshVerbState.jump != "jump@host" || !sshVerbState.agent {
-		t.Fatalf("state %+v", sshVerbState)
+	if cli.ssh.user != "admin" || cli.ssh.jump != "jump@host" || !cli.ssh.agent {
+		t.Fatalf("state %+v", cli.ssh)
 	}
 }
 

@@ -21,8 +21,8 @@ import (
 func setupStateVM(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	vmConf = filepath.Join(dir, "vm1.conf")
-	if err := os.WriteFile(vmConf, nil, 0644); err != nil {
+	cli.vmConf = filepath.Join(dir, "vm1.conf")
+	if err := os.WriteFile(cli.vmConf, nil, 0644); err != nil {
 		t.Fatal(err)
 	}
 	vd := vmdir()

@@ -160,10 +160,10 @@ func TestSharedAllowedUnderSelfHeldExclusive(t *testing.T) {
 // joins the same lock (concurrent readers).
 func TestSharedExclusiveMultiProcess(t *testing.T) {
 	if os.Getenv("QE_LOCK_CHILD") == "1" {
-		// Child side: point vmConf at the parent's VM, hold the shared
+		// Child side: point cli.vmConf at the parent's VM, hold the shared
 		// lock briefly so the parent can contend — the pid in the
 		// filename is OURS, no planting.
-		vmConf = os.Getenv("QE_LOCK_VM")
+		cli.vmConf = os.Getenv("QE_LOCK_VM")
 		if !vmLockAcquireShared("child-reader") {
 			os.Exit(3)
 		}
@@ -175,7 +175,7 @@ func TestSharedExclusiveMultiProcess(t *testing.T) {
 	setupLockVM(t)
 	child := exec.Command(os.Args[0], "-test.run=TestSharedExclusiveMultiProcess")
 	child.Env = append(os.Environ(), "QE_LOCK_CHILD=1",
-		"QE_LOCK_VM="+vmConf)
+		"QE_LOCK_VM="+cli.vmConf)
 	out, err := child.StdoutPipe()
 	if err != nil || child.Start() != nil {
 		t.Skip("cannot spawn helper")

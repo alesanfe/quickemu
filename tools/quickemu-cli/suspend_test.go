@@ -160,12 +160,12 @@ func TestShellQ(t *testing.T) {
 }
 
 func TestSuspendParse(t *testing.T) {
-	old := actions
-	actions = nil
-	t.Cleanup(func() { actions = old })
+	old := cli.actions
+	cli.actions = nil
+	t.Cleanup(func() { cli.actions = old })
 	parseArgs([]string{"--suspend", "--vm", "x.conf"})
-	if len(actions) != 1 || actions[0] != "vm_suspend" {
-		t.Fatalf("--suspend → %v", actions)
+	if len(cli.actions) != 1 || cli.actions[0] != "vm_suspend" {
+		t.Fatalf("--suspend → %v", cli.actions)
 	}
 }
 

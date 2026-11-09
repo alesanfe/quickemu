@@ -1,7 +1,7 @@
 // guest_parse.go: the `quickemu guest <verb> ...` and `quickemu ip`
 // pre-parse. One hook at the top of parseArgs hands argv here before
 // the normal flag scan; this file owns the verb table and fills the
-// same shared state (actions, vmConf, outFmt) the runActions flow
+// same shared state (cli.actions, cli.vmConf, cli.outFmt) the runActions flow
 // consumes — no parser machinery is duplicated.
 package main
 
@@ -36,7 +36,7 @@ var guestValueFlags = map[string]bool{
 	"--sound-card": true, "--sound-duplex": true, "--display": true,
 	"--access": true, "--public-dir": true, "--monitor": true,
 	"--serial": true, "--viewer": true, "--cpu-pinning": true,
-	"--extra_args": true, "--extra-args": true, "--profile": true,
+	"--extra_args": true, "--cli.extra-args": true, "--profile": true,
 	"--plan-id": true, "--plugin": true, "--shortcut": true,
 	"--screenshot": true, "--events": true,
 }
@@ -112,36 +112,36 @@ func guestParseVerb(args []string) {
 		if rest := guestSharedFlags(tail); len(rest) > 0 {
 			guestFlagErr("%q is not a guest ping flag.", rest[0])
 		}
-		actions = append(actions, "guest_ping")
+		cli.actions = append(cli.actions, "guest_ping")
 	case "info", "status":
 		if rest := guestSharedFlags(tail); len(rest) > 0 {
 			guestFlagErr("%q is not a guest info flag.", rest[0])
 		}
-		actions = append(actions, "guest_info")
+		cli.actions = append(cli.actions, "guest_info")
 	case "exec", "run":
 		guestParseExec(tail)
-		actions = append(actions, "guest_exec")
+		cli.actions = append(cli.actions, "guest_exec")
 	case "push":
 		guestParseXfer(tail, true)
-		actions = append(actions, "guest_push")
+		cli.actions = append(cli.actions, "guest_push")
 	case "pull", "get":
 		guestParseXfer(tail, false)
-		actions = append(actions, "guest_pull")
+		cli.actions = append(cli.actions, "guest_pull")
 	case "shutdown", "poweroff":
 		guestParsePower(tail)
-		actions = append(actions, "guest_shutdown")
+		cli.actions = append(cli.actions, "guest_shutdown")
 	case "reboot":
 		guestParsePower(tail)
-		actions = append(actions, "guest_reboot")
+		cli.actions = append(cli.actions, "guest_reboot")
 	case "halt":
 		guestParsePower(tail)
-		actions = append(actions, "guest_halt")
+		cli.actions = append(cli.actions, "guest_halt")
 	case "fsfreeze", "freeze":
 		guestParseFreeze(tail)
-		actions = append(actions, "guest_fsfreeze")
+		cli.actions = append(cli.actions, "guest_fsfreeze")
 	case "ip":
 		guestParseIP(tail)
-		actions = append(actions, "guest_ip")
+		cli.actions = append(cli.actions, "guest_ip")
 	default:
 		if jsonRequested() {
 			emitFail("guest.usage", "usage",
@@ -207,7 +207,7 @@ func guestSharedFlags(args []string) []string {
 		case "--vm":
 			if i+1 < len(args) {
 				i++
-				vmConf = args[i]
+				cli.vmConf = args[i]
 			} else {
 				guestFlagErr("--vm needs a conf path.")
 			}
@@ -215,9 +215,9 @@ func guestSharedFlags(args []string) []string {
 			if i+1 < len(args) {
 				i++
 				if args[i] == "json" || args[i] == "human" || args[i] == "text" {
-					outFmt = args[i]
-					if outFmt == "human" {
-						outFmt = "text"
+					cli.outFmt = args[i]
+					if cli.outFmt == "human" {
+						cli.outFmt = "text"
 					}
 				} else {
 					guestFlagErr("'--format' must be 'human' or 'json'.")
@@ -235,7 +235,7 @@ func guestSharedFlags(args []string) []string {
 // guestParseExec: flags until the first positional (or a literal
 // "--") — everything after is the guest argv, verbatim.
 func guestParseExec(tail []string) {
-	e := &guestVerbState.exec
+	e := &cli.guest.exec
 	e.timeout = 2 * time.Minute
 	e.maxOutput = 1 << 20
 	var pos []string
@@ -258,15 +258,15 @@ func guestParseExec(tail []string) {
 		}
 		switch a {
 		case "--vm":
-			vmConf = val()
+			cli.vmConf = val()
 		case "--format":
 			f := val()
 			if f != "json" && f != "human" && f != "text" {
 				guestFlagErr("'--format' must be 'human' or 'json'.")
 			}
-			outFmt = f
-			if outFmt == "human" {
-				outFmt = "text"
+			cli.outFmt = f
+			if cli.outFmt == "human" {
+				cli.outFmt = "text"
 			}
 		case "--shell":
 			e.shell = true
@@ -289,7 +289,7 @@ func guestParseExec(tail []string) {
 // guestParseXfer: push/pull — two positionals (src, dst), plus the
 // verification/restriction/overwrite flags.
 func guestParseXfer(tail []string, push bool) {
-	x := &guestVerbState.xfer
+	x := &cli.guest.xfer
 	x.restricted = push // writes default to restricted mode
 	x.maxSize = qga.DefaultMaxTransfer
 	var pos []string
@@ -304,15 +304,15 @@ func guestParseXfer(tail []string, push bool) {
 		}
 		switch a {
 		case "--vm":
-			vmConf = val()
+			cli.vmConf = val()
 		case "--format":
 			f := val()
 			if f != "json" && f != "human" && f != "text" {
 				guestFlagErr("'--format' must be 'human' or 'json'.")
 			}
-			outFmt = f
-			if outFmt == "human" {
-				outFmt = "text"
+			cli.outFmt = f
+			if cli.outFmt == "human" {
+				cli.outFmt = "text"
 			}
 		case "--verify":
 			x.verify = true
@@ -343,7 +343,7 @@ func guestParseXfer(tail []string, push bool) {
 
 // guestParsePower: shutdown/reboot/halt flags.
 func guestParsePower(tail []string) {
-	pw := &guestVerbState.power
+	pw := &cli.guest.power
 	pw.timeout = 60 * time.Second
 	for i := 0; i < len(tail); i++ {
 		a := tail[i]
@@ -356,15 +356,15 @@ func guestParsePower(tail []string) {
 		}
 		switch a {
 		case "--vm":
-			vmConf = val()
+			cli.vmConf = val()
 		case "--format":
 			f := val()
 			if f != "json" && f != "human" && f != "text" {
 				guestFlagErr("'--format' must be 'human' or 'json'.")
 			}
-			outFmt = f
-			if outFmt == "human" {
-				outFmt = "text"
+			cli.outFmt = f
+			if cli.outFmt == "human" {
+				cli.outFmt = "text"
 			}
 		case "--timeout":
 			pw.timeout = guestDuration(val())
@@ -380,7 +380,7 @@ func guestParsePower(tail []string) {
 
 // guestParseFreeze: fsfreeze status|freeze|thaw [--hold D].
 func guestParseFreeze(tail []string) {
-	f := &guestVerbState.freeze
+	f := &cli.guest.freeze
 	var pos []string
 	for i := 0; i < len(tail); i++ {
 		a := tail[i]
@@ -393,15 +393,15 @@ func guestParseFreeze(tail []string) {
 		}
 		switch a {
 		case "--vm":
-			vmConf = val()
+			cli.vmConf = val()
 		case "--format":
 			fm := val()
 			if fm != "json" && fm != "human" && fm != "text" {
 				guestFlagErr("'--format' must be 'human' or 'json'.")
 			}
-			outFmt = fm
-			if outFmt == "human" {
-				outFmt = "text"
+			cli.outFmt = fm
+			if cli.outFmt == "human" {
+				cli.outFmt = "text"
 			}
 		case "--hold":
 			f.hold = guestDuration(val())
@@ -429,7 +429,7 @@ func guestParseFreeze(tail []string) {
 
 // guestParseIP: --iface, -4/-6 selection.
 func guestParseIP(tail []string) {
-	ip := &guestVerbState.ip
+	ip := &cli.guest.ip
 	for i := 0; i < len(tail); i++ {
 		a := tail[i]
 		val := func() string {
@@ -441,15 +441,15 @@ func guestParseIP(tail []string) {
 		}
 		switch a {
 		case "--vm":
-			vmConf = val()
+			cli.vmConf = val()
 		case "--format":
 			f := val()
 			if f != "json" && f != "human" && f != "text" {
 				guestFlagErr("'--format' must be 'human' or 'json'.")
 			}
-			outFmt = f
-			if outFmt == "human" {
-				outFmt = "text"
+			cli.outFmt = f
+			if cli.outFmt == "human" {
+				cli.outFmt = "text"
 			}
 		case "--iface":
 			ip.iface = val()

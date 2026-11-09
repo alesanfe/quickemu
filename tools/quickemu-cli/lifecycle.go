@@ -16,14 +16,14 @@ import (
 // runtimeCleanup: vm_runtime_cleanup parity — when a pidfile exists but
 // its process is dead the VM died uncleanly; drop every runtime
 // artefact a boot can leave behind plus stale op locks, and record a
-// vm.stopped event. Runs before actions and before boot, like Bash's
+// vm.stopped event. Runs before cli.actions and before boot, like Bash's
 // main flow.
 // requireRunningEmit: the shared " - <vm> is not running." guard — the
 // v1 contract needs a typed failure envelope, not a bare text line
 // (stdout text would read as EMPTY_RESPONSE → legacy double-run).
 func requireRunningEmit(cmd string) bool {
 	if !vmRunning() {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail(cmd, "not_running", vmname()+" is not running.")
 		} else {
 			fmt.Println(" - " + vmname() + " is not running.")
@@ -85,13 +85,13 @@ func actPause() int {
 	conf := confKV()
 	if conf["monitor"] != "none" && monitorReady() {
 		if !monitorControl("stop") {
-			if outFmt == "json" {
+			if cli.outFmt == "json" {
 				emitFail("vm.paused", "monitor_send_failed", "pause request was not accepted")
 			}
 			return 1
 		}
 	} else if err := syscall.Kill(readPID(), syscall.SIGSTOP); err != nil {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail("vm.paused", "signal_failed", err.Error())
 		}
 		return 1
@@ -101,7 +101,7 @@ func actPause() int {
 	}
 	machineTransition(stPaused, "pause", "quickemu-cli")
 	qeEvent("vm.paused", "")
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("vm.paused", map[string]any{"vm": vmname(), "pid": readPID()})
 	} else {
 		fmt.Printf(" - %s (%d) paused.\n", vmname(), readPID())
@@ -121,21 +121,21 @@ func actResume() int {
 	conf := confKV()
 	if conf["monitor"] != "none" && monitorReady() {
 		if !monitorControl("cont") {
-			if outFmt == "json" {
+			if cli.outFmt == "json" {
 				emitFail("vm.resumed", "monitor_send_failed", "resume request was not accepted")
 			}
 			return 1
 		}
 		qeEvent("vm.resumed", "")
 	} else if err := syscall.Kill(readPID(), syscall.SIGCONT); err != nil {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail("vm.resumed", "signal_failed", err.Error())
 		}
 		return 1
 	}
 	machineTransition(stRunning, "resume", "quickemu-cli")
 	os.Remove(filepath.Join(vmdir(), vmname()+".paused"))
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("vm.resumed", map[string]any{"vm": vmname(), "pid": readPID()})
 	} else {
 		fmt.Printf(" - %s (%d) resumed.\n", vmname(), readPID())
@@ -180,7 +180,7 @@ func monitorAction(cmd, event, verb, emit string) int {
 	}
 	conf := confKV()
 	if conf["monitor"] == "none" || !monitorSockReady() {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail(emit, "no_monitor", vmname()+": no monitor channel; use --kill to force stop.")
 		} else {
 			fmt.Printf(" - %s: no monitor channel; use --kill to force stop.\n", vmname())
@@ -188,13 +188,13 @@ func monitorAction(cmd, event, verb, emit string) int {
 		return 1
 	}
 	if monitorSendCmdQuiet(cmd) != 0 {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail(emit, "monitor_send_failed", "monitor command was not accepted")
 		}
 		return 1
 	}
 	qeEvent(event, "")
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK(emit, map[string]any{"vm": vmname(), "pid": readPID(), "request": cmd})
 	} else {
 		fmt.Printf(" - %s (%d) %s requested.\n", vmname(), readPID(), verb)
@@ -234,12 +234,12 @@ func actStop(force bool) int {
 	// kill_vm gates on the pidfile alone, but going through the
 	// instance verify keeps a foreign or recycled pid safe from a
 	// blind SIGKILL — same refusal, minus the hazard.
-	if force && outFmt != "json" {
+	if force && cli.outFmt != "json" {
 		fmt.Println("Killing " + vmname())
 	}
 	pid := readPID()
 	if !vmPidAlive() {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitOK("vm.stopped", map[string]any{"vm": vmname(), "alreadyStopped": true})
 		} else {
 			fmt.Println(" - " + vmname() + " is not running.")
@@ -254,7 +254,7 @@ func actStop(force bool) int {
 			killed = p.Signal(syscall.SIGKILL) == nil
 		}
 		if !killed {
-			if outFmt == "json" {
+			if cli.outFmt == "json" {
 				emitFail("vm.stopped", "kill_failed", fmt.Sprintf("%s (%d) was not killed.", vmname(), pid))
 			} else {
 				fmt.Printf(" - %s (%d) was not killed.\n", vmname(), pid)
@@ -264,7 +264,7 @@ func actStop(force bool) int {
 		for i := 0; i < 40 && alive(pid); i++ {
 			time.Sleep(100 * time.Millisecond)
 		}
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitOK("vm.stopped", map[string]any{"vm": vmname(), "pid": pid, "forced": true})
 		} else {
 			fmt.Printf(" - %s (%d) killed.\n", vmname(), pid)
@@ -287,7 +287,7 @@ func actStop(force bool) int {
 	if alive(pid) {
 		// quit never landed (or QEMU ignored it) — reporting
 		// "stopped" and wiping runtime state would orphan a live VM.
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail("vm.stopped", "stop_failed", fmt.Sprintf("%s (%d) did not stop.", vmname(), pid))
 		} else {
 			fmt.Printf(" - %s (%d) did not stop.\n", vmname(), pid)
@@ -296,7 +296,7 @@ func actStop(force bool) int {
 	}
 	machineTransition(stStopped, "stopped", "quickemu-cli")
 	runtimeCleanup()
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("vm.stopped", map[string]any{"vm": vmname(), "pid": pid})
 	} else {
 		fmt.Println(" - " + vmname() + " stopped.")
@@ -305,12 +305,12 @@ func actStop(force bool) int {
 }
 
 func actLaunch() int {
-	// actLaunch runs without runActions (the no-actions default path)
+	// actLaunch runs without runActions (the no-cli.actions default path)
 	// — the boot reconcile has to happen here too.
 	machineReconcile()
 	conf := confKV()
 	get := func(k string) string {
-		if v := confOpts[k]; v != "" {
+		if v := cli.confOpts[k]; v != "" {
 			return v
 		}
 		return conf[k]
@@ -338,20 +338,20 @@ func actLaunch() int {
 	// Bash's vm_lock_release post-qemu_spawn).
 	if !vmLockAcquireOp("start") {
 		machineTransition(stStopped, "lock-busy", "quickemu-cli")
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail("vm.started", "lock_busy", "another quickemu operation holds the VM lock")
 		}
 		return 1
 	}
 	machineTransition(stStarting, "spawn", "quickemu-cli")
 	out, err := tool("quickemu-launch", applyOverrides(), "--run")
-	if outFmt != "json" {
+	if cli.outFmt != "json" {
 		fmt.Print(out)
 	}
 	vmLockRelease()
 	if err != nil {
 		machineTransition(stStopped, "launch-failed", "quickemu-cli")
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			msg := strings.TrimSpace(out)
 			if msg == "" {
 				msg = err.Error()
@@ -379,10 +379,10 @@ func actLaunch() int {
 		}
 	}
 	// monitor_cmd conf key: Bash sends it after every boot.
-	if mc := get("monitor_cmd"); mc != "" && extra["monitor-cmd"] == "" {
+	if mc := get("monitor_cmd"); mc != "" && cli.extra["monitor-cmd"] == "" {
 		monitorSendCmd(mc)
 	}
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("vm.started", map[string]any{"vm": vmname(), "pid": readPID()})
 	}
 	return 0
@@ -391,7 +391,7 @@ func actLaunch() int {
 func actDryRun() int {
 	conf := applyOverrides()
 	out, err := tool("quickemu-launch", conf)
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		// execution-plan.schema parity: the envelope IS the output —
 		// human plan lines would corrupt the single-envelope contract.
 		if err == nil {
@@ -410,14 +410,14 @@ func actDryRun() int {
 // the original (Bash exports them as env vars; quickemu-launch reads
 // only the file, so overrides are materialised there).
 func applyOverrides() string {
-	if len(confOpts) == 0 {
-		return vmConf
+	if len(cli.confOpts) == 0 {
+		return cli.vmConf
 	}
-	b, _ := os.ReadFile(vmConf)
+	b, _ := os.ReadFile(cli.vmConf)
 	c := string(b)
-	for k, v := range confOpts {
+	for k, v := range cli.confOpts {
 		// The value lands verbatim inside key="v" — a quote or control
-		// char injects extra conf lines the launcher then honours.
+		// char injects cli.extra conf lines the launcher then honours.
 		if strings.ContainsAny(v, "\"\n\r") || strings.IndexFunc(v, unicode.IsControl) >= 0 {
 			fmt.Fprintf(os.Stderr, "WARNING: --%s value contains quote/control characters — ignored\n", k)
 			continue
@@ -438,7 +438,7 @@ func applyOverrides() string {
 	tmp := filepath.Join(vmdir(), "."+vmname()+".cli.conf")
 	if err := os.WriteFile(tmp, []byte(c), 0644); err != nil {
 		fmt.Fprintf(os.Stderr, "WARNING: override conf write failed (%v) — launching without overrides\n", err)
-		return vmConf
+		return cli.vmConf
 	}
 	return tmp
 }
@@ -448,13 +448,13 @@ func applyOverrides() string {
 // instead. Without this the two QEMU processes race over the
 // pidfile/sockets in the VM dir.
 func reportAlreadyRunning(get func(string) string) int {
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("vm.started", map[string]any{
 			"vm": vmname(), "pid": readPID(), "alreadyRunning": true})
 	} else {
 		fmt.Println(vmname())
 		fmt.Printf(" - Process:  Already running %s as %s (%d)\n",
-			vmConf, vmname(), readPID())
+			cli.vmConf, vmname(), readPID())
 	}
 	startViewer(get)
 	if mc := get("monitor_cmd"); mc != "" {

@@ -56,33 +56,33 @@ exit 0`
 func snapMemReset(t *testing.T) {
 	t.Helper()
 	oldA, oldT, oldM, oldQ, oldD, oldP, oldAct :=
-		actions, snapshotTag, memFlag, quiesceFlag, snapshotDesc, policyVerb, snapshotAct
+		cli.actions, cli.snapshotTag, cli.memFlag, cli.quiesceFlag, cli.snapshotDesc, cli.policyVerb, cli.snapshotAct
 	t.Cleanup(func() {
-		actions, snapshotTag, memFlag, quiesceFlag, snapshotDesc, policyVerb, snapshotAct =
+		cli.actions, cli.snapshotTag, cli.memFlag, cli.quiesceFlag, cli.snapshotDesc, cli.policyVerb, cli.snapshotAct =
 			oldA, oldT, oldM, oldQ, oldD, oldP, oldAct
 	})
 }
 
 func TestSnapshotMemParse(t *testing.T) {
 	snapMemReset(t)
-	actions, memFlag, quiesceFlag, snapshotDesc, snapshotTag = nil, false, false, "", ""
+	cli.actions, cli.memFlag, cli.quiesceFlag, cli.snapshotDesc, cli.snapshotTag = nil, false, false, "", ""
 	parseArgs([]string{"--vm", "x.conf", "--snapshot", "create", "m1",
 		"--memory", "--quiesce", "--snapshot-desc", "post-install"})
-	if memFlag != true || quiesceFlag != true || snapshotDesc != "post-install" ||
-		snapshotTag != "m1" || snapshotAct != "create" {
+	if cli.memFlag != true || cli.quiesceFlag != true || cli.snapshotDesc != "post-install" ||
+		cli.snapshotTag != "m1" || cli.snapshotAct != "create" {
 		t.Fatalf("flags: mem=%v quiesce=%v desc=%q tag=%q act=%q",
-			memFlag, quiesceFlag, snapshotDesc, snapshotTag, snapshotAct)
+			cli.memFlag, cli.quiesceFlag, cli.snapshotDesc, cli.snapshotTag, cli.snapshotAct)
 	}
-	actions = nil
+	cli.actions = nil
 	parseArgs([]string{"--vm", "x.conf", "--snapshot-policy", "status"})
-	if len(actions) != 1 || actions[0] != "snapshot_policy" || policyVerb != "status" {
-		t.Fatalf("policy: %v verb=%q", actions, policyVerb)
+	if len(cli.actions) != 1 || cli.actions[0] != "snapshot_policy" || cli.policyVerb != "status" {
+		t.Fatalf("policy: %v verb=%q", cli.actions, cli.policyVerb)
 	}
 	// Bare --snapshot-policy defaults to "run".
-	actions, policyVerb = nil, ""
+	cli.actions, cli.policyVerb = nil, ""
 	parseArgs([]string{"--vm", "x.conf", "--snapshot-policy"})
-	if policyVerb != "run" {
-		t.Fatalf("default verb %q", policyVerb)
+	if cli.policyVerb != "run" {
+		t.Fatalf("default verb %q", cli.policyVerb)
 	}
 }
 
@@ -91,12 +91,12 @@ func TestSnapshotMemCreateGates(t *testing.T) {
 	withConf(t, "")
 	snapMemReset(t)
 	// Bad tag refused before any monitor traffic.
-	memFlag, snapshotTag = true, "bad tag!"
+	cli.memFlag, cli.snapshotTag = true, "bad tag!"
 	if rc := actSnapshotMemCreate(); rc != 1 {
 		t.Fatalf("bad tag rc=%d", rc)
 	}
 	// Not running.
-	snapshotTag = "m1"
+	cli.snapshotTag = "m1"
 	if rc := actSnapshotMemCreate(); rc != 1 {
 		t.Fatalf("stopped VM rc=%d", rc)
 	}
@@ -121,10 +121,10 @@ func TestSnapshotMemCreateHappyAndError(t *testing.T) {
 	calls := filepath.Join(vd, "vm-calls.log")
 	t.Setenv("QE_VM_CALLS", calls)
 	snapMemReset(t)
-	memFlag, snapshotTag, snapshotDesc = true, "m1", "post-install"
-	oldFmt := outFmt
-	outFmt = "json"
-	defer func() { outFmt = oldFmt }()
+	cli.memFlag, cli.snapshotTag, cli.snapshotDesc = true, "m1", "post-install"
+	oldFmt := cli.outFmt
+	cli.outFmt = "json"
+	defer func() { cli.outFmt = oldFmt }()
 	out := captureOut(t, func() {
 		if rc := actSnapshotMemCreate(); rc != 0 {
 			t.Fatalf("create rc=%d", rc)
@@ -143,7 +143,7 @@ func TestSnapshotMemCreateHappyAndError(t *testing.T) {
 		t.Fatalf("register not called: %s", b)
 	}
 	// Monitor-reported error fails the op.
-	snapshotTag = "bad"
+	cli.snapshotTag = "bad"
 	if rc := actSnapshotMemCreate(); rc != 1 {
 		t.Fatalf("savevm error rc=%d", rc)
 	}
@@ -157,7 +157,7 @@ func TestSnapshotMemApplyStopped(t *testing.T) {
 	cap := filepath.Join(vd, "cap.conf")
 	t.Setenv("QE_LAUNCH_CONF", cap)
 	snapMemReset(t)
-	snapshotTag = "m1"
+	cli.snapshotTag = "m1"
 	if rc := actSnapshotMemApply(); rc != 0 {
 		t.Fatalf("apply rc=%d", rc)
 	}
@@ -180,7 +180,7 @@ func TestSnapshotMemApplyRunning(t *testing.T) {
 	monSock(t, "-qmp.socket")
 	machineTransition(stRunning, "test", "t")
 	snapMemReset(t)
-	snapshotTag = "m1"
+	cli.snapshotTag = "m1"
 	if rc := actSnapshotMemApply(); rc != 0 {
 		t.Fatalf("apply running rc=%d", rc)
 	}
@@ -198,7 +198,7 @@ func TestSnapshotMemDelete(t *testing.T) {
 	monSock(t, "-qmp.socket")
 	machineTransition(stRunning, "test", "t")
 	snapMemReset(t)
-	snapshotTag = "m1"
+	cli.snapshotTag = "m1"
 	if rc := actSnapshotMemDelete(); rc != 0 {
 		t.Fatalf("delvm rc=%d", rc)
 	}
@@ -224,7 +224,7 @@ func TestSnapshotIsMemAndRouting(t *testing.T) {
 	}
 	// Policy routing reaches quickemu-vm with the verb.
 	snapMemReset(t)
-	policyVerb = "status"
+	cli.policyVerb = "status"
 	if rc := actSnapshotPolicy(); rc != 0 {
 		t.Fatalf("policy rc=%d", rc)
 	}

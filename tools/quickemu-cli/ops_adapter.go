@@ -21,8 +21,8 @@ func vmOpEmit(print bool, sub string, rest ...string) func() int {
 	return func() int {
 		// The vm tool locates the conf by glob; QE_VMCONF tells it which
 		// one the user actually passed (dirs can hold several).
-		if vmConf != "" {
-			os.Setenv("QE_VMCONF", vmConf)
+		if cli.vmConf != "" {
+			os.Setenv("QE_VMCONF", cli.vmConf)
 		}
 		// bin/quickemu (the entry wrapper) pre-sets QE_LAUNCHER so
 		// generated shortcuts/services invoke the canonical entry point

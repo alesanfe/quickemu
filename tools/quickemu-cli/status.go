@@ -55,7 +55,7 @@ func allowedOps(state string) []string {
 
 func actStatus() int {
 	st, pid := state()
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		var p any
 		if pid > 0 {
 			p = pid
@@ -87,10 +87,10 @@ func actListVMs() int {
 		PID   any    `json:"pid"`
 	}
 	vms := []ent{}
-	// state() reads the global vmConf — a listing must not leak its
-	// scratch path into later actions on the same command line.
-	savedConf := vmConf
-	defer func() { vmConf = savedConf }()
+	// state() reads the global cli.vmConf — a listing must not leak its
+	// scratch path into later cli.actions on the same command line.
+	savedConf := cli.vmConf
+	defer func() { cli.vmConf = savedConf }()
 	// A VM may appear twice — once as ./name.conf and once as
 	// name/name.conf (quickget layout). Identity is the basename, so
 	// dedupe by it; top-level confs list first.
@@ -111,7 +111,7 @@ func actListVMs() int {
 					}
 				}
 			}
-			vmConf = f
+			cli.vmConf = f
 			// list_vms uses the light pidfile model (alive + .paused →
 			// running/paused, dead pidfile → stale), not the heavier
 			// vm_state resolution --status performs.
@@ -135,7 +135,7 @@ func actListVMs() int {
 			vms = append(vms, ent{name, gos, st, p})
 		}
 	}
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("vm.list", map[string]any{"vms": vms})
 		return 0
 	}

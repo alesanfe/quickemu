@@ -13,7 +13,7 @@ func tool(name string, args ...string) (string, error) {
 	return toolEnv(name, nil, args...)
 }
 
-// toolEnv: tool() with extra env vars — used to pass QUICKEMU_QMP_RAW=1
+// toolEnv: tool() with cli.extra env vars — used to pass QUICKEMU_QMP_RAW=1
 // only to trusted internal flows (hotplug), never to user QMP calls.
 func toolEnv(name string, env []string, args ...string) (string, error) {
 	// stdout is captured for the caller; stderr passes straight through
@@ -27,7 +27,7 @@ func toolEnv(name string, env []string, args ...string) (string, error) {
 // convention of a per-VM directory beside the conf). Never just the
 // conf's directory: state files must not mix into the caller's cwd.
 func vmdir() string {
-	confDir := filepath.Dir(vmConf)
+	confDir := filepath.Dir(cli.vmConf)
 	if d := confKV()["disk_img"]; d != "" {
 		if filepath.IsAbs(d) {
 			return filepath.Dir(d)
@@ -43,7 +43,7 @@ func vmdir() string {
 }
 
 func vmname() string {
-	return strings.TrimSuffix(filepath.Base(vmConf), filepath.Ext(vmConf))
+	return strings.TrimSuffix(filepath.Base(cli.vmConf), filepath.Ext(cli.vmConf))
 }
 
 func qmpSock() string { return qelib.SockPath(vmdir(), vmname(), qelib.SockQMP) }

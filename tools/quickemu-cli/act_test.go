@@ -21,9 +21,9 @@ func mkLayout(t *testing.T, name string) (root, dir string) {
 	os.MkdirAll(dir, 0o755)
 	conf := filepath.Join(root, name+".conf")
 	os.WriteFile(conf, []byte("guest_os=\"windows\"\n"), 0o600)
-	old := vmConf
-	vmConf = conf
-	t.Cleanup(func() { vmConf = old })
+	old := cli.vmConf
+	cli.vmConf = conf
+	t.Cleanup(func() { cli.vmConf = old })
 	return root, dir
 }
 
@@ -108,8 +108,8 @@ func TestListVMs(t *testing.T) {
 	os.Chdir(root)
 	defer os.Chdir(cwd)
 
-	outFmt = "json"
-	defer func() { outFmt = "" }()
+	cli.outFmt = "json"
+	defer func() { cli.outFmt = "" }()
 	if rc := actListVMs(); rc != 0 {
 		t.Fatalf("list rc=%d", rc)
 	}

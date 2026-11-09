@@ -256,10 +256,10 @@ func doctorOrphanOps(dir string, fix bool) []string {
 // host capabilities report. JSON mode emits a single vm.doctor
 // envelope carrying both (findings structured, report as text).
 func actDoctor() int {
-	findings := qeDoctor(doctorFix)
-	if outFmt == "json" {
+	findings := qeDoctor(cli.doctorFix)
+	if cli.outFmt == "json" {
 		report, _ := captureStdout(func() int { return doctorReport() })
-		emitOK("vm.doctor", map[string]any{"vm": vmname(), "fix": doctorFix,
+		emitOK("vm.doctor", map[string]any{"vm": vmname(), "fix": cli.doctorFix,
 			"findings": findings, "report": strings.TrimSpace(report)})
 		return 0
 	}

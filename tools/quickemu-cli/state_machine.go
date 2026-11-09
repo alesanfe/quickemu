@@ -174,7 +174,7 @@ func machineOpWrap(state, op string, fn func() int) int {
 // observed truth one legal transition at a time; each jump is a
 // vm.transition event with cause "reconcile:<evidence>".
 func machineReconcile() string {
-	if vmConf == "" || vmname() == "." {
+	if cli.vmConf == "" || vmname() == "." {
 		// No resolvable VM identity (bare host-level invocation) —
 		// a record anchored at "." would pollute the caller's cwd.
 		return "stopped"

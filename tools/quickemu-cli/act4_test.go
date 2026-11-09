@@ -153,9 +153,9 @@ func TestDoctorFixtures(t *testing.T) {
 	os.WriteFile(filepath.Join(vd, "ops", "o1.json"),
 		[]byte(`{"state":"running","workerPid":999999999}`), 0o644)
 
-	old := outFmt
-	outFmt = "json"
-	defer func() { outFmt = old }()
+	old := cli.outFmt
+	cli.outFmt = "json"
+	defer func() { cli.outFmt = old }()
 	qeDoctor(false) // report only — findings survive
 	// fix pass actually repairs.
 	qeDoctor(true)
@@ -168,7 +168,7 @@ func TestDoctorFixtures(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(vd, "ops", "o1.json")); !strings.Contains(string(b), "interrupted") {
 		t.Fatal("orphan op not marked interrupted")
 	}
-	outFmt = "text"
+	cli.outFmt = "text"
 	qeDoctor(true)
 }
 
@@ -182,13 +182,13 @@ func TestStatsAndSnapshots(t *testing.T) {
 		t.Skip("no unix sockets")
 	}
 	defer l.Close()
-	old := outFmt
-	outFmt = "json"
-	defer func() { outFmt = old }()
+	old := cli.outFmt
+	cli.outFmt = "json"
+	defer func() { cli.outFmt = old }()
 	if rc := actStats(); rc != 0 {
 		t.Fatalf("stats rc=%d", rc)
 	}
-	outFmt = "text"
+	cli.outFmt = "text"
 	if rc := actStats(); rc != 0 {
 		t.Fatalf("stats text rc=%d", rc)
 	}
@@ -203,8 +203,8 @@ func TestStatsAndSnapshots(t *testing.T) {
 	os.WriteFile(filepath.Join(d, "quickemu-vm"), []byte("#!/bin/sh\nexit 0\n"), 0o755)
 	for _, act := range []string{"info", "list", "tree", "verify", "create",
 		"apply", "delete", "consolidate", "bogus"} {
-		snapshotAct = act
-		externalFlag = act == "create"
+		cli.snapshotAct = act
+		cli.externalFlag = act == "create"
 		rc := actSnapshotCmd()
 		if act == "bogus" {
 			if rc != 1 {
@@ -214,7 +214,7 @@ func TestStatsAndSnapshots(t *testing.T) {
 			t.Fatalf("snapshot %s rc=%d", act, rc)
 		}
 	}
-	snapshotAct = ""
+	cli.snapshotAct = ""
 	_ = vd
 }
 
@@ -226,12 +226,12 @@ func TestMigrateConfAndHotplug(t *testing.T) {
 	os.WriteFile(filepath.Join(d, "quickemu-toml"),
 		[]byte("#!/bin/sh\necho 'guest_os = \"linux\"'\n"), 0o755)
 
-	old := dryRunFlag
-	dryRunFlag = true
+	old := cli.dryRunFlag
+	cli.dryRunFlag = true
 	if rc := actMigrateConf(); rc != 0 {
 		t.Fatalf("migrate dry-run rc=%d", rc)
 	}
-	dryRunFlag = false
+	cli.dryRunFlag = false
 	if rc := actMigrateConf(); rc != 0 {
 		t.Fatalf("migrate rc=%d", rc)
 	}
@@ -239,35 +239,35 @@ func TestMigrateConfAndHotplug(t *testing.T) {
 	if rc := actMigrateConf(); rc != 1 {
 		t.Fatal("existing toml should fail")
 	}
-	dryRunFlag = old
+	cli.dryRunFlag = old
 
-	// hotplug: extra map + stubbed qmp → success paths.
+	// hotplug: cli.extra map + stubbed qmp → success paths.
 	for k, v := range map[string]string{
 		"hotplug-usb": "05ac:12a8", "hotunplug": "hotusb05ac12a8"} {
-		extra[k] = v
+		cli.extra[k] = v
 	}
-	persistFlag = true
+	cli.persistFlag = true
 	if rc := actHotplugUSB(); rc != 0 {
 		t.Fatalf("hotplug-usb rc=%d", rc)
 	}
-	extra["hotplug-usb"] = "zz:zz"
+	cli.extra["hotplug-usb"] = "zz:zz"
 	if rc := actHotplugUSB(); rc != 1 {
 		t.Fatal("bad usb id should fail")
 	}
 	f := filepath.Join(t.TempDir(), "d.qcow2")
 	os.WriteFile(f, []byte("x"), 0o644)
-	extra["hotplug-disk"] = f
+	cli.extra["hotplug-disk"] = f
 	if rc := actHotplugDisk(); rc != 0 {
 		t.Fatalf("hotplug-disk rc=%d", rc)
 	}
-	extra["hotplug-disk"] = "/nonexistent.iso"
+	cli.extra["hotplug-disk"] = "/nonexistent.iso"
 	if rc := actHotplugDisk(); rc != 1 {
 		t.Fatal("missing disk should fail")
 	}
 	if rc := actHotunplug(); rc != 0 {
 		t.Fatalf("hotunplug rc=%d", rc)
 	}
-	persistFlag = false
+	cli.persistFlag = false
 
 	// opsOp/qmpOp via stubs.
 	if rc := opsOp("list")(); rc != 0 {
@@ -285,9 +285,9 @@ func TestMigrateConfAndHotplug(t *testing.T) {
 func TestDoctorBranches(t *testing.T) {
 	stubTools(t)
 	vd := withConf(t, "iso=\"/nonexistent.iso\"\nboot=\"efi\"\nram=\"1G\"\ntpm=\"on\"\nnetwork=\"no-such-br\"\ndisk_img=\"/nonexistent.qcow2\"\ndisk_size=\"16G\"\n")
-	old := doctorFix
-	doctorFix = true
-	defer func() { doctorFix = old }()
+	old := cli.doctorFix
+	cli.doctorFix = true
+	defer func() { cli.doctorFix = old }()
 	if rc := actDoctor(); rc != 0 {
 		t.Fatalf("doctor rc=%d", rc)
 	}
@@ -336,7 +336,7 @@ func TestStartViewerVariants(t *testing.T) {
 	startViewer(get(map[string]string{"viewer": "remote-viewer", "display": "spice"}))
 	waitLog("remote-viewer spice://localhost:5931")
 	// no .spice: local access socket path, remote access port, plus
-	// macos/fullscreen/extra-args/shared-dir branches.
+	// macos/fullscreen/cli.extra-args/shared-dir branches.
 	os.Remove(filepath.Join(vd, vmname()+".spice"))
 	startViewer(get(map[string]string{"viewer": "spicy", "display": "spice",
 		"access": "local"}))
@@ -385,10 +385,10 @@ func TestDoctorGlobMetaName(t *testing.T) {
 	// doctor patterns then fire for real.
 	vd := filepath.Join(parent, "state")
 	os.MkdirAll(vd, 0o755)
-	old := vmConf
-	vmConf = filepath.Join(parent, "a[bc].conf")
-	os.WriteFile(vmConf, []byte("guest_os=\"linux\"\ndisk_img=\""+filepath.Join(vd, "d.qcow2")+"\"\n"), 0o644)
-	t.Cleanup(func() { vmConf = old })
+	old := cli.vmConf
+	cli.vmConf = filepath.Join(parent, "a[bc].conf")
+	os.WriteFile(cli.vmConf, []byte("guest_os=\"linux\"\ndisk_img=\""+filepath.Join(vd, "d.qcow2")+"\"\n"), 0o644)
+	t.Cleanup(func() { cli.vmConf = old })
 
 	// Foreign VM socket inside the state dir: pattern a[bc]*.socket
 	// also matches ab* — doctor must not unlink what is not ours.
@@ -420,10 +420,10 @@ func TestVMIdentityRejectsRecycledQemuPid(t *testing.T) {
 	parent := t.TempDir()
 	vd := filepath.Join(parent, "state")
 	os.MkdirAll(vd, 0o755)
-	old := vmConf
-	vmConf = filepath.Join(parent, "vm.conf")
-	os.WriteFile(vmConf, []byte("disk_img=\""+filepath.Join(vd, "d.qcow2")+"\"\n"), 0o644)
-	t.Cleanup(func() { vmConf = old })
+	old := cli.vmConf
+	cli.vmConf = filepath.Join(parent, "vm.conf")
+	os.WriteFile(cli.vmConf, []byte("disk_img=\""+filepath.Join(vd, "d.qcow2")+"\"\n"), 0o644)
+	t.Cleanup(func() { cli.vmConf = old })
 
 	fake := filepath.Join(parent, "qemu-system-x86_64")
 	cmd := spawnFakeProc(t, fake)

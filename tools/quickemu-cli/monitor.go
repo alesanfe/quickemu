@@ -38,9 +38,9 @@ func hmp(cmd string) (string, error) {
 // actMonitorCmd: --monitor-cmd → monitor_send_cmd "${MONITOR_CMD}".
 // Structured callers get the monitor reply in data.reply.
 func actMonitorCmd() int {
-	msg := extra["monitor-cmd"]
-	reply, code := monitorSendCmdOut(msg, outFmt != "json")
-	if outFmt == "json" {
+	msg := cli.extra["monitor-cmd"]
+	reply, code := monitorSendCmdOut(msg, cli.outFmt != "json")
+	if cli.outFmt == "json" {
 		if code != 0 {
 			emitFail("vm.monitor-cmd", "monitor_send_failed", "monitor command was not accepted")
 		} else {
@@ -77,7 +77,7 @@ func monitorSendCmdOut(msg string, print bool) (string, int) {
 		return "", 1
 	}
 	conf := confKV()
-	mon := confOpts["monitor"]
+	mon := cli.confOpts["monitor"]
 	if mon == "" {
 		mon = conf["monitor"]
 	}
@@ -118,7 +118,7 @@ func vmControl(hmpCmd, qmpJSON string) int {
 			return 0
 		}
 	}
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		return monitorSendCmdQuiet(hmpCmd)
 	}
 	return monitorSendCmd(hmpCmd)
@@ -196,9 +196,9 @@ var stateRe = regexp.MustCompile(`"state":"[^"]*"`)
 // control socket is up, HMP sendkey otherwise; the combo's rc is the
 // action's rc.
 func actSendKeys() int {
-	combo := extra["send-keys"]
+	combo := cli.extra["send-keys"]
 	code := vmControl("sendkey "+combo, sendKeyQMP(combo))
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		if code != 0 {
 			emitFail("vm.send-keys", "send_failed", "key combo was not accepted")
 		} else {
@@ -213,10 +213,10 @@ func actSendKeys() int {
 // ignores per-key failures (the loop always completes), so the action
 // reports 0 even when every send warned.
 func actType() int {
-	for _, ch := range extra["type"] {
+	for _, ch := range cli.extra["type"] {
 		k := qelib.SendkeyName(ch)
 		if k == "" {
-			if outFmt != "json" {
+			if cli.outFmt != "json" {
 				fmt.Printf(" - Skipping unmapped char '%c'\n", ch)
 			}
 			continue
@@ -224,7 +224,7 @@ func actType() int {
 		vmControl("sendkey "+k, sendKeyQMP(k))
 		time.Sleep(50 * time.Millisecond)
 	}
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("vm.type", map[string]any{"vm": vmname()})
 	}
 	return 0
@@ -235,7 +235,7 @@ func actType() int {
 // destination converts via convert/pnmtopng when the host has one.
 func actScreenshot() int {
 	fail := func(msg string) int {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail("vm.screenshot", "screenshot_failed", msg)
 		} else {
 			fmt.Println(" - ERROR! " + msg)
@@ -254,7 +254,7 @@ func actScreenshot() int {
 			return fail("No QEMU monitor socket for " + vmname() + ".")
 		}
 	}
-	out := extra["screenshot"]
+	out := cli.extra["screenshot"]
 	if out == "" {
 		out = os.Getenv("SCREENSHOT_OUT")
 	}
@@ -291,12 +291,12 @@ func actScreenshot() int {
 			cancel()
 		} else {
 			out = ppm
-			if outFmt != "json" {
+			if cli.outFmt != "json" {
 				fmt.Println(" - WARNING! 'convert'/'pnmtopng' not found; saved PPM instead.")
 			}
 		}
 	}
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("vm.screenshot", map[string]any{"vm": vmname(), "path": out})
 	} else {
 		fmt.Println(" - Screenshot saved to " + out)

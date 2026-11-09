@@ -55,13 +55,13 @@ func sshForward() (port, bind string) {
 // bare "connection refused" from a stale forward.
 func sshResolve() (*sshTarget, error) {
 	t := &sshTarget{alias: "quickemu-" + vmname()}
-	if sshVerbState.port != "" && !sshPortValid(sshVerbState.port) {
-		return nil, fmt.Errorf("invalid port %q — expected 1-65535", sshVerbState.port)
+	if cli.ssh.port != "" && !sshPortValid(cli.ssh.port) {
+		return nil, fmt.Errorf("invalid port %q — expected 1-65535", cli.ssh.port)
 	}
 	port, bind := sshForward()
 	switch {
-	case sshVerbState.port != "":
-		t.port = sshVerbState.port
+	case cli.ssh.port != "":
+		t.port = cli.ssh.port
 		t.host = "127.0.0.1"
 	case port != "":
 		t.port = port
@@ -98,8 +98,8 @@ func sshResolve() (*sshTarget, error) {
 		t.port, t.viaQGA = "22", true
 	}
 	switch {
-	case sshVerbState.user != "":
-		t.user = sshVerbState.user
+	case cli.ssh.user != "":
+		t.user = cli.ssh.user
 	case confKV()["ssh_user"] != "":
 		t.user = confKV()["ssh_user"]
 	case os.Getenv("USER") != "":
@@ -179,18 +179,18 @@ func actSSH() int {
 	}
 	argv := []string{"-p", t.port}
 	argv = append(argv, sshOpts(t)...)
-	if sshVerbState.agent {
+	if cli.ssh.agent {
 		argv = append(argv, "-A")
 	}
-	if sshVerbState.jump != "" {
-		argv = append(argv, "-J", sshVerbState.jump)
+	if cli.ssh.jump != "" {
+		argv = append(argv, "-J", cli.ssh.jump)
 	}
-	if sshVerbState.verbose {
+	if cli.ssh.verbose {
 		argv = append(argv, "-v")
 	}
 	argv = append(argv, t.user+"@"+t.host)
-	argv = append(argv, sshVerbState.passthru...)
-	if sshVerbState.verbose {
+	argv = append(argv, cli.ssh.passthru...)
+	if cli.ssh.verbose {
 		fmt.Fprintf(os.Stderr, "+ ssh %s\n", strings.Join(argv, " "))
 	}
 	return sshRun("ssh", argv)
@@ -233,7 +233,7 @@ func scpRemoteSide(src, dst string) (srcRemote, dstRemote bool) {
 // path on the remote side gets user@host:, explicit forms pass
 // through (compat with native scp syntax — QE-032).
 func actSCP() int {
-	pos := sshVerbState.pos
+	pos := cli.ssh.pos
 	if len(pos) != 2 {
 		fmt.Println("ERROR! quickemu scp takes exactly two paths — the remote one is the guest's.")
 		return 1
@@ -248,12 +248,12 @@ func actSCP() int {
 	srcRemote, dstRemote := scpRemoteSide(pos[0], pos[1])
 	argv := []string{"-P", t.port}
 	argv = append(argv, sshOpts(t)...)
-	if sshVerbState.verbose {
+	if cli.ssh.verbose {
 		argv = append(argv, "-v")
 	}
 	argv = append(argv, t.sshRemote(pos[0], srcRemote), t.sshRemote(pos[1], dstRemote))
-	argv = append(argv, sshVerbState.passthru...)
-	if sshVerbState.verbose {
+	argv = append(argv, cli.ssh.passthru...)
+	if cli.ssh.verbose {
 		fmt.Fprintf(os.Stderr, "+ scp %s\n", strings.Join(argv, " "))
 	}
 	return sshRun("scp", argv)
@@ -270,18 +270,18 @@ func actSFTP() int {
 	}
 	argv := []string{"-P", t.port}
 	argv = append(argv, sshOpts(t)...)
-	if sshVerbState.verbose {
+	if cli.ssh.verbose {
 		argv = append(argv, "-v")
 	}
 	target := t.user + "@" + t.host
-	for _, a := range sshVerbState.pos {
+	for _, a := range cli.ssh.pos {
 		if strings.Contains(a, "@") || strings.Contains(a, ":") {
 			target = a
 		}
 	}
 	argv = append(argv, target)
-	argv = append(argv, sshVerbState.passthru...)
-	if sshVerbState.verbose {
+	argv = append(argv, cli.ssh.passthru...)
+	if cli.ssh.verbose {
 		fmt.Fprintf(os.Stderr, "+ sftp %s\n", strings.Join(argv, " "))
 	}
 	return sshRun("sftp", argv)
@@ -294,11 +294,11 @@ func actSSHConfig() int {
 	if err != nil {
 		return sshFail("ssh-config", err)
 	}
-	host := sshVerbState.alias
+	host := cli.ssh.alias
 	if host == "" {
 		host = t.alias
 	}
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("vm.ssh_config", map[string]any{
 			"host": host, "hostname": t.host, "port": t.port,
 			"user": t.user, "known_hosts": t.kh, "host_key_alias": t.alias,
@@ -306,7 +306,7 @@ func actSSHConfig() int {
 		})
 		return 0
 	}
-	if sshVerbState.ansible {
+	if cli.ssh.ansible {
 		fmt.Printf("%s ansible_host=%s ansible_port=%s ansible_user=%s "+
 			"ansible_ssh_extra_args='-o UserKnownHostsFile=%s -o HostKeyAlias=%s'\n",
 			host, t.host, t.port, t.user, t.kh, t.alias)
@@ -362,7 +362,7 @@ func actSSHForget() int {
 // sshFail: user-facing ssh errors (stdout contract; JSON envelope
 // maps the QGA resolution failures to their typed codes).
 func sshFail(verb string, err error) int {
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		code := "ssh_error"
 		var ae *qga.AgentError
 		switch {

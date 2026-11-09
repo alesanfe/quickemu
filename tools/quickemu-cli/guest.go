@@ -23,9 +23,10 @@ func qgaSock() string {
 	return qelib.SockPath(vmdir(), vmname(), qelib.SockAgent)
 }
 
-// guestVerbState carries the parse output for one queued guest
+// cli.guest carries the parse output for one queued guest
 // action (parse fills it, dispatchGuest's act functions consume it).
-var guestVerbState struct {
+// guestState: parsed options of the guest-* verb family (cli.guest).
+type guestState struct {
 	exec   guestExecOpts
 	xfer   guestXferOpts
 	power  guestPowerOpts
@@ -123,7 +124,7 @@ func guestFail(verb string, err error) int {
 // guestEmitErr mirrors guestFail through the v1 envelope — JSON
 // callers get the machine-readable error, text callers the line.
 func guestEmitErr(cmd, verb string, err error) int {
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		code := "guest_error"
 		var ae *qga.AgentError
 		switch {
@@ -180,7 +181,7 @@ func actGuestPing() int {
 	if err := cl.Ping(ctx); err != nil {
 		return guestEmitErr("guest.ping", "guest ping", err)
 	}
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("guest.ping", map[string]any{"vm": vmname(), "alive": true})
 		return 0
 	}
@@ -218,7 +219,7 @@ func actGuestInfo() int {
 	if fs, err := cl.FSInfo(ctx); err == nil {
 		out["filesystems"] = len(fs)
 	}
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("guest.info", out)
 		return 0
 	}

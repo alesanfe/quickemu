@@ -23,7 +23,7 @@ func defaultGuestEnv() []string {
 }
 
 func actGuestExec() int {
-	e := guestVerbState.exec
+	e := cli.guest.exec
 	if len(e.argv) == 0 {
 		fmt.Println(" - guest exec: nothing to run (append the command after --).")
 		return 1
@@ -47,7 +47,7 @@ func actGuestExec() int {
 	if err != nil && res == nil {
 		return guestEmitErr("guest.exec", "guest exec", err)
 	}
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		d := map[string]any{
 			"pid": res.PID, "exited": res.Exited, "exitCode": res.ExitCode,
 			"stdout": string(res.Out), "stderr": string(res.Err),
@@ -88,7 +88,7 @@ func actGuestExec() int {
 // ---------- guest fsfreeze ----------
 
 func actGuestFSFreeze() int {
-	f := guestVerbState.freeze
+	f := cli.guest.freeze
 	cl, err := guestDial(8 * time.Second)
 	if err != nil {
 		return guestEmitErr("guest.fsfreeze", "guest fsfreeze", err)
@@ -102,7 +102,7 @@ func actGuestFSFreeze() int {
 		if err != nil {
 			return guestEmitErr("guest.fsfreeze", "guest fsfreeze", err)
 		}
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitOK("guest.fsfreeze", map[string]any{"vm": vmname(), "state": string(st)})
 		} else {
 			fmt.Println(st)
@@ -122,7 +122,7 @@ func actGuestFSFreeze() int {
 				return guestEmitErr("guest.fsfreeze", "guest fsfreeze", ferr)
 			}
 			qeEvent("vm.fsfreeze", `{"hold":"`+f.hold.String()+`"}`)
-			if outFmt == "json" {
+			if cli.outFmt == "json" {
 				emitOK("guest.fsfreeze", map[string]any{"vm": vmname(),
 					"state": "thawed", "hold": f.hold.String()})
 			} else {
@@ -135,7 +135,7 @@ func actGuestFSFreeze() int {
 			return guestEmitErr("guest.fsfreeze", "guest fsfreeze", err)
 		}
 		qeEvent("vm.fsfreeze", `{"filesystems":`+strconv.Itoa(n)+`}`)
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitOK("guest.fsfreeze", map[string]any{"vm": vmname(),
 				"state": "frozen", "filesystems": n})
 		} else {
@@ -148,7 +148,7 @@ func actGuestFSFreeze() int {
 			return guestEmitErr("guest.fsfreeze", "guest fsfreeze", err)
 		}
 		qeEvent("vm.fsthaw", `{"filesystems":`+strconv.Itoa(n)+`}`)
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitOK("guest.fsfreeze", map[string]any{"vm": vmname(),
 				"state": "thawed", "filesystems": n})
 		} else {

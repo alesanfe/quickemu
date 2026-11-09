@@ -95,13 +95,13 @@ func actSpiceConsole() int {
 	}
 	conf := confKV()
 	get := func(k string) string {
-		if v := confOpts[k]; v != "" {
+		if v := cli.confOpts[k]; v != "" {
 			return v
 		}
 		return conf[k]
 	}
 	if get("display") != "spice" && get("display") != "spice-app" {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail("vm.spice-console", "bad_display",
 				"VM display is '"+get("display")+"' — spice-console needs display=spice.")
 		} else {
@@ -110,7 +110,7 @@ func actSpiceConsole() int {
 		return 1
 	}
 	startViewer(get)
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("vm.spice-console", map[string]any{"vm": vmname()})
 	} else {
 		fmt.Println(" - Viewer:   attached to " + vmname())
@@ -123,7 +123,7 @@ func actSpiceConsole() int {
 // maps to TCP 5900+N, same arithmetic as QEMU -vnc).
 func actVNC() int {
 	fail := func(msg string) int {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail("vm.vnc", "vnc_failed", msg)
 		} else {
 			fmt.Fprintln(os.Stderr, "ERROR! "+msg)
@@ -162,7 +162,7 @@ func actVNC() int {
 			} else {
 				c = execCommand(bin, host+"::"+port)
 			}
-			if outFmt == "json" {
+			if cli.outFmt == "json" {
 				emitOK("vm.vnc", map[string]any{
 					"vm": vmname(), "viewer": cand, "host": host, "port": port})
 			} else {
@@ -180,7 +180,7 @@ func actVNC() int {
 // creating it if needed — the 'publicdir' subcommand.
 func actPublicDir() int {
 	fail := func(msg string) int {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail("vm.publicdir", "publicdir_failed", msg)
 		} else {
 			fmt.Fprintln(os.Stderr, "ERROR! "+msg)
@@ -205,7 +205,7 @@ func actPublicDir() int {
 	if bin, err := exec.LookPath(opener); err == nil {
 		execCommand(bin, pub).Start()
 	}
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("vm.publicdir", map[string]any{"vm": vmname(), "path": pub})
 	} else {
 		fmt.Println(" - Public:   " + pub)
@@ -218,7 +218,7 @@ func actPublicDir() int {
 func actTelnet(kind string) int {
 	emit := "vm." + kind + "-console"
 	fail := func(msg string) int {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail(emit, "attach_failed", msg)
 		} else {
 			fmt.Fprintf(os.Stderr, "ERROR! %s\n", msg)
@@ -244,11 +244,11 @@ func actTelnet(kind string) int {
 			port = "6660"
 		}
 	}
-	if outFmt != "json" {
+	if cli.outFmt != "json" {
 		fmt.Println(" - " + strings.ToUpper(kind[:1]) + kind[1:] + ":   telnet " + host + " " + port)
 	}
 	rc := telnetAttach(host, port)
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		if rc != 0 {
 			emitFail(emit, "attach_failed", "telnet attach exited "+strconv.Itoa(rc))
 		} else {

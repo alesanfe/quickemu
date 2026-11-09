@@ -15,11 +15,11 @@ import (
 // historical raw-JSONL stream.
 func actEvents() int {
 	cur := 0
-	fmt.Sscanf(extra["events"], "%d", &cur)
+	fmt.Sscanf(cli.extra["events"], "%d", &cur)
 	f := filepath.Join(vmdir(), vmname()+".events.jsonl")
 	b, err := os.ReadFile(f)
 	if err != nil {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitOK("vm.events", map[string]any{"events": []any{}})
 		}
 		return 0
@@ -33,7 +33,7 @@ func actEvents() int {
 			Seq int `json:"seq"`
 		}
 		if json.Unmarshal([]byte(l), &e) == nil && e.Seq > cur {
-			if outFmt == "json" {
+			if cli.outFmt == "json" {
 				var m map[string]any
 				if json.Unmarshal([]byte(l), &m) == nil {
 					events = append(events, m)
@@ -43,7 +43,7 @@ func actEvents() int {
 			}
 		}
 	}
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("vm.events", map[string]any{"events": events})
 	}
 	return 0

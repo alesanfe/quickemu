@@ -80,7 +80,7 @@ func migrateStatus() (status string, pct float64) {
 func actSuspend() int {
 	fail := func(code, msg string) int {
 		machineTransition(stRunning, "suspend-failed", "quickemu-cli")
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail("vm.suspend", code, msg)
 		} else {
 			fmt.Printf(" - suspend: %s\n", msg)
@@ -110,7 +110,7 @@ func actSuspend() int {
 		strings.Contains(out, `"error"`) {
 		return fail("migrate_refused", "migrate request refused — "+strings.TrimSpace(out))
 	}
-	if outFmt != "json" {
+	if cli.outFmt != "json" {
 		fmt.Printf(" - suspend: saving state to %s ...\n", img)
 	}
 	if code, msg, ok := awaitMigrate(img, wasPaused); !ok {
@@ -155,7 +155,7 @@ func awaitMigrate(img string, wasPaused bool) (code, msg string, ok bool) {
 		case "":
 			// channel hiccup — keep polling until the deadline
 		}
-		if int(pct) > lastPct && pct > 0 && outFmt != "json" {
+		if int(pct) > lastPct && pct > 0 && cli.outFmt != "json" {
 			fmt.Printf("\r - suspend: %d%%", int(pct))
 			lastPct = int(pct)
 		}
@@ -187,7 +187,7 @@ func finishSuspend(img, meta string) {
 	machineTransition(stSuspended, "suspend-complete", "quickemu-cli")
 	runtimeCleanup()
 	qeEvent("vm.suspended", fmt.Sprintf(`{"image":%q}`, img))
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("vm.suspend", map[string]any{"vm": vmname(), "image": img})
 	} else {
 		fmt.Printf("\n - %s suspended (state saved to %s).\n", vmname(), img)
@@ -223,11 +223,11 @@ func resumeCompatible() error {
 }
 
 // actResumeSuspended: resume_vm's suspended branch — cold-boot QEMU
-// with -incoming reading the saved image. confOpts["resume_from"]
+// with -incoming reading the saved image. cli.confOpts["resume_from"]
 // rides the normal applyOverrides channel into the launch conf.
 func actResumeSuspended() int {
 	fail := func(code, msg string) int {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail("vm.resume", code, msg)
 		} else {
 			fmt.Println(" - resume: " + msg)
@@ -241,9 +241,9 @@ func actResumeSuspended() int {
 	if !machineTransition(stStarting, "resume-suspend", "quickemu-cli") {
 		return fail("bad_state", "cannot resume from the current state.")
 	}
-	confOpts["resume_from"] = img
+	cli.confOpts["resume_from"] = img
 	out, err := tool("quickemu-launch", applyOverrides(), "--run")
-	if outFmt != "json" {
+	if cli.outFmt != "json" {
 		fmt.Print(out)
 	}
 	if err != nil {
@@ -256,7 +256,7 @@ func actResumeSuspended() int {
 	// disk is silent corruption (QE-020 modified-device guard).
 	os.Remove(img)
 	os.Remove(suspendMeta())
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("vm.resume", map[string]any{"vm": vmname(), "from": "suspend"})
 	} else {
 		fmt.Printf(" - %s resumed from suspend.\n", vmname())

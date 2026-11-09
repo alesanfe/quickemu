@@ -40,9 +40,9 @@ func emitFail(cmd, code, msg string) {
 
 // jsonRequested: true when argv asks for the v1 envelope — covers the
 // early parse exits that run before --format has been consumed (so
-// outFmt may still be the default).
+// cli.outFmt may still be the default).
 func jsonRequested() bool {
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		return true
 	}
 	for i, a := range os.Args {
@@ -58,9 +58,9 @@ func jsonRequested() bool {
 // run dies before dispatch — derived from the requested action so the
 // caller's command-match still resolves (default: a start attempt).
 func reqCmd() string {
-	if len(actions) == 0 {
+	if len(cli.actions) == 0 {
 		return "vm.started"
 	}
 	return "vm." + strings.ReplaceAll(
-		strings.TrimSuffix(actions[0], "_vm"), "_", "-")
+		strings.TrimSuffix(cli.actions[0], "_vm"), "_", "-")
 }

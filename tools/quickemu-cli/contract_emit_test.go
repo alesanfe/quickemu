@@ -28,9 +28,9 @@ func envOut(t *testing.T, fn func()) map[string]any {
 
 func withJSON(t *testing.T) {
 	t.Helper()
-	old := outFmt
-	outFmt = "json"
-	t.Cleanup(func() { outFmt = old })
+	old := cli.outFmt
+	cli.outFmt = "json"
+	t.Cleanup(func() { cli.outFmt = old })
 }
 
 func TestEmitPauseNotRunningJSON(t *testing.T) {
@@ -82,9 +82,9 @@ func TestEmitMonitorCmdJSON(t *testing.T) {
 	stubTools(t)
 	vd := withConf(t, "")
 	withJSON(t)
-	old := extra["monitor-cmd"]
-	defer func() { extra["monitor-cmd"] = old }()
-	extra["monitor-cmd"] = "info vms"
+	old := cli.extra["monitor-cmd"]
+	defer func() { cli.extra["monitor-cmd"] = old }()
+	cli.extra["monitor-cmd"] = "info vms"
 	ln, err := net.Listen("unix", filepath.Join(vd, vmname()+"-monitor.socket"))
 	if err != nil {
 		t.Skip("no unix sockets: " + err.Error())
@@ -110,9 +110,9 @@ func TestEmitSendKeysJSON(t *testing.T) {
 	vd := withConf(t, "")
 	livePID(t, vd)
 	withJSON(t)
-	old := extra["send-keys"]
-	defer func() { extra["send-keys"] = old }()
-	extra["send-keys"] = "ctrl-alt-delete"
+	old := cli.extra["send-keys"]
+	defer func() { cli.extra["send-keys"] = old }()
+	cli.extra["send-keys"] = "ctrl-alt-delete"
 	// No monitor socket → HMP path warns but the send is best-effort —
 	// the contract only needs the single envelope.
 	var rc int
@@ -141,9 +141,9 @@ func TestRunActionsCompositeJSON(t *testing.T) {
 	stubTools(t)
 	withConf(t, "")
 	withJSON(t)
-	old := actions
-	actions = []string{"stop_vm", "start"}
-	defer func() { actions = old }()
+	old := cli.actions
+	cli.actions = []string{"stop_vm", "start"}
+	defer func() { cli.actions = old }()
 	var rc int
 	env := envOut(t, func() { rc = runActions() })
 	// One envelope for the whole composite — never stopped+started pair.
@@ -185,9 +185,9 @@ func TestEmitTrashBareJSON(t *testing.T) {
 	stubTools(t)
 	withConf(t, `guest_os="linux"`)
 	withJSON(t)
-	old := trashFlag
-	trashFlag = true
-	t.Cleanup(func() { trashFlag = old })
+	old := cli.trashFlag
+	cli.trashFlag = true
+	t.Cleanup(func() { cli.trashFlag = old })
 	var rc int
 	env := envOut(t, func() { rc = actTrashVm() })
 	if rc != 0 || env["command"] != "vm.trash" || env["success"] != true {
@@ -231,27 +231,27 @@ func TestAllowedOpsCanonicalNames(t *testing.T) {
 
 func TestDiskResizeCommitFlag(t *testing.T) {
 	for _, f := range []string{"--resize-commit", "--disk-resize-commit"} {
-		old := actions
-		actions = nil
+		old := cli.actions
+		cli.actions = nil
 		p := &argParser{args: []string{f}}
 		if !parseVMOpFlags(p, f) {
 			t.Fatalf("%s not parsed", f)
 		}
-		if len(actions) != 1 || actions[0] != "disk_resize_commit" {
-			t.Fatalf("%s -> %v", f, actions)
+		if len(cli.actions) != 1 || cli.actions[0] != "disk_resize_commit" {
+			t.Fatalf("%s -> %v", f, cli.actions)
 		}
-		actions = old
+		cli.actions = old
 	}
 }
 
 func TestPowerdownFlagAndAction(t *testing.T) {
-	old := actions
-	actions = nil
+	old := cli.actions
+	cli.actions = nil
 	p := &argParser{args: []string{"--powerdown"}}
-	if !parseLifecycleFlags(p, "--powerdown") || actions[0] != "powerdown_vm" {
-		t.Fatalf("--powerdown -> %v", actions)
+	if !parseLifecycleFlags(p, "--powerdown") || cli.actions[0] != "powerdown_vm" {
+		t.Fatalf("--powerdown -> %v", cli.actions)
 	}
-	actions = old
+	cli.actions = old
 	if dispatch("powerdown_vm") == nil {
 		t.Fatal("powerdown_vm has no dispatch")
 	}
@@ -260,16 +260,16 @@ func TestPowerdownFlagAndAction(t *testing.T) {
 func TestEmitStatusQuoBareJSON(t *testing.T) {
 	withConf(t, "guest_os=\"linux\"\n")
 	withJSON(t)
-	oldQ, oldO := statusQuoFlag, confOpts
-	statusQuoFlag = true
-	confOpts = map[string]string{"snapshot": "on", "ram": "4G"}
-	t.Cleanup(func() { statusQuoFlag, confOpts = oldQ, oldO })
+	oldQ, oldO := cli.statusQuoFlag, cli.confOpts
+	cli.statusQuoFlag = true
+	cli.confOpts = map[string]string{"snapshot": "on", "ram": "4G"}
+	t.Cleanup(func() { cli.statusQuoFlag, cli.confOpts = oldQ, oldO })
 	var rc int
 	env := envOut(t, func() { rc = actStatusQuo() })
 	if rc != 0 || env["command"] != "vm.status-quo" || env["success"] != true {
 		t.Fatalf("rc=%d env=%v", rc, env)
 	}
-	b, _ := os.ReadFile(vmConf)
+	b, _ := os.ReadFile(cli.vmConf)
 	if !strings.Contains(string(b), `snapshot="on"`) ||
 		!strings.Contains(string(b), `ram="4G"`) {
 		t.Fatalf("conf not persisted: %q", b)

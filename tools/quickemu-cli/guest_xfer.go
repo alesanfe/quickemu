@@ -21,7 +21,7 @@ import (
 // mode), and a pull destination refuses to clobber without --force
 // (the write itself is atomic inside the client: temp + rename).
 func actGuestXfer(push bool) int {
-	x := guestVerbState.xfer
+	x := cli.guest.xfer
 	verb, cmd := "guest pull", "guest.pull"
 	if push {
 		verb, cmd = "guest push", "guest.push"
@@ -32,7 +32,7 @@ func actGuestXfer(push bool) int {
 		guestPath = x.src
 	}
 	fail := func(code, msg string) int {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail("vm."+cmd, code, msg)
 		} else {
 			fmt.Printf(" - %s: %s\n", verb, msg)
@@ -77,7 +77,7 @@ func actGuestXfer(push bool) int {
 		if got != res.SHA256 {
 			fmt.Fprintf(os.Stderr, "WARNING: %s verify mismatch (sent %s, remote %s) — retransferring is advised.\n",
 				verb, res.SHA256[:12], got[:12])
-			if outFmt == "json" {
+			if cli.outFmt == "json" {
 				emitFail(cmd, "verify_mismatch", "remote copy hash differs")
 			}
 			return 1
@@ -117,7 +117,7 @@ func emitXferResult(cmd, verb string, push bool, res *qga.TransferResult,
 	guestPath, local, verify string) {
 	qeEvent("vm.guest-transfer", fmt.Sprintf(`{"dir":%q,"bytes":%d}`,
 		map[bool]string{true: "push", false: "pull"}[push], res.Bytes))
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK(cmd, map[string]any{"vm": vmname(), "bytes": res.Bytes,
 			"sha256": res.SHA256, "verified": verify != "",
 			"guestPath": guestPath, "localPath": local,
@@ -145,7 +145,7 @@ func emitXferResult(cmd, verb string, push bool, res *qga.TransferResult,
 // Confirmation is state-driven: the VM must actually leave/keep the
 // running state, not just ACK the request.
 func actGuestPower(mode qga.ShutdownMode) int {
-	pw := guestVerbState.power
+	pw := cli.guest.power
 	name := map[qga.ShutdownMode]string{
 		qga.ShutdownPowerdown: "shutdown", qga.ShutdownHalt: "halt",
 		qga.ShutdownReboot: "reboot"}[mode]
@@ -180,7 +180,7 @@ func actGuestPower(mode qga.ShutdownMode) int {
 	// --no-wait reports the request; a reboot stays running by
 	// definition, so waiting would only burn the timeout.
 	if pw.noWait || mode == qga.ShutdownReboot {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitOK(cmd, map[string]any{"vm": vmname(), "state": "requested",
 				"via": map[bool]string{true: "qga", false: "monitor"}[graceful]})
 		} else {
@@ -222,7 +222,7 @@ func awaitGuestStop(cmd, name string, pw guestPowerOpts, graceful bool) int {
 	for time.Now().Before(deadline) {
 		st, _ := state()
 		if st == "stopped" || st == "stale" || st == "stopping" || !vmPidAlive() {
-			if outFmt == "json" {
+			if cli.outFmt == "json" {
 				emitOK(cmd, map[string]any{"vm": vmname(), "state": "stopped",
 					"via": map[bool]string{true: "qga", false: "monitor"}[graceful]})
 			} else {
@@ -236,7 +236,7 @@ func awaitGuestStop(cmd, name string, pw guestPowerOpts, graceful bool) int {
 	if pw.force {
 		return guestForceStop(name, pw.timeout)
 	}
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitFail(cmd, "timeout", fmt.Sprintf(
 			"%s requested but guest still running after %s (use --force to hard-stop).",
 			name, pw.timeout))
@@ -269,7 +269,7 @@ func guestForceStop(name string, timeout time.Duration) int {
 		}
 	}
 	if alive(pid) {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail("guest."+name, "stop_failed",
 				fmt.Sprintf("%s (%d) did not stop.", vmname(), pid))
 		} else {
@@ -279,7 +279,7 @@ func guestForceStop(name string, timeout time.Duration) int {
 	}
 	machineTransition(stStopped, "force-"+name, "quickemu-cli")
 	runtimeCleanup()
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("guest."+name, map[string]any{"vm": vmname(), "state": "stopped", "forced": true})
 	} else {
 		fmt.Printf(" - %s (%d) stopped (forced).\n", vmname(), pid)

@@ -105,7 +105,7 @@ func incrWaitJob(deadline time.Duration) error {
 // actBackupIncr: --backup-incr — baseline full or dirty-incremental.
 func actBackupIncr() int {
 	fail := func(code, msg string) int {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail("vm.backup", code, msg)
 		} else {
 			fmt.Printf(" - backup: %s\n", msg)
@@ -168,7 +168,7 @@ func actBackupIncr() int {
 		At:   time.Now().UTC().Format("2006-01-02T15:04:05Z"),
 		File: target, Mode: mode, Size: sz})
 	qeEvent("vm.backup", fmt.Sprintf(`{"file":%q,"mode":%q}`, target, mode))
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("vm.backup", map[string]any{
 			"file": target, "mode": mode, "size": sz})
 	} else {
@@ -180,7 +180,7 @@ func actBackupIncr() int {
 // actBackupIncrList: --backup-incr-list — the recorded chain.
 func actBackupIncrList() int {
 	arr := incrRegistryRead()
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		emitOK("vm.backup.list", map[string]any{"increments": arr})
 		return 0
 	}

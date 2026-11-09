@@ -1,7 +1,7 @@
 // ssh_parse.go: the `quickemu ssh|scp|sftp|ssh-config|ssh-forget`
 // pre-parse — QE-030/031/032/033. Same shape as guest_parse.go: an
 // intercept at the top of parseArgs owns the verb table and fills
-// sshVerbState; resolution against the live VM happens at act time.
+// cli.ssh; resolution against the live VM happens at act time.
 package main
 
 import (
@@ -10,8 +10,10 @@ import (
 	"strings"
 )
 
-// sshVerbState: parse output for one queued ssh-family action.
-var sshVerbState struct {
+// cli.ssh: parse output for one queued ssh-family action.
+// sshState: parsed options of the ssh/scp/sftp/ssh-config verb
+// family (cli.ssh).
+type sshState struct {
 	user     string   // -l/--user or user@ prefix
 	port     string   // -p/--port override (forwarded port on host)
 	jump     string   // -J/--jump ProxyJump
@@ -85,20 +87,20 @@ func sshUsage() {
 // in place; returns unconsumed tokens (positionals or errors).
 
 // sshValueFlags: value-taking client options shared by ssh/scp/sftp —
-// each lands on its sshVerbState field.
+// each lands on its cli.ssh field.
 var sshValueFlags = map[string]func(string){
-	"-l": func(v string) { sshVerbState.user = v }, "--user": func(v string) { sshVerbState.user = v },
+	"-l": func(v string) { cli.ssh.user = v }, "--user": func(v string) { cli.ssh.user = v },
 	// ssh spells it -p, scp/sftp -P — accept both, the wrapper
 	// always translates to the client binary's own spelling.
-	"-p": func(v string) { sshVerbState.port = v }, "-P": func(v string) { sshVerbState.port = v },
-	"--port": func(v string) { sshVerbState.port = v },
-	"-J":     func(v string) { sshVerbState.jump = v },
-	"--jump": func(v string) { sshVerbState.jump = v },
+	"-p": func(v string) { cli.ssh.port = v }, "-P": func(v string) { cli.ssh.port = v },
+	"--port": func(v string) { cli.ssh.port = v },
+	"-J":     func(v string) { cli.ssh.jump = v },
+	"--jump": func(v string) { cli.ssh.jump = v },
 }
 
 // sshBoolFlags: boolean client toggles shared by ssh/scp/sftp.
 var sshBoolFlags = map[string]*bool{
-	"-A": &sshVerbState.agent, "-v": &sshVerbState.verbose, "--verbose": &sshVerbState.verbose,
+	"-A": &cli.ssh.agent, "-v": &cli.ssh.verbose, "--verbose": &cli.ssh.verbose,
 }
 
 func sshShared(tail []string) []string {
@@ -122,18 +124,18 @@ func sshShared(tail []string) []string {
 		}
 		switch a {
 		case "--":
-			sshVerbState.passthru = tail[i+1:]
+			cli.ssh.passthru = tail[i+1:]
 			return rest
 		case "--vm":
-			vmConf = val()
+			cli.vmConf = val()
 		case "--format":
 			f := val()
 			if f != "json" && f != "human" && f != "text" {
 				sshFlagErr("'--format' must be 'human' or 'json'.")
 			}
-			outFmt = f
-			if outFmt == "human" {
-				outFmt = "text"
+			cli.outFmt = f
+			if cli.outFmt == "human" {
+				cli.outFmt = "text"
 			}
 		case "-h", "--help":
 			sshUsage()
@@ -166,8 +168,8 @@ func sshParseSSH(tail []string) {
 			sshFlagErr("the target is the VM — user goes in -l, not %q.", a)
 		}
 	}
-	sshVerbState.passthru = append(sshVerbState.passthru, rest...)
-	actions = append(actions, "vm_ssh")
+	cli.ssh.passthru = append(cli.ssh.passthru, rest...)
+	cli.actions = append(cli.actions, "vm_ssh")
 }
 
 // sshParseCopy: scp/sftp — positionals pass through (src/dst or the
@@ -179,8 +181,8 @@ func sshParseCopy(tail []string, act string) {
 			sshFlagErr("%q is not a %s flag — pass client options after --.", a, act[3:])
 		}
 	}
-	sshVerbState.pos = rest
-	actions = append(actions, act)
+	cli.ssh.pos = rest
+	cli.actions = append(cli.actions, act)
 }
 
 // sshParseConfig: ssh-config [--host name] [--ansible]
@@ -196,25 +198,25 @@ func sshParseConfig(tail []string) {
 		}
 		switch a {
 		case "--vm":
-			vmConf = val()
+			cli.vmConf = val()
 		case "--format":
 			f := val()
 			if f != "json" && f != "human" && f != "text" {
 				sshFlagErr("'--format' must be 'human' or 'json'.")
 			}
-			outFmt = f
-			if outFmt == "human" {
-				outFmt = "text"
+			cli.outFmt = f
+			if cli.outFmt == "human" {
+				cli.outFmt = "text"
 			}
 		case "--host":
-			sshVerbState.alias = val()
+			cli.ssh.alias = val()
 		case "--ansible":
-			sshVerbState.ansible = true
+			cli.ssh.ansible = true
 		default:
 			sshFlagErr("%q is not an ssh-config flag.", a)
 		}
 	}
-	actions = append(actions, "vm_ssh_config")
+	cli.actions = append(cli.actions, "vm_ssh_config")
 }
 
 // sshParseForget: ssh-forget — drop the HostKeyAlias entry.
@@ -222,5 +224,5 @@ func sshParseForget(tail []string) {
 	if rest := sshShared(tail); len(rest) > 0 {
 		sshFlagErr("%q is not an ssh-forget flag.", rest[0])
 	}
-	actions = append(actions, "vm_ssh_forget")
+	cli.actions = append(cli.actions, "vm_ssh_forget")
 }

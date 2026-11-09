@@ -32,9 +32,9 @@ func emitHotplugResult(cmd, out string, err error, data map[string]any) int {
 
 // actHotplugUSB: vm_hotplug_usb parity — usb-host device_add.
 func actHotplugUSB() int {
-	vp := extra["hotplug-usb"]
+	vp := cli.extra["hotplug-usb"]
 	if ok, _ := filepath.Match("[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]", vp); !ok {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail("vm.hotplug", "INVALID_ARGUMENT",
 				"--hotplug-usb needs vendor:product hex (e.g. 05ac:12a8)")
 		} else {
@@ -47,8 +47,8 @@ func actHotplugUSB() int {
 	id := "hotusb" + strings.ReplaceAll(vp, ":", "")
 	payload := qmpCmd("device_add", map[string]any{"driver": "usb-host", "id": id, "vendorid": vid, "productid": pid})
 	out, err := qmpRaw(payload)
-	if outFmt == "json" {
-		if persistFlag {
+	if cli.outFmt == "json" {
+		if cli.persistFlag {
 			hotplugPersist("usb", vp)
 		}
 		if err == nil {
@@ -56,10 +56,10 @@ func actHotplugUSB() int {
 		}
 		return emitHotplugResult("vm.hotplug", out, err,
 			map[string]any{"device": "usb", "id": id,
-				"vendorProduct": vp, "persisted": persistFlag})
+				"vendorProduct": vp, "persisted": cli.persistFlag})
 	}
 	fmt.Print(out)
-	if persistFlag {
+	if cli.persistFlag {
 		// Desired state vs observed QMP state (vm_hotplug_usb parity):
 		// the conf records the device for next boot even when the live
 		// attach failed.
@@ -74,10 +74,10 @@ func actHotplugUSB() int {
 
 // actHotplugDisk: vm_hotplug_disk parity — virtio-blk + blockdev-add.
 func actHotplugDisk() int {
-	f := extra["hotplug-disk"]
+	f := cli.extra["hotplug-disk"]
 	abs, err := filepath.Abs(f)
 	if err != nil || !qelib.FileExists(abs) {
-		if outFmt == "json" {
+		if cli.outFmt == "json" {
 			emitFail("vm.hotplug", "NOT_FOUND", f+" not found")
 		} else {
 			fmt.Fprintf(os.Stderr, "ERROR! %s not found.\n", f)
@@ -94,26 +94,26 @@ func actHotplugDisk() int {
 	node := id + "node"
 	out, err := qmpRaw(qmpCmd("blockdev-add", map[string]any{"node-name": node,
 		"driver": "qcow2", "file": map[string]any{"driver": "file", "filename": abs}}))
-	if outFmt != "json" {
+	if cli.outFmt != "json" {
 		fmt.Print(out)
 	}
 	if err == nil {
 		out, err = qmpRaw(qmpCmd("device_add",
 			map[string]any{"driver": "virtio-blk-pci", "id": id, "drive": node}))
-		if outFmt != "json" {
+		if cli.outFmt != "json" {
 			fmt.Print(out)
 		}
 	}
-	if persistFlag {
+	if cli.persistFlag {
 		hotplugPersist("disk", f)
 	}
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		if err == nil {
 			qeEvent("vm.hotplug", jsonStr(map[string]any{"device": "disk", "id": id}))
 		}
 		return emitHotplugResult("vm.hotplug", out, err,
 			map[string]any{"device": "disk", "id": id,
-				"file": abs, "persisted": persistFlag})
+				"file": abs, "persisted": cli.persistFlag})
 	}
 	if err == nil {
 		qeEvent("vm.hotplug", jsonStr(map[string]any{"device": "disk", "id": id}))
@@ -124,10 +124,10 @@ func actHotplugDisk() int {
 
 // actHotunplug: vm_hotunplug parity — device_del by id.
 func actHotunplug() int {
-	id := extra["hotunplug"]
+	id := cli.extra["hotunplug"]
 	payload := qmpCmd("device_del", map[string]any{"id": id})
 	out, err := qmpRaw(payload)
-	if outFmt == "json" {
+	if cli.outFmt == "json" {
 		if err == nil {
 			qeEvent("vm.hotunplug", jsonStr(map[string]any{"id": id}))
 		}
@@ -146,14 +146,14 @@ func actHotunplug() int {
 // next boot (--persist parity with monitor.sh). Shared with
 // quickemu-qmp via qelib — a single implementation for the splice.
 func hotplugPersist(kind, val string) {
-	if err := qelib.HotplugPersist(vmConf, kind, val); err != nil {
+	if err := qelib.HotplugPersist(cli.vmConf, kind, val); err != nil {
 		fmt.Fprintf(os.Stderr, "WARNING: could not persist %s %s: %v\n", kind, val, err)
 		return
 	}
-	confKVCache.Lock()
-	confKVCache.path = "" // conf changed on disk — next confKV reparses
-	confKVCache.Unlock()
-	if outFmt != "json" {
-		fmt.Println(" - Persisted " + kind + " " + val + " into " + vmConf + " (applies next boot).")
+	cli.confCache.Lock()
+	cli.confCache.path = "" // conf changed on disk — next confKV reparses
+	cli.confCache.Unlock()
+	if cli.outFmt != "json" {
+		fmt.Println(" - Persisted " + kind + " " + val + " into " + cli.vmConf + " (applies next boot).")
 	}
 }
