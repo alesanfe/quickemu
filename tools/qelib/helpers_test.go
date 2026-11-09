@@ -402,12 +402,12 @@ func TestFileExistsAndToolT(t *testing.T) {
 	}
 }
 
-func TestDieEnvelope(t *testing.T) {
-	if os.Getenv("QE_HELPER_DIE") == "1" {
-		os.Exit(Die("x.cmd", "tool/0", "E_X", "nope"))
+func TestEmitErrEnvelope(t *testing.T) {
+	if os.Getenv("QE_HELPER_EMITERR") == "1" {
+		os.Exit(EmitErr("x.cmd", "tool/0", "E_X", "nope"))
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=TestDieEnvelope")
-	cmd.Env = append(os.Environ(), "QE_HELPER_DIE=1")
+	cmd := exec.Command(os.Args[0], "-test.run=TestEmitErrEnvelope")
+	cmd.Env = append(os.Environ(), "QE_HELPER_EMITERR=1")
 	out, err := cmd.CombinedOutput()
 	ee, ok := err.(*exec.ExitError)
 	if !ok || ee.ExitCode() != 1 {

@@ -226,9 +226,10 @@ func ToolT(name string, d time.Duration, env []string, args ...string) (string, 
 	return string(out), err
 }
 
-// Die emits the v1 error envelope for <cmd> and returns the exit
-// code — the shared shape of the per-tool die() helpers.
-func Die(cmd, tool, code, msg string) int {
+// EmitErr emits the v1 error envelope for <cmd> and returns the exit
+// code — the shared shape of the per-tool die() helpers. Unlike Fail
+// it does not exit: callers in main-dispatch return the code upward.
+func EmitErr(cmd, tool, code, msg string) int {
 	Emit(cmd, tool, false, nil,
 		[]QEError{{Code: code, Message: msg, Severity: "error", Retryable: false}})
 	return 1

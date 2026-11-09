@@ -30,7 +30,7 @@ import (
 const version = "0.2.0"
 
 func die(c, m string) int {
-	return qelib.Die(qelib.CmdName("archive"), "quickemu-archive/"+version, c, m)
+	return qelib.EmitErr(qelib.CmdName("archive"), "quickemu-archive/"+version, c, m)
 }
 
 // ok emits the envelope; d is a pre-marshalled JSON fragment (the

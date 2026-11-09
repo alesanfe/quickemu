@@ -615,6 +615,8 @@ func TestRenderHarvesterConfig(t *testing.T) {
 		"ssh-ed25519 AAAA",
 		"mode: install",
 		"device: /dev/vda",
+		"persistent_partition_size: 150Gi",
+		"poweroff: true",
 	} {
 		if !strings.Contains(cfg, want) {
 			t.Fatalf("harvester config missing %q:\n%s", want, cfg)

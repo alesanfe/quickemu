@@ -367,8 +367,11 @@ type harvesterConfigURL struct{}
 func (h *harvesterConfigURL) id() string            { return "harvester-configurl" }
 func (h *harvesterConfigURL) needsSecondBoot() bool { return true }
 func (h *harvesterConfigURL) interactive() bool     { return false }
+
+// install.poweroff in the rendered config makes the guest power off
+// when done — deterministic completion, no serial scraping needed.
 func (h *harvesterConfigURL) completion() completion {
-	return completion{kind: completeSerial, serialRegex: `reboot: Restarting system|reboot: Power down`}
+	return completion{kind: completePoweroff}
 }
 func (h *harvesterConfigURL) postInstallFiles() []string { return nil }
 func (h *harvesterConfigURL) dropConfKeys() []string {

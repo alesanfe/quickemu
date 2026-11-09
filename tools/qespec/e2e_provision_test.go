@@ -29,6 +29,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -49,6 +50,7 @@ type provisionCase struct {
 	needsFw     string   // "", "efi" — windows needs efi+swtpm
 	minRAM      string   // guest memory floor for the installer
 	minDisk     string   // installer needs real headroom
+	minFreeGB   int      // host free-space floor in the provision dir — skips instead of ENOSPC'ing the host
 	installMin  int      // install timeout, minutes
 	sshMin      int      // ssh-wait timeout, minutes
 	notes       string   // documented risk, kept with the case
@@ -772,10 +774,11 @@ var provisionMatrix = []provisionCase{
 		name: "harvester", os: "harvester", release: "latest",
 		wantProvide: "harvester-configurl",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  60, sshMin: 30, minRAM: "5G", minDisk: "250G",
+		installMin:  60, sshMin: 30, minRAM: "5G", minDisk: "170G", minFreeGB: 80,
 		notes: "mode=install hypervisor-only (no VIP/cluster); " +
-			"installer reboots — serial shutdown lines are the marker; " +
-			"5G (skipchecks bypasses harvester's documented 8G floor)",
+			"persistent partition is hardcoded >=150Gi so the disk can't " +
+			"shrink below ~170G; installer writes tens of GB — gated on " +
+			"host free space; 5G (skipchecks bypasses the 8G floor)",
 	},
 	{
 		name: "kairos", os: "kairos", release: "latest",
@@ -993,6 +996,20 @@ func TestProvisionRunE2E(t *testing.T) {
 		}
 		t.Run(tc.name, func(t *testing.T) {
 			work := provisionWorkDir(t)
+			// Host-capacity gate: a sparse guest disk only protects
+			// the host until the installer actually writes that much.
+			// RAM is already rejected by the launcher, but nothing
+			// bounded disk writes — a >40 GB installer on a
+			// nearly-full host ENOSPC'd the filesystem mid-run.
+			if tc.minFreeGB > 0 {
+				var st syscall.Statfs_t
+				if err := syscall.Statfs(work, &st); err == nil {
+					freeGB := st.Bavail * uint64(st.Bsize) / (1 << 30)
+					if freeGB < uint64(tc.minFreeGB) {
+						t.Skipf("host free space %d GiB < %d GiB required", freeGB, tc.minFreeGB)
+					}
+				}
+			}
 			// Multi-GB ISOs are reproducible — always remove them when
 			// the case ends, even under QESPEC_PROVISION_KEEP (KEEP
 			// preserves the VM artifacts for post-mortem, not media).
