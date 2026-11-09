@@ -70,3 +70,7 @@ tools/*/vm
 # Go coverage artifacts (CI uploads them, never commit)
 tools/*/coverage.out
 libexec/
+
+# Stray top-level binaries from `go build ./tools/X` at repo root
+/quickprovision
+/dev
