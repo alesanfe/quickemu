@@ -390,13 +390,17 @@ func (h *harvesterConfigURL) prepare(r *runCtx) error {
 		label:   "harvester config",
 		render:  renderHarvesterConfig,
 		bootArgs: func(url string) string {
-			// ip=dhcp brings the link up in initramfs — the config_url
-			// fetch happens inside the installer before network-online.
-			return "ip=dhcp cdroot root=live:CDLABEL=COS_LIVE rd.live.dir=/ " +
+			// ip=dhcp works on >=v1.3 initramfs (dracut network module);
+			// v1.2.x boots a wicked-managed live env that ignores it —
+			// there the NIC comes from harvester.install.management_*
+			// kernel params instead. Passing both covers every release.
+			return "ip=dhcp rd.neednet=1 cdroot root=live:CDLABEL=COS_LIVE rd.live.dir=/ " +
 				"rd.live.squashimg=rootfs.squashfs console=ttyS0 " +
 				"rd.cos.disable net.ifnames=1 " +
 				"harvester.install.automatic=true " +
 				"harvester.install.skipchecks=true " +
+				`harvester.install.management_interface.interfaces="name:enp0s9" ` +
+				"harvester.install.management_interface.method=dhcp " +
 				"harvester.install.config_url=" + url
 		},
 	})
