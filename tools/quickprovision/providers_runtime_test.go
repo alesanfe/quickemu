@@ -5,11 +5,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -178,3 +181,190 @@ func TestAwaitSerialMarkerTimeout(t *testing.T) {
 }
 
 // --- guix / netbsd renderers -------------------------------------------
+
+// --- ISO/newc helpers ---------------------------------------------------
+
+func TestPadTo(t *testing.T) {
+	var b bytes.Buffer
+	b.WriteString("abc")
+	padTo(&b, 4)
+	if b.Len() != 4 {
+		t.Fatalf("padTo len=%d want 4", b.Len())
+	}
+	padTo(&b, 4) // already aligned — no-op
+	if b.Len() != 4 {
+		t.Fatalf("aligned padTo len=%d", b.Len())
+	}
+}
+
+func TestWriteNewcEntry(t *testing.T) {
+	var b bytes.Buffer
+	writeNewcEntry(&b, "cmdline.txt", []byte("quiet"), 0o644)
+	out := b.String()
+	if !strings.HasPrefix(out, "070701") {
+		t.Fatal("missing newc magic")
+	}
+	if !strings.Contains(out, "cmdline.txt\x00") {
+		t.Fatal("missing NUL-terminated name")
+	}
+	if !strings.HasSuffix(strings.TrimRight(out, "\x00"), "quiet") {
+		t.Fatalf("missing data payload: %q", out[len(out)-16:])
+	}
+	if b.Len()%4 != 0 {
+		t.Fatalf("newc entry not 4-aligned: %d", b.Len())
+	}
+}
+
+func TestAlpineRelease(t *testing.T) {
+	for in, want := range map[string]string{
+		"/x/alpine-virt-3.22.7-x86_64.iso":  "v3.22",
+		"alpine-standard-3.19.1-x86_64.iso": "v3.19",
+		"alpine.iso":                        "latest-stable",
+	} {
+		if got := alpineRelease(in); got != want {
+			t.Fatalf("alpineRelease(%q)=%q want %q", in, got, want)
+		}
+	}
+}
+
+func TestListISODirMissing(t *testing.T) {
+	if _, err := listISODir("/nonexistent.iso", "boot"); err == nil {
+		t.Fatal("expected error for missing ISO")
+	}
+	if _, err := alpineKernelFlavor("/nonexistent.iso"); err == nil {
+		t.Fatal("expected error for missing ISO")
+	}
+}
+
+// --- fetchFile / run resume ---------------------------------------------
+
+func TestFetchFile(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/missing" {
+			http.Error(w, "nope", http.StatusNotFound)
+			return
+		}
+		w.Write([]byte("payload"))
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "f.bin")
+	if err := fetchFile(srv.URL+"/ok", dest); err != nil {
+		t.Fatalf("fetchFile: %v", err)
+	}
+	if b, _ := os.ReadFile(dest); string(b) != "payload" {
+		t.Fatalf("content=%q", b)
+	}
+	if err := fetchFile(srv.URL+"/missing", dest); err == nil {
+		t.Fatal("404 must error")
+	}
+}
+
+func TestLatestUnfinishedRun(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := latestUnfinishedRun(dir); err == nil {
+		t.Fatal("empty dir must error")
+	}
+	// Two runs: older running, newer completed → the running one wins.
+	qp := filepath.Join(dir, ".quickprovision")
+	for _, r := range []struct {
+		id     string
+		status string
+	}{
+		{"run-a", "running"},
+		{"run-b", "completed"},
+	} {
+		rd := filepath.Join(qp, r.id)
+		os.MkdirAll(rd, 0o755)
+		b, _ := json.Marshal(runState{RunID: r.id, Profile: "p.conf", Status: r.status})
+		os.WriteFile(filepath.Join(rd, "state.json"), b, 0o644)
+	}
+	st, err := latestUnfinishedRun(dir)
+	if err != nil || st.RunID != "run-a" {
+		t.Fatalf("st=%+v err=%v", st, err)
+	}
+}
+
+// --- misc edges ----------------------------------------------------------
+
+func TestExtractCandidatesSkipsShort(t *testing.T) {
+	// Candidate lists shorter than [dir, file...] are skipped; with no
+	// usable candidate the result is (nil, nil).
+	got, err := extractCandidates("x.iso", t.TempDir(), [][]string{{"boot"}})
+	if got != nil || err != nil {
+		t.Fatalf("got=%v err=%v", got, err)
+	}
+}
+
+func TestWatchHostDiskDisabled(t *testing.T) {
+	t.Setenv("QE_MIN_HOST_FREE_MB", "0")
+	r := &runCtx{workdir: t.TempDir()}
+	done := make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { r.watchHostDisk(ctx, cancel); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("disabled watchdog must return promptly")
+	}
+}
+
+// --- serial steering (offline) ------------------------------------------
+
+// driveSerialScript's resume short-circuit: serial.log already shows
+// the install command → it should wait for poweroff, not re-send.
+func TestDriveSerialScriptResume(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "serial.log"),
+		[]byte("curl -sf http://10.0.2.2:9/install.sh | sh\n"), 0o644)
+	var p Profile
+	p.Automation.InstallTimeoutMin = 1
+	r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm",
+		e: newEmitter("r", "vm", dir, dir, true), p: &p}
+	// No <vm>.pid file → waitPIDGone returns nil immediately.
+	if err := driveSerialScript(context.Background(), r,
+		serialPrompt{prompt: "# "}); err != nil {
+		t.Fatalf("resume: %v", err)
+	}
+}
+
+// The full send path: prompt present in serial.log, serial tap on a
+// net.Pipe — the guest-visible command must carry install.sh.
+func TestDriveSerialScriptSendsInstallCmd(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "serial.log"), []byte("~ # "), 0o644)
+	var p Profile
+	p.Automation.InstallTimeoutMin = 1
+	c1, c2 := net.Pipe()
+	defer c1.Close()
+	defer c2.Close()
+	tap := &serialTap{}
+	tap.set(c1)
+	r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm",
+		e: newEmitter("r", "vm", dir, dir, true), p: &p, ser: tap, artPort: 4242}
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- driveSerialScript(context.Background(), r, serialPrompt{prompt: "#"})
+	}()
+	got := make([]byte, 256)
+	c2.SetReadDeadline(time.Now().Add(10 * time.Second))
+	n, err := c2.Read(got)
+	if err != nil {
+		t.Fatalf("serial read: %v", err)
+	}
+	cmd := string(got[:n])
+	if !strings.Contains(cmd, "install.sh | sh") || !strings.Contains(cmd, "4242") {
+		t.Fatalf("guest cmd %q lacks install.sh/port", cmd)
+	}
+	if err := <-errCh; err != nil {
+		t.Fatalf("driveSerialScript: %v", err)
+	}
+}
+
+func TestSerialTapDisconnected(t *testing.T) {
+	tap := &serialTap{}
+	if err := tap.write("x"); err == nil {
+		t.Fatal("nil conn must error, not silently drop")
+	}
+}

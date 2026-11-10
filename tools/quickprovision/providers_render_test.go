@@ -622,3 +622,103 @@ func TestRenderHarvesterConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderUbiquityPreseed(t *testing.T) {
+	var p Profile
+	p.Identity.Username = "dev"
+	p.Identity.Hostname = "ubox"
+	p.Locale.Lang = "gl_ES.UTF-8"
+	p.Locale.Keyboard = "es"
+	p.Locale.Timezone = "Europe/Madrid"
+	ps := renderUbiquityPreseed(&p, "HASH", []string{"ssh-ed25519 AAAA"})
+	for _, want := range []string{
+		"ubiquity language/language string gl_ES",
+		"ubiquity localechooser/shortlist select gl_ES.UTF-8",
+		"d-i netcfg/get_hostname string ubox",
+		"ubiquity timezone select Europe/Madrid",
+		"d-i passwd/username string dev",
+		"d-i passwd/user-password-crypted password HASH",
+		"ubiquity ubiquity/poweroff boolean true",
+		"ssh-ed25519 AAAA",
+		"qp-sshd.service",
+		"QP-SUCCESS-END",
+	} {
+		if !strings.Contains(ps, want) {
+			t.Fatalf("ubiquity preseed missing %q", want)
+		}
+	}
+}
+
+func TestRenderUbiquityPreseedDefaults(t *testing.T) {
+	var p Profile
+	p.Identity.Username = "dev"
+	ps := renderUbiquityPreseed(&p, "H", nil)
+	for _, want := range []string{
+		"d-i debian-installer/locale string en_US.UTF-8",
+		"d-i keyboard-configuration/xkb-keymap select us",
+		"ubiquity timezone select UTC",
+	} {
+		if !strings.Contains(ps, want) {
+			t.Fatalf("defaults missing %q", want)
+		}
+	}
+}
+
+func TestRenderSlackwareInstall(t *testing.T) {
+	var p Profile
+	p.Identity.Username = "slacker"
+	p.Identity.Hostname = "slackbox"
+	sh := renderSlackwareInstall(&p, "HASH", []string{"ssh-ed25519 AAAA"})
+	for _, want := range []string{
+		"installpkg --root /mnt --terse",
+		"echo 'slackbox' > /mnt/etc/HOSTNAME",
+		"useradd --root /mnt -m -g users -G wheel -s /bin/bash slacker",
+		"slacker:HASH",
+		"ssh-ed25519 AAAA",
+		"chmod +x /mnt/etc/rc.d/rc.sshd",
+	} {
+		if !strings.Contains(sh, want) {
+			t.Fatalf("slackware script missing %q", want)
+		}
+	}
+}
+
+func TestRenderArtixInstall(t *testing.T) {
+	var p Profile
+	p.Identity.Username = "artix"
+	p.Identity.Hostname = "artixbox"
+	p.Locale.Lang = "fr_FR.UTF-8"
+	sh := renderArtixInstall(&p, "HASH", []string{"ssh-ed25519 AAAA"})
+	for _, want := range []string{
+		"basestrap /mnt base base-devel openrc",
+		"echo 'artixbox' > /mnt/etc/hostname",
+		"s/^#\\(fr_FR.UTF-8\\)/\\1/",
+		"artix-chroot /mnt useradd -m -G wheel -s /bin/bash artix",
+		"usermod -p 'HASH' artix",
+		"rc-update add $s default",
+		"poweroff",
+	} {
+		if !strings.Contains(sh, want) {
+			t.Fatalf("artix script missing %q", want)
+		}
+	}
+}
+
+func TestRenderCalculateInstall(t *testing.T) {
+	var p Profile
+	p.Identity.Username = "calc"
+	p.Identity.Hostname = "calcbox"
+	sh := renderCalculateInstall(&p, "HASH", []string{"ssh-ed25519 AAAA"})
+	for _, want := range []string{
+		"cl-install -d /dev/vda -u root",
+		"chroot /mnt useradd -m -G wheel -s /bin/bash calc",
+		"usermod -p 'HASH' calc",
+		`hostname="calcbox"`,
+		"ssh-ed25519 AAAA",
+		"poweroff",
+	} {
+		if !strings.Contains(sh, want) {
+			t.Fatalf("calculate script missing %q", want)
+		}
+	}
+}

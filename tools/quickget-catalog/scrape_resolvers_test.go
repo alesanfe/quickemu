@@ -250,3 +250,79 @@ func TestScrapeAndroid(t *testing.T) {
 		t.Fatalf("android u=%q h=%q err=%v", u, h, err)
 	}
 }
+
+// --- harvester pinned releases ---
+
+func TestScrapeHarvesterPinned(t *testing.T) {
+	// v1.9.0 carries a pinned sha256 (harvesterSHA256).
+	u, h, err := scrape("harvester", "v1.9.0", "", "x86_64")
+	if err != nil {
+		t.Fatalf("harvester pinned: %v", err)
+	}
+	want := "https://releases.rancher.com/harvester/v1.9.0/harvester-v1.9.0-amd64.iso"
+	if u != want {
+		t.Fatalf("url=%q want %q", u, want)
+	}
+	if h != harvesterSHA256["v1.9.0"] || h == "" {
+		t.Fatalf("hash=%q want pinned sha", h)
+	}
+}
+
+func TestScrapeHarvesterPinnedNoSHA(t *testing.T) {
+	// Unknown tags resolve the URL but ship no pinned digest.
+	u, h, err := scrape("harvester", "v1.2.2", "", "x86_64")
+	if err != nil {
+		t.Fatalf("harvester v1.2.2: %v", err)
+	}
+	want := "https://releases.rancher.com/harvester/v1.2.2/harvester-v1.2.2-amd64.iso"
+	if u != want || h != "" {
+		t.Fatalf("url=%q hash=%q", u, h)
+	}
+}
+
+func TestScrapeHarvesterLatest(t *testing.T) {
+	fakeFetch(t, map[string]string{
+		"https://api.github.com/repos/harvester/harvester/releases/latest": `{"tag_name": "v1.4.0"}`,
+	})
+	u, _, err := scrape("harvester", "latest", "", "x86_64")
+	if err != nil || !strings.Contains(u, "/harvester/v1.4.0/") {
+		t.Fatalf("latest url=%q err=%v", u, err)
+	}
+}
+
+func TestGHReleaseTags(t *testing.T) {
+	fakeFetch(t, map[string]string{
+		"https://api.github.com/repos/harvester/harvester/releases?per_page=20": `[
+			{"tag_name": "v1.4.0"},
+			{"tag_name":"v1.3.2"},
+			{"tag_name": "v1.2.2"}
+		]`,
+	})
+	got := ghReleaseTags("harvester/harvester")
+	want := []string{"v1.4.0", "v1.3.2", "v1.2.2"}
+	if len(got) != len(want) {
+		t.Fatalf("tags=%v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("tags[%d]=%q want %q", i, got[i], want[i])
+		}
+	}
+}
+
+func TestGHReleaseTagsFetchFails(t *testing.T) {
+	fakeFetch(t, map[string]string{})
+	if got := ghReleaseTags("harvester/harvester"); got != nil {
+		t.Fatalf("tags=%v want nil on fetch failure", got)
+	}
+}
+
+func TestScrapeReleasesHarvester(t *testing.T) {
+	fakeFetch(t, map[string]string{
+		"https://api.github.com/repos/harvester/harvester/releases?per_page=20": `[{"tag_name": "v1.4.0"}]`,
+	})
+	rels := scrapeReleases("harvester")
+	if len(rels) != 1 || rels[0] != "v1.4.0" {
+		t.Fatalf("releases=%v", rels)
+	}
+}

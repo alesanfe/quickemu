@@ -470,3 +470,36 @@ func TestPlanStepsVisualTrimmed(t *testing.T) {
 }
 
 // --- answer file rendering ----------------------------------------------
+
+// TestProviderContractExhaustive walks every registered ctor and
+// asserts the interface invariants: non-empty id, a completion kind
+// inside the enum, and none of the metadata methods panicking on a
+// zero Profile.
+func TestProviderContractExhaustive(t *testing.T) {
+	var p Profile
+	p.Identity.Username = "u"
+	for tok, ctor := range providerCtors {
+		prov := ctor()
+		if prov == nil {
+			t.Fatalf("%s ctor returned nil", tok)
+		}
+		if id := prov.id(); id == "" {
+			t.Fatalf("%s empty id", tok)
+		}
+		c := prov.completion()
+		if c.kind < completePoweroff || c.kind > completeSerial {
+			t.Fatalf("%s completion kind %d out of enum", tok, c.kind)
+		}
+		if c.kind == completeSerial && c.serialRegex == "" {
+			t.Fatalf("%s serial completion without regex", tok)
+		}
+		// Metadata must not panic on a zero-ish profile.
+		_ = prov.dropConfKeys()
+		_ = prov.postInstallFiles()
+		_ = prov.needsSecondBoot()
+		_ = prov.interactive()
+		if u := prov.sshUser(&p); u == "" {
+			t.Fatalf("%s empty sshUser", tok)
+		}
+	}
+}
