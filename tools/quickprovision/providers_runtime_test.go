@@ -6,6 +6,7 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -366,5 +368,310 @@ func TestSerialTapDisconnected(t *testing.T) {
 	tap := &serialTap{}
 	if err := tap.write("x"); err == nil {
 		t.Fatal("nil conn must error, not silently drop")
+	}
+}
+
+// --- initramfs injection (offline, synthetic newc.gz) ---------------------
+
+func TestInjectInitramfsFile(t *testing.T) {
+	// Build a minimal gzip'd newc archive as the starting initrd.
+	var arc bytes.Buffer
+	writeNewcEntry(&arc, "seed", []byte("orig"), 0o444)
+	writeNewcEntry(&arc, "TRAILER!!!", nil, 0)
+	padTo(&arc, 512)
+	dir := t.TempDir()
+	initrd := filepath.Join(dir, "initrd.img")
+	f, _ := os.Create(initrd)
+	zw := gzip.NewWriter(f)
+	zw.Write(arc.Bytes())
+	zw.Close()
+	f.Close()
+
+	if err := injectInitramfsFile(initrd, "qemu-ifup",
+		[]byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatalf("inject: %v", err)
+	}
+	// Reopen + gunzip: the new entry and trailer must both be there.
+	rf, _ := os.Open(initrd)
+	zr, err := gzip.NewReader(rf)
+	if err != nil {
+		t.Fatalf("re-gzip: %v", err)
+	}
+	raw, _ := io.ReadAll(zr)
+	s := string(raw)
+	if !strings.Contains(s, "qemu-ifup") || !strings.Contains(s, "#!/bin/sh\n") ||
+		!strings.Contains(s, "seed") || !strings.Contains(s, "orig") {
+		t.Fatalf("archive missing content: %q", s)
+	}
+	if len(raw)%512 != 0 {
+		t.Fatalf("archive not 512-padded: %d", len(raw))
+	}
+}
+
+func TestInjectInitramfsFileErrors(t *testing.T) {
+	if err := injectInitramfsFile("/nonexistent.img", "x", nil, 0); err == nil {
+		t.Fatal("missing file must error")
+	}
+	bad := filepath.Join(t.TempDir(), "bad.img")
+	os.WriteFile(bad, []byte("not gzip"), 0o644)
+	if err := injectInitramfsFile(bad, "x", nil, 0); err == nil {
+		t.Fatal("non-gzip must error")
+	}
+}
+
+// --- cmdResume error paths -----------------------------------------------
+
+// emitErr exits the process, so the error paths run in a child.
+func TestCmdResumeErrors(t *testing.T) {
+	if os.Getenv("QP_RESUME_SUB") == "1" {
+		cmdResume(nil) // emitErr exits 1 before returning
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=TestCmdResumeErrors")
+	cmd.Env = append(os.Environ(), "QP_RESUME_SUB=1")
+	err := cmd.Run()
+	ee, ok := err.(*exec.ExitError)
+	if !ok || ee.ExitCode() != 1 {
+		t.Fatalf("child err=%v want exit 1", err)
+	}
+}
+
+// --- per-OS serial drivers (offline serial.log fixtures) ------------------
+
+// newSerialRun builds a runCtx wired for offline serial steering: the
+// prompt is pre-seeded in serial.log, the tap is a net.Pipe whose far
+// end the test reads as the "guest".
+func newSerialRun(t *testing.T, logSeed string) (*runCtx, net.Conn, context.Context) {
+	t.Helper()
+	dir := t.TempDir()
+	if logSeed != "" {
+		os.WriteFile(filepath.Join(dir, "serial.log"),
+			[]byte(logSeed+"\n"), 0o644)
+	}
+	var p Profile
+	p.Automation.InstallTimeoutMin = 1
+	c1, c2 := net.Pipe()
+	t.Cleanup(func() { c1.Close(); c2.Close() })
+	tap := &serialTap{}
+	tap.set(c1)
+	r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm",
+		e: newEmitter("r", "vm", dir, dir, true), p: &p, ser: tap, artPort: 1234}
+	return r, c2, context.Background()
+}
+
+func readSerial(t *testing.T, c net.Conn) string {
+	t.Helper()
+	c.SetReadDeadline(time.Now().Add(20 * time.Second))
+	got := make([]byte, 1024)
+	n, err := c.Read(got)
+	if err != nil {
+		t.Fatalf("serial read: %v", err)
+	}
+	return string(got[:n])
+}
+
+// Every driveSerialScript-backed driver must turn a realistic prompt
+// line into the fetch-and-run of install.sh.
+func TestSerialDriversSharedPath(t *testing.T) {
+	drivers := []struct {
+		name    string
+		d       serialDriver
+		logLine string
+	}{
+		{"arch", &archPacstrap{}, "root@archiso ~ #"},
+		{"artix", &artixBasestrap{}, "root@artixiso ~]#"},
+		{"calculate", &calculateClinstall{}, "root@cllive ~]#"},
+		{"gentoo", &gentooStage3{}, "livecd ~ #"},
+		{"guix", &guixSerial{}, "root@guix ~]#"},
+		{"nixos", &nixosSerial{}, "root@nixos:~#"},
+		{"slackware", &slackwareLive{}, "root@slackware:~#"},
+		{"void", &voidXbps{}, "root@void-live ~]#"},
+		{"flatcar", &flatcarIgnition{}, "core@flatcar ~$"},
+	}
+	for _, d := range drivers {
+		t.Run(d.name, func(t *testing.T) {
+			r, c2, ctx := newSerialRun(t, d.logLine)
+			errCh := make(chan error, 1)
+			go func() { errCh <- d.d.driveInstall(ctx, r) }()
+			cmd := readSerial(t, c2)
+			if !strings.Contains(cmd, "install.sh | sh") {
+				t.Fatalf("cmd %q lacks install.sh", cmd)
+			}
+			if err := <-errCh; err != nil {
+				t.Fatalf("driveInstall: %v", err)
+			}
+		})
+	}
+}
+
+// FreeBSD's menu dance: nav keys at the boot menu, root at the login,
+// then the fetch command.
+func TestFreeBSDDriveInstall(t *testing.T) {
+	r, c2, ctx := newSerialRun(t, "Welcome to FreeBSD")
+	errCh := make(chan error, 1)
+	go func() { errCh <- (&freebsdShell{}).driveInstall(ctx, r) }()
+
+	if got := readSerial(t, c2); !strings.Contains(got, "\x1b[B") {
+		t.Fatalf("nav keys %q", got)
+	}
+	appendSerial(t, r, "login:")
+	if got := readSerial(t, c2); got != "root\n" {
+		t.Fatalf("login reply %q", got)
+	}
+	appendSerial(t, r, "root@fbsd #")
+	if got := readSerial(t, c2); !strings.Contains(got, "install.sh | sh") ||
+		!strings.Contains(got, "fetch -qo") {
+		t.Fatalf("fetch cmd %q", got)
+	}
+	if err := <-errCh; err != nil {
+		t.Fatalf("driveInstall: %v", err)
+	}
+}
+
+// NetBSD's sysinst shortcuts: 'e' Utility menu, 'a' /bin/sh, then the
+// static-IP + ftp fetch line.
+func TestNetBSDDriveInstall(t *testing.T) {
+	r, c2, ctx := newSerialRun(t, "Install NetBSD to hard disk")
+	errCh := make(chan error, 1)
+	go func() { errCh <- (&netbsdSets{}).driveInstall(ctx, r) }()
+
+	if got := readSerial(t, c2); got != "e" {
+		t.Fatalf("utility-menu key %q", got)
+	}
+	appendSerial(t, r, "Utility menu")
+	if got := readSerial(t, c2); got != "a" {
+		t.Fatalf("shell key %q", got)
+	}
+	appendSerial(t, r, "#")
+	if got := readSerial(t, c2); !strings.Contains(got, "install.sh") ||
+		!strings.Contains(got, "10.0.2.2") {
+		t.Fatalf("netbsd cmd %q", got)
+	}
+	if err := <-errCh; err != nil {
+		t.Fatalf("driveInstall: %v", err)
+	}
+}
+
+// OpenBSD autoinstall: 'a' picks (A)utoinstall, then the install.conf
+// URL is typed at the response-file prompt.
+func TestOpenBSDDriveInstall(t *testing.T) {
+	r, c2, ctx := newSerialRun(t, "(A)utoinstall")
+	errCh := make(chan error, 1)
+	go func() { errCh <- (&openbsdAutoinstall{}).driveInstall(ctx, r) }()
+
+	if got := readSerial(t, c2); got != "a\n" {
+		t.Fatalf("autoinstall key %q", got)
+	}
+	appendSerial(t, r, "Response file:")
+	if got := readSerial(t, c2); !strings.Contains(got, "install.conf") {
+		t.Fatalf("conf url %q", got)
+	}
+	if err := <-errCh; err != nil {
+		t.Fatalf("driveInstall: %v", err)
+	}
+}
+
+// appendSerial simulates the guest printing more output: tailSerial's
+// writer appends to serial.log and the wait loop re-reads it.
+func appendSerial(t *testing.T, r *runCtx, s string) {
+	t.Helper()
+	f, err := os.OpenFile(filepath.Join(r.artDir, "serial.log"),
+		os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatalf("append serial: %v", err)
+	}
+	defer f.Close()
+	f.WriteString(s + "\n")
+}
+
+// flatcarIgnition joins the shared driveSerialScript table entry below.
+// openwrtSerial's two-step: wake the console, then the wget run line.
+func TestOpenwrtDriveInstall(t *testing.T) {
+	r, c2, ctx := newSerialRun(t, "press Enter to activate")
+	errCh := make(chan error, 1)
+	go func() { errCh <- (&openwrtSerial{}).driveInstall(ctx, r) }()
+	if got := readSerial(t, c2); got != "\n" {
+		t.Fatalf("wake key %q", got)
+	}
+	appendSerial(t, r, "root@OpenWrt:~#")
+	if got := readSerial(t, c2); !strings.Contains(got, "install.sh | sh") ||
+		!strings.Contains(got, "wget") {
+		t.Fatalf("openwrt cmd %q", got)
+	}
+	if err := <-errCh; err != nil {
+		t.Fatalf("driveInstall: %v", err)
+	}
+}
+
+// RouterOS first-login dialog: admin, license 'n', password twice,
+// then fetch/import/shutdown and the y/n confirm.
+func TestRouterosDriveInstall(t *testing.T) {
+	r, c2, ctx := newSerialRun(t, strings.Join([]string{
+		"login:", "software license", "new password", "confirm",
+		"[admin@MikroTik] >",
+	}, "\n"))
+	errCh := make(chan error, 1)
+	go func() { errCh <- (&routerosChr{}).driveInstall(ctx, r) }()
+
+	var got []string
+	for i := 0; i < 9; i++ {
+		got = append(got, readSerial(t, c2))
+	}
+	if got[0] != "admin\n" || got[1] != "n\n" {
+		t.Fatalf("login replies %q %q", got[0], got[1])
+	}
+	if got[2] != "Qp#vm\n" || got[3] != "Qp#vm\n" {
+		t.Fatalf("password replies %q %q", got[2], got[3])
+	}
+	if !strings.Contains(got[4], "/tool fetch") || !strings.Contains(got[4], "qp.pub") {
+		t.Fatalf("pubkey fetch %q", got[4])
+	}
+	if !strings.Contains(got[5], "inst.rsc") {
+		t.Fatalf("rsc fetch %q", got[5])
+	}
+	if !strings.Contains(got[6], "/import file-name=inst.rsc") {
+		t.Fatalf("import %q", got[6])
+	}
+	if !strings.Contains(got[7], "/system shutdown") || got[8] != "y\n" {
+		t.Fatalf("shutdown %q confirm %q", got[7], got[8])
+	}
+	if err := <-errCh; err != nil {
+		t.Fatalf("driveInstall: %v", err)
+	}
+}
+
+// VyOS's 21-step blind dialog: pre-seed every prompt line, then walk
+// the reply sequence — the whole `install image` flow end to end.
+func TestVyosDriveInstall(t *testing.T) {
+	r, c2, ctx := newSerialRun(t, strings.Join([]string{
+		"vyos login:", "Password:", "vyos@vyos:~$", "vyos@vyos#",
+		"[edit]", "Would you like to continue? [Y/n]",
+		"Partition table: Auto", "Install the image on /dev/vda?",
+		"This will destroy all data", "partition size?",
+		"copy current config [Yes]", "Enter password:",
+		"Retype password:", "GRUB drive?",
+	}, "\n"))
+	r.kp = &keypair{pub: "ssh-ed25519 TESTKEY"}
+	errCh := make(chan error, 1)
+	go func() { errCh <- (&vyosLive{}).driveInstall(ctx, r) }()
+
+	var got []string
+	for i := 0; i < 21; i++ {
+		got = append(got, readSerial(t, c2))
+	}
+	for i, want := range map[int]string{
+		0: "vyos\n", 1: "vyos\n", 2: "configure\n",
+		3: "set interfaces ethernet eth0 address dhcp\n",
+		4: "set service ssh\n",
+		6: "set system login user vyos authentication public-keys qp key ssh-ed25519 TESTKEY\n",
+		7: "commit\n", 8: "save\n", 9: "exit\n", 10: "install image\n",
+		11: "y\n", 17: "vyos\n", 18: "vyos\n", 20: "sudo poweroff\n",
+	} {
+		if got[i] != want {
+			t.Fatalf("reply[%d]=%q want %q (all: %q)", i, got[i], want, got)
+		}
+	}
+	if err := <-errCh; err != nil {
+		t.Fatalf("driveInstall: %v", err)
 	}
 }
