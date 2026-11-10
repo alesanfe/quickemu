@@ -6,7 +6,9 @@ package main
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -331,5 +333,77 @@ func TestGetOSCacheAndOffline(t *testing.T) {
 	vm3 := filepath.Join(t.TempDir(), "cvm3")
 	if rc := getOS("uncached", "1.0", "", vm3, "amd64"); rc == 0 {
 		t.Fatal("offline get of uncached URL must fail")
+	}
+}
+
+// --- seedStage + cacheStore direct paths ---------------------------------
+
+func TestSeedStage(t *testing.T) {
+	d := t.TempDir()
+	src := filepath.Join(d, "seed.iso")
+	os.WriteFile(src, []byte("payload"), 0o644)
+	part := filepath.Join(d, "x.part")
+
+	if !seedStage(src, part) {
+		t.Fatal("hardlink seed must succeed")
+	}
+	if b, _ := os.ReadFile(part); string(b) != "payload" {
+		t.Fatalf("seeded content %q", b)
+	}
+	// Missing / empty / directory sources all decline to stage.
+	for _, bad := range []string{
+		filepath.Join(d, "missing"),
+		filepath.Join(d, "empty"),
+		d,
+	} {
+		if bad == filepath.Join(d, "empty") {
+			os.WriteFile(bad, nil, 0o644)
+		}
+		p := filepath.Join(d, "y.part")
+		if seedStage(bad, p) {
+			t.Fatalf("seedStage(%q) staged", bad)
+		}
+		if _, err := os.Lstat(p); !os.IsNotExist(err) {
+			t.Fatalf("stale .part left for %q", bad)
+		}
+	}
+}
+
+func TestCacheStoreDirect(t *testing.T) {
+	freshCache(t)
+	data := filepath.Join(t.TempDir(), "blob")
+	meta := data + ".meta"
+	body := "cached payload"
+	resp := &http.Response{
+		Body:   io.NopCloser(strings.NewReader(body)),
+		Header: http.Header{"Etag": {`"e1"`}},
+	}
+	p, err := cacheStore("http://x/f", data, meta, nil, resp, "")
+	if err != nil {
+		t.Fatalf("cacheStore: %v", err)
+	}
+	if p != data {
+		t.Fatalf("path %q", p)
+	}
+	if b, _ := os.ReadFile(data); string(b) != body {
+		t.Fatalf("content %q", b)
+	}
+	var m cacheMeta
+	if b, err := os.ReadFile(meta); err == nil {
+		json.Unmarshal(b, &m)
+	}
+	want := fmt.Sprintf("%x", sha256.Sum256([]byte(body)))
+	if m.SHA256 != want || m.ETag != `"e1"` || m.Size != int64(len(body)) {
+		t.Fatalf("meta %+v", m)
+	}
+	// Wrong wantSHA fails verification and leaves no payload.
+	resp2 := &http.Response{Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}
+	data2 := data + "2"
+	if _, err := cacheStore("http://x/f", data2, data2+".meta", nil, resp2,
+		strings.Repeat("0", 64)); err == nil {
+		t.Fatal("bad sha must fail")
+	}
+	if _, err := os.Stat(data2); !os.IsNotExist(err) {
+		t.Fatal("failed verify must not rename")
 	}
 }
