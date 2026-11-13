@@ -87,27 +87,40 @@ func (n *netbsdSets) driveInstall(ctx context.Context, r *runCtx) error {
 		return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout)
 	}
 	// boot-com boots straight into sysinst on com0, but on serial it
-	// first asks for a terminal type — if that prompt fired and the
-	// menu is not drawn yet, answer it with Enter (vt220 default).
-	// Main menu items then take single-letter shortcuts: 'e' =
-	// Utility menu, 'a' = Run /bin/sh. Letter layouts held steady
-	// across 9/10/11; a menu reshuffle fails loudly at the next
-	// pattern wait.
+	// first asks for a terminal type and then shows a language menu —
+	// answer both only when they fired without the main menu being
+	// drawn yet (an 'a' at the main menu would pick Install, not
+	// English). Main menu items then take single-letter shortcuts:
+	// 'e' = Utility menu, 'a' = Run /bin/sh. Letter layouts held
+	// steady across 9/10/11; a menu reshuffle fails loudly at the
+	// next pattern wait.
 	menu := `Install NetBSD to hard disk|Utility menu|sysinst`
+	menuRe := regexp.MustCompile(menu)
 	if err := r.waitSerialPattern(ctx,
-		`Terminal type|`+menu, 15*time.Minute); err != nil {
+		`Terminal type|Installation messages|`+menu, 15*time.Minute); err != nil {
 		return err
 	}
 	time.Sleep(time.Second)
 	if b, _ := os.ReadFile(log); bytes.Contains(b, []byte("Terminal type")) &&
-		!regexp.MustCompile(menu).Match(b) {
+		!menuRe.Match(b) {
 		if err := r.ser.write("\n"); err != nil {
 			return fmt.Errorf("serial term: %w", err)
 		}
 		time.Sleep(1500 * time.Millisecond)
-		if err := r.waitSerialPattern(ctx, menu, 2*time.Minute); err != nil {
-			return err
+	}
+	if err := r.waitSerialPattern(ctx,
+		`Installation messages|`+menu, 2*time.Minute); err != nil {
+		return err
+	}
+	time.Sleep(time.Second)
+	if b, _ := os.ReadFile(log); bytes.Contains(b, []byte("Installation messages")) &&
+		!menuRe.Match(b) {
+		if err := r.ser.write("a"); err != nil {
+			return fmt.Errorf("serial lang: %w", err)
 		}
+	}
+	if err := r.waitSerialPattern(ctx, menu, 3*time.Minute); err != nil {
+		return err
 	}
 	time.Sleep(3 * time.Second)
 	if err := r.ser.write("e"); err != nil {

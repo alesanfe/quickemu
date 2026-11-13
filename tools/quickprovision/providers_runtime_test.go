@@ -625,7 +625,7 @@ func TestRouterosDriveInstall(t *testing.T) {
 	if got[0] != "admin\n" || got[1] != "\n" || got[2] != "n\n" {
 		t.Fatalf("login replies %q %q %q", got[0], got[1], got[2])
 	}
-	if got[3] != "Qp#vm\n" || got[4] != "Qp#vm\n" {
+	if got[3] != "Qp#vm\r" || got[4] != "Qp#vm\r" {
 		t.Fatalf("password replies %q %q", got[3], got[4])
 	}
 	if !strings.Contains(got[5], "/tool fetch") || !strings.Contains(got[5], "qp.pub") {

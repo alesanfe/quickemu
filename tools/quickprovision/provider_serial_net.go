@@ -279,8 +279,10 @@ func (m *routerosChr) driveInstall(ctx context.Context, r *runCtx) error {
 		// The password-change patterns are loose so a release that
 		// skips them still lands at the CLI.
 		{pattern: `software license|new password|MikroTik\] >`, reply: "n\n"},
-		{pattern: `new password|MikroTik\] >`, reply: pw + "\n"},
-		{pattern: `repeat|confirm|MikroTik\] >`, reply: pw + "\n"},
+		// The masked password prompts use CR-based line editing —
+		// terminate the entries with CR or they never submit.
+		{pattern: `new password|MikroTik\] >`, reply: pw + "\r"},
+		{pattern: `repeat|confirm|MikroTik\] >`, reply: pw + "\r"},
 		{pattern: `MikroTik\] >`, reply: fmt.Sprintf(
 			"/tool fetch url=\"http://10.0.2.2:%d/qp.pub\" dst-path=qp.pub\n", r.artPort)},
 		{pattern: `MikroTik\] >`, reply: fmt.Sprintf(
