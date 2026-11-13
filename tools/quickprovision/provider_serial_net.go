@@ -262,7 +262,9 @@ func (m *routerosChr) driveInstall(ctx context.Context, r *runCtx) error {
 		pw = "Qp#" + r.vmName // RouterOS wants a non-empty admin password
 	}
 	steps := []dialogStep{
-		{pattern: `login:`, reply: "admin\n", timeout: 15 * time.Minute},
+		{pattern: `[Ll]ogin:`, reply: "admin\n", timeout: 15 * time.Minute},
+		// CHR's stock admin account has a blank password — Enter.
+		{pattern: `assword:`, reply: "\n"},
 		// First-login flow varies by RouterOS release: license
 		// prompt → optional forced password change → CLI prompt.
 		// The password-change patterns are loose so a release that
