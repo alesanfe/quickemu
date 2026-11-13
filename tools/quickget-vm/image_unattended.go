@@ -254,6 +254,38 @@ var normRules = map[string]normRule{
 	"freedos":   extractFind(".zip", extractZip),
 	"reactos":   extractFind(".zip", extractZip),
 	"kolibrios": extractFind(".7z", extract7z),
+	// Pre-imaged disks — the archive must become the VM disk, never an
+	// attached cdrom (OVMF can't boot a .img.gz read as a CD). Convert
+	// to a fresh disk.qcow2 so mediaLines' .qcow2 branch wires it as
+	// the system disk.
+	"openwrt": func(iso, vmPath string) string {
+		img := unExt(".gz", decompressGZ)(iso, vmPath)
+		return imgToDisk(img, vmPath)
+	},
+	"mikrotik-chr": func(iso, vmPath string) string {
+		if !strings.HasSuffix(iso, ".zip") ||
+			!extractZip(filepath.Join(vmPath, iso), vmPath) {
+			return iso
+		}
+		os.Remove(filepath.Join(vmPath, iso))
+		if m, _ := filepath.Glob(filepath.Join(vmPath, "*.img")); len(m) > 0 {
+			return imgToDisk(filepath.Base(m[0]), vmPath)
+		}
+		return iso
+	},
+}
+
+// imgToDisk converts a downloaded raw disk image to disk.qcow2 in the
+// VM dir — the name mediaLines maps to the system disk.
+func imgToDisk(img, vmPath string) string {
+	if !strings.HasSuffix(img, ".img") {
+		return img
+	}
+	if err := run("qemu-img", "convert", "-f", "raw", "-O", "qcow2",
+		filepath.Join(vmPath, img), filepath.Join(vmPath, "disk.qcow2")); err == nil {
+		return "disk.qcow2"
+	}
+	return img
 }
 
 func imageNormalize(osName, iso, vmPath string) string {
