@@ -97,6 +97,7 @@ var staticTweaks = map[string][]string{
 	"tinycore":      {`boot="legacy"`},
 	"cirros":        {`boot="legacy"`},
 	"alpine-cloud":  {`boot="legacy"`},
+	"mikrotik-chr":  {`boot="legacy"`},
 	"deepin":        {`disk_size="64G"`, `ram="4G"`},
 	"freedos":       {`boot="legacy"`, `disk_size="4G"`, `ram="256M"`},
 	"kolibrios":     {`boot="legacy"`, `disk_size="2G"`, `ram="128M"`},
