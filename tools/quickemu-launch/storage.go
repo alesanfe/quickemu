@@ -325,6 +325,15 @@ func createDisk(c Conf, p, dfmt, size, pre string) error {
 	switch dfmt {
 	case "qcow2":
 		opts = "lazy_refcounts=on,preallocation=" + pre + ",nocow=on"
+		// STO-06: disk_compress= requests qcow2 compression at create
+		// time (zlib|zstd) — raw has no such option.
+		switch comp := c.get("disk_compress", ""); comp {
+		case "":
+		case "zstd", "zlib":
+			opts += ",compression_type=" + comp
+		default:
+			return fmt.Errorf("ERROR! %s is an unsupported disk_compress option (zstd|zlib).", comp)
+		}
 	case "raw":
 		opts = "preallocation=" + pre
 	}

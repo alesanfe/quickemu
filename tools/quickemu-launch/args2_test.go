@@ -375,6 +375,11 @@ func TestPrepareStorage(t *testing.T) {
 	if err := prepareStorage(c, dir); err != nil {
 		t.Fatalf("plan mode must not validate preallocation: %v", err)
 	}
+	// STO-06: bad disk_compress fails in run mode just like prealloc.
+	c = Conf{"disk_img": "missing.qcow2", "disk_compress": "bogus", "_run": "1"}
+	if err := prepareStorage(c, dir); err == nil {
+		t.Fatal("bad disk_compress must error")
+	}
 }
 
 // vm_boot_media: kolibrios/reactos emit the ISO at index=2 instead of
