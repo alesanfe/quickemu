@@ -248,6 +248,14 @@ func parseSnapshotFlags(p *argParser, a string) bool {
 				fmt.Fprintln(os.Stderr, "ERROR! '--snapshot rename' needs old and new tags.")
 				os.Exit(1)
 			}
+		case "desc":
+			// SNAP-02: edit the registry description; empty text clears.
+			cli.snapshotTag = p.val()
+			cli.snapshotDesc = p.val()
+			if cli.snapshotTag == "" {
+				fmt.Fprintln(os.Stderr, "ERROR! '--snapshot desc' needs a tag.")
+				os.Exit(1)
+			}
 		default:
 			cli.snapshotTag = p.val()
 			if cli.snapshotTag == "" {

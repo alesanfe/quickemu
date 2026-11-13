@@ -152,6 +152,12 @@ var vmOps = map[string]func(dir string, args []string) int{
 		}
 		return snapshotRename(dir, args[2], args[3])
 	},
+	"snapshot-desc": func(dir string, args []string) int {
+		if len(args) < 4 {
+			die("INVALID_ARGS", "snapshot-desc needs a tag and a description")
+		}
+		return snapshotSetDesc(dir, args[2], args[3])
+	},
 	"snapshot-register": opSnapshotRegister,
 	"snapshot-unregister": func(dir string, args []string) int {
 		if len(args) < 3 {

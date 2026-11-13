@@ -316,3 +316,44 @@ func snapPolicyRun(dir string, periods []snapPeriod, disk string, dry bool) int 
 	okMap(map[string]any{"created": created, "pruned": pruned})
 	return rc
 }
+
+// snapshotSetDesc updates the registry description of an existing
+// external snapshot (SNAP-02): the qcow2 internal table has no desc
+// field, so internal snapshots report a clear error like rename does.
+func snapshotSetDesc(dir, tag, desc string) int {
+	arr := snapMetaRead(dir)
+	for i, s := range arr {
+		if s.Tag == tag {
+			arr[i].Desc = desc
+			snapMetaWrite(dir, arr)
+			okMap(map[string]any{"snapshot": tag, "desc": desc})
+			return 0
+		}
+	}
+	// Legacy .snapshots/*.json sidecars (pre-registry layout) carry
+	// their own desc field — update the matching file in place.
+	ents, _ := filepath.Glob(filepath.Join(dir, ".snapshots", "*.json"))
+	for _, e := range ents {
+		var s map[string]any
+		b, err := os.ReadFile(e)
+		if err != nil || json.Unmarshal(b, &s) != nil {
+			continue
+		}
+		if s["tag"] == tag {
+			s["desc"] = desc
+			if w, err := json.Marshal(s); err == nil {
+				os.WriteFile(e, append(w, '\n'), 0o600)
+			}
+			okMap(map[string]any{"snapshot": tag, "desc": desc})
+			return 0
+		}
+	}
+	for _, s := range internalSnapshots(dir) {
+		if n, _ := s["name"].(string); n == tag {
+			fmt.Fprintln(os.Stderr, "ERROR! internal snapshots have no description (qcow2 table).")
+			return 1
+		}
+	}
+	fmt.Fprintf(os.Stderr, "ERROR! no snapshot '%s'.\n", tag)
+	return 1
+}

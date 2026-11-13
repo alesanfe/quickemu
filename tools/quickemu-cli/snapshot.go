@@ -28,6 +28,11 @@ func actSnapshotCmd() int {
 		args := []string{"snapshot-create", vmdir(), cli.snapshotTag}
 		if cli.externalFlag {
 			args = append(args, "--external")
+			// --snapshot-desc feeds the registry desc on external
+			// creates just like it does for vmstate snapshots.
+			if cli.snapshotDesc != "" {
+				args = append(args, cli.snapshotDesc)
+			}
 		}
 		r := vmOp(args[0], args[1:]...)()
 		if cli.outFmt != "json" {
@@ -36,6 +41,8 @@ func actSnapshotCmd() int {
 		return r
 	case "rename":
 		return vmOp("snapshot-rename", vmdir(), cli.snapshotTag, cli.snapshotNewTag)()
+	case "desc":
+		return vmOp("snapshot-desc", vmdir(), cli.snapshotTag, cli.snapshotDesc)()
 	case "tree":
 		return vmOp("snapshot-tree", vmdir())()
 	case "verify":
