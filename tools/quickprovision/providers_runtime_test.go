@@ -585,7 +585,8 @@ func appendSerial(t *testing.T, r *runCtx, s string) {
 }
 
 // flatcarIgnition joins the shared driveSerialScript table entry below.
-// openwrtSerial's two-step: wake the console, then the wget run line.
+// openwrtSerial's three-step: wake the console, flip lan to dhcp, then
+// the retry-loop wget run line.
 func TestOpenwrtDriveInstall(t *testing.T) {
 	r, c2, ctx := newSerialRun(t, "press Enter to activate")
 	errCh := make(chan error, 1)
@@ -594,7 +595,11 @@ func TestOpenwrtDriveInstall(t *testing.T) {
 		t.Fatalf("wake key %q", got)
 	}
 	appendSerial(t, r, "root@OpenWrt:~#")
-	if got := readSerial(t, c2); !strings.Contains(got, "install.sh | sh") ||
+	if got := readSerial(t, c2); !strings.Contains(got, "dhcp") ||
+		!strings.Contains(got, "uci") {
+		t.Fatalf("openwrt dhcp cmd %q", got)
+	}
+	if got := readSerial(t, c2); !strings.Contains(got, "install.sh") ||
 		!strings.Contains(got, "wget") {
 		t.Fatalf("openwrt cmd %q", got)
 	}
@@ -603,37 +608,37 @@ func TestOpenwrtDriveInstall(t *testing.T) {
 	}
 }
 
-// RouterOS first-login dialog: admin, license 'n', password twice,
-// then fetch/import/shutdown and the y/n confirm.
+// RouterOS first-login dialog: admin, blank stock password, license
+// 'n', password twice, then fetch/import/shutdown and the y/n confirm.
 func TestRouterosDriveInstall(t *testing.T) {
 	r, c2, ctx := newSerialRun(t, strings.Join([]string{
-		"login:", "software license", "new password", "confirm",
-		"[admin@MikroTik] >",
+		"MikroTik Login:", "Password:", "software license",
+		"new password", "confirm", "[admin@MikroTik] >",
 	}, "\n"))
 	errCh := make(chan error, 1)
 	go func() { errCh <- (&routerosChr{}).driveInstall(ctx, r) }()
 
 	var got []string
-	for i := 0; i < 9; i++ {
+	for i := 0; i < 10; i++ {
 		got = append(got, readSerial(t, c2))
 	}
-	if got[0] != "admin\n" || got[1] != "n\n" {
-		t.Fatalf("login replies %q %q", got[0], got[1])
+	if got[0] != "admin\n" || got[1] != "\n" || got[2] != "n\n" {
+		t.Fatalf("login replies %q %q %q", got[0], got[1], got[2])
 	}
-	if got[2] != "Qp#vm\n" || got[3] != "Qp#vm\n" {
-		t.Fatalf("password replies %q %q", got[2], got[3])
+	if got[3] != "Qp#vm\n" || got[4] != "Qp#vm\n" {
+		t.Fatalf("password replies %q %q", got[3], got[4])
 	}
-	if !strings.Contains(got[4], "/tool fetch") || !strings.Contains(got[4], "qp.pub") {
-		t.Fatalf("pubkey fetch %q", got[4])
+	if !strings.Contains(got[5], "/tool fetch") || !strings.Contains(got[5], "qp.pub") {
+		t.Fatalf("pubkey fetch %q", got[5])
 	}
-	if !strings.Contains(got[5], "inst.rsc") {
-		t.Fatalf("rsc fetch %q", got[5])
+	if !strings.Contains(got[6], "inst.rsc") {
+		t.Fatalf("rsc fetch %q", got[6])
 	}
-	if !strings.Contains(got[6], "/import file-name=inst.rsc") {
-		t.Fatalf("import %q", got[6])
+	if !strings.Contains(got[7], "/import file-name=inst.rsc") {
+		t.Fatalf("import %q", got[7])
 	}
-	if !strings.Contains(got[7], "/system shutdown") || got[8] != "y\n" {
-		t.Fatalf("shutdown %q confirm %q", got[7], got[8])
+	if !strings.Contains(got[8], "/system shutdown") || got[9] != "y\n" {
+		t.Fatalf("shutdown %q confirm %q", got[8], got[9])
 	}
 	if err := <-errCh; err != nil {
 		t.Fatalf("driveInstall: %v", err)
