@@ -207,6 +207,9 @@ func actStats() int {
 	}
 	out := map[string]json.RawMessage{
 		"cpus": get("query-cpus-fast"), "block": get("query-blockstats"), "memory": get("query-balloon"),
+		// MET-05: query-stats carries per-provider counters — the
+		// "netdev" provider holds guest-visible rx/tx byte counters.
+		"net": get("query-stats"),
 	}
 	b, _ := json.Marshal(out)
 	if cli.outFmt == "json" {
