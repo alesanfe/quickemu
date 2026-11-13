@@ -202,19 +202,21 @@ func (o *openwrtSerial) driveInstall(ctx context.Context, r *runCtx) error {
 	}
 	time.Sleep(time.Second)
 	// The stock lan iface is static 192.168.1.1 with no route to
-	// slirp — flip it to dhcp first so the script fetch can reach
-	// 10.0.2.2. install.sh rewrites the whole config afterwards.
-	pre := "uci set network.lan.proto='dhcp'; uci commit network; " +
-		"/etc/init.d/network restart\n"
+	// slirp — re-point it at a static slirp address (udhcpc's backoff
+	// can outrun any sane fetch deadline). install.sh rewrites the
+	// whole config to dhcp for the sealed image anyway.
+	pre := "uci set network.lan.proto='static'; " +
+		"uci set network.lan.ipaddr='10.0.2.15'; " +
+		"uci set network.lan.netmask='255.255.255.0'; " +
+		"uci set network.lan.gateway='10.0.2.2'; " +
+		"uci commit network; /etc/init.d/network restart\n"
 	if err := r.ser.write(pre); err != nil {
 		return fmt.Errorf("serial send: %w", err)
 	}
 	time.Sleep(3 * time.Second)
-	// udhcpc needs a few seconds to complete DORA after the restart —
-	// retry the fetch in-guest until the lease (and with it the route
-	// to slirp) exists. Stage to a file so a half-fetched body can
-	// never reach sh.
-	cmd := fmt.Sprintf("for i in $(seq 20); do "+
+	// Retry the fetch in-guest until the restarted interface is back —
+	// staging to a file keeps a half-fetched body away from sh.
+	cmd := fmt.Sprintf("for i in $(seq 30); do "+
 		"wget -qO /tmp/qp.sh http://10.0.2.2:%d/install.sh && break; "+
 		"sleep 2; done; sh /tmp/qp.sh\n", r.artPort)
 	if err := r.ser.write(cmd); err != nil {

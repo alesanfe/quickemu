@@ -595,9 +595,9 @@ func TestOpenwrtDriveInstall(t *testing.T) {
 		t.Fatalf("wake key %q", got)
 	}
 	appendSerial(t, r, "root@OpenWrt:~#")
-	if got := readSerial(t, c2); !strings.Contains(got, "dhcp") ||
+	if got := readSerial(t, c2); !strings.Contains(got, "10.0.2.15") ||
 		!strings.Contains(got, "uci") {
-		t.Fatalf("openwrt dhcp cmd %q", got)
+		t.Fatalf("openwrt static cmd %q", got)
 	}
 	if got := readSerial(t, c2); !strings.Contains(got, "install.sh") ||
 		!strings.Contains(got, "wget") {
