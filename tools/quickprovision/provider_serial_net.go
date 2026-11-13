@@ -179,7 +179,7 @@ func (o *openwrtSerial) driveInstall(ctx context.Context, r *runCtx) error {
 	timeout := time.Duration(r.p.Automation.InstallTimeoutMin) * time.Minute
 	log := filepath.Join(r.artDir, "serial.log")
 	if b, err := os.ReadFile(log); err == nil &&
-		strings.Contains(string(b), "install.sh | sh") {
+		strings.Contains(string(b), "install.sh") {
 		return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout)
 	}
 	if err := r.waitSerialPattern(ctx,
@@ -203,7 +203,13 @@ func (o *openwrtSerial) driveInstall(ctx context.Context, r *runCtx) error {
 		return fmt.Errorf("serial send: %w", err)
 	}
 	time.Sleep(3 * time.Second)
-	cmd := fmt.Sprintf("wget -qO- http://10.0.2.2:%d/install.sh | sh\n", r.artPort)
+	// udhcpc needs a few seconds to complete DORA after the restart —
+	// retry the fetch in-guest until the lease (and with it the route
+	// to slirp) exists. Stage to a file so a half-fetched body can
+	// never reach sh.
+	cmd := fmt.Sprintf("for i in $(seq 20); do "+
+		"wget -qO /tmp/qp.sh http://10.0.2.2:%d/install.sh && break; "+
+		"sleep 2; done; sh /tmp/qp.sh\n", r.artPort)
 	if err := r.ser.write(cmd); err != nil {
 		return fmt.Errorf("serial send: %w", err)
 	}

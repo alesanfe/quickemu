@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -50,6 +51,7 @@ func run() int {
 		"snapshot-rename": "vm.snapshot.rename",
 		"stats":           "vm.stats", "doctor": "vm.doctor", "plan": "vm.plan",
 		"compact": "vm.disk-compact", "resize-commit": "vm.disk-resize-commit",
+		"disk-check": "vm.disk-check",
 	}[op]
 	if opCmd == "" {
 		opCmd = "vm." + op
@@ -118,6 +120,7 @@ var vmOps = map[string]func(dir string, args []string) int{
 	"resize":        opResize,
 	"resize-commit": opResizeCommit,
 	"compact":       opCompact,
+	"disk-check":    opDiskCheck,
 	"clone":         opClone,
 	"delete": func(dir string, args []string) int {
 		runDelete(dir, args[2:])
@@ -316,6 +319,46 @@ func opResize(dir string, args []string) int {
 	info(" - Resized " + disk + " to " + args[2] + ".")
 	info("             Remember to grow the partition and filesystem inside the guest.")
 	okMap(map[string]any{"resized": disk, "size": args[2]})
+	return 0
+}
+
+// opDiskCheck — STO-13: qemu-img check on the VM disk. --repair adds
+// "-r all" (fix leaks+errors). VM must be stopped — qemu-img check is
+// safe read-only but repair writes, and a live image races either way.
+// Report is emitted as parsed JSON (qemu-img --output=json).
+func opDiskCheck(dir string, args []string) int {
+	vmStoppedOrDie(dir, "checking its disk")
+	disk := confDisk(dir)
+	if disk == "" {
+		die("NO_DISK", "No disk_img configured.")
+	}
+	argv := []string{"check", "--output=json"}
+	var repair bool
+	for _, a := range args[2:] {
+		if a == "--repair" {
+			repair = true
+		}
+	}
+	if repair {
+		argv = append(argv, "-r", "all")
+	}
+	argv = append(argv, disk)
+	out, err := execCommand("qemu-img", argv...).CombinedOutput()
+	var report map[string]any
+	_ = json.Unmarshal(bytes.TrimSpace(out), &report)
+	res := map[string]any{
+		"disk": disk, "repair": repair,
+		"healthy": err == nil, "report": report,
+	}
+	if len(report) == 0 {
+		res["report_raw"] = strings.TrimSpace(string(out))
+	}
+	if err != nil {
+		// qemu-img check exits non-zero when it finds errors — that's a
+		// finding, not a transport failure, so emit ok with healthy=false.
+		res["check_errors"] = report["check-errors"]
+	}
+	okMap(res)
 	return 0
 }
 

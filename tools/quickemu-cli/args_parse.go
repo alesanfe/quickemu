@@ -318,6 +318,12 @@ func parseVMOpFlags(p *argParser, a string) bool {
 		cli.actions = append(cli.actions, "disk_resize")
 	case "--resize-commit", "--disk-resize-commit":
 		cli.actions = append(cli.actions, "disk_resize_commit")
+	case "--disk-check":
+		cli.extra["disk-check"] = ""
+		cli.actions = append(cli.actions, "disk_check")
+	case "--disk-repair":
+		cli.extra["disk-check"] = "--repair"
+		cli.actions = append(cli.actions, "disk_check")
 	default:
 		return false
 	}

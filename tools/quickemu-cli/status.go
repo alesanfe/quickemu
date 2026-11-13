@@ -34,7 +34,7 @@ func allowedOps(state string) []string {
 	case "stopped", "stale":
 		ops = "start clone linked-clone rename move export import " +
 			"delete-vm delete-disk trash trash-list trash-restore trash-empty delete-plan " +
-			"autostart shortcut delete-shortcut create-disk disk-resize disk-resize-commit disk-compact " +
+			"autostart shortcut delete-shortcut create-disk disk-resize disk-resize-commit disk-compact disk-check disk-repair " +
 			"snapshot-create snapshot-apply snapshot-delete snapshot-list " +
 			"snapshot-tree snapshot-verify snapshot-info snapshot-policy snapshot-consolidate " +
 			"backup backup-incr-list backup-restore backup-verify backup-prune " +
