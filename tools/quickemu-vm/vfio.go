@@ -19,7 +19,8 @@ func vfioScan(gpuPassthrough string) int {
 				ready = "true"
 			}
 			dj = append(dj, map[string]any{"pci": d.PCI, "name": d.Name,
-				"driver": d.Driver, "vfioReady": ready == "true"})
+				"driver": d.Driver, "vfioReady": ready == "true",
+				"class": d.Class})
 		}
 		okMap(map[string]any{"iommu": iommu, "iommuGroups": groups,
 			"configuredPassthrough": gpuPassthrough, "devices": dj})

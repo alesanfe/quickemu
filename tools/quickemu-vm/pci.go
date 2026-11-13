@@ -12,14 +12,16 @@ import (
 	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
-// pciGPUDevice is one display-class PCI device for the passthrough
-// listing (lspci -Dnn parity via sysfs + pci.ids).
+// pciGPUDevice is one passthrough-eligible PCI device for the
+// inventory (lspci -Dnn parity via sysfs + pci.ids).
 type pciGPUDevice struct {
-	PCI, Name, Driver string
+	PCI, Name, Driver, Class string
 }
 
 // pciGPUDevices replaces `lspci -Dnn | grep vga|3d|display` with a
-// sysfs walk + pcidb name resolution.
+// sysfs walk + pcidb name resolution. NET-11: network-class devices
+// (0x02) are included alongside display (0x03) — a NIC bound to
+// vfio-pci passes through through the same gpu_passthrough key.
 func pciGPUDevices() []pciGPUDevice {
 	ents, err := os.ReadDir("/sys/bus/pci/devices")
 	if err != nil {
@@ -29,8 +31,8 @@ func pciGPUDevices() []pciGPUDevice {
 	var out []pciGPUDevice
 	for _, e := range ents {
 		cls := pciAttr(e.Name(), "class")
-		if len(cls) < 4 || cls[:4] != "0x03" {
-			continue // display family only (VGA/XGA/3D/other)
+		if len(cls) < 4 || (cls[:4] != "0x03" && cls[:4] != "0x02") {
+			continue // display + network families only
 		}
 		vhex, dhex := pciHex(e.Name(), "vendor"), pciHex(e.Name(), "device")
 		vendor, product := vhex, dhex
@@ -57,7 +59,8 @@ func pciGPUDevices() []pciGPUDevice {
 		}
 		name := fmt.Sprintf("%s [%s]: %s %s [%s:%s]",
 			className, cls[2:6], vendor, product, vhex, dhex)
-		out = append(out, pciGPUDevice{PCI: e.Name(), Name: name, Driver: drv})
+		out = append(out, pciGPUDevice{
+			PCI: e.Name(), Name: name, Driver: drv, Class: cls[:4]})
 	}
 	slices.SortFunc(out, func(a, b pciGPUDevice) int { return cmp.Compare(a.PCI, b.PCI) })
 	return out
