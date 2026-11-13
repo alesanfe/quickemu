@@ -194,6 +194,15 @@ func (o *openwrtSerial) driveInstall(ctx context.Context, r *runCtx) error {
 		return err
 	}
 	time.Sleep(time.Second)
+	// The stock lan iface is static 192.168.1.1 with no route to
+	// slirp — flip it to dhcp first so the script fetch can reach
+	// 10.0.2.2. install.sh rewrites the whole config afterwards.
+	pre := "uci set network.lan.proto='dhcp'; uci commit network; " +
+		"/etc/init.d/network restart\n"
+	if err := r.ser.write(pre); err != nil {
+		return fmt.Errorf("serial send: %w", err)
+	}
+	time.Sleep(3 * time.Second)
 	cmd := fmt.Sprintf("wget -qO- http://10.0.2.2:%d/install.sh | sh\n", r.artPort)
 	if err := r.ser.write(cmd); err != nil {
 		return fmt.Errorf("serial send: %w", err)
