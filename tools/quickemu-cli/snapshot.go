@@ -41,6 +41,8 @@ func actSnapshotCmd() int {
 		return r
 	case "rename":
 		return vmOp("snapshot-rename", vmdir(), cli.snapshotTag, cli.snapshotNewTag)()
+	case "export":
+		return vmOp("snapshot-export", vmdir(), cli.snapshotTag, cli.snapshotDest)()
 	case "desc":
 		return vmOp("snapshot-desc", vmdir(), cli.snapshotTag, cli.snapshotDesc)()
 	case "tree":

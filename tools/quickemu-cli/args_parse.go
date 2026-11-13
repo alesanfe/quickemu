@@ -248,6 +248,14 @@ func parseSnapshotFlags(p *argParser, a string) bool {
 				fmt.Fprintln(os.Stderr, "ERROR! '--snapshot rename' needs old and new tags.")
 				os.Exit(1)
 			}
+		case "export":
+			// SNAP-07: materialise a snapshot as a standalone VM dir.
+			cli.snapshotTag = p.val()
+			cli.snapshotDest = p.val()
+			if cli.snapshotTag == "" || cli.snapshotDest == "" {
+				fmt.Fprintln(os.Stderr, "ERROR! '--snapshot export' needs a tag and a target directory.")
+				os.Exit(1)
+			}
 		case "desc":
 			// SNAP-02: edit the registry description; empty text clears.
 			cli.snapshotTag = p.val()

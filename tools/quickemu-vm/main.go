@@ -49,6 +49,7 @@ func run() int {
 		"snapshot-list-json": "vm.snapshot.list", "resize": "vm.disk-resize",
 		"snapshot-tree": "vm.snapshot.tree", "vfio-scan": "vm.vfio.scan",
 		"snapshot-rename": "vm.snapshot.rename",
+		"snapshot-export": "vm.snapshot.export",
 		"stats":           "vm.stats", "doctor": "vm.doctor", "plan": "vm.plan",
 		"compact": "vm.disk-compact", "resize-commit": "vm.disk-resize-commit",
 		"disk-check": "vm.disk-check",
@@ -151,6 +152,12 @@ var vmOps = map[string]func(dir string, args []string) int{
 			die("INVALID_ARGS", "snapshot-rename needs a tag and a new tag")
 		}
 		return snapshotRename(dir, args[2], args[3])
+	},
+	"snapshot-export": func(dir string, args []string) int {
+		if len(args) < 4 {
+			die("INVALID_ARGS", "snapshot-export needs a tag and a target directory")
+		}
+		return snapshotExport(dir, args[2], args[3])
 	},
 	"snapshot-desc": func(dir string, args []string) int {
 		if len(args) < 4 {

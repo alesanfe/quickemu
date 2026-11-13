@@ -192,6 +192,98 @@ func snapshotCreateExternal(dir, tag, desc, confPath string) int {
 	return 0
 }
 
+// snapshotExport: SNAP-07 — materialise a snapshot as a standalone VM.
+// External (registry) snapshots flatten the whole backing chain via
+// `qemu-img convert`; internal qcow2 table snapshots use `convert -l`.
+// The target dir gets a fresh disk.qcow2 + a copy of the conf with
+// disk_img repointed. The VM must be stopped — converting a live
+// chain reads half-written data.
+func snapshotExport(dir, tag, destDir string) int {
+	if tag == "" || destDir == "" {
+		die("INVALID_ARGS", "snapshot-export needs a tag and a target directory")
+	}
+	name := filepath.Base(dir)
+	if c := vmConfPath(dir); c != "" {
+		name = strings.TrimSuffix(filepath.Base(c), ".conf")
+	}
+	if vmRunningDir(dir, name) {
+		fmt.Fprintln(os.Stderr, " - ERROR! Stop "+name+" before exporting snapshots.")
+		return 1
+	}
+	qi, err := exec.LookPath("qemu-img")
+	if err != nil {
+		die("NO_QEMU_IMG", "qemu-img not found")
+	}
+	absDest, _ := filepath.Abs(destDir)
+	if fi, err := os.Stat(absDest); err == nil && fi.IsDir() {
+		if ents, _ := os.ReadDir(absDest); len(ents) > 0 {
+			die("SNAPSHOT_CONFLICT", "target directory '"+absDest+"' is not empty")
+		}
+	}
+	// Resolve the source: external registry first, then the internal
+	// qcow2 snapshot table.
+	var conv *exec.Cmd
+	src := ""
+	for _, s := range snapMetaRead(dir) {
+		if s.Tag == tag {
+			if _, err := os.Stat(s.File); err != nil {
+				die("NOT_FOUND", "snapshot overlay '"+s.File+"' is missing")
+			}
+			src = s.File
+			conv = execCommand(qi, "convert", "-O", "qcow2", s.File, "")
+			break
+		}
+	}
+	if src == "" {
+		found := false
+		for _, s := range internalSnapshots(dir) {
+			if n, _ := s["name"].(string); n == tag {
+				found = true
+				break
+			}
+		}
+		if !found {
+			die("NOT_FOUND", "no snapshot '"+tag+"' (external or internal)")
+		}
+		disk := confDisk(dir)
+		if disk == "" {
+			die("NO_DISK", "no disk_img in "+dir)
+		}
+		src = disk + " (internal snapshot " + tag + ")"
+		conv = execCommand(qi, "convert", "-O", "qcow2", "-l", tag, disk, "")
+	}
+	if err := os.MkdirAll(absDest, 0o755); err != nil {
+		die("EXPORT_FAILED", "cannot create "+absDest+": "+err.Error())
+	}
+	dstDisk := filepath.Join(absDest, name+"-"+tag+".qcow2")
+	conv.Args[len(conv.Args)-1] = dstDisk
+	fmt.Printf(" - Exporting '%s' from %s -> %s\n", tag, src, dstDisk)
+	conv.Stdout, conv.Stderr = os.Stdout, os.Stderr
+	if err := conv.Run(); err != nil {
+		os.RemoveAll(absDest)
+		die("EXPORT_FAILED", "qemu-img convert failed")
+	}
+	// Conf copy: same VM identity, disk_img repointed, no iso/shortcuts.
+	if cp := vmConfPath(dir); cp != "" {
+		if b, err := os.ReadFile(cp); err == nil {
+			nc := strings.Replace(
+				string(b),
+				`disk_img="`+confGet(dir, "disk_img")+`"`,
+				`disk_img="`+dstDisk+`"`,
+				1,
+			)
+			dstConf := filepath.Join(absDest, filepath.Base(absDest)+".conf")
+			if err := os.WriteFile(dstConf, []byte(nc), 0o644); err != nil {
+				fmt.Fprintf(os.Stderr, "WARNING: conf copy failed: %v\n", err)
+			}
+		}
+	}
+	vmEvent(dir, name, "vm.snapshot-export", map[string]any{"tag": tag, "dest": absDest})
+	infof(" - Snapshot '%s' exported to %s\n", tag, absDest)
+	okMap(map[string]any{"exported": tag, "dest": absDest})
+	return 0
+}
+
 // snapshotTree: render the overlay chain from metadata.
 func snapshotTree(dir string) int {
 	arr := snapMetaRead(dir)
