@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -37,12 +38,18 @@ func (n *netbsdSets) prepare(r *runCtx) error {
 		return fmt.Errorf("conf %s has no iso= — is this a NetBSD ISO VM?", r.confPath)
 	}
 	// The serial build of the same release lives next to the catalog
-	// ISO on the CDN — deterministic name per release.
+	// ISO on the CDN — deterministic name per release. "latest" has no
+	// CDN dir, so resolve the version the fetch actually landed from
+	// the ISO filename (NetBSD-<rel>-amd64.iso).
 	rel := r.p.System.Release
+	if m := regexp.MustCompile(`NetBSD-([0-9]+(?:\.[0-9]+)*)-amd64`).
+		FindStringSubmatch(iso); m != nil {
+		rel = m[1]
+	}
 	com := filepath.Join(r.vmDir, "netbsd-boot-com.iso")
 	if _, err := os.Stat(com); err != nil {
 		url := fmt.Sprintf("https://cdn.netbsd.org/pub/NetBSD/NetBSD-%s/"+
-			"images/NetBSD-%s-amd64-boot-com.iso", rel, rel)
+			"amd64/installation/cdrom/boot-com.iso", rel)
 		if err := fetchFile(url, com); err != nil {
 			return fmt.Errorf("netbsd boot-com.iso: %w", err)
 		}
