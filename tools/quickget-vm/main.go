@@ -416,6 +416,12 @@ func resolveSHA(dir, url, hashURL string) string {
 					sha = f[0]
 					break
 				}
+				// BSD sums format: "SHA256 (name) = hex".
+				if len(f) == 4 && f[2] == "=" &&
+					strings.Trim(f[1], "()") == base {
+					sha = f[3]
+					break
+				}
 			}
 		}
 		os.Remove(hf)

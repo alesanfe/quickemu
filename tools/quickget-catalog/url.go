@@ -114,6 +114,11 @@ func resolveURL(e *Entry, release, edition, arch string) (string, string) {
 	iso := ""
 	if e.ISO != "" {
 		iso = sub(e.ISO)
+		// Expand ${RELEASE…}/${ISO…} parameter tokens before the hash
+		// lookup — findHash matches lines by the resolved filename, so
+		// a raw template silently falls through to the first-hex
+		// fallback (e.g. OpenBSD's BOOTIA32.EFI row).
+		iso = expandVars(iso, base, iso, release, edition)
 	}
 	hash := ""
 	if e.HashURL != "" {
@@ -130,9 +135,6 @@ func resolveURL(e *Entry, release, edition, arch string) (string, string) {
 		}
 	}
 	full := base
-	if iso != "" {
-		iso = expandVars(iso, base, iso, release, edition)
-	}
 	if iso != "" && !strings.HasSuffix(base, "/") {
 		full = base + "/" + iso
 	} else if iso != "" {
