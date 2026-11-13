@@ -117,8 +117,15 @@ func (y *vyosLive) driveInstall(ctx context.Context, r *runCtx) error {
 		{pattern: `edit`, reply: "set system login user vyos authentication public-keys qp key " + r.kp.pub + "\n"},
 		{pattern: `edit`, reply: "commit\n"},
 		{pattern: `#`, reply: "save\n", timeout: 3 * time.Minute},
+		// discard clears any staged-but-uncommittable changes so the
+		// exit below always lands in op mode — without it a failed
+		// commit leaves us in [edit] where `install image` runs as
+		// coreutils and the whole flow derails.
+		{pattern: `#`, reply: "discard\n"},
 		{pattern: `#`, reply: "exit\n"},
-		{pattern: `vyos@vyos`, reply: "install image\n"},
+		// op prompt is 'vyos@vyos:~$' — [edit] ends in '#' so require
+		// the '~$' tail or a stuck configure block is never caught.
+		{pattern: `~\$`, reply: "install image\n"},
 		{pattern: `Would you like to continue`, reply: "y\n"},
 		{pattern: `artition.*Auto`, reply: "\n"},
 		{pattern: `[Ii]nstall the image on|image on.*vda`, reply: "\n"},

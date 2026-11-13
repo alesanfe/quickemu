@@ -67,14 +67,17 @@ func (f *freebsdShell) driveInstall(ctx context.Context, r *runCtx) error {
 		strings.Contains(string(b), "install.sh | sh") {
 		return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout)
 	}
+	// "Welcome to FreeBSD" also shows in the loader menu — wait for
+	// bsdinstall's own menu items instead so the nav keys below land
+	// on the real dialog.
 	if err := r.waitSerialPattern(ctx,
-		`Welcome to FreeBSD|boot:`,
+		`Live CD|FreeBSD Installer`,
 		15*time.Minute); err != nil {
 		return err
 	}
 	// Menu order: Install, Shell, Live CD — down,down,enter. Extra
 	// settle time so the dialog redraws before keys land.
-	time.Sleep(3 * time.Second)
+	time.Sleep(4 * time.Second)
 	if err := r.ser.write("\x1b[B\x1b[B\r"); err != nil {
 		return fmt.Errorf("serial nav: %w", err)
 	}

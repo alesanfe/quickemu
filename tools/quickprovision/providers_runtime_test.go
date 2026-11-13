@@ -507,7 +507,7 @@ func TestSerialDriversSharedPath(t *testing.T) {
 // FreeBSD's menu dance: nav keys at the boot menu, root at the login,
 // then the fetch command.
 func TestFreeBSDDriveInstall(t *testing.T) {
-	r, c2, ctx := newSerialRun(t, "Welcome to FreeBSD")
+	r, c2, ctx := newSerialRun(t, "Welcome to FreeBSD Installer <Install> <Live CD>")
 	errCh := make(chan error, 1)
 	go func() { errCh <- (&freebsdShell{}).driveInstall(ctx, r) }()
 
@@ -661,7 +661,7 @@ func TestVyosDriveInstall(t *testing.T) {
 	go func() { errCh <- (&vyosLive{}).driveInstall(ctx, r) }()
 
 	var got []string
-	for i := 0; i < 21; i++ {
+	for i := 0; i < 22; i++ {
 		got = append(got, readSerial(t, c2))
 	}
 	for i, want := range map[int]string{
@@ -669,8 +669,9 @@ func TestVyosDriveInstall(t *testing.T) {
 		3: "set interfaces ethernet eth0 address dhcp\n",
 		4: "set service ssh\n",
 		6: "set system login user vyos authentication public-keys qp key ssh-ed25519 TESTKEY\n",
-		7: "commit\n", 8: "save\n", 9: "exit\n", 10: "install image\n",
-		11: "y\n", 17: "vyos\n", 18: "vyos\n", 20: "sudo poweroff\n",
+		7: "commit\n", 8: "save\n", 9: "discard\n", 10: "exit\n",
+		11: "install image\n",
+		12: "y\n", 18: "vyos\n", 19: "vyos\n", 21: "sudo poweroff\n",
 	} {
 		if got[i] != want {
 			t.Fatalf("reply[%d]=%q want %q (all: %q)", i, got[i], want, got)
