@@ -47,7 +47,8 @@ func run() int {
 		"trash-list": "vm.trash.list", "snapshot-list": "vm.snapshot.list",
 		"snapshot-list-json": "vm.snapshot.list", "resize": "vm.disk-resize",
 		"snapshot-tree": "vm.snapshot.tree", "vfio-scan": "vm.vfio.scan",
-		"stats": "vm.stats", "doctor": "vm.doctor", "plan": "vm.plan",
+		"snapshot-rename": "vm.snapshot.rename",
+		"stats":           "vm.stats", "doctor": "vm.doctor", "plan": "vm.plan",
 		"compact": "vm.disk-compact", "resize-commit": "vm.disk-resize-commit",
 	}[op]
 	if opCmd == "" {
@@ -141,6 +142,12 @@ var vmOps = map[string]func(dir string, args []string) int{
 	},
 	"snapshot-delete": func(dir string, args []string) int {
 		return runSnapshotOp("snapshot-delete", dir, args)
+	},
+	"snapshot-rename": func(dir string, args []string) int {
+		if len(args) < 4 {
+			die("INVALID_ARGS", "snapshot-rename needs a tag and a new tag")
+		}
+		return snapshotRename(dir, args[2], args[3])
 	},
 	"snapshot-register": opSnapshotRegister,
 	"snapshot-unregister": func(dir string, args []string) int {

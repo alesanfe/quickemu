@@ -213,3 +213,49 @@ func TestSnapInternalListBad(t *testing.T) {
 		t.Fatalf("meta missing type: %s", b)
 	}
 }
+
+func TestSnapshotRename(t *testing.T) {
+	dir := t.TempDir()
+	vm := filepath.Base(dir)
+	// Two-entry chain: child backed onto parent.
+	parent := filepath.Join(dir, vm+"-base.qcow2")
+	child := filepath.Join(dir, vm+"-child.qcow2")
+	for _, f := range []string{parent, child} {
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snapMetaWrite(dir, []snapMeta{
+		{ID: "1", Tag: "base", File: parent, Parent: "disk.qcow2", Type: "external"},
+		{ID: "2", Tag: "child", File: child, Parent: parent, Type: "external"},
+	})
+	// qemu-img stub: rebase succeeds silently.
+	bin := filepath.Join(dir, "qemu-img")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	if rc := snapshotRename(dir, "base", "golden"); rc != 0 {
+		t.Fatalf("rename rc=%d", rc)
+	}
+	newPath := filepath.Join(dir, vm+"-golden.qcow2")
+	if _, err := os.Stat(newPath); err != nil {
+		t.Fatal("overlay not moved")
+	}
+	arr := snapMetaRead(dir)
+	if arr[0].Tag != "golden" || arr[0].File != newPath {
+		t.Fatalf("meta %+v", arr[0])
+	}
+	if arr[1].Parent != newPath {
+		t.Fatalf("child parent not rebased: %+v", arr[1])
+	}
+	// Unknown tag → error; duplicate target → error.
+	if rc := snapshotRename(dir, "ghost", "other"); rc == 0 {
+		t.Fatal("unknown tag should fail")
+	}
+	if rc := snapshotRename(dir, "child", "golden"); rc == 0 {
+		t.Fatal("duplicate target should fail")
+	}
+	// Bad new tag → die() exits via log.Fatal? no — die() os.Exit(2);
+	// tested via the INVALID_ARGS path in e2e, skip here.
+}

@@ -304,3 +304,89 @@ func snapshotConsolidate(dir, tag string) int {
 	okMap(map[string]any{"consolidated": tag, "into": node.Parent})
 	return 0
 }
+
+// snapshotRename renames an external (registry) snapshot: the tag
+// lands in the overlay filename (<vm>-<tag>.qcow2), so a rename is
+// file move + metadata update + rebase of any child overlay that
+// backed onto the old name + conf repoint if the renamed overlay is
+// the active disk_img. Internal qcow2 snapshots carry their name in
+// the snapshot table — qemu-img cannot rename them, so they are
+// refused explicitly rather than silently skipped.
+func snapshotRename(dir, tag, newTag string) int {
+	if !snapTagOk(newTag) {
+		die("INVALID_ARGS", "snapshot tag must match [A-Za-z0-9._-]+ and not start with '-'")
+	}
+	name := filepath.Base(dir)
+	if c := vmConfPath(dir); c != "" {
+		name = strings.TrimSuffix(filepath.Base(c), ".conf")
+	}
+	if vmRunningDir(dir, name) {
+		fmt.Fprintln(os.Stderr, " - ERROR! Stop "+name+" before renaming snapshots.")
+		return 1
+	}
+	arr := snapMetaRead(dir)
+	idx := -1
+	for i, s := range arr {
+		if s.Tag == tag {
+			idx = i
+		}
+		if s.Tag == newTag {
+			fmt.Fprintf(os.Stderr, "ERROR! snapshot '%s' already exists.\n", newTag)
+			return 1
+		}
+	}
+	if idx < 0 {
+		// Internal-table snapshots are not renamable — say so.
+		for _, s := range internalSnapshots(dir) {
+			if n, _ := s["name"].(string); n == tag {
+				fmt.Fprintln(os.Stderr, "ERROR! internal snapshots cannot be renamed (qcow2 table).")
+				return 1
+			}
+		}
+		fmt.Fprintf(os.Stderr, "ERROR! no snapshot '%s'.\n", tag)
+		return 1
+	}
+	old := arr[idx]
+	newFile := filepath.Join(dir, name+"-"+newTag+".qcow2")
+	if _, err := os.Stat(newFile); err == nil {
+		fmt.Fprintf(os.Stderr, "ERROR! %s already exists.\n", newFile)
+		return 1
+	}
+	qi, err := exec.LookPath("qemu-img")
+	if err != nil {
+		die("NO_QEMU_IMG", "qemu-img not found")
+	}
+	// Rebase children first — while the parent still has its old name.
+	for i, s := range arr {
+		if s.Parent != old.File {
+			continue
+		}
+		if execCommand(qi, "rebase", "-u", "-b", newFile, "-F", "qcow2", s.File).Run() != nil {
+			fmt.Fprintf(os.Stderr, "ERROR! could not rebase child %s.\n", s.File)
+			return 1
+		}
+		arr[i].Parent = newFile
+	}
+	if err := os.Rename(old.File, newFile); err != nil {
+		fmt.Fprintf(os.Stderr, "ERROR! could not rename %s: %v.\n", old.File, err)
+		return 1
+	}
+	arr[idx].Tag = newTag
+	arr[idx].File = newFile
+	// Conf repoint when the renamed overlay is the active disk.
+	if cp := vmConfPath(dir); cp != "" {
+		if raw := confGet(dir, "disk_img"); raw == old.File || raw == filepath.Base(old.File) {
+			if b, err := os.ReadFile(cp); err == nil {
+				nc := strings.Replace(string(b), `disk_img="`+raw+`"`, `disk_img="`+newFile+`"`, 1)
+				if err := os.WriteFile(cp, []byte(nc), 0644); err != nil {
+					fmt.Fprintf(os.Stderr, "WARNING: conf repoint failed: %v\n", err)
+				}
+			}
+		}
+	}
+	snapMetaWrite(dir, arr)
+	vmEvent(dir, name, "vm.snapshot-rename", map[string]any{"from": tag, "to": newTag})
+	infof(" - Renamed snapshot '%s' -> '%s'\n", tag, newTag)
+	okMap(map[string]any{"renamed": tag, "to": newTag, "file": newFile})
+	return 0
+}

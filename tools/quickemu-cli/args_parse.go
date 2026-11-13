@@ -241,6 +241,13 @@ func parseSnapshotFlags(p *argParser, a string) bool {
 		}
 		switch cli.snapshotAct {
 		case "info", "list", "tree", "verify":
+		case "rename":
+			cli.snapshotTag = p.val()
+			cli.snapshotNewTag = p.val()
+			if cli.snapshotTag == "" || cli.snapshotNewTag == "" {
+				fmt.Fprintln(os.Stderr, "ERROR! '--snapshot rename' needs old and new tags.")
+				os.Exit(1)
+			}
 		default:
 			cli.snapshotTag = p.val()
 			if cli.snapshotTag == "" {

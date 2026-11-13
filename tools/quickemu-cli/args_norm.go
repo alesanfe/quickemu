@@ -9,28 +9,29 @@ import (
 // options and caches. One symbol documents everything a fresh run
 // would zero (and what a test resets between invocations).
 type cliCtx struct {
-	vmConf        string            // --vm <conf>
-	outFmt        string            // --format text|json
-	actions       []string          // queued action verbs
-	confOpts      map[string]string // CLI overrides merged into the conf
-	extra         map[string]string // action args (--monitor-cmd value etc.)
-	trashFlag     bool              // --trash: delete_vm stages to XDG trash
-	statusQuoFlag bool              // --status-quo: persist confOpts into the conf
-	externalFlag  bool              // --external: external qcow2 snapshot
-	doctorFix     bool              // --fix: doctor attempts repairs
-	persistFlag   bool              // --persist: record hotplug in the conf
-	shortcutOpts  []string          // SHORTCUT_OPTIONS accumulated for --shortcut
-	snapshotAct   string            // --snapshot <action>
-	snapshotTag   string            // --snapshot <action> <tag>
-	memFlag       bool              // --memory: snapshot carries guest RAM
-	quiesceFlag   bool              // --quiesce: fsfreeze around snapshot
-	snapshotDesc  string            // --snapshot-desc <text>
-	policyVerb    string            // --snapshot-policy <run|status|units>
-	dryRunFlag    bool              // --dry-run/--echo
-	guest         guestState        // guest-* verb options
-	ssh           sshState          // ssh/scp/sftp verb options
-	confCache     confCache         // confKV memo
-	exclDepth     int               // nested exclusive holds by this process
+	vmConf         string            // --vm <conf>
+	outFmt         string            // --format text|json
+	actions        []string          // queued action verbs
+	confOpts       map[string]string // CLI overrides merged into the conf
+	extra          map[string]string // action args (--monitor-cmd value etc.)
+	trashFlag      bool              // --trash: delete_vm stages to XDG trash
+	statusQuoFlag  bool              // --status-quo: persist confOpts into the conf
+	externalFlag   bool              // --external: external qcow2 snapshot
+	doctorFix      bool              // --fix: doctor attempts repairs
+	persistFlag    bool              // --persist: record hotplug in the conf
+	shortcutOpts   []string          // SHORTCUT_OPTIONS accumulated for --shortcut
+	snapshotAct    string            // --snapshot <action>
+	snapshotTag    string            // --snapshot <action> <tag>
+	snapshotNewTag string            // --snapshot rename <old> <new>
+	memFlag        bool              // --memory: snapshot carries guest RAM
+	quiesceFlag    bool              // --quiesce: fsfreeze around snapshot
+	snapshotDesc   string            // --snapshot-desc <text>
+	policyVerb     string            // --snapshot-policy <run|status|units>
+	dryRunFlag     bool              // --dry-run/--echo
+	guest          guestState        // guest-* verb options
+	ssh            sshState          // ssh/scp/sftp verb options
+	confCache      confCache         // confKV memo
+	exclDepth      int               // nested exclusive holds by this process
 }
 
 var cli = cliCtx{outFmt: "text",
