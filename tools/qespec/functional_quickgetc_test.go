@@ -250,3 +250,89 @@ func TestQuickgetcCacheHandling(t *testing.T) {
 	}
 	r.Contains(t, "Failed to decompress")
 }
+
+// TestQuickgetcArchAliases pins the setArch normalization: the conf
+// name must use the canonical spelling regardless of which alias the
+// user typed — amd64→x86_64, arm64/armv8→aarch64, riscv→riscv64.
+func TestQuickgetcArchAliases(t *testing.T) {
+	dir := t.TempDir()
+	cache := filepath.Join(dir, "cache")
+	www := filepath.Join(dir, "www")
+	os.MkdirAll(cache, 0o755)
+	os.MkdirAll(www, 0o755)
+	Write(t, www, "disk.iso", "iso-bytes")
+	srv := HTTPServer(t, www)
+	Write(t, cache, "quickget_data.json", fmt.Sprintf(`[
+ {"name":"archos","pretty_name":"ArchOS","guest_os":"linux","homepage":"https://arch.example","description":"arch test",
+  "releases":[
+   {"release":"1","edition":null,"arch":"x86_64","ram":2147483648,
+    "iso":[{"web":{"url":"%[1]s/disk.iso","file_name":"disk.iso"}}]},
+   {"release":"1","edition":null,"arch":"aarch64","ram":2147483648,
+    "iso":[{"web":{"url":"%[1]s/disk.iso","file_name":"disk.iso"}}]},
+   {"release":"1","edition":null,"arch":"riscv64","ram":2147483648,
+    "iso":[{"web":{"url":"%[1]s/disk.iso","file_name":"disk.iso"}}]}
+  ]}]`, srv.URL))
+	WithFakeBin(t)
+	for _, tc := range []struct{ arg, want string }{
+		{"amd64", "archos-1-x86_64"},
+		{"x86_64", "archos-1-x86_64"},
+		{"arm64", "archos-1-aarch64"},
+		{"aarch64", "archos-1-aarch64"},
+		{"armv8", "archos-1-aarch64"},
+		{"riscv", "archos-1-riscv64"},
+		{"riscv64", "archos-1-riscv64"},
+	} {
+		d := t.TempDir() // fresh cwd per alias — conf names would collide
+		c := filepath.Join(d, "cache")
+		os.MkdirAll(c, 0o755)
+		// share the same catalog bytes
+		raw, _ := os.ReadFile(filepath.Join(cache, "quickget_data.json"))
+		os.WriteFile(filepath.Join(c, "quickget_data.json"), raw, 0o644)
+		r := Run(t, "quickgetc",
+			[]RunOpt{InDir(d), Env("XDG_CACHE_HOME=" + c)},
+			"--arch", tc.arg, "archos", "1")
+		if r.Failed() {
+			t.Fatalf("--arch %s rc=%d: %s", tc.arg, r.Code, r.Combined())
+		}
+		r.Contains(t, "Making "+tc.want+".conf")
+		if _, err := os.Stat(filepath.Join(d, tc.want+".conf")); err != nil {
+			t.Errorf("--arch %s: conf %s missing", tc.arg, tc.want)
+		}
+	}
+}
+
+// TestQuickgetcImgSource: a catalog release whose payload is an `img`
+// (not iso) must download it and wire the conf to the image key —
+// the image-type axis of the source schema.
+func TestQuickgetcImgSource(t *testing.T) {
+	dir := t.TempDir()
+	cache := filepath.Join(dir, "cache")
+	www := filepath.Join(dir, "www")
+	os.MkdirAll(cache, 0o755)
+	os.MkdirAll(www, 0o755)
+	Write(t, www, "disk.raw.img", "raw-image-bytes")
+	srv := HTTPServer(t, www)
+	Write(t, cache, "quickget_data.json", fmt.Sprintf(`[
+ {"name":"imgos","pretty_name":"ImgOS","guest_os":"linux","homepage":"https://img.example","description":"img test",
+  "releases":[{"release":"1","edition":null,"arch":"x86_64","ram":2147483648,
+   "img":[{"web":{"url":"%s/disk.raw.img","file_name":"disk.raw.img"}}]}]}]`, srv.URL))
+	WithFakeBin(t)
+	r := Run(t, "quickgetc",
+		[]RunOpt{InDir(dir), Env("XDG_CACHE_HOME=" + cache)},
+		"imgos", "1")
+	if r.Failed() {
+		t.Fatalf("imgos rc=%d: %s", r.Code, r.Combined())
+	}
+	conf := filepath.Join(dir, "imgos-1.conf")
+	b, err := os.ReadFile(conf)
+	if err != nil {
+		t.Fatalf("conf missing: %v", err)
+	}
+	// An .img payload maps to the img/disk key, never the iso key.
+	if !strings.Contains(string(b), "img=") && !strings.Contains(string(b), "disk_img=") {
+		t.Errorf("conf lacks image key:\n%s", b)
+	}
+	if strings.Contains(string(b), `iso="`) {
+		t.Errorf("img source wrongly wrote iso key:\n%s", b)
+	}
+}
