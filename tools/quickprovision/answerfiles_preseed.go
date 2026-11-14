@@ -48,6 +48,17 @@ func renderPreseed(p *Profile, hash string, keys []string) string {
 	if lang == "" {
 		lang = "en_US.UTF-8"
 	}
+	// Older d-i builds (bosslinux's buster) answer "Select a language"
+	// from debian-installer/language, not the locale master key —
+	// preseed both spellings so every vintage skips the dialog.
+	lc := strings.SplitN(strings.SplitN(lang, ".", 2)[0], "_", 2)
+	language, country := "en", "US"
+	if lc[0] != "" {
+		language = lc[0]
+	}
+	if len(lc) > 1 && lc[1] != "" {
+		country = lc[1]
+	}
 	kbd := p.Locale.Keyboard
 	if kbd == "" {
 		kbd = "us"
@@ -73,12 +84,23 @@ func renderPreseed(p *Profile, hash string, keys []string) string {
 			trisquelSuite(p.System.Release)
 	case "debian-edu":
 		extraPreseed = "d-i debian-edu-install/profile select Minimal\n"
+	case "bosslinux":
+		// BOSS 8.0 is a Debian 10 buster respin — buster left the main
+		// mirrors for archive.debian.org; stable is trixie now.
+		mirrorHost, mirrorDir, suite = "archive.debian.org", "/debian", "buster"
+	case "yunohost", "openmediavault":
+		// YunoHost 12 / OMV 8 ship Debian 12 bookworm d-i — the
+		// catalog's `stable` now resolves to trixie and the grub/
+		// kernel mismatch kills the install at the bootloader step.
+		suite = "bookworm"
 	}
 	var k strings.Builder
 	for _, key := range keys {
 		k.WriteString(strings.TrimSpace(key) + " ")
 	}
 	return `d-i debian-installer/locale string ` + lang + `
+d-i debian-installer/language string ` + language + `
+d-i debian-installer/country string ` + country + `
 d-i keyboard-configuration/xkb-keymap select ` + kbd + `
 d-i netcfg/get_hostname string ` + host + `
 d-i netcfg/get_domain string local
