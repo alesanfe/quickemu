@@ -12,6 +12,19 @@ import (
 
 // provider_serial_netbsd.go — serial-console installer driver. (named *_fbsd/_netsets: bare _freebsd/_netbsd filename suffixes are GOOS build constraints)
 
+// shellRowRe finds the option letter sysinst drew on the shell row of
+// a menu ("c: Run /bin/sh"), so the driver can press the right letter
+// regardless of how the release ordered its menu.
+var shellRowRe = regexp.MustCompile(`([a-z])\s*:\s*[^\n:]{0,24}(bin/|shell)`)
+
+// stripSerialEscapes removes ANSI/VT ACS sequences and NUL padding
+// from captured serial output, leaving the text the guest meant to
+// draw — needed to read option letters out of curses menu redraws.
+func stripSerialEscapes(b []byte) []byte {
+	re := regexp.MustCompile("\x1b\\[[0-9;?]*[a-zA-Z]|\x1b[()][0-9A-B]|\x00")
+	return re.ReplaceAll(b, nil)
+}
+
 // --- NetBSD serial sysinst → shell → sets ----------------------------
 //
 // netbsdSets follows the documented headless path: the boot-com ISO
@@ -89,10 +102,9 @@ func (n *netbsdSets) driveInstall(ctx context.Context, r *runCtx) error {
 	// first asks for a terminal type and may show a language menu —
 	// the order and presence of those pre-prompts varies by release,
 	// so each match is answered in turn until the main menu shows.
-	// Main menu items then take single-letter shortcuts:
-	// 'e' = Utility menu, 'a' = Run /bin/sh. Letter layouts held
-	// steady across 9/10/11; a menu reshuffle fails loudly at the
-	// next pattern wait.
+	// Main menu items take single-letter shortcuts that HIGHLIGHT
+	// the row — Enter activates it. 'e' = Utility menu; the shell
+	// row's letter is read off the submenu the release draws.
 	menu := `Install NetBSD to hard disk|Utility menu|sysinst`
 	deadline := time.Now().Add(15 * time.Minute)
 	for {
@@ -121,15 +133,28 @@ func (n *netbsdSets) driveInstall(ctx context.Context, r *runCtx) error {
 	}
 atMenu:
 	time.Sleep(3 * time.Second)
-	if err := r.ser.write("e"); err != nil {
+	// sysinst letters only highlight a row — Enter activates it.
+	// 'e' then CR opens the Utility menu; waiting for the row text
+	// alone would match the highlight without the submenu opening.
+	if err := r.ser.write("e\r"); err != nil {
 		return fmt.Errorf("serial nav: %w", err)
 	}
 	if err := r.waitSerialPattern(ctx,
-		`Utility menu|/bin/sh`, 2*time.Minute); err != nil {
+		`bin/sh|Shell|timezone`, 2*time.Minute); err != nil {
 		return err
 	}
 	time.Sleep(time.Second)
-	if err := r.ser.write("a"); err != nil {
+	// The submenu's shell row letter varies across releases — read
+	// which letter the menu drew next to the shell entry, press
+	// it plus CR. Default 'e' covers the common layout.
+	letter := "e"
+	if b, err := os.ReadFile(log); err == nil {
+		row := stripSerialEscapes(b)
+		if m := shellRowRe.FindSubmatch(row); len(m) > 0 {
+			letter = string(m[1])
+		}
+	}
+	if err := r.ser.write(letter + "\r"); err != nil {
 		return fmt.Errorf("serial nav: %w", err)
 	}
 	if err := r.waitSerialPattern(ctx, `#`, 2*time.Minute); err != nil {

@@ -535,11 +535,13 @@ func TestNetBSDDriveInstall(t *testing.T) {
 	errCh := make(chan error, 1)
 	go func() { errCh <- (&netbsdSets{}).driveInstall(ctx, r) }()
 
-	if got := readSerial(t, c2); got != "e" {
+	if got := readSerial(t, c2); got != "e\r" {
 		t.Fatalf("utility-menu key %q", got)
 	}
-	appendSerial(t, r, "Utility menu")
-	if got := readSerial(t, c2); got != "a" {
+	// The utility submenu draws a lettered shell row — the driver
+	// reads the letter off the menu and activates it with CR.
+	appendSerial(t, r, "a: Configure network\nb: Run /bin/sh")
+	if got := readSerial(t, c2); got != "b\r" {
 		t.Fatalf("shell key %q", got)
 	}
 	appendSerial(t, r, "#")
