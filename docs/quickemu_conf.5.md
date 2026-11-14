@@ -49,7 +49,8 @@ seed=""           # cloud-init/NoCloud seed ISO attached as a cdrom
 macaddr=""        # applied to the NIC in every mode except network="none"
 macos_release=""
 max_outputs=""    # multi-head outputs for virtio/qxl displays
-network=""        # '' (user), 'none', 'restrict', 'passt' or a bridge name
+network=""        # '' (user), 'none', 'restrict', 'passt', 'qenet:NAME' (managed
+                  # host-only net via quickemu-net) or a bridge name
 bridge=""         # deprecated alias for network= (quickemu <= 4.0)
 port_forwards=()
 preallocation="off"
@@ -124,7 +125,7 @@ braille=""        # on: braille device support
 profile=""        # hardware preset (windows|macos|linux|linux_old|...)
 
 # --- network / remote access ---
-network_preset="" # shorthand → network=: nat|bridge|hostonly|isolated
+network_preset="" # shorthand → network=: nat|bridge|hostonly(→qenet)|isolated
 access=""         # SPICE bind: local|remote (default local)
 ssh_access=""     # SSH forward bind: local|remote|<interface-ip>
 mac_addr=""       # alias of macaddr=

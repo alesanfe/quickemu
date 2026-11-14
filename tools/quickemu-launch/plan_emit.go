@@ -70,6 +70,8 @@ func (p *launchPlan) emit() []string {
 	args = append(args, brailleArgs(conf, arch)...)
 	args = append(args, p.audioA...)
 	args = append(args, networkArgs(conf, p.t)...)
+	// qenet taps: fds registered by networkArgs ride in conf and are
+	// passed to the QEMU child at 3+i by runQEMU (tap,fd=N lines up).
 	args = append(args, p.biosA...)
 	args = append(args, bootMediaArgs(conf, p.dir)...)
 	// pxe=on nets boots before the disk — emitted last so -boot is

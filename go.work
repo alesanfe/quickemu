@@ -9,6 +9,7 @@ use (
 	./tools/quickemu-cli
 	./tools/quickemu-env
 	./tools/quickemu-launch
+	./tools/quickemu-net
 	./tools/quickemu-ops
 	./tools/quickemu-plugin-market
 	./tools/quickemu-ports
@@ -21,6 +22,6 @@ use (
 	./tools/quickget-cli
 	./tools/quickget-vm
 	./tools/quickgetc
-	./tools/quickreport
 	./tools/quickprovision
+	./tools/quickreport
 )

@@ -244,8 +244,8 @@ var normRules = map[string]normRule{
 	// attached cdrom.
 	"fedora-coreos":    unExt(".xz", decompressXZ),
 	"opensuse-microos": unExt(".xz", decompressXZ),
-	"9front":      unExt(".gz", decompressGZ),
-	"nomadbsd":    unExt(".lzma", decompressLZMA),
+	"9front":           unExt(".gz", decompressGZ),
+	"nomadbsd":         unExt(".lzma", decompressLZMA),
 	"redoxos": func(iso, vmPath string) string {
 		if strings.HasSuffix(iso, ".zst") {
 			if decompressZstd(filepath.Join(vmPath, iso)) {

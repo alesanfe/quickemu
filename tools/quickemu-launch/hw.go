@@ -374,6 +374,53 @@ func planPorts(c Conf, t OsTuning) {
 	c["_fwd"] = fwd
 }
 
+// qenetTap: a managed-network tap for network="qenet:NAME" and
+// extra_nics entries. The fd arrives from the qenet agent over
+// SCM_RIGHTS and must reach the QEMU child as fd 3+i (ExtraFiles
+// layout) — registerTapFd returns the child-side number so the
+// -netdev tap,fd=N arg lines up with the spawn's ExtraFiles order.
+func qenetTap(c Conf, nm, id string) string {
+	fd, err := qelib.NetTapFd(nm)
+	if err != nil {
+		// Auto-provision: `quickemu-net create` is idempotent — a
+		// missing agent gets spawned once, then retried.
+		if tool, terr := qelib.FindTool("quickemu-net"); terr == nil {
+			if out, cerr := exec.Command(tool, "create", nm, "--no-dhcp").CombinedOutput(); cerr == nil {
+				fd, err = qelib.NetTapFd(nm)
+				_ = out
+			}
+		}
+	}
+	if err != nil {
+		fmt.Printf("ERROR! managed net '%s': %v — is `quickemu-net create %s` up?\n", nm, err, nm)
+		os.Exit(1)
+	}
+	// 3+n: index into the ExtraFiles slice runQEMU will pass — the
+	// registration order fixes both the stored fd and the arg number.
+	n := 0
+	for c["_tapfd_"+strconv.Itoa(n)] != "" {
+		n++
+	}
+	c["_tapfd_"+strconv.Itoa(n)] = fmt.Sprint(fd)
+	return "tap,fd=" + strconv.Itoa(3+n) + ",id=" + id
+}
+
+// tapFds collects the fds recorded by qenetTap in registration order
+// — the ExtraFiles slice for the spawn.
+func tapFds(c Conf) []*os.File {
+	var out []*os.File
+	for n := 0; ; n++ {
+		s := c["_tapfd_"+strconv.Itoa(n)]
+		if s == "" {
+			break
+		}
+		var fd int
+		fmt.Sscan(s, &fd)
+		out = append(out, os.NewFile(uintptr(fd), "qenet-tap"))
+	}
+	return out
+}
+
 func networkArgs(c Conf, t OsTuning) []string {
 	// vm.sh network emit parity:
 	//   network=""      -> user: -device D,netdev=nic[M] -netdev user,hostname=VM[fwd],id=nic
@@ -447,6 +494,13 @@ func networkArgs(c Conf, t OsTuning) []string {
 		a = []string{"-device", t.NetDevice + ",netdev=nic" + mac,
 			"-netdev", "passt,id=nic"}
 	default:
+		if nm, ok := strings.CutPrefix(net, "qenet:"); ok && nm != "" {
+			// NET-02/03: managed net — tap fd from the qenet agent.
+			fmt.Printf(" - Network:  managed '%s' (%s)\n", nm, t.NetDevice)
+			a = []string{"-device", t.NetDevice + ",netdev=nic" + mac,
+				"-netdev", qenetTap(c, nm, "nic")}
+			break
+		}
 		if seg, ok := strings.CutPrefix(net, "internal:"); ok && seg != "" {
 			// NET-04: QEMU's socket,mcast backend gives VMs on the same
 			// multicast group a shared L2 segment — no host address, no
@@ -479,6 +533,12 @@ func networkArgs(c Conf, t OsTuning) []string {
 			fmt.Printf(" - Network:  Bridged NIC%d (%s)\n", i, iface)
 			helper, _ := exec.LookPath("qemu-bridge-helper")
 			a = append(a, "-nic", "bridge,br="+qemuOptEsc(iface)+",helper="+helper+",model="+t.NetDevice+emac)
+		case strings.HasPrefix(en, "qenet:"):
+			id := fmt.Sprintf("nic%d", i)
+			nm := strings.TrimPrefix(en, "qenet:")
+			fmt.Printf(" - Network:  managed NIC%d '%s' (%s)\n", i, nm, t.NetDevice)
+			a = append(a, "-device", t.NetDevice+",netdev="+id+emac,
+				"-netdev", qenetTap(c, nm, id))
 		case strings.HasPrefix(en, "internal:"):
 			id := fmt.Sprintf("nic%d", i)
 			seg := strings.TrimPrefix(en, "internal:")

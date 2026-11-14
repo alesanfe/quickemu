@@ -102,6 +102,11 @@ func runQEMU(confPath string, vmdir string, args []string, conf ...Conf) error {
 	cmd := execCommand(args[0], args[1:]...)
 	cmd.Stdout = logF
 	cmd.Stderr = logF
+	if len(conf) > 0 {
+		// qenet taps recorded by networkArgs reach the QEMU child at
+		// 3+i — matching the -netdev tap,fd=N args already emitted.
+		cmd.ExtraFiles = tapFds(conf[0])
+	}
 	detach(cmd)
 	if err := cmd.Start(); err != nil {
 		return err

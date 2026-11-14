@@ -7,7 +7,7 @@ import "github.com/alesanfe/quickemu/tools/qelib"
 var networkPreset = map[string]string{
 	"nat": "user", "user": "user",
 	"bridge":   "bridge",
-	"hostonly": "host",
+	"hostonly": "qenet:default", "host": "qenet:default",
 	"isolated": "none", "none": "none",
 }
 

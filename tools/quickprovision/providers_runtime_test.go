@@ -143,11 +143,11 @@ func TestExtractNixosBootfiles(t *testing.T) {
 	}
 	iso := filepath.Join(dir, "nixos.iso")
 	err := writeFilesISO(iso, "NIXOS", map[string]string{
-		"/boot/nix/store/aaa-linux-6.18.63/bzImage":          put("k63", "kernel-6.18"),
-		"/boot/nix/store/bbb-initrd-linux-6.18.63/initrd":    put("i63", "initrd-6.18"),
-		"/boot/nix/store/ccc-linux-7.3.4/bzImage":            put("k73", "kernel-7.3"),
-		"/boot/nix/store/ddd-initrd-linux-7.3.4/initrd":      put("i73", "initrd-7.3"),
-		"/isolinux/isolinux.cfg":                            put("cfg",
+		"/boot/nix/store/aaa-linux-6.18.63/bzImage":       put("k63", "kernel-6.18"),
+		"/boot/nix/store/bbb-initrd-linux-6.18.63/initrd": put("i63", "initrd-6.18"),
+		"/boot/nix/store/ccc-linux-7.3.4/bzImage":         put("k73", "kernel-7.3"),
+		"/boot/nix/store/ddd-initrd-linux-7.3.4/initrd":   put("i73", "initrd-7.3"),
+		"/isolinux/isolinux.cfg": put("cfg",
 			"APPEND init=/nix/store/xxx-nixos-system/init root=fstab loglevel=4\n"),
 	})
 	if err != nil {
