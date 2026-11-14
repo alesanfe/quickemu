@@ -25,6 +25,24 @@ func TestDisplayAndAudioPaths(t *testing.T) {
 		!strings.Contains(string(b), "vnc,5903,127.0.0.1") {
 		t.Fatalf("vnc ports %v %q", err, b)
 	}
+	// spice+vnc (DISP-01): both servers on one console — the spice
+	// stack + -vnc emit, and the vnc endpoint is published so the
+	// embedded console resolves it like any display="vnc" VM.
+	c = Conf{"display": "spice+vnc", "vnc_listen": "127.0.0.1:4",
+		"access": "local", "_vmdir": dir, "_vmname": "v", "_run": "1"}
+	a = vncArgs(c, dir)
+	if !has(a, "-vnc") || !has(a, "127.0.0.1:4") {
+		t.Fatalf("spice+vnc vncArgs %v", a)
+	}
+	sa := spiceArgs(c, dir, "v", "linux")
+	if !has(sa, "-spice") {
+		t.Fatalf("spice+vnc must still emit the spice server %v", sa)
+	}
+	// Render/vga path treats it as spice: -vga none + egl/none render.
+	a = displayArgs(c, dir, "linux", "x86_64")
+	if !has(a, "-vga") || !has(a, "none") {
+		t.Fatalf("spice+vnc displayArgs %v", a)
+	}
 	// gtk + fullscreen.
 	a = displayArgs(Conf{"display": "gtk", "fullscreen": "true"}, dir, "linux", "x86_64")
 	if !has(a, "grab-on-hover") || !has(a, "full-screen=on") {

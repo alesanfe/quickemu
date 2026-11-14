@@ -265,7 +265,7 @@ func fileshareArgs(c Conf, dir string) []string {
 	if pub != "" {
 		switch osn {
 		case "macos":
-			if d := c.get("display", "none"); d == "none" || d == "spice" || d == "spice-app" {
+			if d := c.get("display", "none"); d == "none" || spiceLike(d) {
 				fmt.Printf(" - WebDAV:   On guest: build spice-webdavd (https://gitlab.gnome.org/GNOME/phodav/-/merge_requests/24)\n")
 				fmt.Printf(" - WebDAV:   On guest: Finder -> Connect to Server -> http://localhost:9843/\n")
 			}

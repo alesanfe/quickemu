@@ -93,7 +93,7 @@ func (p *launchPlan) sockPreflight() {
 		(ser == "" && p.osName != "macos" && p.osName != "windows" && p.osName != "windows-server") {
 		kinds = append(kinds, qelib.SockSerial)
 	}
-	if p.conf.get("display", "none") == "spice" && p.conf.get("access", "local") == "local" {
+	if (p.conf.get("display", "none") == "spice" || p.conf.get("display", "none") == "spice+vnc") && p.conf.get("access", "local") == "local" {
 		kinds = append(kinds, qelib.SockSpice)
 	}
 	if p.conf.get("guest_os", "linux") == "linux" && p.conf["_public"] != "" && p.conf.get("iso", "") == "" {

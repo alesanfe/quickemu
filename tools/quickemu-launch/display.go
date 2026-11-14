@@ -66,7 +66,7 @@ func displayArgs(c Conf, dir, osName, arch string) []string {
 	if arch == "aarch64" && !strings.HasPrefix(dev, "virtio-gpu") && !strings.HasPrefix(dev, "virtio-gpu-pci") {
 		a = append(a, "-device", "ramfb")
 	}
-	if display == "none" || display == "spice" || display == "spice-app" {
+	if display == "none" || spiceLike(display) {
 		a = append(a, "-vga", "none")
 	}
 	a = append(a, "-device", dev+res+vram)
@@ -78,6 +78,13 @@ func displayArgs(c Conf, dir, osName, arch string) []string {
 		a = append(a, "-display", "none")
 	}
 	return a
+}
+
+// spiceLike: display modes that emit the SPICE server stack —
+// "spice+vnc" runs both servers (embedded console via -vnc, external
+// viewers via -spice on the same console; QEMU supports both).
+func spiceLike(d string) bool {
+	return d == "spice" || d == "spice-app" || d == "spice+vnc"
 }
 
 // displayRender: DISPLAY_RENDER by mode (display.sh) — also settles
@@ -118,7 +125,7 @@ func displayRender(c Conf, display, gl string) (render, glOut, disp string) {
 		}
 	case "none":
 		render, gl = "none", "off" // no backend → no GL context
-	case "spice":
+	case "spice", "spice+vnc":
 		// Local SPICE + GL: egl-headless provides the VirGL context
 		// (gl stays on); remote/local without gl renders none.
 		access := c.get("access", "local")
@@ -142,7 +149,7 @@ func displayRender(c Conf, display, gl string) (render, glOut, disp string) {
 // extra_args and before kernel/initrd. "host:display" pair, default
 // 127.0.0.1:0 from bin/quickemu.
 func vncArgs(c Conf, dir string) []string {
-	if c.get("display", "none") != "vnc" {
+	if d := c.get("display", "none"); d != "vnc" && d != "spice+vnc" {
 		return nil
 	}
 	listen := c.get("vnc_listen", "127.0.0.1:0")
@@ -179,7 +186,7 @@ func displayDevice(c Conf, osName, arch, display string) string {
 		if arch == "aarch64" {
 			return "virtio-gpu-pci"
 		}
-		if display == "none" || display == "spice" || display == "spice-app" {
+		if display == "none" || spiceLike(display) {
 			return "virtio-gpu"
 		}
 		return "virtio-vga"
@@ -190,7 +197,7 @@ func displayDevice(c Conf, osName, arch, display string) string {
 		if arch == "aarch64" {
 			return "virtio-gpu-pci"
 		}
-		if display == "none" || display == "spice" {
+		if display == "none" || display == "spice" || display == "spice+vnc" {
 			return "qxl-vga"
 		}
 		return "virtio-vga"
@@ -257,7 +264,7 @@ func paramCheckDisplay(c Conf) error {
 		}
 	} else {
 		switch display {
-		case "gtk", "none", "sdl", "spice", "spice-app", "vnc":
+		case "gtk", "none", "sdl", "spice", "spice-app", "spice+vnc", "vnc":
 		default:
 			return fmt.Errorf("ERROR! Requested output '%s' is not recognised.", display)
 		}
@@ -370,7 +377,7 @@ func audioArgs(c Conf, osName string, t OsTuning) []string {
 	switch display {
 	case "cocoa":
 		backend = "coreaudio,id=audio0"
-	case "none", "spice", "spice-app":
+	case "none", "spice", "spice-app", "spice+vnc":
 		backend = "spice,id=audio0"
 	default:
 		backend = audioDriver(c.get("arch", "x86_64")) + ",id=audio0"

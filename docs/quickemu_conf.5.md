@@ -34,7 +34,9 @@ extra_nics=()    # secondary NICs: extra_nics=("user" "bridge:br1"); MACs via ex
 extra_macs=()   # MACs for extra_nics, same positional order: extra_macs=("52:54:00:aa:bb:cc")
 disk_format="qcow2"
 disk_size=""
-display=""
+display=""        # gtk|sdl|spice|spice-app|vnc|none|spice+vnc —
+                  # spice+vnc runs BOTH servers on one console
+                  # (external SPICE viewers + the embedded VNC client)
 extra_args=""
 fixed_iso=""
 floppy=""
@@ -76,7 +78,8 @@ monitor_telnet_port="4440"
 monitor_telnet_host="localhost"
 sound_card=""     # intel-hda (default), ac97, es1370, ich9-intel-hda, sb16, usb-audio, virtio-sound-pci, none
 sound_duplex="hda-micro"  # hda-micro, hda-duplex, hda-output
-vnc_listen="127.0.0.1:0"  # -vnc listen address when display="vnc"
+vnc_listen="127.0.0.1:0"  # -vnc listen address when display="vnc" or
+                  # display="spice+vnc"
 monitor_cmd=""
 serial="socket"
 serial_telnet_port="6660"

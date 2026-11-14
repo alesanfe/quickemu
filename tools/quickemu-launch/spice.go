@@ -134,7 +134,7 @@ func spiceArgs(c Conf, dir, vmname, osName string) []string {
 	var a []string
 	// -spice + agent/vdagent/webdav channels only in the spice gate;
 	// usbredir/smartcard below are emitted for every display mode.
-	if d == "none" || d == "spice" || d == "spice-app" {
+	if d == "none" || spiceLike(d) {
 		spice := "disable-ticketing=on"
 		// spicy hint tail: --spice-shared-dir (non-macOS, PUBLIC set)
 		// plus the --fullscreen flag's --full-screen suffix.
@@ -149,7 +149,7 @@ func spiceArgs(c Conf, dir, vmname, osName string) []string {
 		case d == "spice-app":
 			spice += ",gl=" + qemuOptEsc(c.get("gl", "on"))
 			fmt.Printf(" - SPICE:    Enabled\n")
-		case d == "spice":
+		case d == "spice" || d == "spice+vnc":
 			switch access := c.get("access", "local"); access {
 			case "", "local":
 				// Unix socket for local access — no port consumed.
