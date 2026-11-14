@@ -596,3 +596,54 @@ func TestRemoteExtraDisks(t *testing.T) {
 		t.Fatalf("missing local extra disk must be skipped: %v", a)
 	}
 }
+
+// NET-07: qenet:<name>:<vid> splits the 802.1Q vid tail; a non-digit
+// or out-of-range tail stays part of the net name.
+func TestQenetArg(t *testing.T) {
+	for _, c := range []struct {
+		in, name string
+		vid      int
+	}{
+		{"lab", "lab", 0},
+		{"lab:20", "lab", 20},
+		{"lab:1", "lab", 1},
+		{"lab:4094", "lab", 4094},
+		{"lab:0", "lab:0", 0},       // vid 0 invalid → part of name
+		{"lab:5000", "lab:5000", 0}, // out of range → name
+		{"lab:x", "lab:x", 0},
+		{"a:b:10", "a:b", 10},
+	} {
+		nm, vid := qenetArg(c.in)
+		if nm != c.name || vid != c.vid {
+			t.Fatalf("qenetArg(%q) = (%q,%d) want (%q,%d)", c.in, nm, vid, c.name, c.vid)
+		}
+	}
+}
+
+// NET-07: vlan= is validated — range and managed-net requirement.
+func TestValidateConfVlan(t *testing.T) {
+	dir := t.TempDir()
+	conf := filepath.Join(dir, "v.conf")
+	os.WriteFile(conf, nil, 0o644)
+	for _, bad := range []Conf{
+		{"vlan": "10"},                        // no qenet net
+		{"vlan": "10", "network": "user"},     // wrong backend
+		{"vlan": "0", "network": "qenet:lan"}, // below range
+		{"vlan": "4095", "network": "qenet:lan"},
+		{"vlan": "x", "network": "qenet:lan"},
+		{"network": "qenet:lan", "extra_nics": "qenet:lab:7000"},
+	} {
+		if errs := validateConf(bad, conf); len(errs) == 0 {
+			t.Fatalf("%v accepted", bad)
+		}
+	}
+	for _, good := range []Conf{
+		{"vlan": "10", "network": "qenet:lan"},
+		{"network": "qenet:lan:20"},
+		{"network": "qenet:lan", "extra_nics": "qenet:lab:4094"},
+	} {
+		if errs := validateConf(good, conf); len(errs) != 0 {
+			t.Fatalf("%v rejected: %v", good, errs)
+		}
+	}
+}

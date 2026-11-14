@@ -379,14 +379,20 @@ func planPorts(c Conf, t OsTuning) {
 // SCM_RIGHTS and must reach the QEMU child as fd 3+i (ExtraFiles
 // layout) — registerTapFd returns the child-side number so the
 // -netdev tap,fd=N arg lines up with the spawn's ExtraFiles order.
-func qenetTap(c Conf, nm, id string) string {
-	fd, err := qelib.NetTapFd(nm)
+func qenetTap(c Conf, nm, id string, vid int) string {
+	tap := func() (int, error) {
+		if vid > 0 {
+			return qelib.NetTapFdVlan(nm, vid)
+		}
+		return qelib.NetTapFd(nm)
+	}
+	fd, err := tap()
 	if err != nil {
 		// Auto-provision: `quickemu-net create` is idempotent — a
 		// missing agent gets spawned once, then retried.
 		if tool, terr := qelib.FindTool("quickemu-net"); terr == nil {
 			if out, cerr := exec.Command(tool, "create", nm, "--no-dhcp").CombinedOutput(); cerr == nil {
-				fd, err = qelib.NetTapFd(nm)
+				fd, err = tap()
 				_ = out
 			}
 		}
@@ -403,6 +409,26 @@ func qenetTap(c Conf, nm, id string) string {
 	}
 	c["_tapfd_"+strconv.Itoa(n)] = fmt.Sprint(fd)
 	return "tap,fd=" + strconv.Itoa(3+n) + ",id=" + id
+}
+
+// vlanVid parses the conf `vlan=` key (1-4094); 0 = unset/invalid —
+// range enforcement happens in validateConf, here we just consume.
+func vlanVid(c Conf) int {
+	v, _ := strconv.Atoi(c.get("vlan", ""))
+	return v
+}
+
+// qenetArg splits a "name[:vid]" managed-net reference — the vid tail
+// (1-4094, NET-07) tags the NIC into that 802.1Q VLAN on the managed
+// bridge. A trailing colon-field that isn't a number stays part of
+// the net name.
+func qenetArg(s string) (string, int) {
+	if i := strings.LastIndex(s, ":"); i > 0 {
+		if v, err := strconv.Atoi(s[i+1:]); err == nil && v >= 1 && v <= 4094 {
+			return s[:i], v
+		}
+	}
+	return s, 0
 }
 
 // tapFds collects the fds recorded by qenetTap in registration order
@@ -432,6 +458,12 @@ func networkArgs(c Conf, t OsTuning) []string {
 	net := c.get("network", "")
 	if b := c.get("bridge", ""); b != "" {
 		net = b
+	}
+	// NET-07: vlan= only makes sense on a managed qenet — on any other
+	// backend refuse outright rather than boot a half-configured VM.
+	if c.get("vlan", "") != "" && !strings.HasPrefix(net, "qenet:") {
+		fmt.Printf("ERROR! vlan=%s requires a managed network (network=\"qenet:<name>\")\n", c.get("vlan", ""))
+		os.Exit(1)
 	}
 	vm := c["_vmname"]
 	mac := ""
@@ -496,9 +528,18 @@ func networkArgs(c Conf, t OsTuning) []string {
 	default:
 		if nm, ok := strings.CutPrefix(net, "qenet:"); ok && nm != "" {
 			// NET-02/03: managed net — tap fd from the qenet agent.
-			fmt.Printf(" - Network:  managed '%s' (%s)\n", nm, t.NetDevice)
+			// NET-07: qenet:<name>:<vid> or vlan=<vid> tags the NIC.
+			nm, vid := qenetArg(nm)
+			if vid == 0 {
+				vid = vlanVid(c)
+			}
+			if vid > 0 {
+				fmt.Printf(" - Network:  managed '%s' vlan %d (%s)\n", nm, vid, t.NetDevice)
+			} else {
+				fmt.Printf(" - Network:  managed '%s' (%s)\n", nm, t.NetDevice)
+			}
 			a = []string{"-device", t.NetDevice + ",netdev=nic" + mac,
-				"-netdev", qenetTap(c, nm, "nic")}
+				"-netdev", qenetTap(c, nm, "nic", vid)}
 			break
 		}
 		if seg, ok := strings.CutPrefix(net, "internal:"); ok && seg != "" {
@@ -535,10 +576,14 @@ func networkArgs(c Conf, t OsTuning) []string {
 			a = append(a, "-nic", "bridge,br="+qemuOptEsc(iface)+",helper="+helper+",model="+t.NetDevice+emac)
 		case strings.HasPrefix(en, "qenet:"):
 			id := fmt.Sprintf("nic%d", i)
-			nm := strings.TrimPrefix(en, "qenet:")
-			fmt.Printf(" - Network:  managed NIC%d '%s' (%s)\n", i, nm, t.NetDevice)
+			nm, vid := qenetArg(strings.TrimPrefix(en, "qenet:"))
+			if vid > 0 {
+				fmt.Printf(" - Network:  managed NIC%d '%s' vlan %d (%s)\n", i, nm, vid, t.NetDevice)
+			} else {
+				fmt.Printf(" - Network:  managed NIC%d '%s' (%s)\n", i, nm, t.NetDevice)
+			}
 			a = append(a, "-device", t.NetDevice+",netdev="+id+emac,
-				"-netdev", qenetTap(c, nm, id))
+				"-netdev", qenetTap(c, nm, id, vid))
 		case strings.HasPrefix(en, "internal:"):
 			id := fmt.Sprintf("nic%d", i)
 			seg := strings.TrimPrefix(en, "internal:")

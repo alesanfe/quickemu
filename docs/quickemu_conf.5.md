@@ -53,6 +53,7 @@ macos_release=""
 max_outputs=""    # multi-head outputs for virtio/qxl displays
 network=""        # '' (user), 'none', 'restrict', 'passt', 'qenet:NAME' (managed
                   # host-only net via quickemu-net) or a bridge name
+vlan=""           # 802.1Q VID 1-4094 for the primary NIC (qenet only)
 bridge=""         # deprecated alias for network= (quickemu <= 4.0)
 port_forwards=()
 preallocation="off"
@@ -352,6 +353,21 @@ Applies to `network=""` and `network="restrict"`, and to `user` /
 `restrict` entries in `extra_nics` (secondary NICs get the same IPv6
 flags but never `hostname=` or hostfwd). Bridged and passt guests
 already reach IPv6 through the host and ignore the flag.
+
+### 802.1Q VLAN tagging (NET-07)
+
+Managed networks created by `quickemu-net` run a VLAN-aware bridge
+(`vlan_filtering`). Tag a NIC into a VLAN with either:
+
+- `vlan="N"` — applies to the primary NIC when `network="qenet:NAME"`
+- `qenet:NAME:N` — inline vid on `network=` or `extra_nics` entries
+  (e.g. `extra_nics=("qenet:lab:20")`)
+
+The tap gets VID N as PVID/untagged: guests on the same VID reach
+each other, but are L2-isolated from other VIDs and from the VID-1
+gateway/dnsmasq — configure tagged guests with static IPs or their
+own DHCP. `vlan=` on a non-qenet network is a launch error, and VIDs
+outside 1-4094 are rejected by `--validate`.
 
 #### passt networking
 

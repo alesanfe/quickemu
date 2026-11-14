@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -19,6 +20,17 @@ import (
 // from the quickemu-net agent for name. The caller owns the fd and
 // must close or hand it to the QEMU child.
 func NetTapFd(name string) (int, error) {
+	return netTap(name, "tap")
+}
+
+// NetTapFdVlan is NetTapFd plus a PVID: the agent places the tap on
+// 802.1Q VLAN vid (1-4094) inside the managed bridge — L2-isolated
+// from untagged/vid-1 guests on the same net.
+func NetTapFdVlan(name string, vid int) (int, error) {
+	return netTap(name, "tap "+strconv.Itoa(vid))
+}
+
+func netTap(name, req string) (int, error) {
 	dir := filepath.Join(XDGData(), "quickemu", "nets")
 	mine := fmt.Sprintf("%s.cli.%d", filepath.Join(dir, name+".sock"), os.Getpid())
 	os.Remove(mine)
@@ -29,7 +41,7 @@ func NetTapFd(name string) (int, error) {
 	defer c.Close()
 	defer os.Remove(mine)
 	c.SetDeadline(time.Now().Add(5 * time.Second))
-	if _, err := c.WriteToUnix([]byte("tap"),
+	if _, err := c.WriteToUnix([]byte(req),
 		&net.UnixAddr{Name: filepath.Join(dir, name+".sock"), Net: "unixgram"}); err != nil {
 		return -1, fmt.Errorf("qenet %s agent unreachable: %w", name, err)
 	}

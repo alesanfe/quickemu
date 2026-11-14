@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -60,6 +61,25 @@ func openTap(bridge string, n int) (int, error) {
 	// clear CLOEXEC — the fd must survive exec? No: it travels via
 	// SCM_RIGHTS to an existing process; CLOEXEC is fine and safer.
 	return fd, nil
+}
+
+// vlanID parses a 1-4094 vid (802.1Q); 0 means absent/invalid.
+func vlanID(s string) int {
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 1 || n > 4094 {
+		return 0
+	}
+	return n
+}
+
+// setVlan pins a bridge port to vid as PVID untagged: drop the default
+// vid 1 membership, then add the requested one. Guests on distinct
+// vids share the bridge but are L2-isolated from each other — and
+// from the vid-1 gateway/dnsmasq, which is the point of tagging.
+func setVlan(tap string, vid int) error {
+	_ = runInNetns("bridge", "vlan", "del", "dev", tap, "vid", "1")
+	return runInNetns("bridge", "vlan", "add", "dev", tap,
+		"vid", strconv.Itoa(vid), "pvid", "untagged")
 }
 
 // spawnDHCP runs dnsmasq bound to the bridge inside the netns.
@@ -116,7 +136,7 @@ func serveAgent(name, subnet, gw string, dhcp bool) int {
 	}
 	defer killAll()
 	for _, step := range [][]string{
-		{"ip", "link", "add", br, "type", "bridge"},
+		{"ip", "link", "add", br, "type", "bridge", "vlan_filtering", "1"},
 		{"ip", "addr", "add", gw, "dev", br},
 		{"ip", "link", "set", br, "up"},
 		{"ip", "link", "set", "lo", "up"},
@@ -167,14 +187,30 @@ func serveAgent(name, subnet, gw string, dhcp bool) int {
 				sendReply(l, from, "err tap limit", -1)
 				continue
 			}
+			vid := 0
+			if len(f) > 1 {
+				vid = vlanID(f[1])
+				if vid == 0 {
+					sendReply(l, from, "err bad vlan "+f[1], -1)
+					continue
+				}
+			}
+			tn := fmt.Sprintf("qetap%d", tapSeq)
 			fd, err := openTap(br, tapSeq)
 			tapSeq++
 			if err != nil {
 				sendReply(l, from, "err "+err.Error(), -1)
-			} else {
-				taps = append(taps, fd)
-				sendReply(l, from, "ok", fd)
+				continue
 			}
+			if vid > 0 {
+				if verr := setVlan(tn, vid); verr != nil {
+					unix.Close(fd)
+					sendReply(l, from, "err vlan: "+verr.Error(), -1)
+					continue
+				}
+			}
+			taps = append(taps, fd)
+			sendReply(l, from, "ok "+tn, fd)
 		case "status":
 			sendReply(l, from, fmt.Sprintf("ok %s %s %s", s.Subnet, s.Gateway, s.Bridge), -1)
 		case "exec":

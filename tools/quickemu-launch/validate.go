@@ -125,6 +125,11 @@ func checkPlanning(c Conf) []string {
 		// vm_net_mode: ""|slirp→user, none|restrict|passt literal,
 		// everything else is a bridge interface name.
 	default:
+		// qenet:<name>[:vid] / internal:<seg> are agent/segment-backed
+		// — not host bridge interfaces; skip the sysfs probe.
+		if strings.HasPrefix(net, "qenet:") || strings.HasPrefix(net, "internal:") {
+			break
+		}
 		if _, err := os.Stat("/sys/class/net/" + net); err != nil {
 			errs = append(errs, "bridge interface "+net+" does not exist")
 		}
@@ -147,6 +152,24 @@ func checkFeatures(c Conf) []string {
 	// "unknown" (no sysfs access) stays permissive like other probes.
 	if confOn(c, "nested") && nestedHostState() == "disabled" {
 		errs = append(errs, "nested=on but host nested virtualization is disabled (/sys/module/kvm_*/parameters/nested)")
+	}
+	if v := c.get("vlan", ""); v != "" {
+		n, _ := strconv.Atoi(v)
+		if !digitsOnly(v) || n < 1 || n > 4094 {
+			errs = append(errs, "vlan must be a number in 1-4094")
+		}
+		if net := c.get("network", ""); !strings.HasPrefix(net, "qenet:") {
+			errs = append(errs, "vlan="+v+" requires network=\"qenet:<name>\" (managed nets only)")
+		}
+	}
+	for i, en := range confList(c, "extra_nics") {
+		if nm, ok := strings.CutPrefix(en, "qenet:"); ok {
+			if j := strings.LastIndex(nm, ":"); j > 0 && digitsOnly(nm[j+1:]) {
+				if v, _ := strconv.Atoi(nm[j+1:]); v < 1 || v > 4094 {
+					errs = append(errs, fmt.Sprintf("extra_nics[%d] %q: vid out of range 1-4094", i, en))
+				}
+			}
+		}
 	}
 	if v := c.get("iothreads", ""); v != "" {
 		n, _ := strconv.Atoi(v)

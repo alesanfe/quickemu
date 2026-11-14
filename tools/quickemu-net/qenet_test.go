@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // Build the real binary once — unshare re-execs it inside the netns
@@ -45,8 +47,11 @@ func TestNetLifecycle(t *testing.T) {
 	}
 	// tap fd arrives usable
 	rep, fd, err := ask("tnet", "tap")
-	if err != nil || fd < 0 || rep != "ok" {
+	if err != nil || fd < 0 || !strings.HasPrefix(rep, "ok ") {
 		t.Fatalf("tap: rep=%q fd=%d err=%v", rep, fd, err)
+	}
+	if fd >= 0 {
+		unix.Close(fd)
 	}
 	// exec inside the netns
 	rep, _, err = ask("tnet", "exec ip -o link show")
@@ -99,6 +104,36 @@ func TestExecDoesNotWedgeControlLoop(t *testing.T) {
 
 // create must refuse a subnet already owned by a live net and a
 // malformed CIDR — silent collisions would twin the gateway IP.
+// NET-07: a tap created with a vid lands on that VLAN — isolated
+// from vid-1 guests/gateway on the same bridge.
+func TestTapVlan(t *testing.T) {
+	if rc := cmdCreate([]string{"vnet", "--no-dhcp"}); rc != 0 {
+		t.Skip("userns netns unavailable on this host")
+	}
+	t.Cleanup(func() {
+		run([]string{"qenet", "destroy", "vnet"})
+	})
+	rep, fd, err := ask("vnet", "tap 42")
+	if err != nil || fd < 0 || !strings.HasPrefix(rep, "ok qetap") {
+		t.Fatalf("tap vlan: rep=%q fd=%d err=%v", rep, fd, err)
+	}
+	if fd >= 0 {
+		defer unix.Close(fd)
+	}
+	tap := strings.TrimPrefix(rep, "ok ")
+	out, _, err := ask("vnet", "exec bridge vlan show dev "+tap)
+	if err != nil || !strings.Contains(out, "42") || !strings.Contains(out, "PVID") {
+		t.Fatalf("vlan show: %q %v", out, err)
+	}
+	if strings.Contains(out, " 1 ") {
+		t.Fatalf("default vid still on port: %q", out)
+	}
+	// bad vid rejected
+	if rep, _, err = ask("vnet", "tap 5000"); err == nil && !strings.HasPrefix(rep, "err") {
+		t.Fatalf("vid 5000 accepted: %q", rep)
+	}
+}
+
 func TestCreateRejectsSubnetCollision(t *testing.T) {
 	if rc := cmdCreate([]string{"col", "--subnet", "10.96.0.0/24", "--no-dhcp"}); rc != 0 {
 		t.Skip("userns netns unavailable on this host")
