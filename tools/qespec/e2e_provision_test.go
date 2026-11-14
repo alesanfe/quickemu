@@ -848,15 +848,19 @@ func TestProvisionPlanMatrix(t *testing.T) {
 }
 
 // assertStepSubset requires want to appear in got in order.
-func assertStepSubset(t *testing.T, got, want []string) {
-	t.Helper()
+func assertStepsPresent(got, want []string) bool {
 	i := 0
 	for _, g := range got {
 		if i < len(want) && g == want[i] {
 			i++
 		}
 	}
-	if i != len(want) {
+	return i == len(want)
+}
+
+func assertStepSubset(t *testing.T, got, want []string) {
+	t.Helper()
+	if !assertStepsPresent(got, want) {
 		t.Fatalf("steps %v missing ordered subset %v", got, want)
 	}
 }
@@ -1066,6 +1070,12 @@ func TestProvisionRunE2E(t *testing.T) {
 				if e["event"] == "step.completed" {
 					done = append(done, eventStep(e))
 				}
+			}
+			// A run that ended early without run.failed (killed,
+			// panicked) leaves the cause only on the child's stderr —
+			// surface it before the bare step-list assertion hides it.
+			if r.Code != 0 && !assertStepsPresent(done, tc.wantSteps) {
+				t.Logf("run rc=%d — stderr: %s", r.Code, stdoutTail(r.Stderr, 20))
 			}
 			assertStepSubset(t, done, tc.wantSteps)
 			if tc.interactive {
