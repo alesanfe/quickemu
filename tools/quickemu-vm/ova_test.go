@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/tar"
+	"bytes"
 	"os"
 	"path/filepath"
 
@@ -77,3 +78,42 @@ func TestWriteOvaOrder(t *testing.T) {
 
 // NOTE: opOvaExport's LUKS rejection and running-VM rejection die()
 // through os.Exit — verified against the built binary, not in-process.
+
+func TestParseOVF(t *testing.T) {
+	xml := `<Envelope><VirtualSystem ovf:id="vbvm">
+<Section><Item><rasd:ResourceType>3</rasd:ResourceType>
+<rasd:VirtualQuantity>4</rasd:VirtualQuantity></Item>
+<Item><rasd:ResourceType>4</rasd:ResourceType>
+<rasd:AllocationUnits>byte * 2^20</rasd:AllocationUnits>
+<rasd:VirtualQuantity>2048</rasd:VirtualQuantity></Item></Section>
+<References><File ovf:href="vbvm-disk1.vmdk" ovf:id="file1"/></References>
+<DiskSection><Disk ovf:fileRef="file1" ovf:capacity="100"/></DiskSection>
+<Item><rasd:Connection>Bridged</rasd:Connection></Item>
+</VirtualSystem></Envelope>`
+	p := parseOVF(xml)
+	if p.name != "vbvm" || p.cpu != 4 || p.ramMiB != 2048 ||
+		p.diskHref != "vbvm-disk1.vmdk" || !p.netBridged {
+		t.Fatalf("parseOVF = %+v", p)
+	}
+	// href-before-id File order (VirtualBox) must resolve the same —
+	// this is the bug the attr-scan fix covers.
+	if p2 := parseOVF(`<File ovf:id="f" ovf:href="d.vmdk"/>` +
+		`<Disk ovf:fileRef="f"/>`); p2.diskHref != "d.vmdk" {
+		t.Fatalf("fileRef resolution broke: %+v", p2)
+	}
+}
+
+func TestOvaScanMembers(t *testing.T) {
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	for _, m := range []string{"v.ovf", "v.mf", "v-disk1.vmdk"} {
+		body := "x"
+		tw.WriteHeader(&tar.Header{Name: m, Mode: 0o644, Size: int64(len(body))})
+		tw.Write([]byte(body))
+	}
+	tw.Close()
+	ovf, mf, members := ovaScan(tar.NewReader(&buf))
+	if ovf != "v.ovf" || mf != "v.mf" || len(members) != 3 {
+		t.Fatalf("ovaScan = %q %q %v", ovf, mf, members)
+	}
+}

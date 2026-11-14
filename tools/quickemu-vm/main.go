@@ -93,6 +93,7 @@ var vmOps = map[string]func(dir string, args []string) int{
 		return exportVm(dir, out)
 	},
 	"ova-export": opOvaExport,
+	"ova-import": opOvaImport,
 	"import": func(dir string, args []string) int {
 		if len(args) < 3 {
 			die("INVALID_ARGS", "import needs a .quickvm.tar.gz file")

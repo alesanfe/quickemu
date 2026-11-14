@@ -150,6 +150,14 @@ func dispatchBackup(act string) func() int {
 		}
 	case "import_vm":
 		return func() int { return machineOpWrap(stImporting, "import", vmOp("import", vmdir(), cli.extra["import"])) }
+	case "ova_import_vm":
+		return func() int {
+			a := []string{"ova-import", vmdir(), cli.extra["ova-import"]}
+			if cli.extra["into"] != "" {
+				a = append(a, cli.extra["into"])
+			}
+			return machineOpWrap(stImporting, "import", vmOp(a[0], a[1:]...))
+		}
 	case "backup_verify":
 		return func() int { return vmOp("backup-verify", vmdir(), cli.extra["backup-verify"])() }
 	case "backup_restore":

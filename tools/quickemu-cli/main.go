@@ -192,7 +192,8 @@ func runAllActions() int {
 		hostOnly := map[string]bool{
 			"capabilities": true, "host_info": true, "list_vms": true,
 			"inventory_show": true, "plugin_list": true, "import_vm": true,
-			"trash_list": true, "trash_empty": true, "trash_restore": true,
+			"ova_import_vm": true,
+			"trash_list":    true, "trash_empty": true, "trash_restore": true,
 			"vfio_scan": true,
 		}
 		if cli.vmConf == "" && !hostOnly[act] {

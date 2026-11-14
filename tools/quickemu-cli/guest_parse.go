@@ -22,6 +22,7 @@ var guestValueFlags = map[string]bool{
 	"--vm": true, "--format": true, "--type": true, "--monitor-cmd": true,
 	"--send-keys": true, "--clone": true, "--linked-clone": true,
 	"--rename": true, "--move": true, "--export": true, "--ova-export": true,
+	"--ova-import":    true,
 	"--import":        true,
 	"--backup-verify": true, "--backup-restore": true, "--backup-prune": true,
 	"--trash-restore": true, "--disk-resize": true, "--snapshot": true,
