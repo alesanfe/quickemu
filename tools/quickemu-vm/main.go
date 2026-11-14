@@ -455,17 +455,27 @@ func opCompact(dir string, _ []string) int {
 func opClone(dir string, args []string) int {
 	name := ""
 	full := false
-	for _, a := range args[2:] {
-		if a == "--full" {
+	into := ""
+	for i := 2; i < len(args); i++ {
+		switch {
+		case args[i] == "--full":
 			full = true
-		} else {
-			name = a
+		case args[i] == "--into" && i+1 < len(args):
+			i++
+			into = args[i]
+		default:
+			name = args[i]
 		}
 	}
 	if !validVMName(name) {
 		die("INVALID_ARGS", "clone needs a valid new name")
 	}
-	return cloneVm(dir, name, full)
+	if into != "" {
+		if st, err := os.Stat(into); err != nil || !st.IsDir() {
+			die("INVALID_ARGS", "--into needs an existing directory")
+		}
+	}
+	return cloneVm(dir, name, full, into)
 }
 
 func opProfile(_ string, args []string) int {

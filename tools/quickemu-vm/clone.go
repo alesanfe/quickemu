@@ -12,8 +12,13 @@ import (
 // cloneVm: clone_vm parity — sibling <name>.conf + new dir with the
 // non-runtime files and a qcow2 backed by the source disk (default)
 // or a full qemu-img convert copy (--full). Rollback on any failure.
-func cloneVm(dir, name string, full bool) int {
+func cloneVm(dir, name string, full bool, into string) int {
+	// STO-04: --into redirects the clone into another pool root;
+	// empty means the historical sibling-next-to-source behaviour.
 	parent := filepath.Dir(dir)
+	if into != "" {
+		parent = into
+	}
 	newDir := filepath.Join(parent, name)
 	conf := vmConfPath(dir)
 	newConf := filepath.Join(parent, name+".conf")

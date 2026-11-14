@@ -97,7 +97,7 @@ var knownFlags = func() map[string]bool {
 --extra_args --fix --format --full --full-screen --fullscreen --height
 --help --host-info --hotplug-disk --hotplug-usb --hotunplug --ignore-msrs
 --ignore-msrs-always --ignore-tsc-warning --import --inspect-conf
---inventory --keyboard --keyboard-layout --keyboard_layout --kill
+--into --inventory --keyboard --keyboard-layout --keyboard_layout --kill
 --linked-clone --list --list-vms --migrate-conf --monitor --monitor-cmd
 --monitor-console --monitor-telnet-host --monitor-telnet-port --mouse
 --move --offline --op-cancel --op-list --op-status --op-watch

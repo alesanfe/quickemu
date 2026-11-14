@@ -318,6 +318,8 @@ func parseVMOpFlags(p *argParser, a string) bool {
 	case "--clone":
 		cli.extra["clone"] = p.val()
 		cli.actions = append(cli.actions, "clone_vm")
+	case "--into":
+		cli.extra["into"] = p.val()
 	case "--linked-clone":
 		cli.extra["linked-clone"] = p.val()
 		cli.actions = append(cli.actions, "linked_clone_vm")

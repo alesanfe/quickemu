@@ -103,6 +103,9 @@ func dispatchAdmin(act string) func() int {
 			if cli.extra["full"] != "" {
 				a = append(a, "--full")
 			}
+			if cli.extra["into"] != "" {
+				a = append(a, "--into", cli.extra["into"])
+			}
 			return vmOp(a[0], a[1:]...)()
 		}
 	case "linked_clone_vm":
