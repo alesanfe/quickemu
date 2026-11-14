@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -46,9 +47,31 @@ func startSeedHTTPServer(dir string) (int, *http.Server, error) {
 }
 
 // fetchFile downloads url to dest — used for the virtio-win ISO the
-// Windows provider needs when quickget was told --disable-unattended.
-// Writes via a .part file so a torn download can't masquerade as done.
+// Windows provider needs when quickget was told --disable-unattended,
+// and for NetBSD's serial boot-com companion. Writes via a .part file
+// so a torn download can't masquerade as done. $QE_FETCH_SEED/<base>
+// pre-stages a complete payload (hardlink when same-fs, else copy) —
+// the same contract quickget's fetch uses so e2e retries never
+// re-download media the stash already verified.
 func fetchFile(url, dest string) error {
+	if d := os.Getenv("QE_FETCH_SEED"); d != "" {
+		src := d + "/" + dest[strings.LastIndexByte(dest, '/')+1:]
+		if err := os.Link(src, dest); err == nil {
+			return nil
+		}
+		if in, err := os.Open(src); err == nil {
+			if out, err := os.Create(dest); err == nil {
+				_, err = io.Copy(out, in)
+				cerr := out.Close()
+				in.Close()
+				if err == nil && cerr == nil {
+					return nil
+				}
+			} else {
+				in.Close()
+			}
+		}
+	}
 	resp, err := http.Get(url)
 	if err != nil {
 		return err
