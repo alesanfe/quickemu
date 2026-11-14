@@ -130,6 +130,13 @@ func actReconnectDisks() int {
 			reopened = append(reopened, t.name)
 		}
 	}
+	if len(todo) > 0 {
+		// Audit trail: reconnect attempts (manual or the app's
+		// backed-off auto-retry) are health-relevant journal entries.
+		qeEvent("vm.disk-reconnect", jsonStr(map[string]any{
+			"attempted": len(todo), "reopened": reopened,
+			"failed": failed}))
+	}
 	if cli.outFmt == "json" {
 		data := map[string]any{
 			"vm": vmname(), "attempted": len(todo),
