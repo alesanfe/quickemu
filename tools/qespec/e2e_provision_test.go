@@ -18,6 +18,7 @@ package qespec
 //      QESPEC_PROVISION_E2E=1                     master switch
 //      QESPEC_PROVISION_ONLY=ubuntu-server,nixos  optional subset —
 //      matches case names or provider families (e.g. anaconda-kickstart)
+//      QESPEC_PROVISION_SHARD=1/4                  CI sharding i/n
 //
 //  Left prepared but never run in CI/WSL — every test skips itself
 //  when the gates are absent.
@@ -1050,15 +1051,42 @@ func provisionOnly() map[string]bool {
 	return only
 }
 
+// provisionShard parses QESPEC_PROVISION_SHARD="i/n" (1-based) for
+// CI sharding; malformed or absent values mean "no shard".
+func provisionShard() (idx, n int) {
+	s := os.Getenv("QESPEC_PROVISION_SHARD")
+	if s == "" {
+		return 0, 1
+	}
+	parts := strings.Split(s, "/")
+	if len(parts) != 2 {
+		return 0, 1
+	}
+	i, err1 := strconv.Atoi(strings.TrimSpace(parts[0]))
+	j, err2 := strconv.Atoi(strings.TrimSpace(parts[1]))
+	if err1 != nil || err2 != nil || i < 1 || i > j || j < 1 {
+		return 0, 1
+	}
+	return i, j
+}
+
 func TestProvisionRunE2E(t *testing.T) {
 	provisionE2EEnabled(t)
 	bin := Bin(t, "quickprovision")
 	only := provisionOnly()
+	shardIdx, shardN := provisionShard()
+	caseIdx := -1
 	for _, tc := range provisionMatrix {
 		tc := tc
 		// QESPEC_PROVISION_ONLY selects by case name OR provider
 		// family — "anaconda-kickstart" runs all 25 kickstart cases.
 		if len(only) > 0 && !only[tc.name] && !only[tc.wantProvide] {
+			continue
+		}
+		// QESPEC_PROVISION_SHARD=i/n splits the surviving cases
+		// deterministically across CI jobs (matrix order is stable).
+		caseIdx++
+		if shardN > 1 && caseIdx%shardN != shardIdx-1 {
 			continue
 		}
 		t.Run(tc.name, func(t *testing.T) {
@@ -1616,3 +1644,23 @@ func (fakeConn) RemoteAddr() net.Addr               { return nil }
 func (fakeConn) SetDeadline(t time.Time) error      { return nil }
 func (fakeConn) SetReadDeadline(t time.Time) error  { return nil }
 func (fakeConn) SetWriteDeadline(t time.Time) error { return nil }
+
+func TestProvisionShardParsing(t *testing.T) {
+	defer func() { os.Unsetenv("QESPEC_PROVISION_SHARD") }()
+	cases := []struct {
+		v       string
+		wantIdx int
+		wantN   int
+	}{
+		{"", 0, 1}, {"1/4", 1, 4}, {"4/4", 4, 4}, {"2/3", 2, 3},
+		{"0/4", 0, 1}, {"5/4", 0, 1}, {"1/0", 0, 1}, {"x/y", 0, 1},
+		{"1", 0, 1}, {" 2 / 4 ", 2, 4},
+	}
+	for _, c := range cases {
+		os.Setenv("QESPEC_PROVISION_SHARD", c.v)
+		i, n := provisionShard()
+		if i != c.wantIdx || n != c.wantN {
+			t.Errorf("shard %q → (%d,%d), want (%d,%d)", c.v, i, n, c.wantIdx, c.wantN)
+		}
+	}
+}
