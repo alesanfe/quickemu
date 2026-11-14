@@ -116,8 +116,10 @@ func snapAutoParse(spec string) ([]snapPeriod, error) {
 	return out, nil
 }
 
-// snapInternalList: `qemu-img snapshot -l --output=json` — the
-// internal snapshot table of an offline disk.
+// snapInternalList: `qemu-img info -U --output=json` — the internal
+// snapshot table. (`snapshot -l` has no JSON mode on real qemu-img;
+// the info payload carries the same table, and -U keeps it readable
+// while the VM holds the image lock.)
 func snapInternalList(disk string) []struct {
 	Name   string `json:"name"`
 	DateMs int64  `json:"date-sec"`
@@ -126,18 +128,20 @@ func snapInternalList(disk string) []struct {
 	if err != nil {
 		return nil
 	}
-	out, err := execCommand(qi, "snapshot", "-l", "--output=json", disk).Output()
+	out, err := execCommand(qi, "info", "-U", "--output=json", disk).Output()
 	if err != nil {
 		return nil
 	}
-	var arr []struct {
-		Name   string `json:"name"`
-		DateMs int64  `json:"date-sec"`
+	var j struct {
+		Snapshots []struct {
+			Name   string `json:"name"`
+			DateMs int64  `json:"date-sec"`
+		} `json:"snapshots"`
 	}
-	if json.Unmarshal(out, &arr) != nil {
+	if json.Unmarshal(out, &j) != nil {
 		return nil
 	}
-	return arr
+	return j.Snapshots
 }
 
 // snapAutoName: auto-<period>-<stamp> — deterministic so "due" is

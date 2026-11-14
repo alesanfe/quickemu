@@ -85,7 +85,7 @@ if [ "$1" = snapshot ]; then
   exit 0
 fi
 if [ "$1" = info ]; then
-  printf '%s' "$QIMG_INFO"
+  printf '{"snapshots":%s}' "$QIMG_SNAPLIST"
   exit 0
 fi
 exit 0

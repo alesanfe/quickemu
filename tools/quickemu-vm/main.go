@@ -573,7 +573,7 @@ func opSnapshotList(dir string, _ []string) int {
 		// internal snapshots, one line per external sidecar.
 		if disk := confDisk(dir); disk != "" {
 			if qi, err := exec.LookPath("qemu-img"); err == nil {
-				if out, err := execCommand(qi, "snapshot", "-l", disk).Output(); err == nil {
+				if out, err := execCommand(qi, "snapshot", "-l", "-U", disk).Output(); err == nil {
 					info(strings.TrimRight(string(out), "\n"))
 				}
 			}

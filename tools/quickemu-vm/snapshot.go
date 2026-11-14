@@ -20,7 +20,9 @@ func snapshotInfo(dir string) int {
 	if err != nil {
 		die("NO_QEMU_IMG", "qemu-img not found")
 	}
-	cmd := execCommand(qi, "info", disk)
+	// -U (force-share): info is read-only — a running VM holds the
+	// image lock but the snapshot table stays safe to inspect.
+	cmd := execCommand(qi, "info", "-U", disk)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	return exitCode(cmd.Run())
 }
@@ -39,7 +41,10 @@ func internalSnapshots(dir string) []map[string]any {
 	if err != nil {
 		return nil
 	}
-	out, err := execCommand(qi, "info", "--output=json", disk).Output()
+	// -U so the internal snapshot table is readable while the VM runs;
+	// without it qemu-img cannot take the lock and the list silently
+	// comes back empty.
+	out, err := execCommand(qi, "info", "-U", "--output=json", disk).Output()
 	if err != nil {
 		return nil
 	}
@@ -324,7 +329,7 @@ func snapshotVerify(dir string) int {
 			continue
 		}
 		if s.Parent != "" {
-			out, err := execCommand("qemu-img", "info", s.File).Output()
+			out, err := execCommand("qemu-img", "info", "-U", s.File).Output()
 			actual := ""
 			if err == nil {
 				for _, l := range strings.Split(string(out), "\n") {

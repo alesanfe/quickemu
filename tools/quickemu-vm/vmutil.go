@@ -31,7 +31,7 @@ func snapTagExists(disk, tag string) bool {
 	if _, err := os.Stat(disk); err != nil {
 		return false
 	}
-	out, err := execCommand("qemu-img", "snapshot", "-l", disk).Output()
+	out, err := execCommand("qemu-img", "snapshot", "-l", "-U", disk).Output()
 	if err != nil {
 		return false
 	}

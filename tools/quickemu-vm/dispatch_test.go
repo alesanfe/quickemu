@@ -268,6 +268,10 @@ func TestDispatchRenameMoveMisc(t *testing.T) {
 	os.WriteFile(filepath.Join(stub, "qemu-img"), []byte(`#!/bin/sh
 st="${FAKEIMG_STATE:?}"
 bk="${FAKEIMG_BACKS:?}"
+# Drop -U (force-share) — read-only flag the stub ignores.
+na=""
+for a in "$@"; do [ "$a" = "-U" ] || na="$na '$a'"; done
+eval "set -- $na"
 if [ "$1" = "snapshot" ] && [ "$2" = "-l" ]; then cat "$st" 2>/dev/null; exit 0; fi
 if [ "$1" = "snapshot" ] && [ "$2" = "-q" ]; then
 	case "$3" in

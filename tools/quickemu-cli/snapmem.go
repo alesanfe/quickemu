@@ -29,15 +29,26 @@ func hmpOut(line string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var rep struct {
-		Data struct {
-			Return string `json:"return"`
-		} `json:"data"`
+	// The envelope's data field is the QMP `return` payload verbatim:
+	// a bare string for human-monitor-command, an object on some
+	// quickemu-qmp builds. Accept both.
+	var env struct {
+		Data json.RawMessage `json:"data"`
 	}
-	if json.Unmarshal([]byte(out), &rep) != nil {
+	if json.Unmarshal([]byte(out), &env) != nil {
 		return "", fmt.Errorf("bad monitor reply: %s", strings.TrimSpace(out))
 	}
-	return rep.Data.Return, nil
+	var s string
+	if json.Unmarshal(env.Data, &s) == nil {
+		return s, nil
+	}
+	var obj struct {
+		Return string `json:"return"`
+	}
+	if json.Unmarshal(env.Data, &obj) == nil {
+		return obj.Return, nil
+	}
+	return "", fmt.Errorf("bad monitor reply: %s", strings.TrimSpace(out))
 }
 
 // snapshotHasVMState reports whether <tag> carries guest RAM inside

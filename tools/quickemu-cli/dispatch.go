@@ -188,16 +188,46 @@ func dispatchSnapshotDisk(act string) func() int {
 				prev = r.State
 			}
 			saved := machineTransition(stSaving, "snapshot-create", "quickemu-cli")
-			r := vmOp("snapshot-create", vmdir(), cli.extra["snapshot-create"])()
+			var r int
+			switch {
+			case cli.memFlag:
+				// actSnapshotMem* read cli.snapshotTag — the flag
+				// form parks it under extra; same for apply/delete.
+				cli.snapshotTag = cli.extra["snapshot-create"]
+				r = actSnapshotMemCreate()
+			default:
+				args := []string{"snapshot-create", vmdir(), cli.extra["snapshot-create"]}
+				if cli.externalFlag {
+					args = append(args, "--external")
+					if cli.snapshotDesc != "" {
+						args = append(args, cli.snapshotDesc)
+					}
+				}
+				r = vmOp(args[0], args[1:]...)()
+			}
 			if saved && prev != "" {
 				machineTransitionF(prev, "snapshot-done", "quickemu-cli", true)
 			}
 			return r
 		}
 	case "snapshot_apply":
-		return vmOp("snapshot-apply", vmdir(), cli.extra["snapshot-apply"])
+		return func() int {
+			tag := cli.extra["snapshot-apply"]
+			if snapshotIsMem(tag) {
+				cli.snapshotTag = tag
+				return actSnapshotMemApply()
+			}
+			return vmOp("snapshot-apply", vmdir(), tag)()
+		}
 	case "snapshot_delete":
-		return vmOp("snapshot-delete", vmdir(), cli.extra["snapshot-delete"])
+		return func() int {
+			tag := cli.extra["snapshot-delete"]
+			if snapshotIsMem(tag) && vmRunning() {
+				cli.snapshotTag = tag
+				return actSnapshotMemDelete()
+			}
+			return vmOp("snapshot-delete", vmdir(), tag)()
+		}
 	case "snapshot_list":
 		return vmOp("snapshot-list", vmdir())
 	case "disk_compact":
