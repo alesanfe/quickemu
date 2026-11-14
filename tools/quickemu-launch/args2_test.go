@@ -571,3 +571,28 @@ func TestRemoteDialTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestRemoteExtraDisks(t *testing.T) {
+	dir := t.TempDir()
+	// Remote extra_disks: URI passes through with raw default; a
+	// :format suffix parses only when the tail is a format word.
+	a := storageArgs(Conf{"extra_disks": `"iscsi://n/iqn/0" "rbd:pool/vol:qcow2"`},
+		dir, OsTuning{})
+	if !has(a, "file=iscsi://n/iqn/0") || !has(a, "format=raw,file=iscsi") {
+		t.Fatalf("remote extra disk missing/raw: %v", a)
+	}
+	if !has(a, "file=rbd:pool/vol") || !has(a, "format=qcow2,file=rbd") {
+		t.Fatalf("rbd extra disk with :qcow2: %v", a)
+	}
+	// An rbd option tail is not misread as a format.
+	a = storageArgs(Conf{"extra_disks": `"rbd:pool/vol:conf=/etc/ceph/x"`},
+		dir, OsTuning{})
+	if !has(a, "file=rbd:pool/vol:conf=/etc/ceph/x") {
+		t.Fatalf("rbd option tail must stay in the URI: %v", a)
+	}
+	// Local extras still stat-and-skip.
+	a = storageArgs(Conf{"extra_disks": `"missing.qcow2"`}, dir, OsTuning{})
+	if has(a, "missing.qcow2") {
+		t.Fatalf("missing local extra disk must be skipped: %v", a)
+	}
+}

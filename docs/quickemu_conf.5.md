@@ -194,6 +194,11 @@ launch the launcher probes the URI's TCP endpoint (`iscsi` 3260,
 warns when it does not answer; `rbd:` URIs carry no endpoint — reach
 the monitors through Ceph's own config.
 
+`extra_disks` accepts the same URIs: entries default to `raw` and a
+`:format` suffix parses only when the tail is a known format word
+(`qcow2`, `raw`, `vmdk`, `vdi`, `vhdx`), so `rbd:` option segments
+are never misread as formats.
+
 ### CD-ROM disks
 
 If you want to expose an ISO image from the host to guest add the

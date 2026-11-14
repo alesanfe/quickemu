@@ -190,19 +190,32 @@ func storageArgs(c Conf, dir string, t OsTuning) []string {
 		a = emitSystemDisk(a, c, dir, d, sys, sq, dev, ioth, osn, mac)
 	}
 	// extra_disks: optional :format suffix (default qcow2); missing
-	// files warn and skip, never fatal.
+	// files warn and skip, never fatal. Remote URIs (STO-10) pass
+	// through like disk_img: the :format suffix only parses when the
+	// tail is a known format word — URIs carry their own ':' options —
+	// and the remote default is raw (LUNs/protocol volumes).
 	for i, ed := range confList(c, "extra_disks") {
 		if ed == "" {
 			continue
 		}
 		edu, ef := ed, "qcow2"
-		if j := strings.LastIndex(ed, ":"); j >= 0 {
+		if remoteDiskURI(ed) {
+			edu, ef = ed, "raw"
+			if j := strings.LastIndex(ed, ":"); j >= 0 {
+				if tail := ed[j+1:]; tail == "qcow2" || tail == "raw" ||
+					tail == "vmdk" || tail == "vdi" || tail == "vhdx" {
+					edu, ef = ed[:j], tail
+				}
+			}
+		} else if j := strings.LastIndex(ed, ":"); j >= 0 {
 			edu, ef = ed[:j], ed[j+1:]
 		}
-		ep := joinConf(dir, edu)
-		if _, err := os.Stat(ep); err != nil {
-			fmt.Printf(" - WARNING! extra_disks[%d] '%s' not found; skipping.\n", i, edu)
-			continue
+		ep := diskPath(c, dir, edu)
+		if !remoteDiskURI(edu) {
+			if _, err := os.Stat(ep); err != nil {
+				fmt.Printf(" - WARNING! extra_disks[%d] '%s' not found; skipping.\n", i, edu)
+				continue
+			}
 		}
 		id := fmt.Sprintf("ExtraDisk%d", i)
 		sec, suf := luksDrive(c, "sec-"+id, ep)
