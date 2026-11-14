@@ -118,10 +118,10 @@ var declarativeKeys = map[string]keySpec{
 	// [extra] — same drift family as the CLI flag registries. Kinds
 	// mirror quickemu-launch/validate.go exactly.
 	"balloon":         {kindBool, nil},
-	"iothreads":       {kindInt, nil},  // launcher range-checks 1-64
-	"mq":              {kindStr, nil},  // off|auto|<1-64>
+	"iothreads":       {kindInt, nil}, // launcher range-checks 1-64
+	"mq":              {kindStr, nil}, // off|auto|<1-64>
 	"nested":          {kindBool, nil},
-	"qemu_accel":      {kindStr, nil},  // kvm|tcg|hvf (free-form name)
+	"qemu_accel":      {kindStr, nil}, // kvm|tcg|hvf (free-form name)
 	"tcg_cpu_model":   {kindStr, nil},
 	"tcg_thread":      {kindEnum, []string{"multi", "single"}},
 	"video":           {kindStr, nil},
