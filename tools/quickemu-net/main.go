@@ -183,6 +183,20 @@ func cmdCreate(args []string) int {
 		fmt.Fprintln(os.Stderr, "subnet must be a.b.c.d/nn")
 		return 64
 	}
+	if _, _, err := net.ParseCIDR(subnet); err != nil {
+		fmt.Fprintln(os.Stderr, "invalid subnet:", err)
+		return 64
+	}
+	// Two managed nets on the same subnet produce identical gateways
+	// and overlapping DHCP ranges — refuse the collision up front.
+	for _, s := range listNets() {
+		if s.Subnet == subnet {
+			fmt.Fprintf(os.Stderr,
+				"ERROR! subnet %s already used by net %s (agent %d)\n",
+				subnet, s.Name, s.Pid)
+			return 64
+		}
+	}
 	gw = parts[0] + "." + parts[1] + "." + parts[2] + ".1/24"
 	// Spawn ourselves inside the private userns+netns.
 	exe := agentExe()

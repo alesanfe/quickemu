@@ -96,3 +96,18 @@ func TestExecDoesNotWedgeControlLoop(t *testing.T) {
 		time.Sleep(150 * time.Millisecond)
 	}
 }
+
+// create must refuse a subnet already owned by a live net and a
+// malformed CIDR — silent collisions would twin the gateway IP.
+func TestCreateRejectsSubnetCollision(t *testing.T) {
+	if rc := cmdCreate([]string{"col", "--subnet", "10.96.0.0/24", "--no-dhcp"}); rc != 0 {
+		t.Skip("userns netns unavailable on this host")
+	}
+	t.Cleanup(func() { run([]string{"qenet", "destroy", "col"}) })
+	if rc := cmdCreate([]string{"col2", "--subnet", "10.96.0.0/24", "--no-dhcp"}); rc == 0 {
+		t.Fatal("duplicate subnet accepted")
+	}
+	if rc := cmdCreate([]string{"bad", "--subnet", "10.96.0.0/33", "--no-dhcp"}); rc == 0 {
+		t.Fatal("invalid CIDR accepted")
+	}
+}
