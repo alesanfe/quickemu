@@ -246,3 +246,107 @@ func TestHmpOutParse(t *testing.T) {
 		t.Fatalf("bad must surface error text: %q %v", out, err)
 	}
 }
+
+// TestSnapshotFlagFormMemRouting: `--snapshot-create TAG --memory`
+// must reach the savevm path (QE_VM_CALLS shows snapshot-register,
+// never the disk op) — the bug fixed by copying extra→snapshotTag.
+func TestSnapshotFlagFormMemRouting(t *testing.T) {
+	if _, err := os.Stat("/bin/sleep"); err != nil {
+		t.Skip("no /bin/sleep")
+	}
+	snapMemStubs(t)
+	vd := withConf(t, "")
+	livePID(t, vd)
+	monSock(t, "-qmp.socket")
+	machineTransition(stRunning, "test", "t")
+	calls := filepath.Join(vd, "vm-calls.log")
+	t.Setenv("QE_VM_CALLS", calls)
+	snapMemReset(t)
+	cli.memFlag = true
+	cli.extra["snapshot-create"] = "m1"
+	oldFmt := cli.outFmt
+	cli.outFmt = "json"
+	defer func() { cli.outFmt = oldFmt }()
+	if rc := dispatch("snapshot_create")(); rc != 0 {
+		t.Fatalf("flag-form mem create rc=%d", rc)
+	}
+	if cli.snapshotTag != "m1" {
+		t.Fatalf("tag not copied from extra: %q", cli.snapshotTag)
+	}
+	b, _ := os.ReadFile(calls)
+	if !strings.Contains(string(b), "snapshot-register") {
+		t.Fatalf("mem path not reached: %s", b)
+	}
+	if strings.Contains(string(b), "snapshot-create") {
+		t.Fatalf("routed to disk path instead: %s", b)
+	}
+}
+
+// TestSnapshotFlagFormApplyDeleteMem: the same extra→snapshotTag
+// copy gates apply/delete mem routing on live VMs.
+func TestSnapshotFlagFormApplyDeleteMem(t *testing.T) {
+	if _, err := os.Stat("/bin/sleep"); err != nil {
+		t.Skip("no /bin/sleep")
+	}
+	snapMemStubs(t)
+	vd := withConf(t, "")
+	livePID(t, vd)
+	monSock(t, "-qmp.socket")
+	machineTransition(stRunning, "test", "t")
+	calls := filepath.Join(vd, "vm-calls.log")
+	t.Setenv("QE_VM_CALLS", calls)
+
+	snapMemReset(t)
+	cli.extra["snapshot-apply"] = "m1"
+	oldFmt := cli.outFmt
+	cli.outFmt = "json"
+	defer func() { cli.outFmt = oldFmt }()
+	if rc := dispatch("snapshot_apply")(); rc != 0 {
+		t.Fatalf("apply mem rc=%d", rc)
+	}
+	if cli.snapshotTag != "m1" {
+		t.Fatalf("apply tag not copied: %q", cli.snapshotTag)
+	}
+	b, _ := os.ReadFile(calls)
+	if strings.Contains(string(b), "snapshot-apply ") {
+		t.Fatalf("apply routed to disk path: %s", b)
+	}
+
+	snapMemReset(t)
+	cli.extra["snapshot-delete"] = "m1"
+	if rc := dispatch("snapshot_delete")(); rc != 0 {
+		t.Fatalf("delete mem rc=%d", rc)
+	}
+	b, _ = os.ReadFile(calls)
+	if !strings.Contains(string(b), "snapshot-unregister") {
+		t.Fatalf("mem delete did not unregister sidecar: %s", b)
+	}
+	if strings.Contains(string(b), "snapshot-delete ") {
+		t.Fatalf("delete routed to disk path: %s", b)
+	}
+}
+
+// TestSnapshotFlagFormExternalDesc: --external + --snapshot-desc on
+// the flag form must reach the vm op just like the compound form.
+func TestSnapshotFlagFormExternalDesc(t *testing.T) {
+	snapMemStubs(t)
+	vd := withConf(t, "")
+	calls := filepath.Join(vd, "vm-calls.log")
+	t.Setenv("QE_VM_CALLS", calls)
+	snapMemReset(t)
+	cli.externalFlag = true
+	cli.snapshotDesc = "before-upgrade"
+	cli.extra["snapshot-create"] = "d1"
+	oldFmt := cli.outFmt
+	cli.outFmt = "json"
+	defer func() { cli.outFmt = oldFmt }()
+	if rc := dispatch("snapshot_create")(); rc != 0 {
+		t.Fatalf("external create rc=%d", rc)
+	}
+	b, _ := os.ReadFile(calls)
+	if !strings.Contains(string(b), "snapshot-create") ||
+		!strings.Contains(string(b), "--external") ||
+		!strings.Contains(string(b), "before-upgrade") {
+		t.Fatalf("external+desc not forwarded: %s", b)
+	}
+}

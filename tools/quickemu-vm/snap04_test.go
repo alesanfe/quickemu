@@ -268,3 +268,35 @@ func TestSnapMetaFindAndRepoint(t *testing.T) {
 		t.Fatalf("repoint: %s", b)
 	}
 }
+
+// TestQemuImgReadPathsUseForceShare: the -U regression guard — the
+// read paths (info/snapshot -l) must pass force-share so a running
+// VM's disk stays readable. The fake fails unless -U is present.
+func TestQemuImgReadPathsUseForceShare(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("posix stub")
+	}
+	stub := t.TempDir()
+	os.WriteFile(filepath.Join(stub, "qemu-img"), []byte(`#!/bin/sh
+case "$*" in
+  *-U*) ;;
+  *) echo "missing -U: $*" >&2; exit 1 ;;
+esac
+if [ "$1" = "info" ]; then
+  printf '%s' "$QIMG_INFO"
+elif [ "$1" = "snapshot" ]; then
+  printf 'ID        TAG\n1         s1\n'
+fi
+exit 0
+`), 0o755)
+	t.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("QIMG_INFO", `{"snapshots":[{"id":"1","name":"s1","date-sec":1,"date-nsec":0,"vm-state-size":0}]}`)
+
+	dir, _, disk := mkVM3(t)
+	if snaps := internalSnapshots(dir); len(snaps) != 1 {
+		t.Fatalf("internalSnapshots without -U returned %v", snaps)
+	}
+	if !snapTagExists(disk, "s1") {
+		t.Fatal("snapTagExists must pass -U to `snapshot -l`")
+	}
+}
