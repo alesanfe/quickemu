@@ -106,19 +106,22 @@ func cmdPlan(args []string) int {
 	var warnings []string
 	prov, err := pickProvider(p)
 	steps := []string{"resolve", "acquire-image", "prepare"}
+	interactive := false
 	if err != nil {
 		warnings = append(warnings, err.Error())
 	} else {
 		steps = planSteps(prov)
+		interactive = prov.interactive()
 	}
 	data := map[string]any{
-		"profile":  p.Profile.Name,
-		"os":       p.System.OS,
-		"release":  p.System.Release,
-		"edition":  p.System.Edition,
-		"arch":     p.System.Arch,
-		"provider": p.Automation.Provider,
-		"steps":    steps,
+		"profile":     p.Profile.Name,
+		"os":          p.System.OS,
+		"release":     p.System.Release,
+		"edition":     p.System.Edition,
+		"arch":        p.System.Arch,
+		"provider":    p.Automation.Provider,
+		"steps":       steps,
+		"interactive": interactive,
 		"resources": map[string]any{
 			"cpus": p.Machine.CPUs, "ram": p.Machine.RAM,
 			"diskSize": p.Machine.DiskSize,
