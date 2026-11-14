@@ -55,7 +55,9 @@ func startSeedHTTPServer(dir string) (int, *http.Server, error) {
 // re-download media the stash already verified.
 func fetchFile(url, dest string) error {
 	if d := os.Getenv("QE_FETCH_SEED"); d != "" {
-		src := d + "/" + dest[strings.LastIndexByte(dest, '/')+1:]
+		// The stash mirrors remote artifacts — key on the URL's
+		// basename (boot-com.iso), not the local dest name.
+		src := d + "/" + url[strings.LastIndexByte(url, '/')+1:]
 		if err := os.Link(src, dest); err == nil {
 			return nil
 		}
