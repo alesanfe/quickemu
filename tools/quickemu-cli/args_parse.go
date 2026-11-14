@@ -427,6 +427,8 @@ func parseMonitorFlags(p *argParser, a string) bool {
 		p.scOptVal()
 		cli.extra["monitor-cmd"] = p.args[p.i]
 		cli.actions = append(cli.actions, "monitor_cmd")
+	case "--reconnect-disks":
+		cli.actions = append(cli.actions, "reconnect_disks")
 	case "--send-keys":
 		cli.extra["send-keys"] = p.val()
 		cli.actions = append(cli.actions, "send_keys")

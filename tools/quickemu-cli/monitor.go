@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -56,6 +57,107 @@ func actMonitorCmd() int {
 func monitorSendCmd(msg string) int {
 	_, code := monitorSendCmdOut(msg, true)
 	return code
+}
+
+// actReconnectDisks: STO-10 — for every block device whose io-status is
+// failed/nospace (a dead nbd/iscsi/rbd transport), blockdev-reopen its
+// top node. The reopen cascades through the children, so re-opening the
+// inserted node retries the remote protocol connection — the only
+// QEMU-supported way to recover a remote disk short of a reboot. Goes
+// through qmpRaw like hotplug: the user-facing allowlist stays
+// read-only/graceful. Exit 0 when every failed device reopened; 1 when
+// any did not (the endpoint is probably still down).
+func actReconnectDisks() int {
+	if _, err := os.Stat(qmpSock()); err != nil {
+		if cli.outFmt == "json" {
+			emitFail("vm.reconnect-disks", "VM_MUST_BE_RUNNING", "no running QMP")
+		} else {
+			fmt.Fprintln(os.Stderr, "ERROR! VM is not running (no QMP socket).")
+		}
+		return 1
+	}
+	out, err := qmp("query-block")
+	if err != nil {
+		if cli.outFmt == "json" {
+			emitFail("vm.reconnect-disks", "QMP_FAILED", "query-block: "+err.Error())
+		} else {
+			fmt.Fprintln(os.Stderr, "ERROR! query-block failed: "+err.Error())
+		}
+		return 1
+	}
+	var env struct {
+		Data struct {
+			Return []struct {
+				Device   string `json:"device"`
+				Qdev     string `json:"qdev"`
+				Inserted struct {
+					IoStatus string `json:"io-status"`
+					NodeName string `json:"node-name"`
+				} `json:"inserted"`
+			} `json:"return"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out), &env); err != nil {
+		if cli.outFmt == "json" {
+			emitFail("vm.reconnect-disks", "QMP_FAILED", "query-block parse: "+err.Error())
+		} else {
+			fmt.Fprintln(os.Stderr, "ERROR! query-block parse failed: "+err.Error())
+		}
+		return 1
+	}
+	type attempt struct {
+		name string
+		node string
+	}
+	var todo []attempt
+	for _, d := range env.Data.Return {
+		st := d.Inserted.IoStatus
+		if (st == "failed" || st == "nospace") && d.Inserted.NodeName != "" {
+			name := d.Device
+			if name == "" {
+				name = d.Qdev
+			}
+			todo = append(todo, attempt{name, d.Inserted.NodeName})
+		}
+	}
+	var reopened, failed []string
+	for _, t := range todo {
+		_, err := qmpRaw(qmpCmd("blockdev-reopen",
+			map[string]any{"node-name": t.node}))
+		if err != nil {
+			failed = append(failed, t.name)
+		} else {
+			reopened = append(reopened, t.name)
+		}
+	}
+	if cli.outFmt == "json" {
+		data := map[string]any{
+			"vm": vmname(), "attempted": len(todo),
+			"reopened": reopened, "failed": failed,
+		}
+		if len(failed) > 0 {
+			emitEnvelope("vm.reconnect-disks", false, data, []any{map[string]any{
+				"code": "REOPEN_FAILED",
+				"message": fmt.Sprintf("%d device(s) did not reopen", len(failed)),
+				"severity": "error", "retryable": true}})
+		} else {
+			emitOK("vm.reconnect-disks", data)
+		}
+	} else {
+		if len(todo) == 0 {
+			fmt.Println(" - No failed block devices.")
+		}
+		for _, n := range reopened {
+			fmt.Println(" - Reopened " + n + ".")
+		}
+		for _, n := range failed {
+			fmt.Fprintf(os.Stderr, "ERROR! %s did not reopen (endpoint still down?).\n", n)
+		}
+	}
+	if len(failed) > 0 {
+		return 1
+	}
+	return 0
 }
 
 // monitorSendCmdQuiet: the send without human-facing prints — used when

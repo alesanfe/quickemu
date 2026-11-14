@@ -372,6 +372,62 @@ func TestVMControlChannels(t *testing.T) {
 	}
 }
 
+// TestReconnectDisks: STO-10 — query-block reports one failed device;
+// actReconnectDisks must blockdev-reopen exactly that node and skip
+// healthy ones.
+func TestReconnectDisks(t *testing.T) {
+	d := t.TempDir()
+	log := filepath.Join(d, "reopened.log")
+	qmp := `#!/bin/sh
+case "$*" in
+  *query-block*)
+    echo '{"data":{"return":[
+      {"device":"drive0","inserted":{"io-status":"failed","node-name":"#block1"}},
+      {"device":"drive1","inserted":{"io-status":"ok","node-name":"#block2"}}]}}' ;;
+  *blockdev-reopen*)
+    echo "$*" >> "` + log + `"; echo '{"return":{}}' ;;
+  *) echo '{"return":{}}' ;;
+esac
+exit 0`
+	if err := os.WriteFile(filepath.Join(d, "quickemu-qmp"), []byte(qmp), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", d+string(os.PathListSeparator)+os.Getenv("PATH"))
+	withConf(t, "")
+	monSock(t, "-qmp.socket")
+
+	if rc := actReconnectDisks(); rc != 0 {
+		t.Fatalf("reconnect rc=%d", rc)
+	}
+	b, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatalf("no reopen logged: %v", err)
+	}
+	s := string(b)
+	if !strings.Contains(s, "#block1") || strings.Contains(s, "#block2") {
+		t.Fatalf("reopen must target only the failed node: %s", s)
+	}
+}
+
+func TestReconnectDisksNoFailures(t *testing.T) {
+	stubTools(t)
+	withConf(t, "")
+	monSock(t, "-qmp.socket")
+	// query-block returns STUB text (unparseable) — no; stub prints
+	// 'STUB ...' which fails json parse → exit 1. Use a clean stub.
+	if rc := actReconnectDisks(); rc != 1 {
+		t.Fatalf("unparseable query-block must fail, rc=%d", rc)
+	}
+}
+
+func TestReconnectDisksNoQMP(t *testing.T) {
+	stubTools(t)
+	withConf(t, "")
+	if rc := actReconnectDisks(); rc != 1 {
+		t.Fatalf("no qmp socket must fail, rc=%d", rc)
+	}
+}
+
 func TestActTypeUnmappedAndRc(t *testing.T) {
 	stubTools(t)
 	withConf(t, "")

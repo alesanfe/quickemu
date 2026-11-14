@@ -62,6 +62,8 @@ func dispatchMonitor(act string) func() int {
 	switch act {
 	case "monitor_cmd":
 		return actMonitorCmd
+	case "reconnect_disks":
+		return actReconnectDisks
 	case "send_keys":
 		return actSendKeys
 	case "type_text":

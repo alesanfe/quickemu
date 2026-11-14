@@ -203,7 +203,10 @@ A remote transport failure at runtime (endpoint goes away, the LUN
 disappears) surfaces through `--stats`: the `blockio` field carries
 `query-block`'s per-device `io-status` — `ok`, `failed` or `nospace`.
 Frontends can poll it for a disconnect indicator; QEMU does not retry
-or reconnect a dead remote disk on its own.
+or reconnect a dead remote disk on its own. Once the endpoint is
+back, `quickemu --vm VM.conf --reconnect-disks` re-opens every failed
+block node (`blockdev-reopen`), which retries the remote transport —
+exit 0 when all affected devices reopened, 1 while any still fails.
 
 ### CD-ROM disks
 

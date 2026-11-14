@@ -317,6 +317,11 @@ You can also pass optional parameters
 **--monitor-cmd \<cmd\>**
 :   Send command to monitor if available. (Example: system_powerdown)
 
+**--reconnect-disks**
+:   Re-open every block device whose io-status is failed/nospace
+    (`blockdev-reopen` per node) — retries dead remote-disk transports
+    (nbd/iscsi/rbd). Exit 0 when all failed devices reopened.
+
 **--serial \<type\>**
 :   Set serial connection type. @Options: 'socket' (default), 'telnet',
     'none'
@@ -998,6 +1003,7 @@ Arguments
   --monitor-telnet-host <ip/host>   : Set telnet host for monitor. (default: 'localhost')
   --monitor-telnet-port <port>      : Set telnet port for monitor. (default: '4440')
   --monitor-cmd <cmd>               : Send command to monitor if available. (Example: system_powerdown)
+  --reconnect-disks                 : Re-open failed block devices (blockdev-reopen) — retries dead remote-disk transports
   --serial <type>                   : Set serial connection type. @Options: 'socket' (default), 'telnet', 'none'
   --serial-telnet-host <ip/host>    : Set telnet host for serial. (default: 'localhost')
   --serial-telnet-port <port>       : Set telnet port for serial. (default: '6660')
