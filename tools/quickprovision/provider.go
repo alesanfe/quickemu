@@ -100,6 +100,7 @@ var providerCtors = map[string]func() provider{
 	"openwrt-serial":             func() provider { return &openwrtSerial{} },
 	"kairos-configurl":           func() provider { return &kairosConfigURL{} },
 	"harvester-configurl":        func() provider { return &harvesterConfigURL{} },
+	"turnkey-live":               func() provider { return &turnkeyLive{} },
 	"routeros-chr":               func() provider { return &routerosChr{} },
 	"visual":                     func() provider { return &visualProvider{} },
 }
