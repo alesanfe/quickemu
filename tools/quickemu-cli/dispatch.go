@@ -206,6 +206,8 @@ func dispatchSnapshotDisk(act string) func() int {
 		return vmOp("resize-commit", vmdir())
 	case "disk_check":
 		return vmOp("disk-check", vmdir(), cli.extra["disk-check"])
+	case "luks_rekey":
+		return vmOp("rekey", vmdir())
 	case "wol":
 		return vmOp("wol", vmdir())
 	case "delete_disk":

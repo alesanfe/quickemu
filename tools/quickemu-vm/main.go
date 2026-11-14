@@ -122,6 +122,7 @@ var vmOps = map[string]func(dir string, args []string) int{
 	},
 	"delete-disk":   opDeleteDisk,
 	"resize":        opResize,
+	"rekey":         opLuksRekey,
 	"resize-commit": opResizeCommit,
 	"compact":       opCompact,
 	"disk-check":    opDiskCheck,

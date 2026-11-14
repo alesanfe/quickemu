@@ -348,6 +348,8 @@ func parseVMOpFlags(p *argParser, a string) bool {
 	case "--disk-repair":
 		cli.extra["disk-check"] = "--repair"
 		cli.actions = append(cli.actions, "disk_check")
+	case "--luks-rekey":
+		cli.actions = append(cli.actions, "luks_rekey")
 	case "--wol":
 		cli.actions = append(cli.actions, "wol")
 	default:

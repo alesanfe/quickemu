@@ -79,6 +79,7 @@ var subcommandAliases = map[string]bool{
 	"monitor-console": true, "ignore-msrs": true,
 	"ignore-msrs-always": true, "create-disk": true, "disk-resize": true,
 	"disk-resize-commit": true, "backup-verify": true, "backup-restore": true,
+	"luks-rekey":    true,
 	"trash-restore": true, "op-status": true, "operation-status": true,
 	"operation-list": true, "operation-cancel": true, "op-watch": true,
 	"operation-watch": true, "op-list": true,
@@ -97,7 +98,7 @@ var knownFlags = func() map[string]bool {
 --ova-export --ova-import
 --extra_args --fix --format --full --full-screen --fullscreen --height
 --help --host-info --hotplug-disk --hotplug-usb --hotunplug --ignore-msrs
---ignore-msrs-always --ignore-tsc-warning --import --inspect-conf
+--ignore-msrs-always --ignore-tsc-warning --luks-rekey --import --inspect-conf
 --into --inventory --keyboard --keyboard-layout --keyboard_layout --kill
 --linked-clone --list --list-vms --migrate-conf --monitor --monitor-cmd
 --monitor-console --monitor-telnet-host --monitor-telnet-port --mouse
