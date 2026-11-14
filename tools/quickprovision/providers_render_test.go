@@ -504,7 +504,7 @@ func TestRenderNetbsdInstall(t *testing.T) {
 		"NAME=ROOT / ffs rw 1 1",
 		"sshd=YES", "dhcpcd=YES", "hostname=nb1",
 		"useradd -m -G wheel",
-		"usermod -p \"$6$salt$hash\"",
+		"usermod -p '\"'\"'$6$salt$hash'\"'\"'",
 		"ssh-ed25519 AAAA",
 		"poweroff",
 	} {

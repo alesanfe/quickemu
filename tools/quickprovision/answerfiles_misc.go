@@ -268,7 +268,7 @@ else
     gpt biosboot -c /targetroot/usr/mdec/gptmbr.bin -i 1 $DISK || true
 fi
 chroot /targetroot sh -c 'useradd -m -G wheel -s /bin/sh ` + user + `; \
-  usermod -p "` + hash + `" ` + user + `'
+  usermod -p '"'"'` + hash + `'"'"' ` + user + `'
 mkdir -p /targetroot/home/` + user + `/.ssh
 cat > /targetroot/home/` + user + `/.ssh/authorized_keys <<'KEYS'
 ` + joinKeys(keys) + `KEYS
