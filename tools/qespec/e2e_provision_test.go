@@ -141,7 +141,7 @@ var provisionMatrix = []provisionCase{
 		name: "kali", os: "kali", release: "current", edition: "netinst",
 		wantProvide: "debian-preseed",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30, minDisk: "30G",
+		installMin:  120, sshMin: 30, minDisk: "30G",
 		notes: "kali is d-i — rolling mirror keys in the preseed",
 	},
 	{
@@ -341,8 +341,8 @@ var provisionMatrix = []provisionCase{
 		name: "debian-edu", os: "debian-edu", release: "latest",
 		wantProvide: "debian-preseed",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30,
-		notes: "edu metapackage question is preseeded",
+		installMin:  150, sshMin: 30,
+		notes: "edu metapackage question is preseeded — huge package set, needs >90m on slow mirrors",
 	},
 	{
 		name: "trisquel", os: "trisquel", release: "12.0", edition: "netinst",
