@@ -199,6 +199,12 @@ the monitors through Ceph's own config.
 (`qcow2`, `raw`, `vmdk`, `vdi`, `vhdx`), so `rbd:` option segments
 are never misread as formats.
 
+A remote transport failure at runtime (endpoint goes away, the LUN
+disappears) surfaces through `--stats`: the `blockio` field carries
+`query-block`'s per-device `io-status` — `ok`, `failed` or `nospace`.
+Frontends can poll it for a disconnect indicator; QEMU does not retry
+or reconnect a dead remote disk on its own.
+
 ### CD-ROM disks
 
 If you want to expose an ISO image from the host to guest add the
