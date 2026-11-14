@@ -211,7 +211,7 @@ func (r *runCtx) waitSerialMatch(ctx context.Context, pattern string, timeout ti
 		select {
 		case <-ctx.Done():
 			return "", ctx.Err()
-		case <-time.After(5 * time.Second):
+		case <-time.After(time.Second):
 		}
 	}
 	return "", fmt.Errorf("pattern %q not seen on serial within %v", pattern, timeout)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -121,10 +122,25 @@ func (o *openbsdAutoinstall) prepare(r *runCtx) error {
 // driveInstall answers the ramdisk's two questions: autoinstall then
 // the response-file URL. The install itself is fully unattended once
 // install.conf is fetched — the serial marker catches its reboot.
+//
+// First though: the VM ships a VGA device, so the bsd.rd kernel picks
+// pc0 as its console and goes silent on serial — the boot> countdown
+// must be interrupted to `set tty com0`. The window is ~5s; the 1s
+// poll catches it.
 func (o *openbsdAutoinstall) driveInstall(ctx context.Context, r *runCtx) error {
-	if err := r.waitSerialPattern(ctx,
-		`\(A\)utoinstall|\(I\)nstall`, 15*time.Minute); err != nil {
+	line, err := r.waitSerialMatch(ctx,
+		`boot>|\(A\)utoinstall|\(I\)nstall`, 15*time.Minute)
+	if err != nil {
 		return err
+	}
+	if strings.Contains(line, "boot>") {
+		if err := r.ser.write("set tty com0\rboot\r"); err != nil {
+			return fmt.Errorf("serial set tty: %w", err)
+		}
+		if err := r.waitSerialPattern(ctx,
+			`\(A\)utoinstall|\(I\)nstall`, 5*time.Minute); err != nil {
+			return err
+		}
 	}
 	if err := r.ser.write("a\n"); err != nil {
 		return fmt.Errorf("serial send autoinstall: %w", err)
