@@ -692,13 +692,16 @@ func TestVyosDriveInstall(t *testing.T) {
 	exchange("vyos@vyos#",
 		"set system login user vyos authentication public-keys qp type ssh-ed25519\n")
 	exchange("vyos@vyos#",
-		"set system login user vyos authentication public-keys qp key ssh-ed25519 TESTKEY\n")
+		"set system login user vyos authentication public-keys qp key TESTKEY\n")
 	exchange("vyos@vyos#", "commit\n")
 	exchange("vyos@vyos#", "save\n")
 	exchange("vyos@vyos#", "discard\n")
 	exchange("vyos@vyos#", "exit\n")
 	exchange("vyos@vyos:~$", "install image\n")
 	exchange("Would you like to continue? [Y/n]", "y\n")
+	// The middle questions arrive in release-dependent order — the
+	// provider answers them in a loop until the password prompt.
+	exchange("What would you like to name this image?", "\n")
 	exchange("Partition table: Auto", "\n")
 	exchange("Install the image on /dev/vda?", "\n")
 	exchange("This will destroy all data", "y\n")

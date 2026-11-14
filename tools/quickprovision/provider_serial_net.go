@@ -36,6 +36,16 @@ func driveSerialDialog(ctx context.Context, r *runCtx, steps []dialogStep,
 			return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout)
 		}
 	}
+	if err := walkDialog(ctx, r, steps); err != nil {
+		return err
+	}
+	return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout)
+}
+
+// walkDialog is the wait/reply loop without the terminal poweroff
+// wait — providers whose middle questions vary by release interleave
+// their own loops between fixed step runs.
+func walkDialog(ctx context.Context, r *runCtx, steps []dialogStep) error {
 	for i, st := range steps {
 		to := st.timeout
 		if to == 0 {
@@ -52,7 +62,7 @@ func driveSerialDialog(ctx context.Context, r *runCtx, steps []dialogStep,
 			return fmt.Errorf("dialog step %d send: %w", i, err)
 		}
 	}
-	return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout)
+	return nil
 }
 
 // --- VyOS serial `install image` --------------------------------------
@@ -118,7 +128,9 @@ func (y *vyosLive) driveInstall(ctx context.Context, r *runCtx) error {
 		// image copies this config into the installed image.
 		{pattern: `vyos@vyos#`, reply: "set service ssh\n"},
 		{pattern: `vyos@vyos#`, reply: "set system login user vyos authentication public-keys qp type ssh-ed25519\n"},
-		{pattern: `vyos@vyos#`, reply: "set system login user vyos authentication public-keys qp key " + r.kp.pub + "\n"},
+		// The `key` node takes just the base64 blob — passing the full
+		// "type blob comment" pubkey string fails validation on 1.5+.
+		{pattern: `vyos@vyos#`, reply: "set system login user vyos authentication public-keys qp key " + pubKeyBlob(r.kp.pub) + "\n"},
 		{pattern: `vyos@vyos#`, reply: "commit\n"},
 		{pattern: `vyos@vyos#`, reply: "save\n", timeout: 3 * time.Minute},
 		// discard clears any staged-but-uncommittable changes so the
@@ -131,17 +143,56 @@ func (y *vyosLive) driveInstall(ctx context.Context, r *runCtx) error {
 		// the '~$' tail or a stuck configure block is never caught.
 		{pattern: `~\$`, reply: "install image\n"},
 		{pattern: `Would you like to continue`, reply: "y\n"},
-		{pattern: `artition.*Auto`, reply: "\n"},
-		{pattern: `[Ii]nstall the image on|image on.*vda`, reply: "\n"},
-		{pattern: `destroy all data|Continue`, reply: "y\n"},
-		{pattern: `size|Size`, reply: "\n"},
-		{pattern: `current config|copy.*config|config.*\[Yes\]`, reply: "\n"},
-		{pattern: `assword`, reply: pw + "\n"},
+	}
+	timeout := time.Duration(r.p.Automation.InstallTimeoutMin) * time.Minute
+	log := filepath.Join(r.artDir, "serial.log")
+	if b, err := os.ReadFile(log); err == nil &&
+		strings.Contains(string(b), "install image") {
+		r.e.progress("await-install", "install already ran — waiting for poweroff")
+		return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout)
+	}
+	if err := walkDialog(ctx, r, steps); err != nil {
+		return err
+	}
+	// The installer's middle questions vary by release — rolling adds
+	// an image-name prompt, the rest shuffle — so the loop answers by
+	// question text: y for the destroy confirmation, the password for
+	// the pw prompt, Enter for every other default.
+	for {
+		line, err := r.waitSerialMatch(ctx,
+			`name this image|artition.*Auto|[Ii]nstall the image on|`+
+				`image on.*vda|[Ss]ize|destroy all data|Continue|`+
+				`current config|copy.*config|config.*\[Yes\]|assword`,
+			5*time.Minute)
+		if err != nil {
+			return err
+		}
+		isPw := strings.Contains(line, "assword")
+		reply := "\n"
+		switch {
+		case isPw:
+			reply = pw + "\n"
+		case strings.Contains(line, "destroy"),
+			strings.Contains(line, "Continue"):
+			reply = "y\n"
+		}
+		time.Sleep(time.Second)
+		if err := r.ser.write(reply); err != nil {
+			return fmt.Errorf("install answer: %w", err)
+		}
+		if isPw {
+			break
+		}
+	}
+	tail := []dialogStep{
 		{pattern: `etype|again`, reply: pw + "\n"},
 		{pattern: `GRUB|grub|drive`, reply: "\n"},
 		{pattern: `vyos@vyos`, reply: "sudo poweroff\n", timeout: 30 * time.Minute},
 	}
-	return driveSerialDialog(ctx, r, steps, "sudo poweroff")
+	if err := walkDialog(ctx, r, tail); err != nil {
+		return err
+	}
+	return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout)
 }
 
 // --- OpenWrt serial first-boot config ---------------------------------

@@ -57,6 +57,17 @@ func genKeypair(artDir string) (*keypair, error) {
 	return k, nil
 }
 
+// pubKeyBlob returns just the base64 blob of an authorized_keys
+// line — config systems that store type/key separately (VyOS
+// public-keys <id> key/type) reject the full "type blob" string.
+func pubKeyBlob(pub string) string {
+	f := strings.Fields(pub)
+	if len(f) >= 2 {
+		return f[1]
+	}
+	return pub
+}
+
 // loadKeypair restores a run's identity from its artifacts so a
 // resumed run talks SSH with the same key the guest was seeded with.
 func loadKeypair(artDir string) (*keypair, error) {
