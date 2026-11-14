@@ -62,7 +62,7 @@ var machineTransitions = map[string][]string{
 	stImporting:  {stStopped, stDeleting},
 	stExporting:  {stStopped},
 	stDeleting:   {stStopped, stDefined},
-	stError:      {stRecovering, stStopped, stRunning, stPaused, stPreparing, stDeleting},
+	stError:      {stRecovering, stStopped, stRunning, stPaused, stPreparing, stDeleting, stImporting, stExporting},
 }
 
 // machineRec: <vm>.state.json — the machine memory: current state,
