@@ -196,9 +196,12 @@ func (f *flatcarIgnition) prepare(r *runCtx) error {
 		return fmt.Errorf("conf %s has no iso= — is this a Flatcar ISO VM?", r.confPath)
 	}
 	iso = resolveConfPath(r.confPath, iso)
+	// Flatcar ISOs carry flatcar/vmlinuz + flatcar/cpio.gz (older
+	// builds used vmlinuz-a/initrd) — accept either naming.
 	got, err := extractCandidates(iso, r.vmDir, [][]string{
 		{"flatcar", "vmlinuz-a", "initrd"},
 		{"flatcar", "vmlinuz-a", "initrd.gz"},
+		{"flatcar", "vmlinuz", "cpio.gz"},
 		{"boot", "vmlinuz", "initrd"},
 	})
 	if err != nil {
@@ -228,8 +231,10 @@ func (f *flatcarIgnition) prepare(r *runCtx) error {
 	edits := commonConfEdits(r)
 	delete(edits, "seed")
 	edits["kernel"] = firstOf(got, "vmlinuz-a", "vmlinuz")
-	edits["initrd"] = firstOf(got, "initrd", "initrd.gz")
-	edits["boot_args"] = "console=ttyS0"
+	edits["initrd"] = firstOf(got, "initrd", "initrd.gz", "cpio.gz")
+	// flatcar.autologin drops a root shell on the console — without it
+	// the live system stops at a login the driver cannot answer.
+	edits["boot_args"] = "flatcar.autologin console=ttyS0"
 	return confSet(r.confPath, edits)
 }
 
