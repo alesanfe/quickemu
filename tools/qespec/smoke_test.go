@@ -4,24 +4,117 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 // ---- spec/smoke/smoke_spec.sh ----
+//
+// The smoke contract is centralized here (QEM-010): every shipped
+// product answers its canonical probes. Adding a tool is one row —
+// the suite cannot silently skip a binary the manifest ships.
 
-func TestSmokeEntries(t *testing.T) {
-	for _, e := range []string{"quickemu", "quickget", "quickgetc", "quickreport"} {
-		bin := Bin(t, e)
+// smokeProbe is one canonical invocation: args run against the fresh
+// test build, want (when non-empty) must appear in the declared
+// stream, and the exit code must match the contract — success for
+// flag-parsing tools, deliberate failure for usage dispatchers.
+type smokeProbe struct {
+	args    []string
+	want    string // substring required; "" = non-empty output suffices
+	wantErr bool   // want lives on stderr instead of stdout
+	failOK  bool   // non-zero exit IS the contract (usage dispatchers)
+}
+
+// smokeContract is the per-binary probe set. `usage` tools
+// (quickemu-vm, quickemu-net) answer every flag with their usage
+// line — their contract IS the usage text.
+var smokeContracts = []struct {
+	name   string
+	probes []smokeProbe
+}{
+	{"quickemu", []smokeProbe{
+		{args: []string{"--version"}},
+		{args: []string{"--capabilities"}, want: `"schemaVersion"`},
+		{args: []string{"--help"}, want: "--vm"},
+	}},
+	{"quickemu-env", []smokeProbe{
+		{args: []string{"--version"}},
+		{args: []string{"--help"}},
+	}},
+	{"quickemu-net", []smokeProbe{
+		// Subcommand dispatcher: unknown flags are a usage error
+		// (EX_USAGE=64) with the usage text on stderr.
+		{args: []string{"--help"}, want: "usage:", wantErr: true, failOK: true},
+	}},
+	{"quickemu-vm", []smokeProbe{
+		{args: []string{"--help"}, want: "usage:", wantErr: true, failOK: true},
+	}},
+	{"quickget", []smokeProbe{
+		{args: []string{"--version"}},
+		{args: []string{"--help"}},
+	}},
+	{"quickgetc", []smokeProbe{
+		{args: []string{"--version"}},
+		{args: []string{"--help"}},
+	}},
+	{"quickprovision", []smokeProbe{
+		{args: []string{"--version"}},
+		{args: []string{"--help"}},
+	}},
+	{"quickreport", []smokeProbe{
+		{args: []string{"--version"}, want: "Quickemu"},
+		{args: []string{"--help"}, want: "Quickemu"},
+	}},
+}
+
+// TestSmokeContract probes every shipped binary: ELF magic (the
+// suite is Linux-only — helpers already require /proc and unix
+// sockets), then each canonical flag must exit 0, print something,
+// and contain the expected marker when one is declared.
+func TestSmokeContract(t *testing.T) {
+	for _, c := range smokeContracts {
+		bin := Bin(t, c.name)
 		b, err := os.ReadFile(bin)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(b) < 4 || string(b[:4]) != "\x7fELF" {
-			t.Errorf("%s is not a compiled binary", e)
+			t.Errorf("%s is not a compiled binary", c.name)
+			continue
+		}
+		for _, p := range c.probes {
+			r := Run(t, c.name, nil, p.args...)
+			label := c.name + " " + strings.Join(p.args, " ")
+			if p.failOK {
+				if r.OK() {
+					t.Errorf("%s: expected usage-error exit, got 0", label)
+					continue
+				}
+			} else if r.Failed() {
+				t.Errorf("%s: exit %d\nstderr: %.300s", label, r.Code, r.Stderr)
+				continue
+			}
+			stream := r.Stdout
+			if p.wantErr {
+				stream = r.Stderr
+			}
+			if strings.TrimSpace(stream) == "" && !p.failOK {
+				t.Errorf("%s: empty output", label)
+				continue
+			}
+			if p.want != "" && !strings.Contains(stream, p.want) {
+				t.Errorf("%s: %s missing %q\ngot: %.300s", label,
+					map[bool]string{true: "stderr", false: "stdout"}[p.wantErr],
+					p.want, stream)
+			}
 		}
 	}
 }
 
+// TestSmokeToolSources keeps the module invariant honest: every
+// tools/ dir is an independent Go module (go.mod) with at least one
+// non-test .go file — a dir that only holds tests or data is not a
+// product and must not ship silently.
 func TestSmokeToolSources(t *testing.T) {
 	ents, err := os.ReadDir(filepath.Join(Root(), "tools"))
 	if err != nil {
@@ -32,26 +125,22 @@ func TestSmokeToolSources(t *testing.T) {
 			continue
 		}
 		d := filepath.Join(Root(), "tools", e.Name())
+		if _, err := os.Stat(filepath.Join(d, "go.mod")); err != nil {
+			t.Errorf("tools/%s has no go.mod — not a module", e.Name())
+			continue
+		}
 		found := false
 		fs, _ := os.ReadDir(d)
 		for _, f := range fs {
-			if filepath.Ext(f.Name()) == ".go" {
+			if filepath.Ext(f.Name()) == ".go" && !strings.HasSuffix(f.Name(), "_test.go") {
 				found = true
 				break
 			}
 		}
 		if !found {
-			t.Errorf("tools/%s has no .go files", e.Name())
+			t.Errorf("tools/%s has no non-test .go files", e.Name())
 		}
 	}
-}
-
-func TestSmokeBasicInvocations(t *testing.T) {
-	Run(t, "quickemu", nil, "--version").Contains(t, ".")
-	Run(t, "quickemu", nil, "--capabilities").Contains(t, `"schemaVersion"`)
-	Run(t, "quickemu", nil, "--help").Contains(t, "--vm")
-	Run(t, "quickget", nil, "--help").Contains(t, "quickget")
-	Run(t, "quickgetc", nil, "--version").Contains(t, "0.1.0")
 }
 
 // TestCatalogJSON replaces tools/check-catalog: --list-json must emit

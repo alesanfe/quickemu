@@ -50,8 +50,11 @@ func TestQuickgetListings(t *testing.T) {
 func TestQuickgetURLOps(t *testing.T) {
 	d := qgSetup(t)
 	qg(t, d, "--url", "alma").Contains(t, "alma-")
-	if testing.Short() {
-		t.Skip("network-dependent --check probes")
+	// --check probes hit real mirrors — skip on the WAN precondition,
+	// not on -short: an online host must exercise them even in short
+	// mode, and an offline host must skip rather than fail.
+	if !wanReachable() {
+		t.Skip("no outbound network for --check probes")
 	}
 	qg(t, d, "--check", "alma", "9", "minimal").Contains(t, "alma-")
 	qg(t, d, "--arch", "arm64", "--check", "alma", "9", "minimal").Contains(t, "alma-9")

@@ -1,6 +1,8 @@
 package qespec
 
 import (
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +31,73 @@ func TestRunOptFields(t *testing.T) {
 		c.tmo != 9*time.Second {
 		t.Fatalf("cfg %+v", c)
 	}
+}
+
+// --- runResolved execution matrix (QEM-003) --------------------------------
+//
+// RunArgv is the escape hatch for arbitrary binaries; the matrix below
+// pins that dir/env/stdin/timeout/exit-code behave identically to Run
+// (they share one spawn path since the helpers refactor).
+
+func TestRunArgvDirEnvStdin(t *testing.T) {
+	dir := t.TempDir()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	r := RunArgv(t, sh,
+		[]RunOpt{InDir(dir), Env("QE_MATRIX=ok"), Stdin("stdin-bytes")},
+		"-c", "cat; printf '|%s|%s' \"$QE_MATRIX\" \"$(pwd)\"")
+	r.Contains(t, "stdin-bytes")
+	if !strings.Contains(r.Stdout, "|ok|") {
+		t.Fatalf("env not propagated: %q", r.Stdout)
+	}
+	if !strings.HasSuffix(strings.TrimSpace(r.Stdout), dir) {
+		t.Fatalf("cwd %q, want %q", r.Stdout, dir)
+	}
+}
+
+func TestRunArgvExitCode(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	r := RunArgv(t, sh, nil, "-c", "echo out; echo err >&2; exit 3")
+	if r.Code != 3 || r.OK() || !r.Failed() {
+		t.Fatalf("code=%d stdout=%q stderr=%q", r.Code, r.Stdout, r.Stderr)
+	}
+	if r.Out() != "out\n" || !strings.Contains(r.Stderr, "err") {
+		t.Fatalf("streams split wrong: %+v", r)
+	}
+	r.CombinedContains(t, "out", "err")
+}
+
+// TestRunArgvTimeoutFails proves the timeout path really kills the
+// child: runResolved calls t.Fatalf, which can only be observed from
+// a subprocess (Goexit unwinds the test goroutine).
+func TestRunArgvTimeoutFails(t *testing.T) {
+	if os.Getenv("QE_QESPEC_HELPER") == "1" {
+		sleep, err := exec.LookPath("sleep")
+		if err != nil {
+			os.Exit(0)
+		}
+		RunArgv(t, sleep, []RunOpt{Timeout(300 * time.Millisecond)}, "30")
+		os.Exit(0) // unreachable: runResolved must Fatalf first
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=TestRunArgvTimeoutFails")
+	cmd.Env = append(os.Environ(), "QE_QESPEC_HELPER=1")
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("timeout did not fail the test:\n%s", out)
+	}
+	if !strings.Contains(string(out), "timed out") {
+		t.Fatalf("timeout message missing:\n%s", out)
+	}
+}
+
+func TestResultCombinedContains(t *testing.T) {
+	r := Result{Stdout: "a", Stderr: "b"}
+	r.CombinedContains(t, "a", "b")
 }
 
 // --- TestMain build mechanism (QEM-008) ------------------------------------

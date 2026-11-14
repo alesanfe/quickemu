@@ -294,6 +294,18 @@ func (r Result) Contains(t *testing.T, subs ...string) Result {
 	return r
 }
 
+// CombinedContains asserts substring presence in stdout+stderr — for
+// tools that legitimately split the same diagnostic across both.
+func (r Result) CombinedContains(t *testing.T, subs ...string) Result {
+	t.Helper()
+	for _, s := range subs {
+		if !strings.Contains(r.Combined(), s) {
+			t.Errorf("output missing %q\ngot: %.400s", s, r.Combined())
+		}
+	}
+	return r
+}
+
 // ErrContains asserts substring presence in stderr.
 func (r Result) ErrContains(t *testing.T, subs ...string) Result {
 	t.Helper()
@@ -334,6 +346,12 @@ func (r Result) Envelope(t *testing.T) map[string]any {
 	if v, _ := m["schemaVersion"].(float64); v != 1 {
 		t.Fatalf("schemaVersion %v != 1", m["schemaVersion"])
 	}
+	if _, ok := m["success"].(bool); !ok {
+		t.Fatalf("envelope success is not bool: %.300s", r.Stdout)
+	}
+	if _, ok := m["errors"].([]any); !ok {
+		t.Fatalf("envelope errors is not array: %.300s", r.Stdout)
+	}
 	return m
 }
 
@@ -352,43 +370,9 @@ func Env(kv ...string) RunOpt        { return func(c *runCfg) { c.env = kv } }
 func Stdin(s string) RunOpt          { return func(c *runCfg) { c.stdin = s } }
 func Timeout(d time.Duration) RunOpt { return func(c *runCfg) { c.tmo = d } }
 
-// Run executes bin-or-tool `name` and captures the result.
-func Run(t *testing.T, name string, opts []RunOpt, args ...string) Result {
-	t.Helper()
-	cfg := runCfg{tmo: 60 * time.Second}
-	for _, o := range opts {
-		o(&cfg)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), cfg.tmo)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, Bin(t, name), args...)
-	if cfg.dir != "" {
-		cmd.Dir = cfg.dir
-	}
-	if cfg.env != nil {
-		cmd.Env = append(os.Environ(), cfg.env...)
-	}
-	if cfg.stdin != "" {
-		cmd.Stdin = strings.NewReader(cfg.stdin)
-	}
-	var so, se bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &so, &se
-	err := cmd.Run()
-	rc := 0
-	if err != nil {
-		if ee, ok := err.(*exec.ExitError); ok {
-			rc = ee.ExitCode()
-		} else if ctx.Err() != nil {
-			t.Fatalf("%s %v: timed out after %s", name, args, cfg.tmo)
-		} else {
-			t.Fatalf("%s %v: %v", name, args, err)
-		}
-	}
-	return Result{Stdout: so.String(), Stderr: se.String(), Code: rc}
-}
-
-// RunArgv executes an arbitrary binary path (for isolated copies).
-func RunArgv(t *testing.T, bin string, opts []RunOpt, args ...string) Result {
+// runResolved is the single spawn path behind Run and RunArgv — one
+// implementation so timeout/dir/env/stdin semantics can never drift.
+func runResolved(t *testing.T, bin, label string, opts []RunOpt, args ...string) Result {
 	t.Helper()
 	cfg := runCfg{tmo: 60 * time.Second}
 	for _, o := range opts {
@@ -403,18 +387,39 @@ func RunArgv(t *testing.T, bin string, opts []RunOpt, args ...string) Result {
 	if cfg.env != nil {
 		cmd.Env = append(os.Environ(), cfg.env...)
 	}
+	if cfg.stdin != "" {
+		cmd.Stdin = strings.NewReader(cfg.stdin)
+	}
 	var so, se bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &so, &se
 	err := cmd.Run()
 	rc := 0
-	if ee, ok := err.(*exec.ExitError); ok {
-		rc = ee.ExitCode()
-	} else if err != nil && ctx.Err() != nil {
-		t.Fatalf("%s: timed out", bin)
-	} else if err != nil {
-		t.Fatalf("%s: %v", bin, err)
+	if err != nil {
+		// A deadline-killed child surfaces as *ExitError (signal:
+		// killed) — check ctx FIRST so timeouts fail loudly instead
+		// of masquerading as exit code -1.
+		if ctx.Err() != nil {
+			t.Fatalf("%s %v: timed out after %s", label, args, cfg.tmo)
+		}
+		if ee, ok := err.(*exec.ExitError); ok {
+			rc = ee.ExitCode()
+		} else {
+			t.Fatalf("%s %v: %v", label, args, err)
+		}
 	}
 	return Result{Stdout: so.String(), Stderr: se.String(), Code: rc}
+}
+
+// Run executes bin-or-tool `name` and captures the result.
+func Run(t *testing.T, name string, opts []RunOpt, args ...string) Result {
+	t.Helper()
+	return runResolved(t, Bin(t, name), name, opts, args...)
+}
+
+// RunArgv executes an arbitrary binary path (for isolated copies).
+func RunArgv(t *testing.T, bin string, opts []RunOpt, args ...string) Result {
+	t.Helper()
+	return runResolved(t, bin, bin, opts, args...)
 }
 
 // ---------- fixtures ----------
