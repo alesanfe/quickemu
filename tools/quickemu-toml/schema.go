@@ -114,6 +114,36 @@ var declarativeKeys = map[string]keySpec{
 	"serial_telnet_host":  {kindStr, nil},
 	"serial_telnet_port":  {kindPort, nil},
 	"profile":             {kindStr, nil},
+	// Keys the launcher reads that this schema used to orphan into
+	// [extra] — same drift family as the CLI flag registries. Kinds
+	// mirror quickemu-launch/validate.go exactly.
+	"balloon":         {kindBool, nil},
+	"iothreads":       {kindInt, nil},  // launcher range-checks 1-64
+	"mq":              {kindStr, nil},  // off|auto|<1-64>
+	"nested":          {kindBool, nil},
+	"qemu_accel":      {kindStr, nil},  // kvm|tcg|hvf (free-form name)
+	"tcg_cpu_model":   {kindStr, nil},
+	"tcg_thread":      {kindEnum, []string{"multi", "single"}},
+	"video":           {kindStr, nil},
+	"hostname":        {kindStr, nil},
+	"max_outputs":     {kindInt, nil},
+	"efi":             {kindBool, nil},
+	"pxe":             {kindBool, nil},
+	"loadvm":          {kindStr, nil}, // snapshot tag
+	"resume_from":     {kindPath, nil},
+	"disk_compress":   {kindEnum, []string{"zlib", "zstd"}},
+	"disk_encrypt":    {kindEnum, []string{"luks"}},
+	"preallocation":   {kindEnum, []string{"off", "metadata", "falloc", "full"}},
+	"storage":         {kindEnum, []string{"ide", "sata", "scsi", "nvme"}},
+	"tpm_dev":         {kindStr, nil}, // passthrough:<abs-path>
+	"watchdog":        {kindEnum, []string{"off", "ib700", "virtio", "i6300esb"}},
+	"watchdog_action": {kindEnum, []string{"none", "reset", "shutdown", "poweroff", "pause", "debug", "inject-nmi"}},
+	"qga":             {kindBool, nil},
+	"vsock":           {kindStr, nil}, // off|auto|<3..4294967294>
+	"ipv6":            {kindBool, nil},
+	"ipv6_net":        {kindStr, nil}, // slirp prefix override
+	"spice_tls":       {kindBool, nil},
+	"mac_addr":        {kindMAC, nil}, // alias of macaddr
 }
 
 // sectionNames: the only TOML tables the schema defines. [extra]
