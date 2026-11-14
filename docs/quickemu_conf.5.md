@@ -255,6 +255,16 @@ additional line to your virtual machine configuration:
 
 - `network="restrict"`
 
+#### IPv6 on user-mode networking
+
+QEMU's `user`/slirp backend serves IPv4 only by default. Enable its
+IPv6 stack (built-in `fec0::/64` with DHCPv6/SLAAC) with:
+
+- `ipv6="on"`
+
+Applies to `network=""` and `network="restrict"`. Bridged and passt
+guests already reach IPv6 through the host and ignore the flag.
+
 #### passt networking
 
 [passt](https://passt.top/) provides unprivileged user-mode networking

@@ -431,3 +431,25 @@ func TestDisplaySpiceRender(t *testing.T) {
 		t.Fatalf("remote spice must not use egl-headless: %v", a)
 	}
 }
+
+func TestIpv6UserNetdev(t *testing.T) {
+	dir := t.TempDir()
+	// ipv6=on appends slirp's IPv6 flag to the user netdev; off/absent
+	// keeps the legacy args byte-identical.
+	na := networkArgs(Conf{"_vmdir": dir, "_vmname": "t", "ipv6": "on"},
+		OsTuning{NetDevice: "virtio-net-pci"})
+	if !has(na, "user,hostname=t,ipv6=on") {
+		t.Fatalf("ipv6=on must emit the slirp ipv6 flag: %v", na)
+	}
+	na = networkArgs(Conf{"_vmdir": dir, "_vmname": "t"},
+		OsTuning{NetDevice: "virtio-net-pci"})
+	if has(na, "ipv6=on") {
+		t.Fatalf("ipv6 unset must not emit the flag: %v", na)
+	}
+	// Non-user modes never get the slirp flag.
+	na = networkArgs(Conf{"_vmdir": dir, "_vmname": "t", "network": "internal:lab", "ipv6": "on"},
+		OsTuning{NetDevice: "virtio-net-pci"})
+	if has(na, "ipv6=on") {
+		t.Fatalf("internal segment must ignore ipv6: %v", na)
+	}
+}

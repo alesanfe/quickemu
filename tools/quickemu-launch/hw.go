@@ -419,8 +419,15 @@ func networkArgs(c Conf, t OsTuning) []string {
 		if h := c.get("hostname", ""); h != "" {
 			vm = h
 		}
+		// NET-08: ipv6="on" turns on slirp's IPv6 stack (fec0::/64 with
+		// DHCPv6/SLAAC). Scoped to user/restrict — bridged and passt
+		// guests already inherit the host's IPv6 reachability.
+		v6 := ""
+		if confOn(c, "ipv6") {
+			v6 = ",ipv6=on"
+		}
 		a = []string{"-device", t.NetDevice + ",netdev=nic" + mac,
-			"-netdev", "user,hostname=" + qemuOptEsc(vm) + fwd + ",id=nic"}
+			"-netdev", "user,hostname=" + qemuOptEsc(vm) + v6 + fwd + ",id=nic"}
 	case "passt":
 		fmt.Printf(" - Network:  passt (%s)\n", t.NetDevice)
 		if v := qemuVersionShort(c.get("arch", "x86_64")); v >= 0 && v < 101 {
