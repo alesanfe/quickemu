@@ -74,11 +74,13 @@ stdenv.mkDerivation (finalAttrs: {
       case "$name" in qelib|dev|qespec) continue;; esac
       (cd "$d" && go build -trimpath -ldflags "-s -w" -o "$OLDPWD/build/$name" .)
     done
-    # Public entries are the cli binaries under their canonical names.
-    cp build/quickemu-cli  build/quickemu
-    cp build/quickget-cli  build/quickget
-    cp build/quickgetc     build/quickgetc
-    cp build/quickreport   build/quickreport
+    # Public entries are the cli binaries under their canonical names —
+    # tools/entries is the ship manifest (same file debian/rules reads),
+    # so bin/ cannot drift behind the tool set.
+    awk '!/^#/ && NF >= 2 && $2 != "-" {print $1, $2}' tools/entries |
+    while read -r mod pub; do
+      [ -f "build/$mod" ] && cp "build/$mod" "build/$pub"
+    done
     runHook postBuild
   '';
 
@@ -96,13 +98,13 @@ stdenv.mkDerivation (finalAttrs: {
       --fish completions/quickget.fish
     install -d "$out/libexec/quickemu"
     install -Dm755 -t "$out/libexec/quickemu" build/quickemu-* build/quickget-*
-    install -Dm755 -t "$out/bin" build/quickemu build/quickget build/quickgetc build/quickreport
+    install -Dm755 -t "$out/bin" $(awk '!/^#/ && NF >= 2 && $2 != "-" {print "build/"$2}' tools/entries)
     install -d "$out/share/quickemu"
     cp -r schemas catalog "$out/share/quickemu/"
 
     # spice-gtk needs to be put in suffix so that when virtualisation.spiceUSBRedirection
     # is enabled, the wrapped spice-client-glib-usb-acl-helper is used
-    for f in quickget quickgetc quickemu quickreport; do
+    for f in $(awk '!/^#/ && NF >= 2 && $2 != "-" {print $2}' tools/entries); do
       wrapProgram $out/bin/$f \
         --prefix PATH : "$out/libexec/quickemu" \
         --prefix PATH : "${lib.makeBinPath runtimePaths}" \
