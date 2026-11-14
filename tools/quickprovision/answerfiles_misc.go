@@ -208,27 +208,34 @@ func renderNetbsdInstall(p *Profile, hash string, keys []string) string {
 	return `#!/bin/sh
 set -e
 # Root is the read-only boot-com CD — no mkdir on /. The catalog ISO
-# rides along as cd1 (sets live under its amd64/binary/sets); the
-# target root mounts at sysinst's own /targetroot dir.
-mount_cd9660 /dev/cd1a /mnt2 2>/dev/null || mount_cd9660 /dev/cd1d /mnt2
+# rides along as a second CD (sets live under its amd64/binary/sets);
+# the target root mounts at sysinst's own /targetroot dir. The system
+# disk is virtio → ld0 (not wd0); pick the first real disk and the
+# first CD that actually carries the sets tree.
+DISK=$(sysctl -n hw.disknames | tr ' ' '\n' | grep -E '^(ld|sd|wd)[0-9]' | head -1)
+for cd in cd1 cd2 cd0; do
+  mount_cd9660 /dev/${cd}a /mnt2 2>/dev/null || mount_cd9660 /dev/${cd}d /mnt2 2>/dev/null || continue
+  [ -d /mnt2/amd64/binary/sets ] && break
+  umount /mnt2 2>/dev/null
+done
 SETS=/mnt2/amd64/binary/sets
 [ -d "$SETS" ] || SETS=$(echo /mnt2/*/binary/sets | cut -d' ' -f1)
-gpt destroy wd0 2>/dev/null || true
-gpt create -f wd0
+gpt destroy $DISK 2>/dev/null || true
+gpt create -f $DISK
 if [ -d /sys/firmware/efi ]; then
-  gpt add -a 1m -s 128m -t efi -l ESP wd0
-  gpt add -a 1m -t ffs -l ROOT wd0
+  gpt add -a 1m -s 128m -t efi -l ESP $DISK
+  gpt add -a 1m -t ffs -l ROOT $DISK
 else
-  gpt add -a 1m -s 32m -t bios -l BIOSBOOT wd0
-  gpt add -a 1m -t ffs -l ROOT wd0
+  gpt add -a 1m -s 32m -t bios -l BIOSBOOT $DISK
+  gpt add -a 1m -t ffs -l ROOT $DISK
 fi
-RDK=$(dkctl wd0 listwedges | awk -F: '/ROOT/{print $1}' | head -1)
-EFIDK=$(dkctl wd0 listwedges | awk -F: '/ESP/{print $1}' | head -1)
+RDK=$(dkctl $DISK listwedges | awk -F: '/ROOT/{print $1}' | head -1)
+EFIDK=$(dkctl $DISK listwedges | awk -F: '/ESP/{print $1}' | head -1)
 newfs -O2 /dev/r$(basename $RDK)
 if [ -n "$EFIDK" ]; then
   newfs_msdos -F 32 /dev/r$(basename $EFIDK)
 fi
-mount $RDK /targetroot
+mount /dev/$(basename $RDK) /targetroot
 for f in $SETS/*.tar.xz $SETS/*.tgz; do
   [ -f "$f" ] || continue
   xz -dc "$f" 2>/dev/null | tar -xpf - -C /targetroot || \
@@ -252,13 +259,13 @@ mkdir -p /targetroot/etc
 } > /targetroot/etc/fstab
 if [ -n "$EFIDK" ]; then
   mkdir -p /targetroot/efi
-  mount -t msdos $EFIDK /targetroot/efi
+  mount -t msdos /dev/$(basename $EFIDK) /targetroot/efi
   mkdir -p /targetroot/efi/EFI/BOOT
   cp /targetroot/usr/mdec/bootx64.efi /targetroot/efi/EFI/BOOT/BOOTX64.EFI
 else
   installboot -o timeout=5 /dev/r$(basename $RDK) /targetroot/usr/mdec/bootxx_ffsv2
-  gpt biosboot -A -c /targetroot/usr/mdec/gptmbr.bin -L BIOSBOOT wd0 2>/dev/null || \
-    gpt biosboot -c /targetroot/usr/mdec/gptmbr.bin -i 1 wd0 || true
+  gpt biosboot -A -c /targetroot/usr/mdec/gptmbr.bin -L BIOSBOOT $DISK 2>/dev/null || \
+    gpt biosboot -c /targetroot/usr/mdec/gptmbr.bin -i 1 $DISK || true
 fi
 chroot /targetroot sh -c 'useradd -m -G wheel -s /bin/sh ` + user + `; \
   usermod -p "` + hash + `" ` + user + `'

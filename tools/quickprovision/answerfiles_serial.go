@@ -287,7 +287,8 @@ cat > /mnt/home/` + user + `/.ssh/authorized_keys <<'KEYS'
 chmod 700 /mnt/home/` + user + `/.ssh
 chmod 600 /mnt/home/` + user + `/.ssh/authorized_keys
 pw -R /mnt groupmod wheel -m ` + user + `
-pw -R /mnt chown -R ` + user + ` /home/` + user + `/.ssh
+# pw has no chown — resolve the name inside the target via chroot.
+chroot /mnt chown -R ` + user + ` /home/` + user + `/.ssh
 # sudo is not in base — provision needs it; pkg pulls it into /mnt.
 env ASSUME_ALWAYS_YES=yes pkg -r /mnt install -y sudo qemu-guest-agent 2>/dev/null || true
 mkdir -p /mnt/usr/local/etc/sudoers.d

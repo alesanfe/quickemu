@@ -492,10 +492,11 @@ func TestRenderNetbsdInstall(t *testing.T) {
 	sh := renderNetbsdInstall(&p, "$6$salt$hash",
 		[]string{"ssh-ed25519 AAAA", "ssh-ed25519 BBBB"})
 	for _, want := range []string{
-		"gpt add -a 1m -t ffs -l ROOT wd0",
+		"gpt add -a 1m -t ffs -l ROOT $DISK",
+		"hw.disknames",
 		"-t efi -l ESP",
 		"-t bios -l BIOSBOOT",
-		"dkctl wd0 listwedges",
+		"dkctl $DISK listwedges",
 		"/binary/sets",
 		"installboot",
 		"gpt biosboot",
