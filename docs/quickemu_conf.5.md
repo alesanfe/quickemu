@@ -54,6 +54,8 @@ max_outputs=""    # multi-head outputs for virtio/qxl displays
 network=""        # '' (user), 'none', 'restrict', 'passt', 'qenet:NAME' (managed
                   # host-only net via quickemu-net) or a bridge name
 vlan=""           # 802.1Q VID 1-4094 for the primary NIC (qenet only)
+iscsi_secret_file="" # 0600 file with the iSCSI CHAP secret — keeps
+                  # credentials out of QEMU's argv (-iscsi password-secret)
 bridge=""         # deprecated alias for network= (quickemu <= 4.0)
 port_forwards=()
 preallocation="off"
@@ -236,7 +238,11 @@ stated or lock-probed:
 
 The remote store must be provisioned out of band (an iSCSI target,
 a Ceph RBD pool, an NBD export) — quickemu never creates or resizes a
-remote volume, and credentials stay in QEMU's own URI options. Match
+remote volume. iSCSI CHAP credentials may ride in the URI
+(`user:pass@host`) but land in QEMU's argv — prefer
+`iscsi_secret_file="/path"` (a 0600 file holding the secret): the
+launcher emits `-object secret` + `-iscsi password-secret` instead,
+keeping the password out of `ps`. Match
 `disk_format` to the remote volume's format (`raw` is typical for
 iSCSI/RBD LUNs). A remote `disk_img` counts as provisioned: installer
 media (`iso`/`img`) detaches at boot like a used local disk. Before

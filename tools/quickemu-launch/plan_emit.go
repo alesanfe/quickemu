@@ -79,6 +79,9 @@ func (p *launchPlan) emit() []string {
 	args = append(args, pxeArgs(conf)...)
 	// -object iothread before the virtio-blk devices that use it.
 	args = append(args, iothreadArgs(conf)...)
+	// STO-10: -object secret must exist before any -iscsi/-drive arg
+	// references password-secret=isec0.
+	args = append(args, iscsiSecretArgs(conf)...)
 	args = append(args, storageArgs(conf, p.dir, p.t)...)
 	args = append(args, p.shareA...)
 	args = append(args, usbArgs(conf, p.t)...)

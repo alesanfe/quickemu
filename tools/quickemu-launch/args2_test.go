@@ -647,3 +647,37 @@ func TestValidateConfVlan(t *testing.T) {
 		}
 	}
 }
+
+// STO-10: iscsi_secret_file emits -object secret + password-secret —
+// the credential never reaches QEMU's argv.
+func TestIscsiSecretArgs(t *testing.T) {
+	if a := iscsiSecretArgs(Conf{"disk_img": "iscsi://h/l/0"}); a != nil {
+		t.Fatalf("no key set should emit nothing: %v", a)
+	}
+	f := filepath.Join(t.TempDir(), "sec")
+	os.WriteFile(f, []byte("pw\n"), 0o600)
+	a := iscsiSecretArgs(Conf{"iscsi_secret_file": f})
+	joined := strings.Join(a, " ")
+	if !strings.Contains(joined, "-object secret,id=isec0,file="+f) ||
+		!strings.Contains(joined, "-iscsi password-secret=isec0") {
+		t.Fatalf("bad args %v", a)
+	}
+}
+
+func TestIscsiInlineSecret(t *testing.T) {
+	for _, in := range []string{
+		"iscsi://u:p@nas/iqn/0", "iscsi://u:pa:ss@nas/t/0",
+	} {
+		if !iscsiInlineSecret(in) {
+			t.Fatalf("%q not flagged", in)
+		}
+	}
+	for _, ok := range []string{
+		"iscsi://u@nas/iqn/0", "iscsi://nas/iqn/0",
+		"rbd:vms/x", "nbd://h:10809/e",
+	} {
+		if iscsiInlineSecret(ok) {
+			t.Fatalf("%q flagged", ok)
+		}
+	}
+}

@@ -73,6 +73,47 @@ func remoteDialTarget(d string) string {
 	return hostport
 }
 
+// iscsiSecretArgs: STO-10 credential handling — a CHAP password
+// embedded in an iscsi:// URI lands verbatim in QEMU's argv (visible
+// in `ps`). iscsi_secret_file=<0600 file> keeps it off the cmdline:
+// QEMU reads it through -object secret and -iscsi password-secret.
+func iscsiSecretArgs(c Conf) []string {
+	// Inline iscsi credentials work but land in argv — nudge to the
+	// secret file (applies to disk_img and every remote extra_disks).
+	for _, d := range append([]string{c.get("disk_img", "")}, confList(c, "extra_disks")...) {
+		if iscsiInlineSecret(d) {
+			fmt.Print(" - WARNING! iSCSI credential in URI is visible in `ps` — prefer iscsi_secret_file=\n")
+			break
+		}
+	}
+	f := c.get("iscsi_secret_file", "")
+	if f == "" {
+		return nil
+	}
+	if _, err := os.Stat(f); err != nil {
+		fmt.Printf("ERROR! iscsi_secret_file=%s unreadable: %v\n", f, err)
+		os.Exit(1)
+	}
+	return []string{
+		"-object", "secret,id=isec0,file=" + qemuOptEsc(f),
+		"-iscsi", "password-secret=isec0",
+	}
+}
+
+// iscsiInlineSecret reports whether a remote URI embeds a password
+// (user:pass@host) — works but exposes the secret in argv.
+func iscsiInlineSecret(d string) bool {
+	i := strings.Index(d, "://")
+	if i < 0 || d[:i] != "iscsi" {
+		return false
+	}
+	rest := d[i+3:]
+	if j := strings.Index(rest, "@"); j >= 0 {
+		return strings.Contains(rest[:j], ":")
+	}
+	return false
+}
+
 func prepareStorage(c Conf, dir string) error {
 	d := c.get("disk_img", "")
 	if d == "" {
