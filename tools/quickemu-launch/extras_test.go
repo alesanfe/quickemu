@@ -530,3 +530,26 @@ func TestLuksValidation(t *testing.T) {
 		t.Fatal("luks on raw must fail")
 	}
 }
+
+// cliName must strip only the launcher artifact suffix ".<n>.cli.conf"
+// — a plain ".hidden.conf" or a VM literally named "x.cli" keeps its
+// identity; dotted and spaced names round-trip untouched.
+func TestCliName(t *testing.T) {
+	cases := map[string]string{
+		"alpine":             "alpine",
+		".alpine.cli":        "alpine", // override artifact
+		".alpine":            ".alpine", // hidden file, no artifact suffix
+		"alpine.cli":         "alpine.cli", // real name ending in .cli
+		"my.vm.name":         "my.vm.name",
+		".my.vm.cli":         "my.vm",
+		"vm with spaces":     "vm with spaces",
+		".vm with spaces.cli": "vm with spaces",
+		".cli":               ".cli",   // ".cli.conf" → empty name: keep
+		"":                   "",
+	}
+	for in, want := range cases {
+		if got := cliName(in); got != want {
+			t.Errorf("cliName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

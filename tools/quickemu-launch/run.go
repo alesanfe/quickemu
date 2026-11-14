@@ -64,7 +64,7 @@ func runQEMU(confPath string, vmdir string, args []string, conf ...Conf) error {
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}
-	name := strings.TrimSuffix(filepath.Base(confPath), filepath.Ext(confPath))
+	name := cliName(strings.TrimSuffix(filepath.Base(confPath), filepath.Ext(confPath)))
 	// launch script (execution artifact, same as bash — the swtpm
 	// companion line precedes the QEMU invocation like configure_tpm).
 	script := filepath.Join(dir, name+".sh")

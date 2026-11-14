@@ -143,9 +143,23 @@ func dotdir(dir string) string {
 // dirname(disk_img) resolved against the conf directory for relative
 // paths. With no disk_img configured the quickget convention applies:
 // a per-VM directory named after the conf, alongside it.
+// cliName: the CLI writes CLI-flag overrides into a hidden
+// ".<name>.cli.conf" next to the original — a launch artifact, not a
+// second VM identity. Everything derived from the conf basename (pid,
+// sockets, .ports, -name, locks) must stay anchored to <name>, or
+// `--vm x.conf --display none` orphans every later x.conf command
+// (status=stopped, stop unreachable, duplicate-start until QEMU's
+// disk lock catches it).
+func cliName(base string) string {
+	if n := strings.TrimPrefix(base, "."); n != base && strings.HasSuffix(n, ".cli") {
+		return strings.TrimSuffix(n, ".cli")
+	}
+	return base
+}
+
 func vmDir(conf Conf, confPath string) string {
 	dir := filepath.Dir(confPath)
-	name := strings.TrimSuffix(filepath.Base(confPath), filepath.Ext(confPath))
+	name := cliName(strings.TrimSuffix(filepath.Base(confPath), filepath.Ext(confPath)))
 	if d := strings.TrimSpace(conf.get("disk_img", "")); d != "" {
 		if filepath.IsAbs(d) {
 			return filepath.Dir(d)

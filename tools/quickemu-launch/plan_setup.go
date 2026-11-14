@@ -18,7 +18,7 @@ func loadPlan() *launchPlan {
 	confPath := os.Args[1]
 	conf := applyPresets(parseConf(confPath))
 	conf["_vmdir"] = vmDir(conf, confPath)
-	conf["_vmname"] = strings.TrimSuffix(filepath.Base(confPath), filepath.Ext(confPath))
+	conf["_vmname"] = cliName(strings.TrimSuffix(filepath.Base(confPath), filepath.Ext(confPath)))
 	// display_param_check (commands.sh): braille->sdl+xhci, platform
 	// display whitelist, glxinfo gl default — before any arg assembly.
 	if err := paramCheckDisplay(conf); err != nil {
@@ -62,7 +62,7 @@ func loadPlan() *launchPlan {
 	if p.runMode {
 		conf["_run"] = "1"
 	}
-	p.vmname = strings.TrimSuffix(filepath.Base(confPath), filepath.Ext(confPath))
+	p.vmname = cliName(strings.TrimSuffix(filepath.Base(confPath), filepath.Ext(confPath)))
 	p.osName = strings.ToLower(conf.get("guest_os", "linux"))
 	p.arch = conf.get("arch", "x86_64")
 	// .s/: per-VM socket dir — fixed short basenames keep every bound
