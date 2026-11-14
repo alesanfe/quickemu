@@ -555,3 +555,19 @@ func TestRemoteDiskURI(t *testing.T) {
 		t.Fatalf("missing local disk must not be created in dry-run")
 	}
 }
+
+func TestRemoteDialTarget(t *testing.T) {
+	for _, tc := range []struct{ uri, want string }{
+		{"iscsi://nas.local:3260/iqn.x:lun/0", "nas.local:3260"},
+		{"iscsi://nas.local/iqn.x:lun/0", "nas.local:3260"},
+		{"iscsi://user@nas.local:3260/iqn.x/0", "nas.local:3260"},
+		{"nbd://nas.local/export", "nas.local:10809"},
+		{"ssh://host/vol", "host:22"},
+		{"rbd:vms/vm1", ""},
+		{"gluster://10.0.0.1/vol1/img", "10.0.0.1:24007"},
+	} {
+		if got := remoteDialTarget(tc.uri); got != tc.want {
+			t.Fatalf("remoteDialTarget(%q)=%q want %q", tc.uri, got, tc.want)
+		}
+	}
+}

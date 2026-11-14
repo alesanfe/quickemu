@@ -188,7 +188,11 @@ a Ceph RBD pool, an NBD export) — quickemu never creates or resizes a
 remote volume, and credentials stay in QEMU's own URI options. Match
 `disk_format` to the remote volume's format (`raw` is typical for
 iSCSI/RBD LUNs). A remote `disk_img` counts as provisioned: installer
-media (`iso`/`img`) detaches at boot like a used local disk.
+media (`iso`/`img`) detaches at boot like a used local disk. Before
+launch the launcher probes the URI's TCP endpoint (`iscsi` 3260,
+`nbd` 10809, `ssh` 22, `gluster` 24007 — or the explicit `:port`) and
+warns when it does not answer; `rbd:` URIs carry no endpoint — reach
+the monitors through Ceph's own config.
 
 ### CD-ROM disks
 

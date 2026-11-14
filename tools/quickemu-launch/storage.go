@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,6 +43,36 @@ func diskPath(c Conf, dir, d string) string {
 	return joinConf(dir, d)
 }
 
+// remoteDialTarget extracts the host:port TCP endpoint from a remote
+// disk URI for a best-effort reachability probe. Returns "" for URIs
+// without a dialable endpoint — rbd: addresses its monitor cluster via
+// librbd's own config, not the image string.
+func remoteDialTarget(d string) string {
+	i := strings.Index(d, "://")
+	if i < 0 {
+		return "" // rbd: and non-URI schemes carry no TCP endpoint
+	}
+	scheme := d[:i]
+	rest := d[i+3:]
+	if j := strings.Index(rest, "@"); j >= 0 {
+		rest = rest[j+1:] // drop userinfo
+	}
+	hostport := strings.SplitN(rest, "/", 2)[0]
+	if hostport == "" {
+		return ""
+	}
+	if !strings.Contains(hostport, ":") {
+		def := map[string]string{
+			"iscsi": "3260", "nbd": "10809", "ssh": "22", "gluster": "24007",
+		}[scheme]
+		if def == "" {
+			return ""
+		}
+		hostport += ":" + def
+	}
+	return hostport
+}
+
 func prepareStorage(c Conf, dir string) error {
 	d := c.get("disk_img", "")
 	if d == "" {
@@ -53,6 +84,16 @@ func prepareStorage(c Conf, dir string) error {
 		if c.get("guest_os", "") != "kolibrios" {
 			c["iso"] = ""
 			c["img"] = ""
+		}
+		// STO-10: surface a dead endpoint before QEMU reports a cryptic
+		// block-layer failure — warn, never fatal (a filtered port can
+		// be reachable by QEMU through another path).
+		if target := remoteDialTarget(d); target != "" {
+			if conn, err := net.DialTimeout("tcp", target, 2*time.Second); err != nil {
+				fmt.Printf(" - WARNING! Remote disk endpoint %s unreachable: %v\n", target, err)
+			} else {
+				conn.Close()
+			}
 		}
 		return nil
 	}
