@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path"
 	"regexp"
 	"strings"
 )
@@ -217,11 +218,26 @@ func indexISOsums(base, isoRe, sumsName string) (string, string, error) {
 
 var hexRe = regexp.MustCompile(`^[a-fA-F0-9]{32}$|^[a-fA-F0-9]{40}$|^[a-fA-F0-9]{64}$|^[a-fA-F0-9]{128}$`)
 
-// sumAt fetches a checksum file/URL and returns the first hex digest.
+// sumAt fetches a checksum file/URL and returns the image digest.
+// Lines naming the payload ("<hex>  <file>" / BSD "SHA256 (<file>) =
+// <hex>") win over a bare first-hex scan — PGP-signed .hash files
+// (TurnKey) embed the signer key fingerprint before the real sums.
 func sumAt(u string) string {
 	body, err := fetchString(u)
 	if err != nil {
 		return ""
+	}
+	base := strings.TrimSuffix(path.Base(u), path.Ext(u))
+	for _, l := range strings.Split(body, "\n") {
+		if base == "" || !strings.Contains(l, base) {
+			continue
+		}
+		for _, f := range strings.Fields(l) {
+			f = strings.Trim(f, "()= \t")
+			if hexRe.MatchString(f) {
+				return strings.ToLower(f)
+			}
+		}
 	}
 	return regexp.MustCompile(`[a-fA-F0-9]{128}|[a-fA-F0-9]{64}|[a-fA-F0-9]{40}|[a-fA-F0-9]{32}`).FindString(body)
 }
