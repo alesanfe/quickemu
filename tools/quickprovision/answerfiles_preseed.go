@@ -93,6 +93,14 @@ func renderPreseed(p *Profile, hash string, keys []string) string {
 		// catalog's `stable` now resolves to trixie and the grub/
 		// kernel mismatch kills the install at the bootloader step.
 		suite = "bookworm"
+	case "canaima":
+		// Canaima 9 "Kavanayen" tracks Debian testing — its d-i
+		// defaults to the distro repo, not deb.debian.org, and the
+		// CD pool lacks openssh-server. Point at the official
+		// repository (http 301s to https — answer the protocol too).
+		mirrorHost, mirrorDir, suite = "repositorio.softwarelibre.gob.ve",
+			"/canaima", "kavanayen"
+		extraPreseed = "d-i mirror/protocol select https\n"
 	}
 	var k strings.Builder
 	for _, key := range keys {
