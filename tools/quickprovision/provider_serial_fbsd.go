@@ -69,11 +69,24 @@ func (f *freebsdShell) driveInstall(ctx context.Context, r *runCtx) error {
 	}
 	// "Welcome to FreeBSD" also shows in the loader menu — wait for
 	// bsdinstall's own menu items instead so the nav keys below land
-	// on the real dialog.
-	if err := r.waitSerialPattern(ctx,
-		`Live CD|FreeBSD Installer`,
-		15*time.Minute); err != nil {
+	// on the real dialog. On serial the installer first asks for a
+	// console type — Enter takes the vt100 default.
+	line, err := r.waitSerialMatch(ctx,
+		`Console type|Live CD|FreeBSD Installer`,
+		15*time.Minute)
+	if err != nil {
 		return err
+	}
+	if strings.Contains(line, "Console type") {
+		time.Sleep(time.Second)
+		if err := r.ser.write("\n"); err != nil {
+			return fmt.Errorf("serial term: %w", err)
+		}
+		if err := r.waitSerialPattern(ctx,
+			`Live CD|FreeBSD Installer`,
+			3*time.Minute); err != nil {
+			return err
+		}
 	}
 	// Menu order: Install, Shell, Live CD — down,down,enter. Extra
 	// settle time so the dialog redraws before keys land.
