@@ -182,6 +182,9 @@ func parseBackupFlags(p *argParser, a string) bool {
 	case "--export":
 		cli.extra["export"] = p.val()
 		cli.actions = append(cli.actions, "export_vm")
+	case "--ova-export":
+		cli.extra["ova-export"] = p.val()
+		cli.actions = append(cli.actions, "ova_export_vm")
 	case "--import":
 		cli.extra["import"] = p.val()
 		cli.actions = append(cli.actions, "import_vm")

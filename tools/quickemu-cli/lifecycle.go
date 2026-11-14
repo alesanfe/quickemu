@@ -211,7 +211,7 @@ func monitorAction(cmd, event, verb, emit string) int {
 var vmLockedOps = map[string]bool{
 	"delete": true, "delete-disk": true, "delete-plan": true,
 	"clone": true, "linked-clone": true, "rename": true, "move": true,
-	"export": true, "import": true, "autostart": true,
+	"export": true, "ova-export": true, "import": true, "autostart": true,
 	"shortcut": true, "shortcut-delete": true,
 	"backup": true, "backup-restore": true, "backup-prune": true,
 	"trash-empty": true, "trash-restore": true,

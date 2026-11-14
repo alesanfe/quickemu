@@ -94,6 +94,7 @@ var knownFlags = func() map[string]bool {
 --check --clone --cpu-pinning --delete --delete-disk --delete-plan
 --delete-shortcut --delete-vm --disk-compact --disk-resize --display
 --doctor --dry-run --echo --events --export --external --extra-args
+--ova-export
 --extra_args --fix --format --full --full-screen --fullscreen --height
 --help --host-info --hotplug-disk --hotplug-usb --hotunplug --ignore-msrs
 --ignore-msrs-always --ignore-tsc-warning --import --inspect-conf
