@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -501,5 +502,40 @@ func TestProviderContractExhaustive(t *testing.T) {
 		if u := prov.sshUser(&p); u == "" {
 			t.Fatalf("%s empty sshUser", tok)
 		}
+	}
+}
+
+// The plan preflight must flag host-incompatible profiles before the
+// run commits: unknown arches, amd64-only providers on arm, and
+// password-only identity that can lock the user out.
+func TestPreflightWarnings(t *testing.T) {
+	var p Profile
+	p.System.Arch = "riscv64"
+	if w := preflightWarnings(&p); len(w) != 1 || !strings.Contains(w[0], "riscv64") {
+		t.Fatalf("expected unknown-arch warning, got %v", w)
+	}
+
+	p.System.Arch = "aarch64"
+	p.Automation.Provider = "windows-autounattend"
+	if w := preflightWarnings(&p); len(w) != 1 || !strings.Contains(w[0], "amd64") {
+		t.Fatalf("expected amd64-only provider warning, got %v", w)
+	}
+
+	p.Automation.Provider = "debian-preseed"
+	p.Identity.Password = "s3cret"
+	if w := preflightWarnings(&p); len(w) != 1 || !strings.Contains(w[0], "SSH key") {
+		t.Fatalf("expected password-without-key warning, got %v", w)
+	}
+
+	p.Identity.SSHAuthorizedKeys = []string{"ssh-ed25519 AAAA"}
+	if w := preflightWarnings(&p); len(w) != 0 {
+		t.Fatalf("clean profile produced warnings: %v", w)
+	}
+
+	if got := normArch("X86_64"); got != "amd64" {
+		t.Fatalf("normArch(X86_64) = %q", got)
+	}
+	if got := normArch("arm64"); got != "aarch64" {
+		t.Fatalf("normArch(arm64) = %q", got)
 	}
 }

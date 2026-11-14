@@ -88,6 +88,52 @@ func hasFlag(args []string, name string) bool {
 
 // emitErr is the pre-run failure path — the v1 envelope, no JSONL
 // stream because no run exists yet.
+// amd64OnlyProviders hardcode x86-64 answer files or ship x86-only
+// images — an aarch64 profile against them would fail minutes into
+// the run instead of up front.
+var amd64OnlyProviders = map[string]bool{
+	"windows-autounattend": true, // processorArchitecture="amd64" in the XML
+	"proxmox-autoinstall":  true, // PVE ships x86_64 installers only
+	"harvester-configurl":  true, // Harvester OS is x86_64 only
+	"routeros-chr":         true, // CHR images are x86 only
+	"openwrt-serial":       true, // OpenWrt x86/64 target images
+}
+
+// normArch folds the common aliases so warnings compare canonically.
+func normArch(a string) string {
+	switch strings.ToLower(strings.TrimSpace(a)) {
+	case "x86_64", "x64", "amd64", "":
+		return "amd64"
+	case "arm64", "aarch64":
+		return "aarch64"
+	default:
+		return strings.ToLower(a)
+	}
+}
+
+// preflightWarnings implements the ONB-02 "validate ISO, architecture
+// and compatibility before starting" acceptance — plan-time checks
+// the run would otherwise discover late or not at all.
+func preflightWarnings(p *Profile) []string {
+	var out []string
+	arch := normArch(p.System.Arch)
+	if arch != "amd64" && arch != "aarch64" {
+		out = append(out, fmt.Sprintf(
+			"unknown arch %q — supported values are amd64 and aarch64",
+			p.System.Arch))
+	}
+	if amd64OnlyProviders[p.Automation.Provider] && arch != "amd64" {
+		out = append(out, fmt.Sprintf(
+			"provider %s only ships amd64 answer files — arch %q will not install unattended",
+			p.Automation.Provider, p.System.Arch))
+	}
+	if p.Identity.Password != "" && len(p.Identity.SSHAuthorizedKeys) == 0 && p.Identity.SSHKeyFile == "" {
+		out = append(out,
+			"password without an SSH key — if the guest disables password SSH you may be locked out")
+	}
+	return out
+}
+
 func emitErr(code, msg string) {
 	qelib.Fail(qelib.CmdName("quickprovision"), "quickprovision/"+version, code, msg)
 }
@@ -113,6 +159,7 @@ func cmdPlan(args []string) int {
 		steps = planSteps(prov)
 		interactive = prov.interactive()
 	}
+	warnings = append(warnings, preflightWarnings(p)...)
 	data := map[string]any{
 		"profile":     p.Profile.Name,
 		"os":          p.System.OS,

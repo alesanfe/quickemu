@@ -843,6 +843,9 @@ func TestProvisionPlanMatrix(t *testing.T) {
 			if tc.interactive && len(ids) != 4 {
 				t.Fatalf("visual pipeline should be 4 steps, got %v", ids)
 			}
+			if got, _ := data["interactive"].(bool); got != tc.interactive {
+				t.Fatalf("interactive=%v want %v", got, tc.interactive)
+			}
 		})
 	}
 }
