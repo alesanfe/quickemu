@@ -430,6 +430,15 @@ func networkArgs(c Conf, t OsTuning) []string {
 		a = []string{"-device", t.NetDevice + ",netdev=nic" + mac,
 			"-netdev", "passt,id=nic"}
 	default:
+		if seg, ok := strings.CutPrefix(net, "internal:"); ok && seg != "" {
+			// NET-04: QEMU's socket,mcast backend gives VMs on the same
+			// multicast group a shared L2 segment — no host address, no
+			// uplink, no root needed. Same segment name → same group.
+			fmt.Printf(" - Network:  Internal '%s' (%s) — no DHCP, set IPs manually\n", seg, t.NetDevice)
+			a = []string{"-device", t.NetDevice + ",netdev=nic" + mac,
+				"-netdev", "socket,id=nic," + internalMcast(seg)}
+			break
+		}
 		// bridge mode: network value IS the interface name
 		fmt.Printf(" - Network:  Bridged (%s)\n", net)
 		helper, _ := exec.LookPath("qemu-bridge-helper")
@@ -453,6 +462,12 @@ func networkArgs(c Conf, t OsTuning) []string {
 			fmt.Printf(" - Network:  Bridged NIC%d (%s)\n", i, iface)
 			helper, _ := exec.LookPath("qemu-bridge-helper")
 			a = append(a, "-nic", "bridge,br="+qemuOptEsc(iface)+",helper="+helper+",model="+t.NetDevice+emac)
+		case strings.HasPrefix(en, "internal:"):
+			id := fmt.Sprintf("nic%d", i)
+			seg := strings.TrimPrefix(en, "internal:")
+			fmt.Printf(" - Network:  Internal NIC%d '%s' (%s) — no DHCP\n", i, seg, t.NetDevice)
+			a = append(a, "-device", t.NetDevice+",netdev="+id+emac,
+				"-netdev", "socket,id="+id+","+internalMcast(seg))
 		case en == "user" || en == "restrict" || en == "passt":
 			id := fmt.Sprintf("nic%d", i)
 			fmt.Printf(" - Network:  %s NIC%d (%s)\n", en, i, t.NetDevice)
@@ -466,6 +481,20 @@ func networkArgs(c Conf, t OsTuning) []string {
 	// every virtio-net -device (clamped to vCPUs inside mqQueues).
 	a = mqApply(a, mqQueues(c, c.get("guest_os", "")), c.get("mq", ""))
 	return a
+}
+
+// internalMcast maps a segment name to a deterministic multicast
+// group "239.192.<a>.<b>:<port>" — same name lands every VM on the
+// same L2 segment (NET-04). 239.192.0.0/14 is the IANA
+// organization-local scope, meant for exactly this private use; the
+// port stays inside the dynamic range. FNV-1a, pure, unit-tested.
+func internalMcast(seg string) string {
+	h := uint32(2166136261)
+	for i := 0; i < len(seg); i++ {
+		h = (h ^ uint32(seg[i])) * 16777619
+	}
+	return fmt.Sprintf("mcast=239.192.%d.%d:%d",
+		(h>>8)&0xff, h&0xff, 49152+(h>>16)&0x3fff)
 }
 
 // confList parses a bash/TOML array conf value: `("a" "b")`, `[a,b]`

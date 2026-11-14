@@ -210,6 +210,34 @@ func TestMQEmit(t *testing.T) {
 	}
 }
 
+func TestInternalNetworkEmit(t *testing.T) {
+	// NET-04: internal:<seg> emits socket,mcast — same segment name
+	// maps to the same group, different names to different groups.
+	tune := OsTuning{NetDevice: "virtio-net-pci"}
+	a := networkArgs(
+		Conf{"network": "internal:lab", "_vmname": "v", "_fwd": ""}, tune)
+	if !has(a, "socket,id=nic,mcast=239.192.146.244:57952") {
+		t.Fatalf("internal netdev missing: %v", a)
+	}
+	if !has(a, "virtio-net-pci,netdev=nic") {
+		t.Fatalf("device missing: %v", a)
+	}
+	// extra_nics entry: dedicated netdev id nicN.
+	b := networkArgs(
+		Conf{"network": "none", "extra_nics": "internal:lab", "_vmname": "v"},
+		tune)
+	if !has(b, "socket,id=nic0,mcast=239.192.146.244:57952") {
+		t.Fatalf("internal extra_nic missing: %v", b)
+	}
+	// Deterministic: equal names → equal group; different → different.
+	if internalMcast("lab") != internalMcast("lab") {
+		t.Fatal("internalMcast not deterministic")
+	}
+	if internalMcast("lab") == internalMcast("prod") {
+		t.Fatal("different segments share a multicast group")
+	}
+}
+
 func TestWatchdogEmit(t *testing.T) {
 	a := watchdogArgs(Conf{"watchdog": "ib700"})
 	if len(a) != 2 || a[0] != "-device" || a[1] != "ib700" {
