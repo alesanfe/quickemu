@@ -395,6 +395,23 @@ func networkArgs(c Conf, t OsTuning) []string {
 			mac = ",mac=" + qemuOptEsc(m)
 		}
 	}
+	// NET-08: ipv6="on" turns on slirp's IPv6 stack (fec0::/64 with
+	// DHCPv6/SLAAC), ipv6_net overrides the built-in prefix. Scoped
+	// to user/restrict — bridged and passt guests already inherit
+	// the host's IPv6 reachability. Computed once: the primary NIC
+	// and every user/restrict entry in extra_nics get the same
+	// flags (secondary NICs don't take hostname/forwards).
+	v6 := ""
+	if confOn(c, "ipv6") {
+		v6 = ",ipv6=on"
+	}
+	if p := c.get("ipv6_net", ""); p != "" {
+		v6 += ",ipv6-net=" + qemuOptEsc(p)
+		if !confOn(c, "ipv6") {
+			fmt.Printf(" - WARNING! ipv6_net set without ipv6=on — enabling IPv6.\n")
+			v6 = ",ipv6=on" + v6
+		}
+	}
 	var a []string
 	switch net {
 	case "none":
@@ -418,21 +435,6 @@ func networkArgs(c Conf, t OsTuning) []string {
 		// hostname ends up wrong for verify checks.
 		if h := c.get("hostname", ""); h != "" {
 			vm = h
-		}
-		// NET-08: ipv6="on" turns on slirp's IPv6 stack (fec0::/64 with
-		// DHCPv6/SLAAC), ipv6_net overrides the built-in prefix. Scoped
-		// to user/restrict — bridged and passt guests already inherit
-		// the host's IPv6 reachability.
-		v6 := ""
-		if confOn(c, "ipv6") {
-			v6 = ",ipv6=on"
-		}
-		if p := c.get("ipv6_net", ""); p != "" {
-			v6 += ",ipv6-net=" + qemuOptEsc(p)
-			if !confOn(c, "ipv6") {
-				fmt.Printf(" - WARNING! ipv6_net set without ipv6=on — enabling IPv6.\n")
-				v6 = ",ipv6=on" + v6
-			}
 		}
 		a = []string{"-device", t.NetDevice + ",netdev=nic" + mac,
 			"-netdev", "user,hostname=" + qemuOptEsc(vm) + v6 + fwd + ",id=nic"}
@@ -486,8 +488,18 @@ func networkArgs(c Conf, t OsTuning) []string {
 		case en == "user" || en == "restrict" || en == "passt":
 			id := fmt.Sprintf("nic%d", i)
 			fmt.Printf(" - Network:  %s NIC%d (%s)\n", en, i, t.NetDevice)
+			// slirp backends take the ipv6 flags; passt inherits the
+			// host's IPv6. 'restrict' is not a netdev type — QEMU
+			// wants user,restrict=y (a bare '-netdev restrict' is
+			// rejected outright).
+			nv := en + ",id=" + id
+			if en == "restrict" {
+				nv = "user,restrict=y" + v6 + ",id=" + id
+			} else if en == "user" {
+				nv = "user" + v6 + ",id=" + id
+			}
 			a = append(a, "-device", t.NetDevice+",netdev="+id+emac,
-				"-netdev", en+",id="+id)
+				"-netdev", nv)
 		default:
 			fmt.Printf(" - WARNING! extra_nics[%d] '%s' unknown (user|restrict|bridge:<iface>); skipping.\n", i, en)
 		}

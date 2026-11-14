@@ -295,8 +295,10 @@ IPv6 stack (built-in `fec0::/64` with DHCPv6/SLAAC) with:
 - `ipv6="on"`
 - `ipv6_net="fd00::/64"` — optional explicit prefix (implies `ipv6`)
 
-Applies to `network=""` and `network="restrict"`. Bridged and passt
-guests already reach IPv6 through the host and ignore the flag.
+Applies to `network=""` and `network="restrict"`, and to `user` /
+`restrict` entries in `extra_nics` (secondary NICs get the same IPv6
+flags but never `hostname=` or hostfwd). Bridged and passt guests
+already reach IPv6 through the host and ignore the flag.
 
 #### passt networking
 

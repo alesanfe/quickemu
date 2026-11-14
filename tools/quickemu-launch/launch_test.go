@@ -40,8 +40,38 @@ func TestExtraNicsArgs(t *testing.T) {
 	if !strings.Contains(joined, "netdev=nic0,mac=52:54:00:aa:bb:cc") {
 		t.Fatalf("extra mac missing: %s", joined)
 	}
-	if !strings.Contains(joined, "restrict,id=nic0") || !strings.Contains(joined, "user,id=nic1") {
+	// 'restrict' is not a netdev type — QEMU rejects a bare
+	// '-netdev restrict'; the valid form is user,restrict=y.
+	if !strings.Contains(joined, "user,restrict=y,id=nic0") ||
+		!strings.Contains(joined, "user,id=nic1") {
 		t.Fatalf("extra netdevs missing: %s", joined)
+	}
+}
+
+// extra_nics slirp entries inherit the ipv6 flags of the conf;
+// passt does not (it inherits the host's IPv6 reachability).
+func TestExtraNicsIpv6(t *testing.T) {
+	regEnv(t)
+	oldListen := netListen
+	netListen = func(_, _ string) (net.Listener, error) {
+		return net.Listen("tcp", "127.0.0.1:0")
+	}
+	defer func() { netListen = oldListen }()
+	c := Conf{
+		"network":    "",
+		"extra_nics": `("user" "restrict" "passt")`,
+		"ipv6":       "on",
+		"_vmname":    "vm",
+	}
+	joined := strings.Join(networkArgs(c, OsTuning{NetDevice: "virtio-net"}), " ")
+	if !strings.Contains(joined, "user,ipv6=on,id=nic0") {
+		t.Fatalf("extra user NIC missing ipv6: %s", joined)
+	}
+	if !strings.Contains(joined, "user,restrict=y,ipv6=on,id=nic1") {
+		t.Fatalf("extra restrict NIC missing ipv6: %s", joined)
+	}
+	if !strings.Contains(joined, "passt,id=nic2") {
+		t.Fatalf("passt NIC must not take ipv6: %s", joined)
 	}
 }
 
