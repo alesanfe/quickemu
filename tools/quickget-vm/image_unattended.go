@@ -239,6 +239,11 @@ var normRules = map[string]normRule{
 	"dietpi":      unExt(".xz", decompressXZ),
 	"bastillebsd": unExt(".xz", decompressXZ),
 	"mobian":      unExt(".xz", decompressXZ),
+	// Pre-installed OS images ship as .qcow2.xz — decompress so the
+	// .qcow2 suffix reaches mediaLines' disk_img branch, never an
+	// attached cdrom.
+	"fedora-coreos":    unExt(".xz", decompressXZ),
+	"opensuse-microos": unExt(".xz", decompressXZ),
 	"9front":      unExt(".gz", decompressGZ),
 	"nomadbsd":    unExt(".lzma", decompressLZMA),
 	"redoxos": func(iso, vmPath string) string {
