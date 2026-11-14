@@ -330,7 +330,9 @@ func (m *routerosChr) driveInstall(ctx context.Context, r *runCtx) error {
 	// be anchored to the end of the captured output: every typed char
 	// redraws "<prompt><partial>" so a bare `MikroTik] >` wait fires
 	// mid-typing and the next reply lands inside the unsubmitted line.
-	prompt := `MikroTik\] >\s*$`
+	// Match on 'admin@' — inst.rsc renames the identity, so the host
+	// half of the prompt changes mid-dialog.
+	prompt := `admin@[^]\n]*\] >\s*$`
 	steps := []dialogStep{
 		{pattern: `[Ll]ogin:`, reply: "admin\r", timeout: 15 * time.Minute},
 		// CHR's stock admin account has a blank password — Enter.
