@@ -41,6 +41,7 @@ type Profile struct {
 		Hostname          string   `toml:"hostname"`
 		Username          string   `toml:"username"`
 		Password          string   `toml:"password"`
+		PasswordEnv       string   `toml:"password_env"`
 		SSHKeyFile        string   `toml:"ssh_key_file"`
 		SSHAuthorizedKeys []string `toml:"ssh_authorized_keys"`
 		AllowPwAuth       bool     `toml:"allow_pw_auth"`
@@ -115,6 +116,12 @@ func loadProfile(path string) (*Profile, error) {
 	}
 	if p.Identity.Username == "" {
 		p.Identity.Username = "quickemu"
+	}
+	// GUEST-06: password_env keeps secrets out of the TOML — the
+	// value is resolved from the process environment at load time so
+	// answer-file rendering stays unchanged.
+	if p.Identity.Password == "" && p.Identity.PasswordEnv != "" {
+		p.Identity.Password = os.Getenv(p.Identity.PasswordEnv)
 	}
 	if p.Machine.CPUs <= 0 {
 		p.Machine.CPUs = 2

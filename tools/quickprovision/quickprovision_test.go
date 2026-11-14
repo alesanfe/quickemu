@@ -199,6 +199,38 @@ release = "0.6"
 	}
 }
 
+func TestLoadProfilePasswordEnv(t *testing.T) {
+	t.Setenv("QP_TEST_SECRET", "hunter2")
+	p, err := loadProfile(writeProfile(t, `
+[system]
+os = "cirros"
+release = "0.6"
+[identity]
+password_env = "QP_TEST_SECRET"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Identity.Password != "hunter2" {
+		t.Fatalf("password_env did not resolve: %q", p.Identity.Password)
+	}
+	// A literal password always wins over the env indirection.
+	p2, err := loadProfile(writeProfile(t, `
+[system]
+os = "cirros"
+release = "0.6"
+[identity]
+password = "literal"
+password_env = "QP_TEST_SECRET"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p2.Identity.Password != "literal" {
+		t.Fatalf("literal password should win, got %q", p2.Identity.Password)
+	}
+}
+
 func TestLoadProfileRequired(t *testing.T) {
 	if _, err := loadProfile(writeProfile(t, `[system]
 release = "1"`)); err == nil || !strings.Contains(err.Error(), "system.os") {

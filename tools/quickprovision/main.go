@@ -131,6 +131,11 @@ func preflightWarnings(p *Profile) []string {
 		out = append(out,
 			"password without an SSH key — if the guest disables password SSH you may be locked out")
 	}
+	if p.Identity.PasswordEnv != "" && p.Identity.Password == "" {
+		out = append(out, fmt.Sprintf(
+			"password_env %q is declared but the variable is empty — the guest will be created without a password",
+			p.Identity.PasswordEnv))
+	}
 	return out
 }
 
