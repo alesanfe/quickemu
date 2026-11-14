@@ -238,7 +238,7 @@ func renderFreeBSDInstall(p *Profile, hash string, keys []string) string {
 	host := p.Identity.Hostname
 	return `#!/bin/sh
 set -e
-trap 'echo INSTALL-FAILED; poweroff' ERR
+trap '[ $? -eq 0 ] || { echo INSTALL-FAILED; poweroff; }' EXIT
 DISK=vtbd0
 dhclient vtnet0 2>/dev/null || true
 gpart destroy -F $DISK 2>/dev/null || true
