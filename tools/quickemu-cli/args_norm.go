@@ -24,6 +24,7 @@ type cliCtx struct {
 	snapshotTag    string            // --snapshot <action> <tag>
 	snapshotNewTag string            // --snapshot rename <old> <new>
 	snapshotDest   string            // --snapshot export <tag> <dir>
+	snapshotLinked bool              // --snapshot export ... --linked
 	memFlag        bool              // --memory: snapshot carries guest RAM
 	quiesceFlag    bool              // --quiesce: fsfreeze around snapshot
 	snapshotDesc   string            // --snapshot-desc <text>

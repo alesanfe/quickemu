@@ -747,15 +747,14 @@ var provisionMatrix = []provisionCase{
 	},
 	{
 		name: "turnkeylinux", os: "turnkeylinux", release: "18.1", edition: "core",
-		wantProvide: "debian-preseed",
+		wantProvide: "turnkey-live",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  60, sshMin: 30,
-		notes: "di-live frontend — preseed applies but the live-installer " +
-			"path is the risk",
+		notes: "tkl-installer --unattended + TOML extra_commands",
 	},
 	{
 		name: "turnkey", os: "turnkey", release: "latest", edition: "core",
-		wantProvide: "debian-preseed",
+		wantProvide: "turnkey-live",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  60, sshMin: 30,
 		notes: "upstream twin of turnkeylinux",

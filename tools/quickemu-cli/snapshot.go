@@ -44,7 +44,11 @@ func actSnapshotCmd() int {
 	case "fork":
 		return vmOp("snapshot-fork", vmdir(), cli.snapshotTag, cli.snapshotNewTag)()
 	case "export":
-		return vmOp("snapshot-export", vmdir(), cli.snapshotTag, cli.snapshotDest)()
+		args := []string{vmdir(), cli.snapshotTag, cli.snapshotDest}
+		if cli.snapshotLinked {
+			args = append(args, "--linked")
+		}
+		return vmOp("snapshot-export", args...)()
 	case "desc":
 		return vmOp("snapshot-desc", vmdir(), cli.snapshotTag, cli.snapshotDesc)()
 	case "tree":

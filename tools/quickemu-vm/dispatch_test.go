@@ -371,3 +371,63 @@ exit 0
 		t.Fatalf("import missing rc=%d", rc)
 	}
 }
+
+// SNAP-06: --snapshot export --linked backs the exported qcow2 onto
+// the external snapshot file; an internal-table snapshot cannot be
+// linked (no file to back onto) and must be refused, not flattened.
+func TestSnapshotExportLinked(t *testing.T) {
+	parent, dir := mkVM(t, "sxvm")
+	xdg := t.TempDir()
+	stub := t.TempDir()
+	state := filepath.Join(stub, "state")
+	os.WriteFile(state, nil, 0o600)
+	os.WriteFile(filepath.Join(stub, "qemu-img"), []byte(`#!/bin/sh
+st="${FAKEIMG_STATE:?}"
+na=""
+for a in "$@"; do [ "$a" = "-U" ] || na="$na '$a'"; done
+eval "set -- $na"
+if [ "$1" = "info" ]; then
+	echo '{"snapshots":[{"name":"intsnap"}]}'
+	exit 0
+fi
+case "$1" in create|convert) eval "touch \${$#}";; esac
+exit 0
+`), 0o755)
+	env := []string{
+		"QE_VMCONF=" + dir + ".conf",
+		"XDG_DATA_HOME=" + xdg,
+		"HOME=" + parent,
+		"PATH=" + stub + string(os.PathListSeparator) + os.Getenv("PATH"),
+		"FAKEIMG_STATE=" + state,
+	}
+
+	// External snapshot registered in snapshots.json.
+	ext := filepath.Join(dir, "extsnap.qcow2")
+	os.WriteFile(ext, []byte("snap"), 0o600)
+	os.WriteFile(filepath.Join(dir, "snapshots.json"),
+		[]byte(`[{"id":"1","tag":"extsnap","file":"`+ext+`"}]`), 0o600)
+
+	outDir := filepath.Join(t.TempDir(), "ext")
+	if o, rc := runTool(t, env, "snapshot-export", dir, "extsnap", outDir, "--linked"); rc != 0 {
+		t.Fatalf("linked export rc=%d %s", rc, o)
+	}
+	if ents, _ := os.ReadDir(outDir); len(ents) == 0 {
+		t.Fatal("linked export produced no files")
+	}
+	if _, err := os.Stat(filepath.Join(outDir, "sxvm-extsnap.qcow2")); err != nil {
+		t.Fatalf("linked disk missing: %v", err)
+	}
+
+	// Internal snapshot + --linked must refuse (nothing to back onto)
+	// — die() exits before the helper records rc, surfacing as -1.
+	if _, rc := runTool(t, env, "snapshot-export", dir, "intsnap",
+		filepath.Join(t.TempDir(), "int"), "--linked"); rc == 0 {
+		t.Fatalf("internal linked export should refuse, got rc=0")
+	}
+
+	// Full export of the same external snapshot still flattens.
+	if o, rc := runTool(t, env, "snapshot-export", dir, "extsnap",
+		filepath.Join(t.TempDir(), "full")); rc != 0 {
+		t.Fatalf("full export rc=%d %s", rc, o)
+	}
+}

@@ -339,7 +339,13 @@ func snapshotFork(dir, parentTag, newTag, confPath string) int {
 // The target dir gets a fresh disk.qcow2 + a copy of the conf with
 // disk_img repointed. The VM must be stopped — converting a live
 // chain reads half-written data.
-func snapshotExport(dir, tag, destDir string) int {
+//
+// SNAP-06: --linked keeps the external snapshot file as the qcow2
+// backing instead of flattening — cheap, but the new VM depends on
+// the source snapshot file staying put. Internal snapshots live in
+// the source disk's own table: there is no file to back onto, so
+// linked is refused rather than silently flattening.
+func snapshotExport(dir, tag, destDir string, linked bool) int {
 	if tag == "" || destDir == "" {
 		die("INVALID_ARGS", "snapshot-export needs a tag and a target directory")
 	}
@@ -371,7 +377,12 @@ func snapshotExport(dir, tag, destDir string) int {
 				die("NOT_FOUND", "snapshot overlay '"+s.File+"' is missing")
 			}
 			src = s.File
-			conv = execCommand(qi, "convert", "-O", "qcow2", s.File, "")
+			if linked {
+				conv = execCommand(qi, "create", "-f", "qcow2",
+					"-b", s.File, "-F", "qcow2", "")
+			} else {
+				conv = execCommand(qi, "convert", "-O", "qcow2", s.File, "")
+			}
 			break
 		}
 	}
@@ -385,6 +396,10 @@ func snapshotExport(dir, tag, destDir string) int {
 		}
 		if !found {
 			die("NOT_FOUND", "no snapshot '"+tag+"' (external or internal)")
+		}
+		if linked {
+			die("INVALID_ARGS",
+				"--linked needs an external (file) snapshot — '"+tag+"' lives inside the disk's snapshot table; export it fully or use snapshot-fork")
 		}
 		disk := confDisk(dir)
 		if disk == "" {

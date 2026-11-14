@@ -161,7 +161,8 @@ var vmOps = map[string]func(dir string, args []string) int{
 		if len(args) < 4 {
 			die("INVALID_ARGS", "snapshot-export needs a tag and a target directory")
 		}
-		return snapshotExport(dir, args[2], args[3])
+		return snapshotExport(dir, args[2], args[3],
+			len(args) > 4 && args[4] == "--linked")
 	},
 	"snapshot-desc": func(dir string, args []string) int {
 		if len(args) < 4 {

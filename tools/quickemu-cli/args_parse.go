@@ -27,6 +27,14 @@ func (p *argParser) val() string {
 	return ""
 }
 
+// peek returns the next token without consuming it ("" at end).
+func (p *argParser) peek() string {
+	if p.i+1 < len(p.args) {
+		return p.args[p.i+1]
+	}
+	return ""
+}
+
 // scOpt accumulates the flag verbatim into the shortcut Exec line
 // (SHORTCUT_OPTIONS parity).
 func (p *argParser) scOpt() { cli.shortcutOpts = append(cli.shortcutOpts, p.args[p.i]) }
@@ -267,6 +275,10 @@ func parseSnapshotFlags(p *argParser, a string) bool {
 			// SNAP-07: materialise a snapshot as a standalone VM dir.
 			cli.snapshotTag = p.val()
 			cli.snapshotDest = p.val()
+			if p.peek() == "--linked" {
+				p.val()
+				cli.snapshotLinked = true
+			}
 			if cli.snapshotTag == "" || cli.snapshotDest == "" {
 				fmt.Fprintln(os.Stderr, "ERROR! '--snapshot export' needs a tag and a target directory.")
 				os.Exit(1)
