@@ -104,7 +104,11 @@ func (f *freebsdShell) driveInstall(ctx context.Context, r *runCtx) error {
 		return err
 	}
 	time.Sleep(2 * time.Second)
-	cmd := fmt.Sprintf("fetch -qo - http://10.0.2.2:%d/install.sh | sh\n", r.artPort)
+	// The live env brings vtnet0 up empty — fetch can't reach slirp
+	// until dhclient has run (the script also runs dhclient, but it
+	// has to be downloaded first).
+	cmd := fmt.Sprintf("dhclient vtnet0; "+
+		"fetch -qo - http://10.0.2.2:%d/install.sh | sh\n", r.artPort)
 	if err := r.ser.write(cmd); err != nil {
 		return fmt.Errorf("serial send: %w", err)
 	}
