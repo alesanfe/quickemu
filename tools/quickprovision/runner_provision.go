@@ -223,8 +223,12 @@ func (r *runCtx) shutdownVM() {
 		// would run. `;` tolerates the bogus commands on both shells:
 		// unknown poweroff/halt are non-terminating errors in PS and
 		// the first working variant ends the session anyway.
-		p := r.priv()
-		_, _, _ = sshExec(c, p+"poweroff; "+p+"halt; shutdown /s /t 0; true")
+		// sudo -n: a password prompt (devuan/sysvinit, non-NOPASSWD
+		// sudoers) would block the session read forever — fail fast
+		// and let the SIGTERM path below power the guest off. The
+		// deadline bounds a wedged remote shell just the same.
+		p := strings.Replace(r.priv(), "sudo ", "sudo -n ", 1)
+		_, _, _ = sshExecDeadline(c, p+"poweroff; "+p+"halt; shutdown /s /t 0; true", 45*time.Second)
 		c.Close()
 	}
 	// Kill only the pid this run spawned — a pidfile read now could
