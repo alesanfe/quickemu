@@ -134,8 +134,17 @@ func (o *openbsdAutoinstall) driveInstall(ctx context.Context, r *runCtx) error 
 		return err
 	}
 	if strings.Contains(line, "boot>") {
-		if err := r.ser.write("set tty com0\rboot\r"); err != nil {
+		if err := r.ser.write("set tty com0\r"); err != nil {
 			return fmt.Errorf("serial set tty: %w", err)
+		}
+		// The console switch redraws boot> — bytes sent before that
+		// redraw lands get eaten by the tty change (a one-shot
+		// "…\rboot\r" lost the 'b' and booted kernel "ot").
+		if err := r.waitSerialPattern(ctx, `boot>`, time.Minute); err != nil {
+			return err
+		}
+		if err := r.ser.write("boot\r"); err != nil {
+			return fmt.Errorf("serial boot: %w", err)
 		}
 		if err := r.waitSerialPattern(ctx,
 			`\(A\)utoinstall|\(I\)nstall`, 5*time.Minute); err != nil {
