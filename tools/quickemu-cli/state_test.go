@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -329,5 +330,54 @@ func TestKnownFlagsCoversParseCases(t *testing.T) {
 	}
 	if len(missing) > 0 {
 		t.Fatalf("parse cases missing from knownFlags (-x form broken): %v", missing)
+	}
+}
+
+// TestFlagSurfacesCoverKnownFlags: drift guard — every known flag must
+// appear in usage text and in all three shell completions; the same
+// family of flags that drifted out of knownFlags had also drifted out
+// of usage.go, the man page and every completion file. Aliases whose
+// canonical form is documented are allowlisted.
+func TestFlagSurfacesCoverKnownFlags(t *testing.T) {
+	// Alias spellings hidden from docs in favour of their canonical form.
+	aliases := map[string]bool{
+		"--extra_args": true, "--full-screen": true,
+		"--keyboard_layout": true, "--operation-cancel": true,
+		"--operation-list": true, "--operation-status": true,
+		"--operation-watch": true, "--resize-commit": true,
+	}
+	surfaces := map[string]string{
+		"usage.go":     "usage.go",
+		"quickemu.bash": "../../completions/quickemu.bash",
+		"quickemu.fish": "../../completions/quickemu.fish",
+		"quickemu.zsh":  "../../completions/quickemu.zsh",
+		// docs/quickemu.1.md is intentionally curated, not exhaustive.
+	}
+	flagRe := regexp.MustCompile(`--[a-z0-9_-]+`)
+	fishRe := regexp.MustCompile(`-l\s+([a-z0-9_-]+)`)
+	for name, path := range surfaces {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		have := map[string]bool{}
+		for _, m := range flagRe.FindAllString(string(src), -1) {
+			have[m] = true
+		}
+		if name == "quickemu.fish" {
+			for _, m := range fishRe.FindAllStringSubmatch(string(src), -1) {
+				have["--"+m[1]] = true
+			}
+		}
+		var missing []string
+		for f := range knownFlags {
+			if !have[f] && !aliases[f] {
+				missing = append(missing, f)
+			}
+		}
+		if len(missing) > 0 {
+			sort.Strings(missing)
+			t.Errorf("%s missing flags: %v", name, missing)
+		}
 	}
 }

@@ -7,19 +7,23 @@ _quickemu() {
     opts="--access --autostart --backup --backup-incr --backup-incr-list \
 --backup-list --backup-prune --backup-restore --backup-verify --braille \
 --capabilities --check --clone --cpu-pinning --delete --delete-disk \
---delete-plan --delete-shortcut --delete-vm --disk-compact --disk-resize \
+--delete-plan --delete-shortcut --delete-vm --disk-compact --disk-check \
+--disk-repair --disk-resize \
 --disk-resize-commit --display --doctor --dry-run --echo --events --export \
 --external --extra-args --extra_args --fix --format --full --full-screen \
 --fullscreen --height --help --host-info --hotplug-disk --hotplug-usb \
 --hotunplug --ignore-msrs --ignore-msrs-always --ignore-tsc-warning \
---import --inspect-conf --inventory --keyboard --keyboard-layout \
---keyboard_layout --kill --linked-clone --list --list-vms --memory \
+--import --inspect-conf --into --inventory --keyboard --keyboard-layout \
+--keyboard_layout --kill --linked-clone --list --list-vms --luks-rekey \
+--memory \
 --migrate-conf --monitor --monitor-cmd --monitor-console \
 --monitor-telnet-host --monitor-telnet-port --mouse --move --offline \
 --op-cancel --op-list --op-status --op-watch --operation-cancel \
---operation-list --operation-status --operation-watch --pause --persist \
+--operation-list --operation-status --operation-watch --ova-export \
+--ova-import --pause --persist \
 --plan-id --plugin --plugins --powerdown --profile --public-dir \
---publicdir --quiesce --rename --reset --resize-commit --restart --resume \
+--publicdir --quiesce --reconnect-disks --rename --reset --resize-commit \
+--restart --resume \
 --screenshot --send-keys --serial --serial-console --serial-telnet-host \
 --serial-telnet-port --shortcut --shutdown --snapshot --snapshot-apply \
 --snapshot-create --snapshot-delete --snapshot-desc --snapshot-list \
@@ -27,7 +31,7 @@ _quickemu() {
 --sound-duplex --spice-console --spice-port --ssh-access --ssh-port \
 --start --stats --status --status-quo --stop --suspend --trash \
 --trash-empty --trash-list --trash-restore --type --usb-controller \
---usb-passthrough --version --vfio-scan --viewer --vm --vnc --width"
+--usb-passthrough --version --vfio-scan --viewer --vm --vnc --width --wol"
 
     case "${prev}" in
         --vm)             COMPREPLY=($(compgen -f -X '!*.@(conf|toml)' -- "${cur}")); return 0;;
@@ -41,6 +45,8 @@ _quickemu() {
         --format)         COMPREPLY=($(compgen -W "human json text" -- "${cur}")); return 0;;
         --export|--import|--backup-verify|--backup-restore)
                           COMPREPLY=($(compgen -f -X '!*.tar.gz' -- "${cur}")); return 0;;
+        --ova-export|--ova-import)
+                          COMPREPLY=($(compgen -f -X '!*.ova' -- "${cur}")); return 0;;
         --access|--ssh-access) COMPREPLY=($(compgen -W "local remote" -- "${cur}")); return 0;;
         --sound-card)     COMPREPLY=($(compgen -W "intel-hda ac97 es1370 ich9-intel-hda sb16 usb-audio virtio-sound-pci none" -- "${cur}")); return 0;;
         --sound-duplex)   COMPREPLY=($(compgen -W "hda-micro hda-duplex hda-output" -- "${cur}")); return 0;;
@@ -48,7 +54,7 @@ _quickemu() {
         --profile)        COMPREPLY=($(compgen -W "macos windows linux linux_old kolibrios freedos windows-server reactos haiku" -- "${cur}")); return 0;;
         --trash-restore|--op-status|--op-watch|--op-cancel|--plan-id)
                           COMPREPLY=($(compgen -f -- "${cur}")); return 0;;
-        --move|--linked-clone|--public-dir)
+        --move|--linked-clone|--into|--public-dir)
                           COMPREPLY=($(compgen -d -- "${cur}")); return 0;;
         --clone|--rename|--disk-resize|--hotplug-usb|--hotunplug|--monitor-cmd|--send-keys|--type|--plugin|--events)
                           return 0;;

@@ -77,6 +77,10 @@ You can also pass optional parameters
 **--shutdown**
 :   Request a graceful ACPI shutdown via the monitor (system_powerdown)
 
+**--wol**
+:   Send a Wake-on-LAN magic packet to the guest MAC; requires a bridged
+    network ('user-mode' cannot deliver broadcast packets)
+
 **--reset**
 :   Hard reset the VM via the monitor (system_reset)
 
@@ -127,11 +131,27 @@ You can also pass optional parameters
 **--disk-compact**
 :   Reclaim unused space in the disk image (qemu-img convert)
 
+**--disk-check**
+:   Check the disk image for errors (qemu-img check)
+
+**--disk-repair**
+:   Repair the disk image (qemu-img check --repair)
+
+**--luks-rekey**
+:   Rotate the LUKS master key on an encrypted disk (requires the VM
+    stopped; keeps a recovery copy until verified)
+
 **--export \\<file.tar.gz\\>**
 :   Export the VM (conf + files) to an archive for moving between hosts
 
 **--import \\<file.tar.gz\\>**
 :   Import a VM exported with '--export'
+
+**--ova-export \\<file.ova\\>**
+:   Export the VM as an OVA appliance (OVF manifest + VMDK stream)
+
+**--ova-import \\<file.ova\\>**
+:   Import an OVA appliance into a quickemu VM
 
 **--rename \\<newname\\>**
 :   Rename this VM (conf file and directory)
@@ -189,6 +209,9 @@ You can also pass optional parameters
 
 **--linked-clone \<dir\>**
 :   Clone to another directory, sharing the source disk as a backing file
+
+**--into \<dir\>**
+:   Destination directory for '--clone' (defaults to the current directory)
 
 **--move \<dir\>**
 :   Move the entire VM directory to a new location

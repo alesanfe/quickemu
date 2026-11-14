@@ -7,6 +7,7 @@ _quickemu() {
         '--status[VM status]' '--status-quo[do not commit disk changes]' \
         '--pause[pause VM]' '--resume[resume VM]' \
         '--shutdown[ACPI shutdown]' '--powerdown[ACPI powerdown]' \
+        '--wol[Wake-on-LAN magic packet]' \
         '--suspend[suspend VM state to disk]' '--reset[hard reset]' '--kill[kill VM]' \
         '--list[alias of list-vms]' '--list-vms[list VMs in directory]' '--inventory[list all VM dirs]' \
         '--delete[alias of delete-disk]' '--delete-vm[delete VM]' '--delete-disk[delete disk image]' \
@@ -14,6 +15,7 @@ _quickemu() {
         '--delete-shortcut[delete desktop shortcut]' \
         '--clone[clone VM]:name:' '--full[copy disk fully with --clone]' \
         '--linked-clone[clone to another dir]:dir:_files -/' \
+        '--into[clone destination dir]:dir:_files -/' \
         '--rename[rename VM]:name:' '--move[move VM dir]:dir:_files -/' \
         '--backup[write disk backup]' '--backup-list[list backups]' \
         '--backup-incr[incremental backup via dirty bitmap]' \
@@ -23,6 +25,8 @@ _quickemu() {
         '--backup-prune[keep newest n backups]:n:' \
         '--export[export VM]:file:_files -g "*.tar.gz"' \
         '--import[import VM]:file:_files -g "*.tar.gz"' \
+        '--ova-export[export VM as OVA]:file:_files -g "*.ova"' \
+        '--ova-import[import OVA appliance]:file:_files -g "*.ova"' \
         '--trash[delete to trash]' '--trash-list[list trashed VMs]' \
         '--trash-restore[restore trashed VM]:vm:' '--trash-empty[empty trash]' \
         '--snapshot[snapshot action]:action:(apply create delete info list tree verify)' \
@@ -37,6 +41,9 @@ _quickemu() {
         '--screenshot[save screenshot]:file:_files' \
         '--disk-compact[reclaim disk space]' '--disk-resize[resize disk]:size:' \
         '--disk-resize-commit[commit overlay into backing]' '--resize-commit[alias]' \
+        '--disk-check[check disk image health]' '--disk-repair[repair disk image]' \
+        '--luks-rekey[rotate LUKS disk key]' \
+        '--reconnect-disks[reopen failed remote disks]' \
         '--spice-console[attach SPICE viewer]' '--vnc[launch VNC client]' \
         '--publicdir[open public dir]' \
         '--serial-console[attach serial console]' '--monitor-console[attach monitor console]' \

@@ -10,9 +10,10 @@ func usage() {
 Usage: quickemu --vm <conf> [action flags]
 
 Actions: --start --dry-run|--echo --status --status-quo --pause --resume
-  --shutdown --powerdown --reset --stop --kill --restart --suspend
+  --shutdown --powerdown --wol --reset --stop --kill --restart --suspend
   --list-vms|--list --delete-vm --delete-disk|--delete --clone <n>
-  --linked-clone <d> --rename <n> --move <dir> --export [f] --import <f>
+  --linked-clone <d> --into <d> [--full] --rename <n> --move <dir>
+  --export [f] --import <f> --ova-export <f> --ova-import <f>
   --backup --backup-incr --backup-incr-list --backup-list
   --backup-verify <f> --backup-restore <f> --backup-prune [n]
   --trash --trash-list --trash-empty --trash-restore <vm>
@@ -21,6 +22,7 @@ Actions: --start --dry-run|--echo --status --status-quo --pause --resume
   --snapshot-policy <spec> --memory --quiesce --external
   --monitor-cmd <c> --send-keys <k> --type <t> --screenshot [f]
   --disk-compact --disk-resize <sz> --disk-resize-commit|--resize-commit
+  --disk-check --disk-repair --luks-rekey --reconnect-disks
   --spice-console --vnc --publicdir --serial-console --monitor-console
   --hotplug-usb <v:p> --hotplug-disk <f> --hotunplug <id> --persist
   --autostart --shortcut --delete-shortcut --doctor|--check --fix
@@ -31,7 +33,7 @@ Conf overrides: --display --viewer --width --height --ssh-port
   --spice-port --access --monitor --serial --keyboard --keyboard-layout
   --mouse --usb-controller --usb-passthrough --sound-card --sound-duplex
   --public-dir --profile --offline --braille --cpu-pinning --fullscreen
-  --cli.extra-args --ignore-msrs --ignore-msrs-always --ignore-tsc-warning
+  --extra-args --ignore-msrs --ignore-msrs-always --ignore-tsc-warning
   --monitor-telnet-host --monitor-telnet-port --serial-telnet-host
   --serial-telnet-port --ssh-access --format json|text
 Misc: --version --help`)
