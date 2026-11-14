@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -87,41 +86,36 @@ func (n *netbsdSets) driveInstall(ctx context.Context, r *runCtx) error {
 		return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout)
 	}
 	// boot-com boots straight into sysinst on com0, but on serial it
-	// first asks for a terminal type and then shows a language menu —
-	// answer both only when they fired without the main menu being
-	// drawn yet (an 'a' at the main menu would pick Install, not
-	// English). Main menu items then take single-letter shortcuts:
+	// first asks for a terminal type and may show a language menu —
+	// the order and presence of those pre-prompts varies by release,
+	// so each match is answered in turn until the main menu shows.
+	// Main menu items then take single-letter shortcuts:
 	// 'e' = Utility menu, 'a' = Run /bin/sh. Letter layouts held
 	// steady across 9/10/11; a menu reshuffle fails loudly at the
 	// next pattern wait.
 	menu := `Install NetBSD to hard disk|Utility menu|sysinst`
-	menuRe := regexp.MustCompile(menu)
-	if err := r.waitSerialPattern(ctx,
-		`Terminal type|Installation messages|`+menu, 15*time.Minute); err != nil {
-		return err
-	}
-	time.Sleep(time.Second)
-	if b, _ := os.ReadFile(log); bytes.Contains(b, []byte("Terminal type")) &&
-		!menuRe.Match(b) {
-		if err := r.ser.write("\n"); err != nil {
-			return fmt.Errorf("serial term: %w", err)
+	deadline := time.Now().Add(15 * time.Minute)
+	for {
+		line, err := r.waitSerialMatch(ctx,
+			`Terminal type|Installation messages|`+menu,
+			time.Until(deadline))
+		if err != nil {
+			return err
 		}
-		time.Sleep(1500 * time.Millisecond)
-	}
-	if err := r.waitSerialPattern(ctx,
-		`Installation messages|`+menu, 2*time.Minute); err != nil {
-		return err
-	}
-	time.Sleep(time.Second)
-	if b, _ := os.ReadFile(log); bytes.Contains(b, []byte("Installation messages")) &&
-		!menuRe.Match(b) {
-		if err := r.ser.write("a"); err != nil {
-			return fmt.Errorf("serial lang: %w", err)
+		switch {
+		case strings.Contains(line, "Terminal type"):
+			if err := r.ser.write("\n"); err != nil {
+				return fmt.Errorf("serial term: %w", err)
+			}
+		case strings.Contains(line, "Installation messages"):
+			if err := r.ser.write("a"); err != nil {
+				return fmt.Errorf("serial lang: %w", err)
+			}
+		default:
+			goto atMenu
 		}
 	}
-	if err := r.waitSerialPattern(ctx, menu, 3*time.Minute); err != nil {
-		return err
-	}
+atMenu:
 	time.Sleep(3 * time.Second)
 	if err := r.ser.write("e"); err != nil {
 		return fmt.Errorf("serial nav: %w", err)

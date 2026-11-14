@@ -108,21 +108,25 @@ func (y *vyosLive) driveInstall(ctx context.Context, r *runCtx) error {
 	steps := []dialogStep{
 		{pattern: `vyos login:|login:`, reply: "vyos\n", timeout: 15 * time.Minute},
 		{pattern: `Password:`, reply: "vyos\n"},
-		{pattern: `vyos@vyos`, reply: "configure\n"},
+		{pattern: `vyos@vyos.*~\$`, reply: "configure\n"},
+		// Entering configure prints "[edit]" ONCE then the '#'-tailed
+		// prompt — the banner never re-prints, so each set waits for
+		// the re-prompt instead. (Serial matching is ordered: a stale
+		// [edit] behind the cursor can never satisfy a later wait.)
+		{pattern: `\[edit\]`, reply: "set interfaces ethernet eth0 address dhcp\n"},
 		// Configure the LIVE env: dhcp + ssh + our key — install
 		// image copies this config into the installed image.
-		{pattern: `#`, reply: "set interfaces ethernet eth0 address dhcp\n"},
-		{pattern: `edit`, reply: "set service ssh\n"},
-		{pattern: `edit`, reply: "set system login user vyos authentication public-keys qp type ssh-ed25519\n"},
-		{pattern: `edit`, reply: "set system login user vyos authentication public-keys qp key " + r.kp.pub + "\n"},
-		{pattern: `edit`, reply: "commit\n"},
-		{pattern: `#`, reply: "save\n", timeout: 3 * time.Minute},
+		{pattern: `vyos@vyos#`, reply: "set service ssh\n"},
+		{pattern: `vyos@vyos#`, reply: "set system login user vyos authentication public-keys qp type ssh-ed25519\n"},
+		{pattern: `vyos@vyos#`, reply: "set system login user vyos authentication public-keys qp key " + r.kp.pub + "\n"},
+		{pattern: `vyos@vyos#`, reply: "commit\n"},
+		{pattern: `vyos@vyos#`, reply: "save\n", timeout: 3 * time.Minute},
 		// discard clears any staged-but-uncommittable changes so the
 		// exit below always lands in op mode — without it a failed
 		// commit leaves us in [edit] where `install image` runs as
 		// coreutils and the whole flow derails.
-		{pattern: `#`, reply: "discard\n"},
-		{pattern: `#`, reply: "exit\n"},
+		{pattern: `vyos@vyos#`, reply: "discard\n"},
+		{pattern: `vyos@vyos#`, reply: "exit\n"},
 		// op prompt is 'vyos@vyos:~$' — [edit] ends in '#' so require
 		// the '~$' tail or a stuck configure block is never caught.
 		{pattern: `~\$`, reply: "install image\n"},

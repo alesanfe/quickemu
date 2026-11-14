@@ -38,6 +38,7 @@ type runCtx struct {
 	seedSrv    *http.Server // preseed answer-file server, if any
 	artPort    int          // seedSrv's guest-reachable port (slirp)
 	ser        *serialTap   // live serial conn for guest input
+	serMark    int64        // serial.log offset consumed by pattern waits
 }
 
 // planSteps is the step list a run will execute — surfaced by `plan`

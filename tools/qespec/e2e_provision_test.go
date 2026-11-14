@@ -24,6 +24,7 @@ package qespec
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -1118,8 +1119,49 @@ func teardownProvisionRun(t *testing.T, work string) {
 	time.Sleep(2 * time.Second)
 	_ = exec.Command("pkill", "-9", "-f", work).Run()
 	if os.Getenv("QESPEC_PROVISION_KEEP") != "1" {
+		preserveProvisionArtifacts(t, work)
 		os.RemoveAll(work)
 	}
+}
+
+// preserveProvisionArtifacts stashes the small diagnostic files of a
+// failed case — serial log, event journal, run state — under
+// $QESPEC_PROVISION_DIR/artifacts/<case>-<ts>/ before the work dir is
+// dropped. A timed-out install otherwise leaves zero post-mortem
+// evidence and every retry is a blind coin flip.
+func preserveProvisionArtifacts(t *testing.T, work string) {
+	t.Helper()
+	if !t.Failed() {
+		return
+	}
+	base := os.Getenv("QESPEC_PROVISION_DIR")
+	if base == "" {
+		return
+	}
+	name := strings.ReplaceAll(t.Name(), "/", "-")
+	dest := filepath.Join(base, "artifacts",
+		fmt.Sprintf("%s-%s", name, time.Now().Format("20060102-150405")))
+	_ = filepath.WalkDir(work, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		switch filepath.Base(path) {
+		case "serial.log", "events.jsonl", "state.json":
+		default:
+			return nil
+		}
+		rel := strings.TrimPrefix(path, work+string(filepath.Separator))
+		out := filepath.Join(dest, rel)
+		if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+		_ = os.WriteFile(out, b, 0o600)
+		return nil
+	})
 }
 
 // removeProvisionISOs deletes installer media once a case ends — the

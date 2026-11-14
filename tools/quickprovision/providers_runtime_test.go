@@ -610,73 +610,102 @@ func TestOpenwrtDriveInstall(t *testing.T) {
 
 // RouterOS first-login dialog: admin, blank stock password, license
 // 'n', password twice, then fetch/import/shutdown and the y/n confirm.
+// Prompts are appended as the dialog consumes them — serial matching
+// is ordered, so each CLI prompt must re-print like the real console.
 func TestRouterosDriveInstall(t *testing.T) {
-	r, c2, ctx := newSerialRun(t, strings.Join([]string{
-		"MikroTik Login:", "Password:", "software license",
-		"new password", "confirm", "[admin@MikroTik] >",
-	}, "\n"))
+	r, c2, ctx := newSerialRun(t, "MikroTik Login:")
 	errCh := make(chan error, 1)
 	go func() { errCh <- (&routerosChr{}).driveInstall(ctx, r) }()
 
-	var got []string
-	for i := 0; i < 10; i++ {
-		got = append(got, readSerial(t, c2))
+	if got := readSerial(t, c2); got != "admin\n" {
+		t.Fatalf("login reply %q", got)
 	}
-	if got[0] != "admin\n" || got[1] != "\n" || got[2] != "n\n" {
-		t.Fatalf("login replies %q %q %q", got[0], got[1], got[2])
+	appendSerial(t, r, "Password:")
+	if got := readSerial(t, c2); got != "\n" {
+		t.Fatalf("blank password reply %q", got)
 	}
-	if got[3] != "Qp#vm\r" || got[4] != "Qp#vm\r" {
-		t.Fatalf("password replies %q %q", got[3], got[4])
+	appendSerial(t, r, "Do you want to see the software license? [Y/n]:")
+	if got := readSerial(t, c2); got != "n\n" {
+		t.Fatalf("license reply %q", got)
 	}
-	if !strings.Contains(got[5], "/tool fetch") || !strings.Contains(got[5], "qp.pub") {
-		t.Fatalf("pubkey fetch %q", got[5])
+	appendSerial(t, r, "new password>")
+	if got := readSerial(t, c2); got != "Qp#vm\r" {
+		t.Fatalf("password reply %q", got)
 	}
-	if !strings.Contains(got[6], "inst.rsc") {
-		t.Fatalf("rsc fetch %q", got[6])
+	appendSerial(t, r, "repeat new password>")
+	if got := readSerial(t, c2); got != "Qp#vm\r" {
+		t.Fatalf("confirm reply %q", got)
 	}
-	if !strings.Contains(got[7], "/import file-name=inst.rsc") {
-		t.Fatalf("import %q", got[7])
+	appendSerial(t, r, "[admin@MikroTik] >")
+	if got := readSerial(t, c2); !strings.Contains(got, "/tool fetch") ||
+		!strings.Contains(got, "qp.pub") {
+		t.Fatalf("pubkey fetch %q", got)
 	}
-	if !strings.Contains(got[8], "/system shutdown") || got[9] != "y\n" {
-		t.Fatalf("shutdown %q confirm %q", got[8], got[9])
+	appendSerial(t, r, "[admin@MikroTik] >")
+	if got := readSerial(t, c2); !strings.Contains(got, "inst.rsc") {
+		t.Fatalf("rsc fetch %q", got)
+	}
+	appendSerial(t, r, "[admin@MikroTik] >")
+	if got := readSerial(t, c2); !strings.Contains(got, "/import file-name=inst.rsc") {
+		t.Fatalf("import %q", got)
+	}
+	appendSerial(t, r, "[admin@MikroTik] >")
+	if got := readSerial(t, c2); !strings.Contains(got, "/system shutdown") {
+		t.Fatalf("shutdown %q", got)
+	}
+	appendSerial(t, r, "Power off? [y/N]:")
+	if got := readSerial(t, c2); got != "y\n" {
+		t.Fatalf("confirm %q", got)
 	}
 	if err := <-errCh; err != nil {
 		t.Fatalf("driveInstall: %v", err)
 	}
 }
 
-// VyOS's 21-step blind dialog: pre-seed every prompt line, then walk
-// the reply sequence — the whole `install image` flow end to end.
+// VyOS's blind dialog end to end: the transcript is appended as the
+// dialog consumes it — [edit] prints once on `configure`, the '#'
+// prompt re-prints after every set, and the op '~$' prompt gates
+// `install image`.
 func TestVyosDriveInstall(t *testing.T) {
-	r, c2, ctx := newSerialRun(t, strings.Join([]string{
-		"vyos login:", "Password:", "vyos@vyos:~$", "vyos@vyos#",
-		"[edit]", "Would you like to continue? [Y/n]",
-		"Partition table: Auto", "Install the image on /dev/vda?",
-		"This will destroy all data", "partition size?",
-		"copy current config [Yes]", "Enter password:",
-		"Retype password:", "GRUB drive?",
-	}, "\n"))
+	r, c2, ctx := newSerialRun(t, "vyos login:")
 	r.kp = &keypair{pub: "ssh-ed25519 TESTKEY"}
 	errCh := make(chan error, 1)
 	go func() { errCh <- (&vyosLive{}).driveInstall(ctx, r) }()
 
-	var got []string
-	for i := 0; i < 22; i++ {
-		got = append(got, readSerial(t, c2))
-	}
-	for i, want := range map[int]string{
-		0: "vyos\n", 1: "vyos\n", 2: "configure\n",
-		3: "set interfaces ethernet eth0 address dhcp\n",
-		4: "set service ssh\n",
-		6: "set system login user vyos authentication public-keys qp key ssh-ed25519 TESTKEY\n",
-		7: "commit\n", 8: "save\n", 9: "discard\n", 10: "exit\n",
-		11: "install image\n",
-		12: "y\n", 18: "vyos\n", 19: "vyos\n", 21: "sudo poweroff\n",
-	} {
-		if got[i] != want {
-			t.Fatalf("reply[%d]=%q want %q (all: %q)", i, got[i], want, got)
+	exchange := func(prompt, want string) {
+		t.Helper()
+		if prompt != "" {
+			appendSerial(t, r, prompt)
+		}
+		if got := readSerial(t, c2); got != want {
+			t.Fatalf("after %q reply=%q want %q", prompt, got, want)
 		}
 	}
+	exchange("", "vyos\n")
+	exchange("Password:", "vyos\n")
+	exchange("vyos@vyos:~$", "configure\n")
+	exchange("[edit]\nvyos@vyos#",
+		"set interfaces ethernet eth0 address dhcp\n")
+	exchange("vyos@vyos#", "set service ssh\n")
+	exchange("vyos@vyos#",
+		"set system login user vyos authentication public-keys qp type ssh-ed25519\n")
+	exchange("vyos@vyos#",
+		"set system login user vyos authentication public-keys qp key ssh-ed25519 TESTKEY\n")
+	exchange("vyos@vyos#", "commit\n")
+	exchange("vyos@vyos#", "save\n")
+	exchange("vyos@vyos#", "discard\n")
+	exchange("vyos@vyos#", "exit\n")
+	exchange("vyos@vyos:~$", "install image\n")
+	exchange("Would you like to continue? [Y/n]", "y\n")
+	exchange("Partition table: Auto", "\n")
+	exchange("Install the image on /dev/vda?", "\n")
+	exchange("This will destroy all data", "y\n")
+	exchange("partition size?", "\n")
+	exchange("copy current config [Yes]", "\n")
+	exchange("Enter password:", "vyos\n")
+	exchange("Retype password:", "vyos\n")
+	exchange("GRUB drive?", "\n")
+	exchange("vyos@vyos:~$", "sudo poweroff\n")
 	if err := <-errCh; err != nil {
 		t.Fatalf("driveInstall: %v", err)
 	}

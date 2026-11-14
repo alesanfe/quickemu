@@ -160,10 +160,24 @@ func (r *runCtx) awaitWebhook(ctx context.Context, timeout time.Duration) error 
 // waitSerialPattern polls the serial capture until the pattern
 // appears or the deadline hits — the shared primitive for both the
 // serial completion marker and the interactive prompt waits.
+//
+// Matching is strictly ordered: only bytes past serMark are scanned
+// and a successful match consumes through the end of its line, so a
+// dialog step can never fire on a stale banner printed before the
+// step it answers — without this, `edit`-style patterns matched
+// scrollback and replies were sent at the wrong prompt.
 func (r *runCtx) waitSerialPattern(ctx context.Context, pattern string, timeout time.Duration) error {
+	_, err := r.waitSerialMatch(ctx, pattern, timeout)
+	return err
+}
+
+// waitSerialMatch is waitSerialPattern plus the matched text — a
+// multi-alternative wait can then branch on which prompt actually
+// fired (the alternatives may arrive in any order across releases).
+func (r *runCtx) waitSerialMatch(ctx context.Context, pattern string, timeout time.Duration) (string, error) {
 	re, err := regexp.Compile(pattern)
 	if err != nil {
-		return fmt.Errorf("serial pattern: %w", err)
+		return "", fmt.Errorf("serial pattern: %w", err)
 	}
 	log := filepath.Join(r.artDir, "serial.log")
 	deadline := time.Now().Add(timeout)
@@ -171,32 +185,36 @@ func (r *runCtx) waitSerialPattern(ctx context.Context, pattern string, timeout 
 		// A guest that already exited can never print the marker —
 		// fail now instead of burning the whole install timeout.
 		if pid := r.qemuPID; pid > 0 && !pidAlive(pid) {
-			return fmt.Errorf("guest exited before serial marker %q", pattern)
+			return "", fmt.Errorf("guest exited before serial marker %q", pattern)
 		}
-		if b, err := os.ReadFile(log); err == nil {
-			if loc := re.FindIndex(b); loc != nil {
+		if b, err := os.ReadFile(log); err == nil && int64(len(b)) > r.serMark {
+			if loc := re.FindIndex(b[r.serMark:]); loc != nil {
 				// report the matching line — a premature marker is
 				// otherwise indistinguishable from a real finish.
-				start := loc[0]
+				abs := r.serMark + int64(loc[0])
+				start := abs
 				for start > 0 && b[start-1] != '\n' {
 					start--
 				}
-				end := loc[1]
-				for end < len(b) && b[end] != '\n' {
-					end++
+				end := r.serMark + int64(loc[1])
+				lineEnd := end
+				for lineEnd < int64(len(b)) && b[lineEnd] != '\n' {
+					lineEnd++
 				}
+				line := strings.TrimSpace(string(b[start:lineEnd]))
 				r.e.progress("await-install",
-					"serial marker matched: "+strings.TrimSpace(string(b[start:end])))
-				return nil
+					"serial marker matched: "+line)
+				r.serMark = lineEnd
+				return line, nil
 			}
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return "", ctx.Err()
 		case <-time.After(5 * time.Second):
 		}
 	}
-	return fmt.Errorf("pattern %q not seen on serial within %v", pattern, timeout)
+	return "", fmt.Errorf("pattern %q not seen on serial within %v", pattern, timeout)
 }
 
 // awaitSerialMarker polls the serial capture for the provider's
