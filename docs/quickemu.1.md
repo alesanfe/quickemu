@@ -192,6 +192,11 @@ You can also pass optional parameters
 **--snapshot delete \<tag\>**
 :   Delete a snapshot.
 
+**--snapshot fork \<parent\> \<new\>**
+:   Branch a new external snapshot off an existing external snapshot
+    and switch onto it. Internal qcow2 snapshots cannot be fork
+    parents — apply one first, then 'snapshot create --external'.
+
 **--snapshot info**
 :   Show disk/snapshot info.
 

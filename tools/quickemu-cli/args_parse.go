@@ -254,6 +254,15 @@ func parseSnapshotFlags(p *argParser, a string) bool {
 				fmt.Fprintln(os.Stderr, "ERROR! '--snapshot rename' needs old and new tags.")
 				os.Exit(1)
 			}
+		case "fork":
+			// SNAP-04: branch off an external snapshot — parent then
+			// new tag, same positional shape as rename.
+			cli.snapshotTag = p.val()
+			cli.snapshotNewTag = p.val()
+			if cli.snapshotTag == "" || cli.snapshotNewTag == "" {
+				fmt.Fprintln(os.Stderr, "ERROR! '--snapshot fork' needs parent and new tags.")
+				os.Exit(1)
+			}
 		case "export":
 			// SNAP-07: materialise a snapshot as a standalone VM dir.
 			cli.snapshotTag = p.val()

@@ -22,7 +22,7 @@ func AllowedOps(state string) []string {
 			"guest-shutdown guest-reboot guest-halt guest-fsfreeze " +
 			"hotplug-usb hotplug-disk hotunplug " +
 			"snapshot-create snapshot-apply snapshot-delete snapshot-list " +
-			"snapshot-tree snapshot-verify snapshot-info snapshot-policy snapshot-consolidate " +
+			"snapshot-tree snapshot-verify snapshot-info snapshot-policy snapshot-consolidate snapshot-fork " +
 			"backup backup-incr backup-incr-list backup-restore backup-verify backup-prune " +
 			"status status-quo publicdir stats events " +
 			"op-list op-status op-cancel op-watch " +
@@ -37,7 +37,7 @@ func AllowedOps(state string) []string {
 			"delete-vm delete-disk trash trash-list trash-restore trash-empty delete-plan " +
 			"autostart shortcut delete-shortcut create-disk disk-resize disk-resize-commit disk-compact disk-check disk-repair wol " +
 			"snapshot-create snapshot-apply snapshot-delete snapshot-list " +
-			"snapshot-tree snapshot-verify snapshot-info snapshot-policy snapshot-consolidate " +
+			"snapshot-tree snapshot-verify snapshot-info snapshot-policy snapshot-consolidate snapshot-fork " +
 			"backup backup-incr-list backup-restore backup-verify backup-prune " +
 			"inspect-conf migrate-conf doctor profile status status-quo publicdir " +
 			"ssh-config ignore-msrs ignore-msrs-always stats events " +

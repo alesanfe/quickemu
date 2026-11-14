@@ -48,7 +48,7 @@ func run() int {
 		"trash-list": "vm.trash.list", "snapshot-list": "vm.snapshot.list",
 		"snapshot-list-json": "vm.snapshot.list", "resize": "vm.disk-resize",
 		"snapshot-tree": "vm.snapshot.tree", "vfio-scan": "vm.vfio.scan",
-		"snapshot-rename": "vm.snapshot.rename",
+		"snapshot-rename": "vm.snapshot.rename", "snapshot-fork": "vm.snapshot.fork",
 		"snapshot-export": "vm.snapshot.export",
 		"stats":           "vm.stats", "doctor": "vm.doctor", "plan": "vm.plan",
 		"compact": "vm.disk-compact", "resize-commit": "vm.disk-resize-commit",
@@ -188,6 +188,12 @@ var vmOps = map[string]func(dir string, args []string) int{
 			die("INVALID_ARGS", "snapshot-consolidate needs a tag")
 		}
 		return snapshotConsolidate(dir, args[2])
+	},
+	"snapshot-fork": func(dir string, args []string) int {
+		if len(args) < 4 {
+			die("INVALID_ARGS", "snapshot-fork needs <parent-tag> <new-tag>")
+		}
+		return snapshotFork(dir, args[2], args[3], vmConfPath(dir))
 	},
 	"snapshot-list": opSnapshotList,
 }

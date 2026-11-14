@@ -211,6 +211,140 @@ func snapshotCreateExternal(dir, tag, desc, confPath string) int {
 	return 0
 }
 
+// snapMetaFind: registry node by tag (external overlays only —
+// internal qcow2 table entries live in internalSnapshots()).
+func snapMetaFind(dir, tag string) *snapMeta {
+	arr := snapMetaRead(dir)
+	for i := range arr {
+		if arr[i].Tag == tag {
+			return &arr[i]
+		}
+	}
+	return nil
+}
+
+// repointDiskImg: write disk_img="<file>" into the conf, replacing
+// the recorded raw value — shared by fork/apply-external/create-external.
+func repointDiskImg(dir, confPath, file string) {
+	if confPath == "" {
+		return
+	}
+	raw := confGet(dir, "disk_img")
+	if raw == "" {
+		return
+	}
+	b, err := os.ReadFile(confPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "WARNING: conf repoint failed: %v\n", err)
+		return
+	}
+	old := `disk_img="` + raw + `"`
+	if !strings.Contains(string(b), old) {
+		return
+	}
+	nc := strings.Replace(string(b), old, `disk_img="`+file+`"`, 1)
+	if err := os.WriteFile(confPath, []byte(nc), 0o644); err != nil {
+		fmt.Fprintf(os.Stderr, "WARNING: conf repoint failed: %v — disk_img still points at the parent\n", err)
+	}
+}
+
+// snapshotApplyExternal: SNAP-04 branch switch — repoint disk_img at
+// a registered external overlay so the VM resumes writing on that
+// snapshot's state. The previous tip stays registered: nothing is
+// destroyed, the branch is traversable both ways.
+func snapshotApplyExternal(dir, tag, confPath string) int {
+	node := snapMetaFind(dir, tag)
+	if node == nil {
+		fmt.Fprintf(os.Stderr, "ERROR! no snapshot '%s'.\n", tag)
+		return 1
+	}
+	if _, err := os.Stat(node.File); err != nil {
+		fmt.Fprintf(os.Stderr, "ERROR! snapshot overlay %s missing — run 'snapshot verify'.\n", node.File)
+		return 1
+	}
+	cur := confGet(dir, "disk_img")
+	if cur == node.File {
+		infof(" - Already on snapshot '%s'.\n", tag)
+		okMap(map[string]any{"applied": tag, "noop": true})
+		return 0
+	}
+	name := filepath.Base(dir)
+	if c := vmConfPath(dir); c != "" {
+		name = strings.TrimSuffix(filepath.Base(c), ".conf")
+	}
+	repointDiskImg(dir, confPath, node.File)
+	vmEvent(dir, name, "vm.snapshot-apply",
+		map[string]any{"tag": tag, "file": node.File, "was": cur})
+	infof(" - Switched to branch '%s' (%s); previous tip %s untouched.\n", tag, node.File, cur)
+	okMap(map[string]any{"applied": tag, "file": node.File, "was": cur})
+	return 0
+}
+
+// snapshotFork: SNAP-04 — branch a NEW overlay off any external
+// snapshot node (not just the current disk tip) and switch onto it:
+// qemu-img create -b <parent.file> + registry child + conf repoint.
+// Internal-table snapshots cannot be fork parents — qcow2 exposes no
+// backing pointer to a mid-table snapshot, so the honest route is
+// apply→create rather than a hidden unsafe op.
+func snapshotFork(dir, parentTag, newTag, confPath string) int {
+	if !snapTagOk(newTag) {
+		die("INVALID_ARGS", "snapshot tag must match [A-Za-z0-9._-]+ and not start with '-'")
+	}
+	name := filepath.Base(dir)
+	if c := vmConfPath(dir); c != "" {
+		name = strings.TrimSuffix(filepath.Base(c), ".conf")
+	}
+	if vmRunningDir(dir, name) {
+		fmt.Fprintln(os.Stderr, " - ERROR! Stop "+name+" before forking snapshots.")
+		return 1
+	}
+	node := snapMetaFind(dir, parentTag)
+	if node == nil {
+		for _, s := range internalSnapshots(dir) {
+			if n, _ := s["name"].(string); n == parentTag {
+				fmt.Fprintln(os.Stderr, "ERROR! cannot fork off an internal snapshot '"+parentTag+"' — apply it first, then 'snapshot create --external'.")
+				return 1
+			}
+		}
+		fmt.Fprintf(os.Stderr, "ERROR! no external snapshot '%s'.\n", parentTag)
+		return 1
+	}
+	for _, s := range snapMetaRead(dir) {
+		if s.Tag == newTag {
+			die("SNAPSHOT_CONFLICT", "external snapshot '"+newTag+"' already exists")
+		}
+	}
+	overlay := filepath.Join(dir, name+"-"+newTag+".qcow2")
+	if _, err := os.Stat(overlay); err == nil {
+		fmt.Fprintf(os.Stderr, "ERROR! %s already exists.\n", overlay)
+		return 1
+	}
+	qi, err := exec.LookPath("qemu-img")
+	if err != nil {
+		die("NO_QEMU_IMG", "qemu-img not found")
+	}
+	if execCommand(qi, "create", "-f", "qcow2", "-b", node.File, "-F", "qcow2", overlay).Run() != nil {
+		fmt.Fprintf(os.Stderr, "ERROR! qemu-img failed to fork %s off %s.\n", overlay, node.File)
+		return 1
+	}
+	arr := snapMetaRead(dir)
+	arr = append(arr, snapMeta{
+		ID:        fmt.Sprintf("snap-%s-%d", time.Now().UTC().Format("20060102150405"), os.Getpid()),
+		Tag:       newTag,
+		File:      overlay,
+		Parent:    node.File,
+		Type:      "external",
+		CreatedAt: time.Now().UTC().Format("2006-01-02T15:04:05Z"),
+	})
+	snapMetaWrite(dir, arr)
+	repointDiskImg(dir, confPath, overlay)
+	vmEvent(dir, name, "vm.snapshot-fork",
+		map[string]any{"tag": newTag, "parent": parentTag, "file": overlay})
+	infof(" - Forked branch '%s' off '%s' -> %s (now active).\n", newTag, parentTag, overlay)
+	okMap(map[string]any{"snapshot": newTag, "parent": parentTag, "file": overlay})
+	return 0
+}
+
 // snapshotExport: SNAP-07 — materialise a snapshot as a standalone VM.
 // External (registry) snapshots flatten the whole backing chain via
 // `qemu-img convert`; internal qcow2 table snapshots use `convert -l`.
@@ -330,7 +464,19 @@ func snapshotTree(dir string) int {
 // qemu-img backing must match the recorded parent.
 func snapshotVerify(dir string) int {
 	rc := 0
-	for _, s := range snapMetaRead(dir) {
+	arr := snapMetaRead(dir)
+	// SNAP-04 graph checks: two nodes must never share one overlay
+	// file (a rebase would silently corrupt both), and no backing
+	// chain may loop back on itself.
+	seen := map[string]string{}
+	for _, s := range arr {
+		if prev, dup := seen[s.File]; dup {
+			fmt.Fprintf(os.Stderr, "ERROR! snapshots '%s' and '%s' share overlay %s.\n", prev, s.Tag, s.File)
+			rc = 1
+		}
+		seen[s.File] = s.Tag
+	}
+	for _, s := range arr {
 		if _, err := os.Stat(s.File); err != nil {
 			fmt.Fprintf(os.Stderr, "ERROR! Snapshot overlay %s missing.\n", s.File)
 			rc = 1
@@ -349,6 +495,33 @@ func snapshotVerify(dir string) int {
 			if actual != s.Parent {
 				fmt.Fprintf(os.Stderr, "ERROR! %s backs %s, expected %s.\n", s.File, actual, s.Parent)
 				rc = 1
+			}
+		}
+		// Cycle walk: follow recorded Parent links; a node that
+		// reaches itself means the graph is corrupt, not just stale.
+		visited := map[string]bool{s.Tag: true}
+		cur := s
+		for cur.Parent != "" {
+			pn := ""
+			for _, o := range arr {
+				if o.File == cur.Parent {
+					pn = o.Tag
+					break
+				}
+			}
+			if pn == "" {
+				break // parent is the base disk or unregistered — chain end
+			}
+			if visited[pn] {
+				fmt.Fprintf(os.Stderr, "ERROR! snapshot graph cycle: '%s' reaches '%s' again.\n", s.Tag, pn)
+				rc = 1
+				break
+			}
+			visited[pn] = true
+			for i := range arr {
+				if arr[i].Tag == pn {
+					cur = arr[i]
+				}
 			}
 		}
 	}

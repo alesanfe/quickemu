@@ -49,6 +49,12 @@ func runSnapshotOp(op, dir string, args []string) int {
 		fmt.Println(" - NOTE! " + disk + " not found. Doing nothing.")
 		return 0
 	}
+	// SNAP-04: apply on an external (registry) snapshot is a branch
+	// switch — repoint disk_img at the overlay instead of the
+	// internal-table -a op that would fail "not found".
+	if op == "snapshot-apply" && !snapTagExists(disk, tag) {
+		return snapshotApplyExternal(dir, tag, vmConfPath(dir))
+	}
 	flag := map[string]string{"snapshot-create": "-c", "snapshot-apply": "-a", "snapshot-delete": "-d"}[op]
 	cmd := execCommand("qemu-img", "snapshot", "-q", flag, tag, disk)
 	if err := cmd.Run(); err != nil {

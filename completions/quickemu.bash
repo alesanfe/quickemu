@@ -36,7 +36,7 @@ _quickemu() {
     case "${prev}" in
         --vm)             COMPREPLY=($(compgen -f -X '!*.@(conf|toml)' -- "${cur}")); return 0;;
         --display)        COMPREPLY=($(compgen -W "gtk sdl spice spice-app cocoa vnc none" -- "${cur}")); return 0;;
-        --snapshot)       COMPREPLY=($(compgen -W "apply create delete info list tree verify" -- "${cur}")); return 0;;
+        --snapshot)       COMPREPLY=($(compgen -W "apply consolidate create delete desc export fork info list rename tree verify" -- "${cur}")); return 0;;
         --monitor|--serial) COMPREPLY=($(compgen -W "socket telnet none" -- "${cur}")); return 0;;
         --usb-controller) COMPREPLY=($(compgen -W "ehci xhci none" -- "${cur}")); return 0;;
         --keyboard)       COMPREPLY=($(compgen -W "usb virtio ps2" -- "${cur}")); return 0;;

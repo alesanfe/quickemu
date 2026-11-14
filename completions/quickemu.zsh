@@ -29,7 +29,7 @@ _quickemu() {
         '--ova-import[import OVA appliance]:file:_files -g "*.ova"' \
         '--trash[delete to trash]' '--trash-list[list trashed VMs]' \
         '--trash-restore[restore trashed VM]:vm:' '--trash-empty[empty trash]' \
-        '--snapshot[snapshot action]:action:(apply create delete info list tree verify)' \
+        '--snapshot[snapshot action]:action:(apply consolidate create delete desc export fork info list rename tree verify)' \
         '--snapshot-create[create snapshot]:tag:' '--snapshot-apply[apply snapshot]:tag:' \
         '--snapshot-delete[delete snapshot]:tag:' '--snapshot-list[list snapshots]' \
         '--snapshot-desc[snapshot description]:text:' '--snapshot-policy[retention policy]:spec:' \
