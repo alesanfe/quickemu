@@ -8,6 +8,9 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -66,7 +69,11 @@ func prepareStorage(c Conf, dir string) error {
 // describe are emitted much later by bootMediaArgs/storageArgs.
 func storageEcho(c Conf, dir string) {
 	if d := c.get("disk_img", ""); d != "" {
-		fmt.Printf(" - Disk:     %s (%s)\n", joinConf(dir, d), c.get("disk_size", "16G"))
+		l := ""
+		if c.get("disk_encrypt", "") == "luks" {
+			l = ", LUKS"
+		}
+		fmt.Printf(" - Disk:     %s (%s%s)\n", joinConf(dir, d), c.get("disk_size", "16G"), l)
 	}
 	// Boot ISO / Recovery are an if/elif in Bash — Recovery only
 	// echoes when there is no ISO.
@@ -109,8 +116,11 @@ func storageArgs(c Conf, dir string, t OsTuning) []string {
 		ioth := iothreadCount(c)
 		// -drive and its spec must be separate argv elements: Bash's
 		// SHELL_ARGS relied on shell word-splitting, exec.Command does not.
+		sec, suf := luksDrive(c, "sec-SystemDisk", joinConf(dir, d))
+		a = append(a, sec...)
 		sys := "id=SystemDisk,if=none,format=" + dfmt + ",file=" +
-			qemuOptEsc(joinConf(dir, d)) + ",discard=unmap,detect-zeroes=unmap,cache=writeback,aio=threads"
+			qemuOptEsc(joinConf(dir, d)) + suf +
+			",discard=unmap,detect-zeroes=unmap,cache=writeback,aio=threads"
 		a = emitSystemDisk(a, c, dir, d, sys, sq, dev, ioth, osn, mac)
 	}
 	// extra_disks: optional :format suffix (default qcow2); missing
@@ -129,8 +139,10 @@ func storageArgs(c Conf, dir string, t OsTuning) []string {
 			continue
 		}
 		id := fmt.Sprintf("ExtraDisk%d", i)
+		sec, suf := luksDrive(c, "sec-"+id, ep)
+		a = append(a, sec...)
 		a = append(a, "-device", iothreadAttach("virtio-blk-pci,drive="+id, i, iothreadCount(c)),
-			"-drive", "id="+id+",if=none,format="+ef+",file="+qemuOptEsc(ep)+
+			"-drive", "id="+id+",if=none,format="+ef+",file="+qemuOptEsc(ep)+suf+
 				",discard=unmap,detect-zeroes=unmap,cache=writeback,aio=threads")
 		if sq != "" {
 			a = append(a, sq)
@@ -337,11 +349,32 @@ func createDisk(c Conf, p, dfmt, size, pre string) error {
 	case "raw":
 		opts = "preallocation=" + pre
 	}
+	// STO-05: disk_encrypt=luks creates the image under a qcow2 LUKS
+	// layer. The passphrase lives in <disk>.key next to the image
+	// (0600, freshly random on first use) — possession of the file is
+	// the credential, the same model as an SSH private key.
+	var secret []string
+	switch enc := c.get("disk_encrypt", ""); enc {
+	case "":
+	case "luks":
+		if dfmt != "qcow2" {
+			return fmt.Errorf("ERROR! disk_encrypt=luks requires disk_format=qcow2.")
+		}
+		key, err := ensureLuksKey(luksKeyPath(p))
+		if err != nil {
+			return fmt.Errorf("ERROR! Cannot write LUKS key file %s.", key)
+		}
+		opts += ",encrypt.format=luks,encrypt.key-secret=sec0"
+		secret = []string{"--object", "secret,id=sec0,file=" + key}
+	default:
+		return fmt.Errorf("ERROR! %s is an unsupported disk_encrypt option (luks).", enc)
+	}
 	qi, err := exec.LookPath("qemu-img")
 	if err != nil {
 		return fmt.Errorf("ERROR! qemu-img not found — cannot create %s", p)
 	}
-	argv := []string{"create", "-q", "-f", dfmt, "-o", opts, p, size}
+	argv := append([]string{"create", "-q", "-f", dfmt}, secret...)
+	argv = append(argv, "-o", opts, p, size)
 	cctx, ccancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer ccancel()
 	if err := exec.CommandContext(cctx, qi, argv...).Run(); err != nil {
@@ -350,9 +383,68 @@ func createDisk(c Conf, p, dfmt, size, pre string) error {
 	if c.get("iso", "") == "" && c.get("img", "") == "" {
 		return fmt.Errorf("ERROR! You haven't specified a .iso or .img image to boot from.")
 	}
+	if len(secret) > 0 {
+		fmt.Printf("             LUKS encrypted — key file %s (0600; losing it loses the disk).\n", luksKeyPath(p))
+	}
 	fmt.Printf("             Just created, booting from %s%s\n",
 		c.get("iso", ""), c.get("img", ""))
 	return nil // DISK_USED=no — installer media stays attached.
+}
+
+// luksKeyPath: STO-05 convention — the passphrase sidecar for a LUKS
+// image is <image>.key next to it.
+func luksKeyPath(p string) string { return p + ".key" }
+
+// ensureLuksKey creates <disk>.key (0600) holding 32 random bytes as
+// hex. An existing file is kept so a retried create does not rekey.
+func ensureLuksKey(key string) (string, error) {
+	if _, err := os.Stat(key); err == nil {
+		return key, nil
+	}
+	var b [32]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return key, os.WriteFile(key, []byte(hex.EncodeToString(b[:])+"\n"), 0o600)
+}
+
+// luksProbe reports whether the image at p is qcow2-encrypted, using
+// qemu-img info — its header scan works without the passphrase.
+func luksProbe(p string) bool {
+	qi, err := exec.LookPath("qemu-img")
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, qi, "info", "--output=json", p).Output()
+	if err != nil {
+		return false
+	}
+	var ji struct {
+		Encrypted bool `json:"encrypted"`
+	}
+	return json.Unmarshal(out, &ji) == nil && ji.Encrypted
+}
+
+// luksDrive emits the -object secret pair and the encrypt.key-secret
+// drive suffix for a LUKS image. The verdict is cached in
+// c["_luks:"+p]: checkDiskLock sets it during configure; a lazy probe
+// covers plan mode and extra_disks paths it never saw.
+func luksDrive(c Conf, id, p string) (obj []string, suf string) {
+	v, ok := c["_luks:"+p]
+	if !ok {
+		v = "0"
+		if _, err := os.Stat(luksKeyPath(p)); err == nil && luksProbe(p) {
+			v = "1"
+		}
+		c["_luks:"+p] = v
+	}
+	if v != "1" {
+		return nil, ""
+	}
+	return []string{"-object", "secret,id=" + id + ",file=" + qemuOptEsc(luksKeyPath(p))},
+		",encrypt.key-secret=" + id
 }
 
 // checkDiskLock probes the qemu-img write lock and, for prealloc=off,
@@ -370,13 +462,38 @@ func checkDiskLock(p string, c Conf, pre string) (done bool, err error) {
 	if err := exec.CommandContext(ictx, qi, "info", p).Run(); err != nil {
 		return false, fmt.Errorf("             Failed to get \"write\" lock. Is another process using the disk?")
 	}
+	// STO-05: the .key sidecar marks a LUKS image. disk_encrypt=luks
+	// with a missing key can never unlock — and an encrypted image
+	// without one is equally dead — so both fail loudly here instead
+	// of letting QEMU report a cipher error mid-boot.
+	key := luksKeyPath(p)
+	_, keyErr := os.Stat(key)
+	wantLuks := c.get("disk_encrypt", "") == "luks"
+	if wantLuks && keyErr != nil {
+		return false, fmt.Errorf("ERROR! disk_encrypt=luks but the key file %s is missing — the disk cannot be unlocked.", key)
+	}
+	out, _ := exec.CommandContext(ictx, qi, "info", "--output=json", p).Output()
+	var ji struct {
+		Encrypted bool `json:"encrypted"`
+	}
+	enc := json.Unmarshal(out, &ji) == nil && ji.Encrypted
+	switch {
+	case enc && keyErr != nil:
+		return false, fmt.Errorf("ERROR! %s is LUKS-encrypted but the key file %s is missing.", p, key)
+	case enc:
+		if fi, err := os.Stat(key); err == nil && fi.Mode().Perm()&0o077 != 0 {
+			fmt.Fprintf(os.Stderr, " - WARNING! LUKS key file %s is readable by other users — chmod 600 it.\n", key)
+		}
+		c["_luks:"+p] = "1"
+	case wantLuks:
+		fmt.Printf(" - WARNING! disk_encrypt=luks ignored — %s already exists unencrypted; the flag only applies at disk creation.\n", p)
+	}
 	if pre != "off" {
 		return false, nil
 	}
 	used := true
 	// A qcow2 overlay is physically small but fully populated via
 	// its backing file — treat as used regardless of size.
-	out, _ := exec.CommandContext(ictx, qi, "info", "--output=json", p).Output()
 	if !strings.Contains(string(out), `"backing-filename"`) {
 		if fi, err := os.Stat(p); err == nil && fi.Size() <= 197632*8 {
 			used = false

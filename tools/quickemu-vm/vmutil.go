@@ -63,6 +63,19 @@ func confGet(dir, key string) string {
 	return ""
 }
 
+// luksImgArgs: STO-05 — a <disk>.key sidecar marks a LUKS image;
+// qemu-img subcommands that open it (check/resize) need the secret
+// through --image-opts since they do not take -o. nil for plain disks.
+func luksImgArgs(disk string) []string {
+	key := disk + ".key"
+	if _, err := os.Stat(key); err != nil {
+		return nil
+	}
+	return []string{"--object", "secret,id=sec0,file=" + key,
+		"--image-opts", "driver=qcow2,file.filename=" +
+			strings.ReplaceAll(disk, ",", ",,") + ",encrypt.key-secret=sec0"}
+}
+
 func confDisk(dir string) string {
 	conf := vmConfPath(dir)
 	if conf == "" {

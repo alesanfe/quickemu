@@ -463,3 +463,70 @@ func TestSockPathsStayShort(t *testing.T) {
 		t.Fatal("agent channel must bind .s/agent")
 	}
 }
+
+// STO-05: disk_encrypt=luks — end-to-end against real qemu-img when
+// present: create makes an encrypted qcow2 + 0600 key, checkDiskLock
+// records the verdict, storageArgs emits the secret + drive suffix.
+func TestLuksDiskPipeline(t *testing.T) {
+	if _, err := exec.LookPath("qemu-img"); err != nil {
+		t.Skip("qemu-img not installed")
+	}
+	dir := t.TempDir()
+	p := filepath.Join(dir, "e.qcow2")
+	c := Conf{"disk_img": "e.qcow2", "disk_encrypt": "luks",
+		"iso": "i.iso", "_run": "1"}
+	if err := createDisk(c, p, "qcow2", "64M", "off"); err != nil {
+		t.Fatalf("createDisk luks: %v", err)
+	}
+	if !luksProbe(p) {
+		t.Fatal("created disk is not LUKS-encrypted")
+	}
+	key := luksKeyPath(p)
+	fi, err := os.Stat(key)
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("key perms: %v %v", err, fi)
+	}
+	done, err := checkDiskLock(p, c, "off")
+	if err != nil || done {
+		t.Fatalf("checkDiskLock: done=%v err=%v", done, err)
+	}
+	if c["_luks:"+p] != "1" {
+		t.Fatal("checkDiskLock did not record LUKS verdict")
+	}
+	a := storageArgs(c, dir, OsTuning{})
+	if !has(a, "secret,id=sec-SystemDisk,file="+key) {
+		t.Fatalf("missing secret object in %v", a)
+	}
+	if !has(a, "id=SystemDisk,if=none,format=qcow2,file="+p+
+		",encrypt.key-secret=sec-SystemDisk,discard=unmap,detect-zeroes=unmap,cache=writeback,aio=threads") {
+		t.Fatalf("missing encrypt suffix in %v", a)
+	}
+	// ensureLuksKey does not rekey an existing file.
+	b1, _ := os.ReadFile(key)
+	ensureLuksKey(key)
+	b2, _ := os.ReadFile(key)
+	if string(b1) != string(b2) || len(b2) != 65 {
+		t.Fatalf("key reuse: %q", b2)
+	}
+	// Missing key + flag → loud error, no silent boot attempt.
+	os.Remove(key)
+	if _, err := checkDiskLock(p, Conf{"disk_encrypt": "luks"}, "off"); err == nil {
+		t.Fatal("missing key with disk_encrypt=luks must error")
+	}
+	// Encrypted image without the flag but key gone → also loud.
+	if _, err := checkDiskLock(p, Conf{}, "off"); err == nil {
+		t.Fatal("encrypted image without key must error")
+	}
+}
+
+// disk_encrypt validation: unknown values and raw format fail at create.
+func TestLuksValidation(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "d.qcow2")
+	if err := createDisk(Conf{"disk_encrypt": "aes"}, p, "qcow2", "16M", "off"); err == nil {
+		t.Fatal("unknown disk_encrypt must fail")
+	}
+	if err := createDisk(Conf{"disk_encrypt": "luks"}, p, "raw", "16M", "off"); err == nil {
+		t.Fatal("luks on raw must fail")
+	}
+}

@@ -326,7 +326,13 @@ func opResize(dir string, args []string) int {
 		fmt.Fprintf(os.Stderr, "ERROR! %s not found.\n", disk)
 		return 1
 	}
-	if err := execCommand("qemu-img", "resize", disk, args[2]).Run(); err != nil {
+	argv := []string{"resize"}
+	if s := luksImgArgs(disk); s != nil {
+		argv = append(argv, s...)
+	} else {
+		argv = append(argv, disk)
+	}
+	if err := execCommand("qemu-img", append(argv, args[2])...).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "ERROR! Failed to resize "+disk+".")
 		return 1
 	}
@@ -356,7 +362,11 @@ func opDiskCheck(dir string, args []string) int {
 	if repair {
 		argv = append(argv, "-r", "all")
 	}
-	argv = append(argv, disk)
+	if s := luksImgArgs(disk); s != nil {
+		argv = append(argv, s...)
+	} else {
+		argv = append(argv, disk)
+	}
 	out, err := execCommand("qemu-img", argv...).CombinedOutput()
 	var report map[string]any
 	_ = json.Unmarshal(bytes.TrimSpace(out), &report)
