@@ -16,7 +16,8 @@ package qespec
 //  host:
 //
 //      QESPEC_PROVISION_E2E=1                     master switch
-//      QESPEC_PROVISION_ONLY=ubuntu-server,nixos  optional subset
+//      QESPEC_PROVISION_ONLY=ubuntu-server,nixos  optional subset —
+//      matches case names or provider families (e.g. anaconda-kickstart)
 //
 //  Left prepared but never run in CI/WSL — every test skips itself
 //  when the gates are absent.
@@ -29,6 +30,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -840,8 +842,23 @@ func TestProvisionPlanMatrix(t *testing.T) {
 				ids = append(ids, fmt.Sprint(s))
 			}
 			assertStepSubset(t, ids, tc.wantSteps)
-			if tc.interactive && len(ids) != 4 {
-				t.Fatalf("visual pipeline should be 4 steps, got %v", ids)
+			if tc.interactive {
+				// planSteps ends visual providers at launch — the
+				// pipeline is exactly resolve→acquire-image→prepare→
+				// launch and must never leak post-launch steps.
+				const visualPipelineLen = 4
+				if len(ids) != visualPipelineLen {
+					t.Fatalf("visual pipeline should be %d steps, got %v",
+						visualPipelineLen, ids)
+				}
+				for _, banned := range []string{
+					"wait-ssh", "provision", "verify", "shutdown", "seal",
+				} {
+					if slices.Contains(ids, banned) {
+						t.Fatalf("visual run leaked post-launch step %q: %v",
+							banned, ids)
+					}
+				}
 			}
 			if got, _ := data["interactive"].(bool); got != tc.interactive {
 				t.Fatalf("interactive=%v want %v", got, tc.interactive)
@@ -1039,7 +1056,9 @@ func TestProvisionRunE2E(t *testing.T) {
 	only := provisionOnly()
 	for _, tc := range provisionMatrix {
 		tc := tc
-		if len(only) > 0 && !only[tc.name] {
+		// QESPEC_PROVISION_ONLY selects by case name OR provider
+		// family — "anaconda-kickstart" runs all 25 kickstart cases.
+		if len(only) > 0 && !only[tc.name] && !only[tc.wantProvide] {
 			continue
 		}
 		t.Run(tc.name, func(t *testing.T) {
