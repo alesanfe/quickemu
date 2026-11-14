@@ -1526,6 +1526,32 @@ func TestProvisionMatrixGatingCoherence(t *testing.T) {
 					t.Errorf("minFreeGB %d exceeds guest disk %.0fG", tc.minFreeGB, disk)
 				}
 			}
+			// Timeout/shape coherence (QEM-037/040): every case must
+			// declare sane budgets and a non-empty step contract.
+			if tc.installMin <= 0 {
+				t.Errorf("installMin %d — every case needs an install budget", tc.installMin)
+			}
+			if tc.sshMin < 0 {
+				t.Errorf("sshMin %d — negative budget", tc.sshMin)
+			}
+			if tc.interactive && tc.sshMin != 0 {
+				t.Errorf("interactive case has sshMin %d — visual runs never reach ssh", tc.sshMin)
+			}
+			if len(tc.wantSteps) == 0 {
+				t.Error("wantSteps empty — the case asserts nothing about the pipeline")
+			}
+			if tc.wantProvide == "" {
+				t.Error("wantProvide empty — provider inference is unpinned")
+			}
+			// Interactive pipelines end at launch — they must not
+			// declare post-launch steps as required.
+			if tc.interactive {
+				for _, s := range tc.wantSteps {
+					if s == "wait-ssh" || s == "verify" || s == "seal" || s == "provision" {
+						t.Errorf("interactive case requires post-launch step %q", s)
+					}
+				}
+			}
 		})
 	}
 }
