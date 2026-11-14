@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -27,6 +28,105 @@ func spicePortsExhausted() {
 	fmt.Println(" - SPICE:    All SPICE ports have been exhausted.")
 	fmt.Println("             ERROR! Requested SPICE display, but no SPICE ports are free.")
 	os.Exit(1)
+}
+
+// spiceTLSDir: SEC-03 — per-VM TLS material lives in <vmdir>/tls
+// (0700): a self-signed CA plus a CA-signed server cert in the QEMU
+// x509-dir layout. Generated lazily on first launch (same pattern as
+// ensureLuksKey); a complete existing set is kept so restarts keep
+// the VM's identity stable.
+func spiceTLSDir(dir string) string { return filepath.Join(dir, "tls") }
+
+func ensureSpiceTLS(dir, vmname string) error {
+	required := []string{"ca-cert.pem", "server-cert.pem", "server-key.pem"}
+	complete := true
+	for _, f := range required {
+		st, err := os.Stat(filepath.Join(dir, f))
+		if err != nil || st.Size() == 0 {
+			complete = false
+			break
+		}
+	}
+	if complete {
+		return nil
+	}
+	ssl, err := exec.LookPath("openssl")
+	if err != nil {
+		return fmt.Errorf("openssl not found — install it or unset spice_tls")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	os.Chmod(dir, 0o700)
+	// The CN is cosmetic; sanitise the VM name so a hostile value
+	// cannot inject extra -subj fields (SEC-03 argument validation).
+	cn := strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z',
+			r >= '0' && r <= '9', r == '.', r == '-', r == '_':
+			return r
+		}
+		return '-'
+	}, vmname)
+	if cn == "" {
+		cn = "vm"
+	}
+	run := func(args ...string) error {
+		out, err := execCommand(ssl, args...).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("openssl %s: %v (%s)", args[0], err, out)
+		}
+		return nil
+	}
+	caKey := filepath.Join(dir, "ca-key.pem")
+	caCert := filepath.Join(dir, "ca-cert.pem")
+	srvKey := filepath.Join(dir, "server-key.pem")
+	csr := filepath.Join(dir, "server.csr")
+	srvCert := filepath.Join(dir, "server-cert.pem")
+	if err := run("req", "-x509", "-newkey", "rsa:2048", "-nodes",
+		"-keyout", caKey, "-out", caCert,
+		"-days", "3650", "-subj", "/CN=quickemu-ca-"+cn); err != nil {
+		return err
+	}
+	if err := run("req", "-newkey", "rsa:2048", "-nodes",
+		"-keyout", srvKey, "-out", csr,
+		"-subj", "/CN="+cn); err != nil {
+		return err
+	}
+	if err := run("x509", "-req", "-in", csr,
+		"-CA", caCert, "-CAkey", caKey, "-CAcreateserial",
+		"-out", srvCert, "-days", "3650"); err != nil {
+		return err
+	}
+	os.Remove(csr)
+	for _, k := range []string{caKey, srvKey} {
+		os.Chmod(k, 0o600)
+	}
+	return nil
+}
+
+// spiceTLSSuffix: emits the -spice TLS options when spice_tls=on —
+// x509-dir plus tls-channel for every SPICE channel QEMU names
+// (tls-channel=main alone leaves the display/inputs/audio streams
+// in cleartext). TLS only applies to TCP endpoints; the unix-socket
+// local branch is unaffected. Fails closed: a VM declared encrypted
+// must never boot with a plaintext channel.
+func spiceTLSSuffix(c Conf, dir, vmname string) (opts, caFile string) {
+	if !confOn(c, "spice_tls") {
+		return "", ""
+	}
+	tlsDir := spiceTLSDir(dir)
+	if err := ensureSpiceTLS(tlsDir, vmname); err != nil {
+		fmt.Printf(" - ERROR!    spice_tls=on but TLS material cannot be prepared: %v\n", err)
+		os.Exit(1)
+	}
+	chans := []string{"main", "display", "inputs", "cursor",
+		"playback", "record", "smartcard", "usbredir"}
+	suffix := ",x509-dir=" + qemuOptEsc(tlsDir)
+	for _, ch := range chans {
+		suffix += ",tls-channel=" + ch
+	}
+	return suffix, filepath.Join(tlsDir, "ca-cert.pem")
 }
 
 func spiceArgs(c Conf, dir, vmname, osName string) []string {
@@ -53,6 +153,9 @@ func spiceArgs(c Conf, dir, vmname, osName string) []string {
 			switch access := c.get("access", "local"); access {
 			case "", "local":
 				// Unix socket for local access — no port consumed.
+				if confOn(c, "spice_tls") {
+					fmt.Printf(" - SPICE:    spice_tls ignored on unix-socket local access — set access=remote for TLS.\n")
+				}
 				sock := qelib.SockBind(dir, qelib.SockSpice)
 				spice += ",unix=on,addr=" + qemuOptEsc(qelib.SockBind(dotdir(dir), qelib.SockSpice))
 				portsRecord(dir, vmname, "unix,"+sock, c["_run"] == "1")
@@ -68,11 +171,16 @@ func spiceArgs(c Conf, dir, vmname, osName string) []string {
 				if port == "" {
 					spicePortsExhausted()
 				}
-				spice += ",port=" + qemuOptEsc(port) + ",addr=" + qemuOptEsc(addr)
+				tlsSuffix, caFile := spiceTLSSuffix(c, dir, vmname)
+				spice += ",port=" + qemuOptEsc(port) + ",addr=" + qemuOptEsc(addr) + tlsSuffix
 				portsRecord(dir, vmname, "spice,"+port, c["_run"] == "1")
 				spiceRecord(dir, vmname, port, c["_run"] == "1")
-				fmt.Printf(" - SPICE:    On host:  spicy --title \"%s\" --port %s%s%s\n",
-					vmname, port, share, fs)
+				ca := ""
+				if caFile != "" {
+					ca = " --spice-ca-file " + caFile
+				}
+				fmt.Printf(" - SPICE:    On host:  spicy --title \"%s\" --port %s%s%s%s\n",
+					vmname, port, share, fs, ca)
 			}
 		default: // none
 			addr := "127.0.0.1"
@@ -87,15 +195,20 @@ func spiceArgs(c Conf, dir, vmname, osName string) []string {
 			if port == "" {
 				spicePortsExhausted()
 			}
-			spice += ",port=" + qemuOptEsc(port) + ",addr=" + qemuOptEsc(addr)
+			tlsSuffix, caFile := spiceTLSSuffix(c, dir, vmname)
+			spice += ",port=" + qemuOptEsc(port) + ",addr=" + qemuOptEsc(addr) + tlsSuffix
 			portsRecord(dir, vmname, "spice,"+port, c["_run"] == "1")
 			spiceRecord(dir, vmname, port, c["_run"] == "1")
 			host := ""
 			if addr != "" {
 				host = " --host " + addr
 			}
-			fmt.Printf(" - SPICE:    On host:  spicy --title \"%s\"%s --port %s%s%s\n",
-				vmname, host, port, share, fs)
+			ca := ""
+			if caFile != "" {
+				ca = " --spice-ca-file " + caFile
+			}
+			fmt.Printf(" - SPICE:    On host:  spicy --title \"%s\"%s --port %s%s%s%s\n",
+				vmname, host, port, share, fs, ca)
 		}
 		a = append(a, "-spice", spice)
 		// The virtio-serial bus is emitted by qgaArgs whenever the

@@ -64,6 +64,11 @@ width=""          # requires height=; both must be numeric
 height=""         # requires width=; both must be numeric
 ssh_port=""
 spice_port=""
+spice_tls=""      # on: TLS-encrypt every SPICE channel for TCP access;
+                  # a per-VM CA + server cert are generated under
+                  # <vm>/tls (0600 keys) and connect with
+                  # spicy --spice-ca-file <vm>/tls/ca-cert.pem.
+                  # Ignored on the local unix-socket endpoint.
 public_dir=""
 monitor="socket"
 monitor_telnet_port="4440"
