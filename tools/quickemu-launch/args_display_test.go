@@ -453,3 +453,18 @@ func TestIpv6UserNetdev(t *testing.T) {
 		t.Fatalf("internal segment must ignore ipv6: %v", na)
 	}
 }
+
+func TestIpv6NetPrefix(t *testing.T) {
+	dir := t.TempDir()
+	// Explicit prefix implies ipv6=on even when the flag is unset.
+	na := networkArgs(Conf{"_vmdir": dir, "_vmname": "t", "ipv6_net": "fd00::/64"},
+		OsTuning{NetDevice: "virtio-net-pci"})
+	if !has(na, "ipv6=on") || !has(na, "ipv6-net=fd00::/64") {
+		t.Fatalf("ipv6_net must emit prefix and imply ipv6: %v", na)
+	}
+	na = networkArgs(Conf{"_vmdir": dir, "_vmname": "t", "ipv6": "on", "ipv6_net": "fd00::/64"},
+		OsTuning{NetDevice: "virtio-net-pci"})
+	if !has(na, "ipv6=on,ipv6-net=fd00::/64") {
+		t.Fatalf("ipv6+prefix order wrong: %v", na)
+	}
+}

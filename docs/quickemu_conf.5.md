@@ -261,6 +261,7 @@ QEMU's `user`/slirp backend serves IPv4 only by default. Enable its
 IPv6 stack (built-in `fec0::/64` with DHCPv6/SLAAC) with:
 
 - `ipv6="on"`
+- `ipv6_net="fd00::/64"` — optional explicit prefix (implies `ipv6`)
 
 Applies to `network=""` and `network="restrict"`. Bridged and passt
 guests already reach IPv6 through the host and ignore the flag.
