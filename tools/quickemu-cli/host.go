@@ -210,6 +210,10 @@ func actStats() int {
 		// MET-05: query-stats carries per-provider counters — the
 		// "netdev" provider holds guest-visible rx/tx byte counters.
 		"net": get("query-stats"),
+		// STO-10: query-block carries per-device io-status — the only
+		// pollable signal that a remote disk (iscsi/nbd/rbd…) has hit
+		// a transport error ("failed"/"nospace" vs "ok").
+		"blockio": get("query-block"),
 	}
 	b, _ := json.Marshal(out)
 	if cli.outFmt == "json" {
