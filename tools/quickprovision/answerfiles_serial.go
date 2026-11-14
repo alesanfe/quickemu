@@ -238,6 +238,7 @@ func renderFreeBSDInstall(p *Profile, hash string, keys []string) string {
 	host := p.Identity.Hostname
 	return `#!/bin/sh
 set -e
+trap 'echo INSTALL-FAILED; poweroff' ERR
 DISK=vtbd0
 dhclient vtnet0 2>/dev/null || true
 gpart destroy -F $DISK 2>/dev/null || true
@@ -245,7 +246,7 @@ gpart create -s gpt $DISK
 if [ "$(sysctl -n machdep.bootmethod)" = "UEFI" ]; then
   gpart add -t efi -s 260m -l efisys $DISK
   gpart add -t freebsd-ufs -l rootfs $DISK
-  newfs_msdos -F 32 /dev/${DISK}p1
+  newfs_msdos -F 32 -c 1 /dev/${DISK}p1
   newfs -U /dev/${DISK}p2
   mount /dev/${DISK}p2 /mnt
   mkdir -p /mnt/boot/efi
