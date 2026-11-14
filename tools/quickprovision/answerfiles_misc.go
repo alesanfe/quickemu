@@ -271,9 +271,11 @@ fi
 chroot /targetroot sh -c 'useradd -m -G wheel -s /bin/sh ` + user + `'
 # usermod -p rejects the hash as "invalid password" under NetBSD's
 # own scheme validation — write master.passwd directly and resync
-# the pwd.db/spwd.db pair login actually reads.
-sed -i '' 's|^` + user + `:[^:]*:|` + user + `:'"'"'` + hash + `'"'"':|' \
-  /targetroot/etc/master.passwd
+# the pwd.db/spwd.db pair login actually reads. Single quotes keep
+# the $6$…$ crypt magic literal; -i is not portable to NetBSD sed.
+sed 's|^` + user + `:[^:]*:|` + user + `:` + hash + `:|' \
+  /targetroot/etc/master.passwd > /targetroot/etc/master.passwd.new && \
+  mv /targetroot/etc/master.passwd.new /targetroot/etc/master.passwd
 chroot /targetroot pwd_mkdb -d /etc /etc/master.passwd
 mkdir -p /targetroot/home/` + user + `/.ssh
 cat > /targetroot/home/` + user + `/.ssh/authorized_keys <<'KEYS'
