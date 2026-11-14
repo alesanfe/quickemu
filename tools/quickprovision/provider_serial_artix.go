@@ -72,5 +72,5 @@ func (a *artixBasestrap) driveInstall(ctx context.Context, r *runCtx) error {
 	return driveSerialScript(ctx, r, serialPrompt{
 		loginHint:  `artixiso login:|login:`,
 		loginReply: "root\nartix\n",
-		prompt:     `root@artixiso|root@artix|]#`})
+		prompt:     `root.{0,40}@artixiso|root.{0,40}@artix|]#`})
 }

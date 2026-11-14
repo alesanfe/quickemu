@@ -77,8 +77,13 @@ func (a *archPacstrap) prepare(r *runCtx) error {
 
 // driveInstall → shared serial-script driver below.
 func (a *archPacstrap) driveInstall(ctx context.Context, r *runCtx) error {
+	// archiso's zsh prompt wraps "root" in bold-red ANSI escapes, so a
+	// literal "root@archiso" never matches the raw serial buffer —
+	// .{0,40} tolerates the colour sequences. The hostname differs per
+	// spin (archiso/parabolaiso) — match the getty's bare login: and
+	// any root prompt rather than the distro's hostname.
 	return driveSerialScript(ctx, r, serialPrompt{
-		loginHint: `archiso login:`, loginReply: "root\n", prompt: `root@archiso`})
+		loginHint: `login:`, loginReply: "root\n", prompt: `root.{0,60}@.{0,60}#|]#`})
 }
 
 // serialPrompt configures driveSerialScript's console dance.
