@@ -547,20 +547,44 @@ func TestFileExists(t *testing.T) {
 }
 
 func TestAllowedOpsFor(t *testing.T) {
+	stopped := "start clone linked-clone rename move export import " +
+		"delete-vm delete-disk trash trash-list trash-restore trash-empty delete-plan " +
+		"autostart shortcut delete-shortcut create-disk disk-resize disk-resize-commit disk-compact disk-check disk-repair wol " +
+		"snapshot-create snapshot-apply snapshot-delete snapshot-list " +
+		"snapshot-tree snapshot-verify snapshot-info snapshot-policy snapshot-consolidate " +
+		"backup backup-incr-list backup-restore backup-verify backup-prune " +
+		"inspect-conf migrate-conf doctor profile status status-quo publicdir " +
+		"ssh-config ignore-msrs ignore-msrs-always stats events " +
+		"op-list op-status op-cancel op-watch"
+	paused := "resume shutdown stop kill reset monitor-cmd screenshot " +
+		"status publicdir stats events op-list op-status op-cancel op-watch"
 	cases := map[string]string{
-		"running":    "pause resume shutdown reset kill status monitor-cmd screenshot send-keys type snapshot-clone export",
-		"paused":     "resume shutdown kill status monitor-cmd screenshot",
-		"suspended":  "resume shutdown kill status monitor-cmd screenshot",
-		"saving":     "resume shutdown kill status monitor-cmd screenshot",
-		"stopped":    "start delete clone rename export import snapshot apply create delete info list inspect-conf delete-plan",
-		"stale":      "start delete clone rename export import snapshot apply create delete info list inspect-conf delete-plan",
-		"defined":    "start delete clone rename export import snapshot apply create delete info list inspect-conf delete-plan",
-		"crashed":    "start delete clone rename export import snapshot apply create delete info list inspect-conf delete-plan",
-		"error":      "start delete clone rename export import snapshot apply create delete info list inspect-conf delete-plan",
-		"archived":   "restore trash-list status inspect-conf delete",
+		"running": "pause resume shutdown powerdown stop kill reset suspend restart " +
+			"monitor-cmd send-keys type screenshot " +
+			"viewer vnc spice-console serial-console monitor-console fullscreen " +
+			"ssh sftp scp ssh-config " +
+			"guest-ping guest-info guest-exec guest-push guest-pull guest-ip " +
+			"guest-shutdown guest-reboot guest-halt guest-fsfreeze " +
+			"hotplug-usb hotplug-disk hotunplug " +
+			"snapshot-create snapshot-apply snapshot-delete snapshot-list " +
+			"snapshot-tree snapshot-verify snapshot-info snapshot-policy snapshot-consolidate " +
+			"backup backup-incr backup-incr-list backup-restore backup-verify backup-prune " +
+			"status status-quo publicdir stats events " +
+			"op-list op-status op-cancel op-watch " +
+			"ignore-msrs-always migrate-conf",
+		"paused":     paused,
+		"saving":     paused,
+		"suspended":  "resume status inspect-conf delete-vm trash",
+		"stopped":    stopped,
+		"stale":      stopped,
+		"defined":    stopped,
+		"crashed":    "stop kill start status inspect-conf delete-vm trash",
+		"error":      "stop kill start status inspect-conf delete-vm trash",
+		"archived":   "restore trash-list status inspect-conf delete-vm",
 		"starting":   "status kill",
 		"stopping":   "status kill",
 		"recovering": "status kill",
+		"unknown":    "status inspect-conf",
 		"bogus":      "status",
 		"":           "status",
 	}

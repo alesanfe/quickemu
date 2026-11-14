@@ -142,25 +142,8 @@ func probeVM(dir, name, recorded string) vmEvidence {
 }
 
 // allowedOpsFor maps the FSM/derived state onto the allowed-ops list —
-// same tables the CLI publishes (quickemu-cli allowedOps parity) plus
-// the FSM-only words the CLI never derived.
+// the shared table in qelib.AllowedOps (parity contract with
+// quickemu-cli, previously a hand-copied drift-prone snapshot).
 func allowedOpsFor(state string) []string {
-	var ops string
-	switch state {
-	case "running":
-		ops = "pause resume shutdown reset kill status monitor-cmd screenshot send-keys type snapshot-clone export"
-	case "paused", "suspended", "saving":
-		ops = "resume shutdown kill status monitor-cmd screenshot"
-	case "stopped", "stale", "defined", "crashed", "error":
-		ops = "start delete clone rename export import snapshot apply create delete info list inspect-conf delete-plan"
-	case "archived":
-		ops = "restore trash-list status inspect-conf delete"
-	case "starting", "stopping", "recovering":
-		// mid-transition: observe only, plus kill for a stuck boot.
-		ops = "status kill"
-	default:
-		// unknown, preparing, importing, exporting, deleting, …
-		ops = "status"
-	}
-	return strings.Fields(ops)
+	return qelib.AllowedOps(state)
 }
