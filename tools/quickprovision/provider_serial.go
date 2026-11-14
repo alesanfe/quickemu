@@ -41,8 +41,17 @@ func (a *archPacstrap) prepare(r *runCtx) error {
 		return fmt.Errorf("conf %s has no iso= — is this an Arch ISO VM?", r.confPath)
 	}
 	iso = resolveConfPath(r.confPath, iso)
-	got, err := extractBootfiles(iso, "arch/boot/x86_64", r.vmDir,
-		[]string{"vmlinuz-linux", "initramfs-linux.img"})
+	// Modern archiso: arch/boot/x86_64/{vmlinuz-linux,initramfs-linux.img}.
+	// Parabola's 2019 fork: parabola/boot/x86_64/{vmlinuz,parabolaiso.img}
+	// with parabolaiso_* boot params instead of archiso_*.
+	par := r.p.System.OS == "parabola"
+	want := []string{"vmlinuz-linux", "initramfs-linux.img"}
+	dir := "arch/boot/x86_64"
+	if par {
+		want = []string{"vmlinuz", "parabolaiso.img"}
+		dir = "parabola/boot/x86_64"
+	}
+	got, err := extractBootfiles(iso, dir, r.vmDir, want)
 	if err != nil {
 		return fmt.Errorf("archiso boot files: %w", err)
 	}
@@ -67,11 +76,21 @@ func (a *archPacstrap) prepare(r *runCtx) error {
 	edits := commonConfEdits(r)
 	delete(edits, "seed")
 	edits["kernel"] = got["vmlinuz-linux"]
+	if edits["kernel"] == "" {
+		edits["kernel"] = got["vmlinuz"]
+	}
 	edits["initrd"] = got["initramfs-linux.img"]
-	// archisobasedir+archisodevice let initramfs mount the attached
-	// ISO as the live root; console=ttyS0 puts the root shell on the
-	// serial socket where driveInstall can type.
-	edits["boot_args"] = "console=ttyS0 archisobasedir=arch archisodevice=/dev/sr0"
+	if edits["initrd"] == "" {
+		edits["initrd"] = got["parabolaiso.img"]
+	}
+	// *isobasedir+*isodevice let initramfs mount the attached ISO as
+	// the live root (parabola renames the archiso param prefix);
+	// console=ttyS0 puts the root shell on the serial socket.
+	if par {
+		edits["boot_args"] = "console=ttyS0 parabolaisobasedir=parabola parabolaisodevice=/dev/sr0"
+	} else {
+		edits["boot_args"] = "console=ttyS0 archisobasedir=arch archisodevice=/dev/sr0"
+	}
 	return confSet(r.confPath, edits)
 }
 
