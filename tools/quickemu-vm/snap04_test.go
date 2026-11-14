@@ -84,7 +84,7 @@ func TestSnapshotForkCreatesSiblingBranch(t *testing.T) {
 		t.Skip("posix stub")
 	}
 	fakeQemuImg(t, "image: x\nbacking file: \n")
-	dir, conf, disk := mkVM3(t)
+	dir, conf, _ := mkVM3(t)
 
 	if rc := snapshotCreateExternal(dir, "base", "", conf); rc != 0 {
 		t.Fatalf("create rc=%d", rc)
@@ -120,7 +120,6 @@ func TestSnapshotForkCreatesSiblingBranch(t *testing.T) {
 	if kids != 2 {
 		t.Fatalf("sibling branches=%d want 2: %+v", kids, meta)
 	}
-	_ = disk
 }
 
 func TestSnapshotForkRejectsInternalParent(t *testing.T) {
@@ -298,5 +297,45 @@ exit 0
 	}
 	if !snapTagExists(disk, "s1") {
 		t.Fatal("snapTagExists must pass -U to `snapshot -l`")
+	}
+}
+
+// TestSnapshotOpAliasWiring: runSnapshotOp resolves the visible alias
+// to the technical tag before qemu-img sees it — the fake records
+// every `snapshot -d` argv to prove the table name is what QEMU gets.
+func TestSnapshotOpAliasWiring(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("posix stub")
+	}
+	stub := t.TempDir()
+	os.WriteFile(filepath.Join(stub, "qemu-img"), []byte(`#!/bin/sh
+case "$*" in
+  "info -U --output=json"*) printf '%s' "$QIMG_INFO" ;;
+  "snapshot -l -U"*) printf 'ID        TAG\n1         snap1\n' ;;
+  "snapshot -q -d "*) echo "$*" >> "$QIMG_LOG" ;;
+esac
+exit 0
+`), 0o755)
+	t.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("QIMG_INFO", `{"snapshots":[{"id":"1","name":"snap1","date-sec":1,"date-nsec":0,"vm-state-size":0}]}`)
+	log := filepath.Join(t.TempDir(), "qimg.log")
+	t.Setenv("QIMG_LOG", log)
+
+	dir, _, _ := mkVM3(t)
+	snapAliasWrite(dir, map[string]string{"snap1": "visible-name"})
+	if got := snapAliasResolve(dir, "visible-name"); got != "snap1" {
+		t.Fatalf("resolve got %q", got)
+	}
+	// Delete by alias → qemu-img must receive the technical tag.
+	if rc := runSnapshotOp("snapshot-delete", dir,
+		[]string{"snapshot-delete", dir, "visible-name"}); rc != 0 {
+		t.Fatalf("alias delete rc=%d", rc)
+	}
+	b, _ := os.ReadFile(log)
+	if !strings.Contains(string(b), "-d snap1") {
+		t.Fatalf("qemu-img did not get technical tag: %s", b)
+	}
+	if strings.Contains(string(b), "visible-name") {
+		t.Fatalf("alias leaked into qemu-img argv: %s", b)
 	}
 }

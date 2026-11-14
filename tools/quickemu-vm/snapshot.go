@@ -180,19 +180,7 @@ func snapshotCreateExternal(dir, tag, desc, confPath string) int {
 	}
 	// Repoint the conf's disk_img at the overlay. Bash replaces the raw
 	// conf value (often a relative path), not the resolved absolute one.
-	if confPath != "" {
-		if raw := confGet(dir, "disk_img"); raw != "" {
-			if b, err := os.ReadFile(confPath); err == nil {
-				old := `disk_img="` + raw + `"`
-				if strings.Contains(string(b), old) {
-					nc := strings.Replace(string(b), old, `disk_img="`+overlay+`"`, 1)
-					if err := os.WriteFile(confPath, []byte(nc), 0644); err != nil {
-						fmt.Fprintf(os.Stderr, "WARNING: conf repoint failed: %v — disk_img still points at the parent\n", err)
-					}
-				}
-			}
-		}
-	}
+	repointDiskImg(dir, confPath, overlay)
 	arr := snapMetaRead(dir)
 	arr = append(arr, snapMeta{
 		ID:        fmt.Sprintf("snap-%s-%d", time.Now().UTC().Format("20060102150405"), os.Getpid()),
