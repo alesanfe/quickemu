@@ -13,6 +13,7 @@ dev               -
 qespec            -
 quickemu-cli      quickemu
 quickemu-env      quickemu-env
+quickemu-net      quickemu-net
 quickget-cli      quickget
 quickgetc         quickgetc
 quickprovision    quickprovision

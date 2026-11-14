@@ -45,6 +45,7 @@ below — emitting the documented name always matches.
 | --snapshot create/apply/delete | vm.snapshot.create/.apply/.delete | also --memory (incl. register/unregister internal ops) |
 | --snapshot list / --snapshot-list-json | vm.snapshot.list | `data.snapshots` |
 | --snapshot tree / info / verify / policy / consolidate | vm.snapshot.tree/.info/.verify/.policy/.consolidate | — |
+| --snapshot export / rename / desc / fork | vm.snapshot.export/.rename/.desc/.fork | export [--linked] backs onto external snap file |
 | --hotplug-usb / --hotplug-disk | vm.hotplug | `data.devices` |
 | --hotunplug | vm.hotunplug | — |
 | --monitor-cmd | vm.monitor-cmd | `data.reply` |

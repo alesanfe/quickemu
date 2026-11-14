@@ -203,6 +203,19 @@ You can also pass optional parameters
 **--snapshot list**
 :   List snapshots ('--format json' emits the schema v1 contract).
 
+**--snapshot export \<tag\> \<dir\> \[--linked\]**
+:   Materialise a snapshot as a standalone VM directory: fresh
+    'disk.qcow2' plus a copy of the conf with 'disk_img' repointed.
+    The VM must be stopped. '--linked' keeps an external snapshot's
+    file as the qcow2 backing (fast, depends on the source file
+    staying put); internal snapshots cannot be linked and are refused.
+
+**--snapshot rename \<old\> \<new\>**
+:   Rename a snapshot tag.
+
+**--snapshot desc \<tag\> \<text\>**
+:   Set or clear a snapshot's stored description.
+
 **--status-quo**
 :   Do not commit any changes to disk/snapshot.
 
