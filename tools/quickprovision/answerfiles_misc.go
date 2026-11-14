@@ -276,7 +276,7 @@ chroot /targetroot sh -c 'useradd -m -G wheel -s /bin/sh ` + user + `'
 sed 's|^` + user + `:[^:]*:|` + user + `:` + hash + `:|' \
   /targetroot/etc/master.passwd > /targetroot/etc/master.passwd.new && \
   mv /targetroot/etc/master.passwd.new /targetroot/etc/master.passwd
-chroot /targetroot pwd_mkdb -d /etc /etc/master.passwd
+chroot /targetroot pwd_mkdb /etc/master.passwd
 mkdir -p /targetroot/home/` + user + `/.ssh
 cat > /targetroot/home/` + user + `/.ssh/authorized_keys <<'KEYS'
 ` + joinKeys(keys) + `KEYS
