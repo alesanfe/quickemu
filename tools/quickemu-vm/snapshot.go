@@ -128,6 +128,12 @@ func snapshotCreateExternal(dir, tag, desc, confPath string) int {
 		fmt.Fprintf(os.Stderr, "ERROR! %s not found.\n", disk)
 		return 1
 	}
+	// STO-05: an external snapshot needs a -b backing chain, which
+	// qemu-img cannot open on an encrypted image. Internal snapshots
+	// (QEMU savevm) write inside the encrypted file and stay usable.
+	if luksImgArgs(disk) != nil {
+		die("SNAPSHOT_LUKS", "external snapshots are not supported on LUKS-encrypted disks — use backup, or an internal snapshot while running")
+	}
 	for _, s := range snapMetaRead(dir) {
 		if s.Tag == tag {
 			die("SNAPSHOT_CONFLICT", "external snapshot '"+tag+"' already exists")

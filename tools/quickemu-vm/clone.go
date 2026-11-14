@@ -140,6 +140,17 @@ func cloneDisk(disk, newDir, dir string, full bool) error {
 	}
 	dst, _ := filepath.Abs(filepath.Join(newDir, filepath.Base(disk)))
 	srcAbs, _ := filepath.Abs(disk)
+	// STO-05: qemu-img cannot chain an encrypted base (-b) and convert
+	// would silently emit an *unencrypted* copy. A byte copy preserves
+	// the ciphertext exactly — the .key sidecar already travelled with
+	// cloneDirFiles, so a --full clone keeps the same LUKS key.
+	if luksImgArgs(disk) != nil {
+		if !full {
+			return fmt.Errorf("linked clone of a LUKS-encrypted disk is not supported — rerun with --full for a byte-identical encrypted copy")
+		}
+		st, _ := os.Stat(srcAbs)
+		return cpFile(srcAbs, dst, st.Mode())
+	}
 	fmt_ := confGet(dir, "disk_format")
 	if fmt_ == "" {
 		fmt_ = "qcow2"

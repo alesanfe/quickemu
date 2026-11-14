@@ -51,6 +51,14 @@ func exportVm(dir, out string) int {
 	if err := writeArchive(out, parent, name, members); err != nil {
 		die("EXPORT_FAILED", err.Error())
 	}
+	// STO-05: a .key member means the archive can decrypt the disk —
+	// warn so users treat the tarball as a credential, not just a VM.
+	for _, m := range members {
+		if strings.HasSuffix(m, ".key") {
+			fmt.Fprintf(os.Stderr, " - WARNING! %s contains a LUKS key file — anyone holding this archive can decrypt the disk.\n", out)
+			break
+		}
+	}
 	opDone(dir, opID)
 	infof(" - Exported %s to %s (operation %s)\n", name, out, opTag(opID))
 	okMap(map[string]any{"export": out})
