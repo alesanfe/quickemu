@@ -51,7 +51,7 @@ _quickemu() {
         --sound-card)     COMPREPLY=($(compgen -W "intel-hda ac97 es1370 ich9-intel-hda sb16 usb-audio virtio-sound-pci none" -- "${cur}")); return 0;;
         --sound-duplex)   COMPREPLY=($(compgen -W "hda-micro hda-duplex hda-output" -- "${cur}")); return 0;;
         --viewer)         COMPREPLY=($(compgen -W "spicy remote-viewer none" -- "${cur}")); return 0;;
-        --profile)        COMPREPLY=($(compgen -W "macos windows linux linux_old kolibrios freedos windows-server reactos haiku" -- "${cur}")); return 0;;
+        --profile)        COMPREPLY=($(compgen -W "windows-gaming linux-desktop server minimal ci" -- "${cur}")); return 0;;
         --trash-restore|--op-status|--op-watch|--op-cancel|--plan-id)
                           COMPREPLY=($(compgen -f -- "${cur}")); return 0;;
         --move|--linked-clone|--into|--public-dir)

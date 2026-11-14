@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
 // setupStateVM returns the VM state dir — vmdir() resolves to
@@ -378,6 +380,37 @@ func TestFlagSurfacesCoverKnownFlags(t *testing.T) {
 		if len(missing) > 0 {
 			sort.Strings(missing)
 			t.Errorf("%s missing flags: %v", name, missing)
+		}
+	}
+}
+
+// TestCompletionProfileNames: drift guard — every profile name the
+// completions offer for --profile must exist in qelib.ProfileDefaults.
+// The lists had rotted into a copy of guest_os values (macos, windows,
+// linux_old…) — every TAB-suggested name failed "Unknown profile".
+func TestCompletionProfileNames(t *testing.T) {
+	pats := map[string]*regexp.Regexp{
+		"../../completions/quickemu.bash": regexp.MustCompile(`--profile\).*compgen -W "([^"]+)"`),
+		"../../completions/quickemu.fish": regexp.MustCompile(`-l profile.*-a '([^']+)'`),
+		"../../completions/quickemu.zsh":  regexp.MustCompile(`--profile\[[^\]]*\]:profile:\(([^)]+)\)`),
+	}
+	for path, re := range pats {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		m := re.FindStringSubmatch(string(src))
+		if m == nil {
+			t.Fatalf("%s: no --profile value list found", path)
+		}
+		var bad []string
+		for _, name := range strings.Fields(m[1]) {
+			if _, ok := qelib.ProfileDefaults(name); !ok {
+				bad = append(bad, name)
+			}
+		}
+		if len(bad) > 0 {
+			t.Errorf("%s suggests profiles that do not exist: %v", path, bad)
 		}
 	}
 }

@@ -59,7 +59,7 @@ _quickemu() {
         '--operation-list[alias of op-list]' '--operation-status[alias]:id:' \
         '--operation-cancel[alias]:id:' '--operation-watch[alias]' \
         '--plugins[list marketplace plugins]' '--plugin[run plugin]:name:' \
-        '--profile[apply hardware profile]:profile:(macos windows linux linux_old kolibrios freedos)' \
+        '--profile[apply hardware profile]:profile:(windows-gaming linux-desktop server minimal ci)' \
         '--display[display backend]:display:(gtk sdl spice spice-app cocoa vnc none)' \
         '--viewer[SPICE viewer]:viewer:(spicy remote-viewer none)' \
         '--monitor[monitor type]:type:(socket telnet none)' \
@@ -71,7 +71,7 @@ _quickemu() {
         '--keyboard[keyboard]:type:(usb virtio ps2)' \
         '--keyboard-layout[keyboard layout]:layout:' '--keyboard_layout[alias]:layout:' \
         '--mouse[mouse]:type:(tablet virtio ps2 usb)' \
-        '--sound-card[sound card]:type:(intel-hda ac97 es1370 sb16 usb-audio virtio-sound-pci none)' \
+        '--sound-card[sound card]:type:(intel-hda ac97 es1370 ich9-intel-hda sb16 usb-audio virtio-sound-pci none)' \
         '--sound-duplex[sound duplex]:type:(hda-micro hda-duplex hda-output)' \
         '--public-dir[share directory]:dir:_files -/' \
         '--access[remote spice access]:mode:(local remote)' \
