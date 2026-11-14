@@ -108,7 +108,11 @@ func (n *netbsdSets) driveInstall(ctx context.Context, r *runCtx) error {
 				return fmt.Errorf("serial term: %w", err)
 			}
 		case strings.Contains(line, "Installation messages"):
-			if err := r.ser.write("a"); err != nil {
+			// 'a' (English) is already the highlighted row — Enter
+			// activates it either way. Sending the bare letter is a
+			// no-op when the menu wants activation-by-Enter, and
+			// "a\n" would pick Install if the letter hotkey-fired.
+			if err := r.ser.write("\n"); err != nil {
 				return fmt.Errorf("serial lang: %w", err)
 			}
 		default:
