@@ -67,6 +67,10 @@ func (n *netbsdSets) prepare(r *runCtx) error {
 			return fmt.Errorf("netbsd boot-com.iso: %w", err)
 		}
 	}
+	// boot-com.iso is only the serial installer env — it carries no
+	// binary sets. Keep the catalog ISO attached as the second cdrom
+	// (cd1) so the script can untar sets straight off the media.
+	mainISO := resolveConfPath(r.confPath, iso)
 	hash, err := pwHash(r.p)
 	if err != nil {
 		return fmt.Errorf("password hash: %w", err)
@@ -87,6 +91,7 @@ func (n *netbsdSets) prepare(r *runCtx) error {
 	edits := commonConfEdits(r)
 	delete(edits, "seed")
 	edits["iso"] = com // the serial build replaces the VGA media for this boot
+	edits["fixed_iso"] = mainISO
 	return confSet(r.confPath, edits)
 }
 

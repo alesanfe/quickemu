@@ -207,10 +207,12 @@ func renderNetbsdInstall(p *Profile, hash string, keys []string) string {
 	host := p.Identity.Hostname
 	return `#!/bin/sh
 set -e
-mkdir -p /cdrom /mnt
-mount_cd9660 /dev/cd0a /cdrom 2>/dev/null || mount_cd9660 /dev/cd0d /cdrom
-SETS=/cdrom/amd64/binary/sets
-[ -d "$SETS" ] || SETS=$(echo /cdrom/*/binary/sets | cut -d' ' -f1)
+# Root is the read-only boot-com CD — no mkdir on /. The catalog ISO
+# rides along as cd1 (sets live under its amd64/binary/sets); the
+# target root mounts at sysinst's own /targetroot dir.
+mount_cd9660 /dev/cd1a /mnt2 2>/dev/null || mount_cd9660 /dev/cd1d /mnt2
+SETS=/mnt2/amd64/binary/sets
+[ -d "$SETS" ] || SETS=$(echo /mnt2/*/binary/sets | cut -d' ' -f1)
 gpt destroy wd0 2>/dev/null || true
 gpt create -f wd0
 if [ -d /sys/firmware/efi ]; then
@@ -226,20 +228,20 @@ newfs -O2 /dev/r$(basename $RDK)
 if [ -n "$EFIDK" ]; then
   newfs_msdos -F 32 /dev/r$(basename $EFIDK)
 fi
-mount $RDK /mnt
+mount $RDK /targetroot
 for f in $SETS/*.tar.xz $SETS/*.tgz; do
   [ -f "$f" ] || continue
-  xz -dc "$f" 2>/dev/null | tar -xpf - -C /mnt || \
-    unxz -c "$f" 2>/dev/null | tar -xpf - -C /mnt || \
-    tar -xpf "$f" -C /mnt || \
-    gunzip -c "$f" | tar -xpf - -C /mnt
+  xz -dc "$f" 2>/dev/null | tar -xpf - -C /targetroot || \
+    unxz -c "$f" 2>/dev/null | tar -xpf - -C /targetroot || \
+    tar -xpf "$f" -C /targetroot || \
+    gunzip -c "$f" | tar -xpf - -C /targetroot
 done
-mkdir -p /mnt/etc
+mkdir -p /targetroot/etc
 {
   echo 'hostname=` + host + `'
   echo 'dhcpcd=YES'
   echo 'sshd=YES'
-} >> /mnt/etc/rc.conf
+} >> /targetroot/etc/rc.conf
 {
   echo 'NAME=ROOT / ffs rw 1 1'
   if [ -n "$EFIDK" ]; then echo 'NAME=ESP /efi msdos rw 1 2'; fi
@@ -247,25 +249,25 @@ mkdir -p /mnt/etc
   echo 'ptyfs /dev/pts ptyfs rw,noauto'
   echo 'procfs /proc procfs rw'
   echo 'tmpfs /var/shm tmpfs rw,-s=1g'
-} > /mnt/etc/fstab
+} > /targetroot/etc/fstab
 if [ -n "$EFIDK" ]; then
-  mkdir -p /mnt/efi
-  mount -t msdos $EFIDK /mnt/efi
-  mkdir -p /mnt/efi/EFI/BOOT
-  cp /mnt/usr/mdec/bootx64.efi /mnt/efi/EFI/BOOT/BOOTX64.EFI
+  mkdir -p /targetroot/efi
+  mount -t msdos $EFIDK /targetroot/efi
+  mkdir -p /targetroot/efi/EFI/BOOT
+  cp /targetroot/usr/mdec/bootx64.efi /targetroot/efi/EFI/BOOT/BOOTX64.EFI
 else
-  installboot -o timeout=5 /dev/r$(basename $RDK) /mnt/usr/mdec/bootxx_ffsv2
-  gpt biosboot -A -c /mnt/usr/mdec/gptmbr.bin -L BIOSBOOT wd0 2>/dev/null || \
-    gpt biosboot -c /mnt/usr/mdec/gptmbr.bin -i 1 wd0 || true
+  installboot -o timeout=5 /dev/r$(basename $RDK) /targetroot/usr/mdec/bootxx_ffsv2
+  gpt biosboot -A -c /targetroot/usr/mdec/gptmbr.bin -L BIOSBOOT wd0 2>/dev/null || \
+    gpt biosboot -c /targetroot/usr/mdec/gptmbr.bin -i 1 wd0 || true
 fi
-chroot /mnt sh -c 'useradd -m -G wheel -s /bin/sh ` + user + `; \
+chroot /targetroot sh -c 'useradd -m -G wheel -s /bin/sh ` + user + `; \
   usermod -p "` + hash + `" ` + user + `'
-mkdir -p /mnt/home/` + user + `/.ssh
-cat > /mnt/home/` + user + `/.ssh/authorized_keys <<'KEYS'
+mkdir -p /targetroot/home/` + user + `/.ssh
+cat > /targetroot/home/` + user + `/.ssh/authorized_keys <<'KEYS'
 ` + joinKeys(keys) + `KEYS
-chmod 700 /mnt/home/` + user + `/.ssh
-chmod 600 /mnt/home/` + user + `/.ssh/authorized_keys
-chroot /mnt chown -R ` + user + `:users /home/` + user + `/.ssh
+chmod 700 /targetroot/home/` + user + `/.ssh
+chmod 600 /targetroot/home/` + user + `/.ssh/authorized_keys
+chroot /targetroot chown -R ` + user + `:users /home/` + user + `/.ssh
 sync
 poweroff 2>/dev/null || reboot 2>/dev/null || halt
 `
