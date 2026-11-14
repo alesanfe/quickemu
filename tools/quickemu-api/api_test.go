@@ -97,6 +97,18 @@ func TestEndpoints(t *testing.T) {
 	if code, m := get("/v1/vms"); code != 200 || m["data"].(map[string]any)["a"] == nil {
 		t.Fatalf("vms2 %d %v", code, m)
 	}
+	// Live-claimed row keyed by a dead pid degrades — never written
+	// back (the API never writes), and the file is pruned by the
+	// lifecycle writers.
+	os.WriteFile(filepath.Join(dir, "vms.json"), []byte(
+		`{"99999999":{"vm":"ghost","state":"running","dir":"/x"},`+
+			`"inst-y":{"vm":"idk","state":"paused","dir":"/y"}}`), 0o600)
+	if _, m := get("/v1/vms"); m["data"].(map[string]any)["99999999"].(map[string]any)["state"] != "crashed" {
+		t.Fatalf("phantom running row must degrade: %v", m["data"])
+	}
+	if _, m := get("/v1/vms"); m["data"].(map[string]any)["inst-y"].(map[string]any)["state"] != "paused" {
+		t.Fatal("QE_INSTANCE_ID rows are unprobable — kept as-is")
+	}
 	// State: missing runtime.json → stopped.
 	if code, m := get("/v1/vm/a/state"); code != 200 ||
 		m["data"].(map[string]any)["state"] != "stopped" {

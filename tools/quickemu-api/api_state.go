@@ -74,13 +74,7 @@ func pidFilePID(dir, name string) int {
 }
 
 // liveishFSM: machine states that imply a QEMU process should exist.
-func liveishFSM(st string) bool {
-	switch st {
-	case "running", "paused", "starting", "saving", "stopping", "suspended":
-		return true
-	}
-	return false
-}
+func liveishFSM(st string) bool { return qelib.LiveState(st) }
 
 // vmEvidence is the resolved truth for one VM: the FSM record when it
 // exists plus process liveness — the API never writes, so a recorded

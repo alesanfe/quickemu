@@ -130,23 +130,32 @@ func actInventory() int {
 		}
 		return 0
 	}
-	if cli.outFmt == "json" {
-		var m map[string]any
-		if json.Unmarshal(b, &m) != nil {
+	var raw map[string]any
+	if json.Unmarshal(b, &raw) != nil {
+		if cli.outFmt == "json" {
 			emitFail("vm.inventory", "INVENTORY_CORRUPT",
 				db+" is not parseable")
 			return 1
 		}
-		emitOK("vm.inventory", m)
 		return 0
 	}
-	var m map[string]struct {
-		VM, State, Dir, LastSeen string
-	}
-	if json.Unmarshal(b, &m) == nil {
-		for _, v := range m {
-			fmt.Printf(" - %s [%s] %s (seen %s)\n", v.VM, v.State, v.Dir, v.LastSeen)
+	// Live-claimed rows under a dead pid are terminal garbage —
+	// degrade to the honest word; inventoryTouch prunes on write.
+	for k, e := range raw {
+		if row, ok := e.(map[string]any); ok {
+			if st, bad := qelib.InventoryStale(k, row); bad {
+				row["state"] = st
+			}
 		}
+	}
+	if cli.outFmt == "json" {
+		emitOK("vm.inventory", raw)
+		return 0
+	}
+	for _, e := range raw {
+		row, _ := e.(map[string]any)
+		fmt.Printf(" - %s [%s] %s (seen %s)\n", row["vm"], row["state"],
+			row["dir"], row["lastSeen"])
 	}
 	return 0
 }
@@ -167,6 +176,13 @@ func inventoryTouch(state string) {
 	m := map[string]any{}
 	if b, err := os.ReadFile(db); err == nil {
 		json.Unmarshal(b, &m)
+	}
+	for k, e := range m {
+		if row, ok := e.(map[string]any); ok {
+			if _, bad := qelib.InventoryStale(k, row); bad {
+				delete(m, k)
+			}
+		}
 	}
 	m[id] = map[string]any{"vm": vmname(), "state": state,
 		"dir": vmdir(), "lastSeen": time.Now().UTC().Format(time.RFC3339)}

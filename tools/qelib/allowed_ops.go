@@ -1,6 +1,9 @@
 package qelib
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 // AllowedOps: the ops a UI may offer per VM state — single source of
 // truth shared by quickemu-cli (--status allowedOps) and quickemu-api
@@ -55,4 +58,37 @@ func AllowedOps(state string) []string {
 		ops = "status"
 	}
 	return strings.Fields(ops)
+}
+
+// LiveState reports whether a recorded machine state implies a QEMU
+// process should exist — mirrors the FSM liveish set the API derives
+// truth from.
+func LiveState(st string) bool {
+	switch st {
+	case "running", "paused", "starting", "saving", "stopping", "suspended":
+		return true
+	}
+	return false
+}
+
+// InventoryStale reports whether a global-registry row is terminal
+// garbage: a live-claimed state keyed by a numeric pid that is dead.
+// When stale it returns the honest derived word — "stopped" if the
+// record was mid-stop, else "crashed" — so readers can degrade the
+// row and writers can drop it. Rows keyed by QE_INSTANCE_ID cannot
+// be probed and are kept: the reaper finalises them or they stay as
+// lastSeen archaeology.
+func InventoryStale(key string, e map[string]any) (string, bool) {
+	st, _ := e["state"].(string)
+	if !LiveState(st) {
+		return "", false
+	}
+	pid, err := strconv.Atoi(key)
+	if err != nil || Alive(pid) {
+		return "", false
+	}
+	if st == "stopping" {
+		return "stopped", true
+	}
+	return "crashed", true
 }

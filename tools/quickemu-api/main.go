@@ -380,6 +380,18 @@ func handleVMs(w http.ResponseWriter, r *http.Request) {
 		write(w, 200, map[string]any{"data": map[string]any{}})
 		return
 	}
+	// Rows claiming a live state under a dead pid are terminal
+	// garbage — degrade to the honest word without writing (the
+	// API never writes; launch/reaper prune the file itself).
+	if m, ok := v.(map[string]any); ok {
+		for k, e := range m {
+			if row, ok := e.(map[string]any); ok {
+				if st, bad := qelib.InventoryStale(k, row); bad {
+					row["state"] = st
+				}
+			}
+		}
+	}
 	write(w, 200, map[string]any{"data": v})
 }
 

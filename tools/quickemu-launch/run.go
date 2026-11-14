@@ -274,6 +274,13 @@ func inventoryTouchStopped(dir, name string, pid int) {
 	if b, err := os.ReadFile(db); err == nil {
 		json.Unmarshal(b, &m)
 	}
+	for k, e := range m {
+		if row, ok := e.(map[string]any); ok {
+			if _, bad := qelib.InventoryStale(k, row); bad {
+				delete(m, k)
+			}
+		}
+	}
 	m[id] = map[string]any{"vm": name, "state": "stopped",
 		"dir": dir, "lastSeen": time.Now().UTC().Format(time.RFC3339)}
 	b, err := json.Marshal(m)
