@@ -1,0 +1,257 @@
+// fetch_resilience_test.go — QEM-025: the .part staging contract under
+// real failure injection. Every case asserts the FINAL state, not just
+// the error: an interrupted download must leave a resumable .part and
+// never a half-written dest; a failed write must not lose the staged
+// bytes; a checksum mismatch must drop the .part entirely.
+package main
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+)
+
+// rangeHandler serves payload with honest Range support: a request
+// carrying `Range: bytes=N-` gets 206 + the tail, anything else gets
+// the full body. truncateAfter, when >0, declares the full
+// Content-Length but closes the body early — the client sees an
+// unexpected EOF mid-download.
+func rangeHandler(payload []byte, truncateAfter int) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if rg := r.Header.Get("Range"); rg != "" {
+			var from int
+			if _, err := fmt.Sscanf(rg, "bytes=%d-", &from); err == nil &&
+				from >= 0 && from < len(payload) {
+				w.Header().Set("Content-Range",
+					fmt.Sprintf("bytes %d-%d/%d", from, len(payload)-1, len(payload)))
+				w.Header().Set("Content-Length", strconv.Itoa(len(payload)-from))
+				w.WriteHeader(http.StatusPartialContent)
+				w.Write(payload[from:])
+				return
+			}
+			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		if truncateAfter > 0 {
+			w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+			w.Write(payload[:truncateAfter])
+			return // declared length > sent bytes → unexpected EOF client-side
+		}
+		w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+		w.Write(payload)
+	}
+}
+
+// TestFetchOnceInterruptedBodyRetainsPart: a connection dropped
+// mid-body must leave the partial bytes in .part (resumable) and must
+// not produce a dest.
+func TestFetchOnceInterruptedBodyRetainsPart(t *testing.T) {
+	payload := []byte(strings.Repeat("A", 1<<20))
+	srv := httptest.NewServer(rangeHandler(payload, 400<<10))
+	defer srv.Close()
+	dir := t.TempDir()
+	part := filepath.Join(dir, "img.iso.part")
+	if rc := fetchOnce(srv.URL+"/img.iso", part, ""); rc != 1 {
+		t.Fatalf("truncated body must fail, rc=%d", rc)
+	}
+	st, err := os.Stat(part)
+	if err != nil {
+		t.Fatalf("interrupted download must retain .part for resume: %v", err)
+	}
+	if st.Size() == 0 || st.Size() >= int64(len(payload)) {
+		t.Fatalf(".part size %d — want 0 < size < payload", st.Size())
+	}
+	if _, err := os.Stat(strings.TrimSuffix(part, ".part")); !os.IsNotExist(err) {
+		t.Fatal("dest must not exist after an interrupted download")
+	}
+}
+
+// TestFetchOnceResumesAfterInterrupt: the retained .part is picked up
+// by the next fetchOnce via Range — proving the staged bytes are not
+// re-downloaded and the file completes byte-exact.
+func TestFetchOnceResumesAfterInterrupt(t *testing.T) {
+	payload := []byte(strings.Repeat("B", 1<<20))
+	var sawRange bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Range") != "" {
+			sawRange = true
+		}
+		rangeHandler(payload, 0)(w, r)
+	}))
+	defer srv.Close()
+	srvTrunc := httptest.NewServer(rangeHandler(payload, 300<<10))
+	defer srvTrunc.Close()
+	dir := t.TempDir()
+	part := filepath.Join(dir, "img.iso.part")
+	if rc := fetchOnce(srvTrunc.URL+"/img.iso", part, ""); rc != 1 {
+		t.Fatalf("first fetchOnce rc=%d", rc)
+	}
+	if rc := fetchOnce(srv.URL+"/img.iso", part, ""); rc != 0 {
+		t.Fatalf("resume fetchOnce rc=%d", rc)
+	}
+	got, err := os.ReadFile(part)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(payload) {
+		t.Fatalf("resumed .part corrupt: %d bytes, want %d identical",
+			len(got), len(payload))
+	}
+	if !sawRange {
+		t.Fatal("resume must send a Range header for the retained .part")
+	}
+}
+
+// TestFetchOnceWriteFailureKeepsPart: RLIMIT_FSIZE makes the staged
+// write fail with EFBIG — the same error branch ENOSPC takes (the
+// kernel returns a write error either way; fetchOnce cannot and does
+// not distinguish them). Asserts .part survives the failed write and
+// a later fetchOnce completes it once the limit is lifted.
+func TestFetchOnceWriteFailureKeepsPart(t *testing.T) {
+	payload := []byte(strings.Repeat("C", 3<<20))
+	srv := httptest.NewServer(rangeHandler(payload, 0))
+	defer srv.Close()
+	dir := t.TempDir()
+	part := filepath.Join(dir, "img.iso.part")
+
+	// SIGXFSZ must be ignored or the kernel kills the test binary at
+	// the limit instead of returning EFBIG to Write.
+	signal.Ignore(syscall.SIGXFSZ)
+	defer signal.Reset(syscall.SIGXFSZ)
+	var orig syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &orig); err != nil {
+		t.Skipf("RLIMIT_FSIZE unsupported: %v", err)
+	}
+	defer syscall.Setrlimit(syscall.RLIMIT_FSIZE, &orig)
+	// Cur caps the writes; Max must stay at the inherited hard limit —
+	// an unprivileged process can lower Max but never raise it back,
+	// so capping Max would make the test unrestorable.
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE,
+		&syscall.Rlimit{Cur: 1 << 20, Max: orig.Max}); err != nil {
+		t.Skipf("cannot set RLIMIT_FSIZE: %v", err)
+	}
+
+	if rc := fetchOnce(srv.URL+"/img.iso", part, ""); rc != 1 {
+		t.Fatalf("over-limit write must fail, rc=%d", rc)
+	}
+	st, err := os.Stat(part)
+	if err != nil {
+		t.Fatalf("failed write must retain .part: %v", err)
+	}
+	if st.Size() > 1<<20 {
+		t.Fatalf(".part grew past the rlimit: %d", st.Size())
+	}
+
+	// Lift the soft limit back — the retained .part must resume.
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE,
+		&syscall.Rlimit{Cur: orig.Cur, Max: orig.Max}); err != nil {
+		t.Fatalf("lift rlimit: %v", err)
+	}
+	if rc := fetchOnce(srv.URL+"/img.iso", part, ""); rc != 0 {
+		t.Fatal("resume after write failure must succeed")
+	}
+	got, _ := os.ReadFile(part)
+	if len(got) != len(payload) {
+		t.Fatalf("resumed .part %d bytes, want %d", len(got), len(payload))
+	}
+}
+
+// TestFetchHashMismatchDropsPart: a full download whose digest does
+// not match must delete the .part — a corrupt payload is never left
+// behind pretending to be resumable.
+func TestFetchHashMismatchDropsPart(t *testing.T) {
+	payload := []byte("payload-that-fails-verification")
+	srv := httptest.NewServer(rangeHandler(payload, 0))
+	defer srv.Close()
+	dir := t.TempDir()
+	part := filepath.Join(dir, "img.iso.part")
+	bad := strings.Repeat("0", 64) // valid-length sha256, wrong value
+	if rc := fetchOnce(srv.URL+"/img.iso", part, bad); rc != 1 {
+		t.Fatalf("checksum mismatch must fail, rc=%d", rc)
+	}
+	if _, err := os.Stat(part); !os.IsNotExist(err) {
+		t.Fatal("mismatched .part must be removed, not left resumable")
+	}
+	// Correct digest of the same payload must pass.
+	good := fmt.Sprintf("%x", sha256.Sum256(payload))
+	if rc := fetchOnce(srv.URL+"/img.iso", part, good); rc != 0 {
+		t.Fatalf("correct checksum must pass, rc=%d", rc)
+	}
+	if _, err := os.Stat(part); err != nil {
+		t.Fatalf("verified .part must remain for rename: %v", err)
+	}
+}
+
+// TestFetchRejectsNonHTTPSScheme: file://, ftp:// and friends must be
+// refused before any network or filesystem side effect.
+func TestFetchRejectsNonHTTPSScheme(t *testing.T) {
+	dir := t.TempDir()
+	for _, u := range []string{
+		"file:///etc/passwd", "ftp://example.com/x", "gopher://x/",
+		"://no-scheme", "not a url",
+	} {
+		if rc := fetch(u, filepath.Join(dir, "out"), ""); rc != 1 {
+			t.Fatalf("%q must be rejected, rc=%d", u, rc)
+		}
+	}
+	ents, _ := os.ReadDir(dir)
+	if len(ents) != 0 {
+		t.Fatalf("rejected schemes left artifacts: %v", ents)
+	}
+}
+
+// TestFetchRetriesAreBounded: a server that always fails must see
+// exactly 3 attempts (curl --retry 3 parity) and leave no dest.
+func TestFetchRetriesAreBounded(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	if rc := fetch(srv.URL+"/img.iso", filepath.Join(dir, "img.iso"), ""); rc != 1 {
+		t.Fatalf("persistent 500 must fail, rc=%d", rc)
+	}
+	if calls != 3 {
+		t.Fatalf("expected exactly 3 attempts, saw %d", calls)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "img.iso")); !os.IsNotExist(err) {
+		t.Fatal("dest must not exist after bounded retries exhausted")
+	}
+	// .part may remain for a later resume — that is the contract.
+	if _, err := os.Stat(filepath.Join(dir, "img.iso.part")); err != nil {
+		t.Logf("note: .part absent after 500s (%v) — acceptable, empty", err)
+	}
+}
+
+// TestFetchOnceMidBodyReset: a TCP reset mid-body must surface as a
+// fetchOnce failure while retaining every byte received so far.
+func TestFetchOnceMidBodyReset(t *testing.T) {
+	payload := []byte(strings.Repeat("D", 512<<10))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+		w.Write(payload[:100<<10])
+		if hj, ok := w.(http.Hijacker); ok {
+			conn, _, _ := hj.Hijack()
+			conn.Close() // RST mid-body
+		}
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	part := filepath.Join(dir, "img.iso.part")
+	if rc := fetchOnce(srv.URL+"/img.iso", part, ""); rc != 1 {
+		t.Fatalf("mid-body reset must fail, rc=%d", rc)
+	}
+	if st, err := os.Stat(part); err != nil || st.Size() == 0 {
+		t.Fatalf(".part must retain the bytes received before reset: %v", err)
+	}
+}
