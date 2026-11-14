@@ -176,18 +176,26 @@ func (y *vyosLive) driveInstall(ctx context.Context, r *runCtx) error {
 			}
 			break
 		}
+		// Classify on the tail only: the match may span a logical line
+		// that still carries the previous prompt ("…password: What
+		// console…"), and answering a console/drive question with the
+		// password aborts the whole install ("Invalid value").
+		tail := line
+		if len(tail) > 48 {
+			tail = tail[len(tail)-48:]
+		}
 		reply := "\n"
 		switch {
-		case strings.Contains(line, "assword"),
-			strings.Contains(line, "confirm"),
-			strings.Contains(line, "etype"),
-			strings.Contains(line, "again"):
+		case strings.Contains(tail, "assword"),
+			strings.Contains(tail, "confirm"),
+			strings.Contains(tail, "etype"),
+			strings.Contains(tail, "again"):
 			reply = pw + "\n"
-		case strings.Contains(line, "destroy"),
-			strings.Contains(line, "Continue"),
-			strings.Contains(line, "proceed"):
+		case strings.Contains(tail, "destroy"),
+			strings.Contains(tail, "Continue"),
+			strings.Contains(tail, "proceed"):
 			reply = "y\n"
-		case strings.Contains(line, "eboot"):
+		case strings.Contains(tail, "eboot"):
 			reply = "n\n"
 		}
 		time.Sleep(time.Second)
