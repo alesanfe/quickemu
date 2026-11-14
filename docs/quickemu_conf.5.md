@@ -87,6 +87,52 @@ keyboard="usb"
 keyboard_layout="en-us"
 # options: ps2, usb, tablet, virtio
 mouse="tablet"
+
+# --- CPU / memory / accelerator tuning ---
+balloon=""        # true: attach virtio-balloon for memory ballooning
+cpu_pinning=""    # host core mapping, e.g. "0-3" or "0,2,4,6" (Linux only)
+iothreads=""      # virtio-blk iothread count (max 64)
+mq=""             # virtio-net multiqueue queue count
+nested=""         # on: pass host virtualisation extensions to the guest
+qemu_accel=""     # force accelerator: kvm|tcg|hvf (env QEMU_ACCEL works too)
+tcg_cpu_model=""  # CPU model to expose under TCG emulation
+tcg_thread=""     # TCG threading mode (multi|single)
+video=""          # override the display device (e.g. virtio-vga, qxl-vga)
+fullscreen=""     # on: start the display in fullscreen
+ignore_tsc_warning="" # non-empty: skip the TSC stability warning (macOS/AMD)
+
+# --- boot / lifecycle ---
+efi=""            # true|false: force UEFI vars on/off regardless of boot=
+pxe=""            # on: network boot before the disk (-boot order=nc)
+snapshot=""       # on: discard disk writes for this run (temp overlay)
+loadvm=""         # boot straight into an in-disk memory snapshot tag
+resume_from=""    # resume from a suspend-to-disk file (gzip -dc source)
+sandbox=""        # QEMU seccomp sandbox: on|strict|relaxed
+
+# --- disk ---
+disk_compress=""  # qcow2 compression at create time: zlib|zstd
+disk_encrypt=""   # luks: qcow2 LUKS layer, key in <disk>.key (0600)
+storage=""        # disk bus override (e.g. ide: legacy ATA attachment)
+
+# --- devices / guest services ---
+tpm_dev=""        # passthrough:<dev> — raw host TPM (tpm=on swtpm is safer)
+watchdog=""       # watchdog device: virtio|i6300esb|ib700
+watchdog_action=""# action on watchdog trigger (poweroff|reset|...)
+qga=""            # qemu-guest-agent channel (default on; off disables it)
+vsock=""          # vhost-vsock guest CID: auto|<n> (host↔guest socket)
+braille=""        # on: braille device support
+profile=""        # hardware preset (windows|macos|linux|linux_old|...)
+
+# --- network / remote access ---
+network_preset="" # shorthand → network=: nat|bridge|hostonly|isolated
+access=""         # SPICE bind: local|remote (default local)
+ssh_access=""     # SSH forward bind: local|remote|<interface-ip>
+mac_addr=""       # alias of macaddr=
+
+# --- host directory sharing (virtiofs) ---
+share_dirs=""     # space-separated host dirs exported to the guest
+share_tags=""     # mount tags for share_dirs (default: basename)
+share_in_dirs=""  # guest→host inbox dirs (mounted as qe-inbox*)
 ```
 
 # EXAMPLES
