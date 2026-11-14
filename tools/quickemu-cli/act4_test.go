@@ -55,6 +55,7 @@ func TestMainDispatch(t *testing.T) {
 		// Dead VM: monitor_send_cmd → socket missing → 1; type_text
 		// ignores per-key rc → 0; send_keys propagates vm_control → 1.
 		{"monitor-cmd", []string{"--vm", conf, "--monitor-cmd", "info vms"}, 1},
+		{"reconnect-disks", []string{"--vm", conf, "--reconnect-disks"}, 1},
 		{"type", []string{"--vm", conf, "--type", "hi"}, 0},
 		{"send-keys", []string{"--vm", conf, "--send-keys", "ret"}, 1},
 		{"screenshot", []string{"--vm", conf, "--screenshot"}, 1},

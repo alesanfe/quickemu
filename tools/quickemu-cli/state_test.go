@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -305,5 +306,28 @@ func TestNormalizeArgs(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("split arg %d: %q != %q", i, got[i], want[i])
 		}
+	}
+}
+
+// TestKnownFlagsCoversParseCases: drift guard — every --flag accepted
+// by the parse switch must exist in knownFlags, or its -x single-dash
+// form silently stops normalising (Bash parity). Powerdown, wol,
+// disk-check, disk-repair and resize-commit had all drifted out.
+func TestKnownFlagsCoversParseCases(t *testing.T) {
+	re := regexp.MustCompile(`case "(--[a-z0-9_-]+)"`)
+	var missing []string
+	for _, f := range []string{"args_parse.go"} {
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range re.FindAllStringSubmatch(string(src), -1) {
+			if !knownFlags[m[1]] {
+				missing = append(missing, m[1])
+			}
+		}
+	}
+	if len(missing) > 0 {
+		t.Fatalf("parse cases missing from knownFlags (-x form broken): %v", missing)
 	}
 }

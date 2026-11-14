@@ -76,11 +76,13 @@ var subcommandAliases = map[string]bool{
 	"monitor-cmd": true, "send-keys": true, "type": true, "screenshot": true,
 	"viewer": true, "fullscreen": true, "status-quo": true, "vnc": true,
 	"spice-console": true, "publicdir": true, "serial-console": true,
-	"monitor-console": true, "ignore-msrs": true,
+	"monitor-console": true, "reconnect-disks": true, "ignore-msrs": true,
 	"ignore-msrs-always": true, "create-disk": true, "disk-resize": true,
 	"disk-resize-commit": true, "backup-verify": true, "backup-restore": true,
 	"luks-rekey":    true,
 	"trash-restore": true, "op-status": true, "operation-status": true,
+	"powerdown": true, "wol": true, "resize-commit": true,
+	"disk-check": true, "disk-repair": true,
 	"operation-list": true, "operation-cancel": true, "op-watch": true,
 	"operation-watch": true, "op-list": true,
 }
@@ -102,8 +104,10 @@ var knownFlags = func() map[string]bool {
 --into --inventory --keyboard --keyboard-layout --keyboard_layout --kill
 --linked-clone --list --list-vms --migrate-conf --monitor --monitor-cmd
 --monitor-console --monitor-telnet-host --monitor-telnet-port --mouse
+--reconnect-disks
 --move --offline --op-cancel --op-list --op-status --op-watch
 --operation-cancel --operation-list --operation-status --operation-watch
+--powerdown --wol --disk-check --disk-repair --resize-commit
 --pause --persist --plan-id --plugin --plugins --profile --public-dir
 --publicdir --rename --reset --restart --resume --screenshot --send-keys
 --serial --serial-console --serial-telnet-host --serial-telnet-port
