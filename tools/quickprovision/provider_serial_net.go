@@ -154,43 +154,46 @@ func (y *vyosLive) driveInstall(ctx context.Context, r *runCtx) error {
 	if err := walkDialog(ctx, r, steps); err != nil {
 		return err
 	}
-	// The installer's middle questions vary by release — rolling adds
-	// an image-name prompt, the rest shuffle — so the loop answers by
-	// question text: y for the destroy confirmation, the password for
-	// the pw prompt, Enter for every other default.
+	// The installer's questions vary by release — rolling adds an
+	// image-name prompt, console/drive/GRUB picks shuffle — so the
+	// loop answers by question text: the password for any pw-shaped
+	// prompt, y for destructive/continue confirmations, n for the
+	// reboot offer (we power off ourselves), Enter for every other
+	// default. Ends when the live shell prompt returns.
 	for {
 		line, err := r.waitSerialMatch(ctx,
-			`name this image|artition.*Auto|[Ii]nstall the image on|`+
-				`image on.*vda|[Ss]ize|destroy all data|Continue|`+
-				`current config|copy.*config|config.*\[Yes\]|assword`,
-			5*time.Minute)
+			`name this image|artition|[Dd]isk|[Dd]rive|[Ss]ize|`+
+				`destroy|Continue|proceed|[Cc]onsole|GRUB|grub|`+
+				`current config|copy.*config|image on|assword|`+
+				`confirm|etype|again|[Rr]eboot|vyos@vyos`,
+			timeout)
 		if err != nil {
 			return err
 		}
-		isPw := strings.Contains(line, "assword")
+		if strings.Contains(line, "vyos@vyos") {
+			if err := r.ser.write("sudo poweroff\n"); err != nil {
+				return fmt.Errorf("poweroff: %w", err)
+			}
+			break
+		}
 		reply := "\n"
 		switch {
-		case isPw:
+		case strings.Contains(line, "assword"),
+			strings.Contains(line, "confirm"),
+			strings.Contains(line, "etype"),
+			strings.Contains(line, "again"):
 			reply = pw + "\n"
 		case strings.Contains(line, "destroy"),
-			strings.Contains(line, "Continue"):
+			strings.Contains(line, "Continue"),
+			strings.Contains(line, "proceed"):
 			reply = "y\n"
+		case strings.Contains(line, "eboot"):
+			reply = "n\n"
 		}
 		time.Sleep(time.Second)
 		if err := r.ser.write(reply); err != nil {
 			return fmt.Errorf("install answer: %w", err)
 		}
-		if isPw {
-			break
-		}
-	}
-	tail := []dialogStep{
-		{pattern: `etype|again`, reply: pw + "\n"},
-		{pattern: `GRUB|grub|drive`, reply: "\n"},
-		{pattern: `vyos@vyos`, reply: "sudo poweroff\n", timeout: 30 * time.Minute},
-	}
-	if err := walkDialog(ctx, r, tail); err != nil {
-		return err
 	}
 	return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout)
 }
