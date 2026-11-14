@@ -14,6 +14,10 @@ package main
 //                           qelib.NetTapFd)
 //   exec NAME -- CMD      → run CMD inside the netns, print output
 //   expose NAME PORT TARGET → guest->host forwarder (gwIP:PORT → tcp TARGET)
+//   edit NAME [--subnet CIDR] [--dhcp on|off] → recreate the agent with
+//                           new parameters (taps die with the netns:
+//                           running VMs on the net must be restarted)
+//   doctor                → per-net health + orphan artifact sweep report
 //   ls / status NAME / destroy NAME
 //   agent / fwdserv       → internal re-exec entrypoints
 
@@ -27,6 +31,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
 func usage() int {
@@ -35,6 +41,8 @@ usage: quickemu-net create NAME [--subnet CIDR] [--no-dhcp]
        quickemu-net tap|status|destroy NAME
        quickemu-net exec NAME -- CMD
        quickemu-net expose NAME --port P --to HOST:PORT
+       quickemu-net edit NAME [--subnet CIDR] [--dhcp on|off]
+       quickemu-net doctor
        quickemu-net ls`)
 	return 64
 }
@@ -138,67 +146,52 @@ func run(argv []string) int {
 		return 0
 	case "expose":
 		return cmdExpose(argv[2:])
+	case "edit":
+		return cmdEdit(argv[2:])
+	case "doctor":
+		return cmdDoctor()
 	case "check":
 		return cmdCheck(argv[2:])
 	}
 	return usage()
 }
 
-// agentExe resolves the binary re-exec'd inside the netns. Under
-// `go test` os.Executable() points into /tmp/go-build — Ubuntu's
-// AppArmor userns restriction denies re-exec from there — so tests
-// point QENET_EXE at a real built binary instead.
-func agentExe() string {
-	if e := os.Getenv("QENET_EXE"); e != "" {
-		return e
-	}
-	e, _ := os.Executable()
-	return e
-}
-
-func cmdCreate(args []string) int {
-	if len(args) == 0 {
-		return usage()
-	}
-	name := args[0]
-	if s, err := readState(name); err == nil && s != nil {
-		fmt.Printf("net %s already exists (agent %d)\n", name, s.Pid)
-		return 0
-	}
-	subnet, dhcp := "10.99.0.0/24", true
-	for i := 1; i < len(args); i++ {
+// parseNetArgs reads [--subnet CIDR] [--no-dhcp|--dhcp on|off] out of
+// a verb's flag tail.
+func parseNetArgs(args []string, subnet *string, dhcp *bool) {
+	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--subnet":
 			if i+1 < len(args) {
-				subnet = args[i+1]
+				*subnet = args[i+1]
 				i++
 			}
 		case "--no-dhcp":
-			dhcp = false
+			*dhcp = false
+		case "--dhcp":
+			if i+1 < len(args) {
+				*dhcp = args[i+1] != "off"
+				i++
+			}
 		}
 	}
-	gw := strings.SplitN(subnet, "/", 2)[0]
+}
+
+func validSubnet(subnet string) (gw string, err error) {
+	gw = strings.SplitN(subnet, "/", 2)[0]
 	parts := strings.Split(gw, ".")
 	if len(parts) != 4 {
-		fmt.Fprintln(os.Stderr, "subnet must be a.b.c.d/nn")
-		return 64
+		return "", fmt.Errorf("subnet must be a.b.c.d/nn")
 	}
-	if _, _, err := net.ParseCIDR(subnet); err != nil {
-		fmt.Fprintln(os.Stderr, "invalid subnet:", err)
-		return 64
+	if _, _, err = net.ParseCIDR(subnet); err != nil {
+		return "", err
 	}
-	// Two managed nets on the same subnet produce identical gateways
-	// and overlapping DHCP ranges — refuse the collision up front.
-	for _, s := range listNets() {
-		if s.Subnet == subnet {
-			fmt.Fprintf(os.Stderr,
-				"ERROR! subnet %s already used by net %s (agent %d)\n",
-				subnet, s.Name, s.Pid)
-			return 64
-		}
-	}
-	gw = parts[0] + "." + parts[1] + "." + parts[2] + ".1/24"
-	// Spawn ourselves inside the private userns+netns.
+	return parts[0] + "." + parts[1] + "." + parts[2] + ".1/24", nil
+}
+
+// spawnAgent launches the netns holder and waits for the control
+// socket to answer.
+func spawnAgent(name, subnet, gw string, dhcp bool) int {
 	exe := agentExe()
 	argv := []string{"-urn", exe, "agent", name, subnet, gw}
 	if !dhcp {
@@ -234,6 +227,151 @@ func cmdCreate(args []string) int {
 	fmt.Println("ERROR! agent did not come up (unshare/dnsmasq/ip missing?)")
 	cmd.Process.Kill()
 	return 1
+}
+
+// cmdEdit recreates the agent with new subnet/DHCP parameters. The
+// netns dies with the agent — any tap held by a running QEMU loses
+// connectivity — so this is an explicit recreate, not a live reconfig.
+func cmdEdit(args []string) int {
+	if len(args) == 0 {
+		return usage()
+	}
+	name := args[0]
+	s, err := readState(name)
+	if err != nil {
+		fmt.Println("ERROR! net", name, "does not exist")
+		return 1
+	}
+	subnet, dhcp := s.Subnet, s.DHCP
+	parseNetArgs(args[1:], &subnet, &dhcp)
+	gw, err := validSubnet(subnet)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "invalid subnet:", err)
+		return 64
+	}
+	if subnet == s.Subnet && dhcp == s.DHCP {
+		fmt.Println("net", name, "unchanged")
+		return 0
+	}
+	// Collision check, excluding the net being edited.
+	for _, o := range listNets() {
+		if o.Subnet == subnet && o.Name != name {
+			fmt.Fprintf(os.Stderr,
+				"ERROR! subnet %s already used by net %s (agent %d)\n",
+				subnet, o.Name, o.Pid)
+			return 64
+		}
+	}
+	ask(name, "die")
+	for i := 0; i < 50; i++ {
+		if _, err := os.Stat(sockPath(name)); err != nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return spawnAgent(name, subnet, gw, dhcp)
+}
+
+// cmdDoctor reports per-net health and leftover artifacts whose net no
+// longer exists. Exit 1 when anything is wrong — it is a gate, not
+// just a report.
+func cmdDoctor() int {
+	bad := 0
+	ents, _ := filepath.Glob(filepath.Join(netsDir(), "*.json"))
+	live := map[string]bool{}
+	for _, e := range ents {
+		name := strings.TrimSuffix(filepath.Base(e), ".json")
+		var s netState
+		b, rerr := os.ReadFile(e)
+		if rerr != nil || json.Unmarshal(b, &s) != nil {
+			fmt.Printf("%s: BAD state file unreadable (%v)\n", name, rerr)
+			bad++
+			continue
+		}
+		if !qelib.Alive(s.Pid) {
+			fmt.Printf("%s: STALE agent %d dead — run `quickemu-net destroy %s`\n",
+				name, s.Pid, name)
+			bad++
+			continue
+		}
+		live[s.Name] = true
+		rep, _, err := ask(s.Name, "status")
+		if err != nil {
+			fmt.Printf("%s: BAD control socket unresponsive (%v)\n", s.Name, err)
+			bad++
+			continue
+		}
+		if !strings.HasPrefix(rep, "ok") {
+			fmt.Printf("%s: BAD agent reported %q\n", s.Name, rep)
+			bad++
+			continue
+		}
+		fmt.Printf("%s: ok %s bridge=%s dhcp=%v agent=%d\n",
+			s.Name, s.Subnet, s.Bridge, s.DHCP, s.Pid)
+	}
+	// Artifacts whose net has no live state: sockets, lease dirs, fwd
+	// sockets, client leftovers, logs.
+	pats := []string{"*.sock", "*.cli.*", "*.fwd-*.sock", "*.leases", "*.log"}
+	for _, pat := range pats {
+		ms, _ := filepath.Glob(filepath.Join(netsDir(), pat))
+		for _, m := range ms {
+			base := filepath.Base(m)
+			owner := strings.SplitN(base, ".", 2)[0]
+			if !live[owner] {
+				fmt.Printf("orphan: %s (net %s not live)\n", base, owner)
+				bad++
+			}
+		}
+	}
+	if len(ents) == 0 && bad == 0 {
+		fmt.Println("no managed nets")
+	}
+	if bad > 0 {
+		fmt.Printf("%d issue(s)\n", bad)
+		return 1
+	}
+	return 0
+}
+
+// agentExe resolves the binary re-exec'd inside the netns. Under
+// `go test` os.Executable() points into /tmp/go-build — Ubuntu's
+// AppArmor userns restriction denies re-exec from there — so tests
+// point QENET_EXE at a real built binary instead.
+func agentExe() string {
+	if e := os.Getenv("QENET_EXE"); e != "" {
+		return e
+	}
+	e, _ := os.Executable()
+	return e
+}
+
+func cmdCreate(args []string) int {
+	if len(args) == 0 {
+		return usage()
+	}
+	name := args[0]
+	if s, err := readState(name); err == nil && s != nil {
+		fmt.Printf("net %s already exists (agent %d)\n", name, s.Pid)
+		return 0
+	}
+	subnet, dhcp := "10.99.0.0/24", true
+	parseNetArgs(args[1:], &subnet, &dhcp)
+	gw, err := validSubnet(subnet)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "invalid subnet:", err)
+		return 64
+	}
+	// Two managed nets on the same subnet produce identical gateways
+	// and overlapping DHCP ranges — refuse the collision up front.
+	for _, s := range listNets() {
+		if s.Subnet == subnet {
+			fmt.Fprintf(os.Stderr,
+				"ERROR! subnet %s already used by net %s (agent %d)\n",
+				subnet, s.Name, s.Pid)
+			return 64
+		}
+	}
+	return spawnAgent(name, subnet, gw, dhcp)
 }
 
 // cmdTap returns the tap fd to a Go caller by re-serving it — the
