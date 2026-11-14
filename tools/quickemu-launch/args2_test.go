@@ -40,9 +40,30 @@ func TestUsbAndStorageArgs(t *testing.T) {
 	sc := Conf{"disk_img": "d.qcow2", "iso": "i.iso", "img": "r.img",
 		"fixed_iso": "f.iso", "storage": "nvme"}
 	a = storageArgs(sc, dir, OsTuning{})
-	for _, want := range []string{"virtio-blk-pci", "SystemDisk", "nvme"} {
+	// STO-09: storage=nvme attaches the system disk to an NVMe
+	// controller instead of virtio-blk — nvme0 was a dangling
+	// device with no -drive before.
+	for _, want := range []string{"nvme,drive=SystemDisk,serial=nvme0"} {
 		if !has(a, want) {
 			t.Fatalf("storageArgs missing %q in %v", want, a)
+		}
+	}
+	for _, bad := range []string{"virtio-blk-pci,drive=SystemDisk", "drive=nvme0"} {
+		if has(a, bad) {
+			t.Fatalf("storageArgs must not emit %q in %v", bad, a)
+		}
+	}
+	for _, tc := range []struct {
+		storage string
+		want    string
+	}{
+		{"ide", "if=ide,index=0,media=disk,file="},
+		{"sata", "ide-hd,bus=qesata.0,drive=SystemDisk"},
+		{"scsi", "scsi-hd,bus=qescsi.0,drive=SystemDisk"},
+	} {
+		aa := storageArgs(Conf{"disk_img": "d.qcow2", "storage": tc.storage}, dir, OsTuning{})
+		if !has(aa, tc.want) {
+			t.Fatalf("storage=%s missing %q in %v", tc.storage, tc.want, aa)
 		}
 	}
 	// iso/fixed_iso emit moved to bootMediaArgs (vm_boot_media order).

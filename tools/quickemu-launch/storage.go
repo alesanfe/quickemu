@@ -148,9 +148,6 @@ func storageArgs(c Conf, dir string, t OsTuning) []string {
 			a = append(a, sq)
 		}
 	}
-	if c.get("storage", "") == "nvme" {
-		a = append(a, "-device", "nvme,drive=nvme0,serial=nvme0")
-	}
 	return a
 }
 
@@ -293,9 +290,37 @@ func emitSystemDisk(a []string, c Conf, dir, d, sys, sq, dev string, ioth int, o
 			a = append(a, sq)
 		}
 	}
+	storage := c.get("storage", "")
 	switch {
 	case mac:
 		sysDevice(iothreadAttach(dev+",drive=SystemDisk", 0, ioth))
+	case storage == "ide":
+		// STO-09: ATA/IDE — the plain if=ide form (no -device), like
+		// the reactos/templeos emit but user-selected for any guest.
+		_, suf := luksDrive(c, "sec-SystemDisk", joinConf(dir, d))
+		a = append(a, "-drive", "if=ide,index=0,media=disk,file="+qemuOptEsc(joinConf(dir, d))+suf)
+		if sq != "" {
+			a = append(a, sq)
+		}
+	case storage == "sata":
+		// AHCI behind its own id so it never collides with the macOS
+		// OpenCore/Recovery controller.
+		a = append(a, "-device", "ahci,id=qesata",
+			"-device", "ide-hd,bus=qesata.0,drive=SystemDisk", "-drive", sys)
+		if sq != "" {
+			a = append(a, sq)
+		}
+	case storage == "scsi":
+		a = append(a, "-device", "virtio-scsi-pci,id=qescsi",
+			"-device", "scsi-hd,bus=qescsi.0,drive=SystemDisk", "-drive", sys)
+		if sq != "" {
+			a = append(a, sq)
+		}
+	case storage == "nvme":
+		// STO-09: attach the system disk to an NVMe controller — the
+		// previous emit created nvme0 with no -drive backing it, which
+		// QEMU rejects at startup.
+		sysDevice("nvme,drive=SystemDisk,serial=nvme0")
 	case osn == "kolibrios":
 		a = append(a, "-device", "ahci,id=ahci",
 			"-device", "ide-hd,bus=ahci.0,drive=SystemDisk", "-drive", sys)
