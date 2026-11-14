@@ -518,3 +518,40 @@ func TestStatusQuoPerDrive(t *testing.T) {
 		t.Fatalf("snapshot=off emitted -snapshot: %v", o)
 	}
 }
+
+func TestRemoteDiskURI(t *testing.T) {
+	dir := t.TempDir()
+	// STO-10: iscsi/rbd URIs pass through untouched — no dir join, no
+	// stat/create/lock, and the drive emits file=<uri>.
+	for _, uri := range []string{
+		"iscsi://nas.local:3260/iqn.2024-01.local.nas:vm1/0",
+		"rbd:vms/vm1",
+		"nbd://nas.local:10809/export1",
+	} {
+		a := storageArgs(Conf{"disk_img": uri, "disk_format": "raw"}, dir, OsTuning{})
+		if !has(a, "file="+uri) {
+			t.Fatalf("%s must reach file= untouched: %v", uri, a)
+		}
+		if has(a, dir+"/") {
+			t.Fatalf("%s must not be joined to the VM dir: %v", uri, a)
+		}
+	}
+	// prepareStorage skips remote disks without touching the fs or
+	// creating anything, and detaches installer media like a used disk.
+	c := Conf{"disk_img": "rbd:vms/vm1", "iso": "i.iso", "img": "r.img"}
+	if err := prepareStorage(c, dir); err != nil {
+		t.Fatalf("remote prepareStorage: %v", err)
+	}
+	if c["iso"] != "" || c["img"] != "" {
+		t.Fatalf("remote disk must detach installer media: %v", c)
+	}
+	// A local missing disk still takes the create path.
+	c2 := Conf{"disk_img": "new.qcow2"}
+	if err := prepareStorage(c2, dir); err != nil {
+		t.Fatalf("local prepareStorage: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "new.qcow2")); err == nil {
+		// _run unset → "would create", nothing written.
+		t.Fatalf("missing local disk must not be created in dry-run")
+	}
+}

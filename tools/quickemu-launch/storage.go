@@ -26,9 +26,34 @@ import (
 // write-lock probe on existing images, and the DISK_USED heuristic:
 // an effectively-empty disk keeps booting the installer media while a
 // used one drops iso/img so the guest boots from disk.
+// STO-10: disk_img may be a remote URI — QEMU's block layer speaks
+// iscsi://, rbd:, nbd://, ssh:// and gluster:// natively through the
+// file= protocol drivers. A URI is passed through untouched instead
+// of being joined to the VM dir, stated, created or lock-probed:
+// existence and locking live on the remote store.
+func remoteDiskURI(d string) bool {
+	return strings.Contains(d, "://") || strings.HasPrefix(d, "rbd:")
+}
+
+func diskPath(c Conf, dir, d string) string {
+	if remoteDiskURI(d) {
+		return d
+	}
+	return joinConf(dir, d)
+}
+
 func prepareStorage(c Conf, dir string) error {
 	d := c.get("disk_img", "")
 	if d == "" {
+		return nil
+	}
+	if remoteDiskURI(d) {
+		// Remote disk: no file ops apply. Treat it as provisioned —
+		// installer media detaches exactly like a used local disk.
+		if c.get("guest_os", "") != "kolibrios" {
+			c["iso"] = ""
+			c["img"] = ""
+		}
 		return nil
 	}
 	p := joinConf(dir, d)
@@ -73,7 +98,7 @@ func storageEcho(c Conf, dir string) {
 		if c.get("disk_encrypt", "") == "luks" {
 			l = ", LUKS"
 		}
-		fmt.Printf(" - Disk:     %s (%s%s)\n", joinConf(dir, d), c.get("disk_size", "16G"), l)
+		fmt.Printf(" - Disk:     %s (%s%s)\n", diskPath(c, dir, d), c.get("disk_size", "16G"), l)
 	}
 	// Boot ISO / Recovery are an if/elif in Bash — Recovery only
 	// echoes when there is no ISO.
@@ -116,10 +141,10 @@ func storageArgs(c Conf, dir string, t OsTuning) []string {
 		ioth := iothreadCount(c)
 		// -drive and its spec must be separate argv elements: Bash's
 		// SHELL_ARGS relied on shell word-splitting, exec.Command does not.
-		sec, suf := luksDrive(c, "sec-SystemDisk", joinConf(dir, d))
+		sec, suf := luksDrive(c, "sec-SystemDisk", diskPath(c, dir, d))
 		a = append(a, sec...)
 		sys := "id=SystemDisk,if=none,format=" + dfmt + ",file=" +
-			qemuOptEsc(joinConf(dir, d)) + suf +
+			qemuOptEsc(diskPath(c, dir, d)) + suf +
 			",discard=unmap,detect-zeroes=unmap,cache=writeback,aio=threads"
 		a = emitSystemDisk(a, c, dir, d, sys, sq, dev, ioth, osn, mac)
 	}
@@ -297,8 +322,8 @@ func emitSystemDisk(a []string, c Conf, dir, d, sys, sq, dev string, ioth int, o
 	case storage == "ide":
 		// STO-09: ATA/IDE — the plain if=ide form (no -device), like
 		// the reactos/templeos emit but user-selected for any guest.
-		_, suf := luksDrive(c, "sec-SystemDisk", joinConf(dir, d))
-		a = append(a, "-drive", "if=ide,index=0,media=disk,file="+qemuOptEsc(joinConf(dir, d))+suf)
+		_, suf := luksDrive(c, "sec-SystemDisk", diskPath(c, dir, d))
+		a = append(a, "-drive", "if=ide,index=0,media=disk,file="+qemuOptEsc(diskPath(c, dir, d))+suf)
 		if sq != "" {
 			a = append(a, sq)
 		}
@@ -335,7 +360,7 @@ func emitSystemDisk(a []string, c Conf, dir, d, sys, sq, dev string, ioth int, o
 		sysDevice(iothreadAttach("virtio-blk-pci,drive=SystemDisk", 0, ioth))
 	case osn == "reactos" || osn == "templeos":
 		// ATA/IDE only — no -device, a plain if=ide disk.
-		a = append(a, "-drive", "if=ide,index=0,media=disk,file="+qemuOptEsc(joinConf(dir, d)))
+		a = append(a, "-drive", "if=ide,index=0,media=disk,file="+qemuOptEsc(diskPath(c, dir, d)))
 		if sq != "" {
 			a = append(a, sq)
 		}

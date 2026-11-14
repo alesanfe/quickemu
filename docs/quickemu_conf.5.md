@@ -173,6 +173,23 @@ configuration.
 
 - `preallocation="metadata"`
 
+### Remote disk images
+
+`disk_img` accepts a network URI in addition to a file — QEMU's block
+layer speaks the protocol natively, so no local image is created,
+stated or lock-probed:
+
+- `disk_img="iscsi://nas.local:3260/iqn.2024-01.local.nas:vm1/0"`
+- `disk_img="rbd:vms/vm1"`
+- `disk_img="nbd://nas.local:10809/export1"`
+
+The remote store must be provisioned out of band (an iSCSI target,
+a Ceph RBD pool, an NBD export) — quickemu never creates or resizes a
+remote volume, and credentials stay in QEMU's own URI options. Match
+`disk_format` to the remote volume's format (`raw` is typical for
+iSCSI/RBD LUNs). A remote `disk_img` counts as provisioned: installer
+media (`iso`/`img`) detaches at boot like a used local disk.
+
 ### CD-ROM disks
 
 If you want to expose an ISO image from the host to guest add the
