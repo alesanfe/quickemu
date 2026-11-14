@@ -24,11 +24,12 @@ package qespec
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -267,14 +268,14 @@ var provisionMatrix = []provisionCase{
 		name: "windows", os: "windows", release: "11", needsFw: "efi",
 		wantProvide: "windows-autounattend",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  120, sshMin: 45, minRAM: "4G", minDisk: "64G",
+		installMin:  120, sshMin: 45, minRAM: "4G", minDisk: "64G", minFreeGB: 50,
 		notes: "autounattend.iso on a second cdrom; TPM2+EFI required",
 	},
 	{
 		name: "windows-server", os: "windows-server", release: "2022", needsFw: "efi",
 		wantProvide: "windows-autounattend",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  120, sshMin: 45, minRAM: "4G", minDisk: "64G",
+		installMin:  120, sshMin: 45, minRAM: "4G", minDisk: "64G", minFreeGB: 50,
 		notes: "same unattend path; ssh comes from provisioned openssh",
 	},
 	{
@@ -596,7 +597,7 @@ var provisionMatrix = []provisionCase{
 		name: "ubuntukylin-current", os: "ubuntukylin", release: "24.04",
 		wantProvide: "ubuntu-desktop-autoinstall",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30, minRAM: "6G",
+		installMin:  90, sshMin: 30, minRAM: "6G", minDisk: "30G",
 		notes: "release-gate modern side — kylin migrated with xubuntu/mate",
 	},
 	{
@@ -610,14 +611,14 @@ var provisionMatrix = []provisionCase{
 		name: "ubuntu-budgie-current", os: "ubuntu-budgie", release: "24.04",
 		wantProvide: "ubuntu-desktop-autoinstall",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30, minRAM: "6G",
+		installMin:  90, sshMin: 30, minRAM: "6G", minDisk: "30G",
 		notes: "release-gate modern side — flutter/subiquity from 23.10",
 	},
 	{
 		name: "ubuntustudio-current", os: "ubuntustudio", release: "24.04",
 		wantProvide: "ubuntu-desktop-autoinstall",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30, minRAM: "6G",
+		installMin:  90, sshMin: 30, minRAM: "6G", minDisk: "30G",
 		notes: "release-gate modern side — flutter from 23.10; 20.10–23.04 was Calamares (visual)",
 	},
 	{
@@ -631,14 +632,14 @@ var provisionMatrix = []provisionCase{
 		name: "ubuntu-mate-current", os: "ubuntu-mate", release: "24.04",
 		wantProvide: "ubuntu-desktop-autoinstall",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30, minRAM: "6G",
+		installMin:  90, sshMin: 30, minRAM: "6G", minDisk: "30G",
 		notes: "release-gate modern side — flutter/subiquity from 23.10",
 	},
 	{
 		name: "xubuntu-current", os: "xubuntu", release: "24.04",
 		wantProvide: "ubuntu-desktop-autoinstall",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30, minRAM: "6G",
+		installMin:  90, sshMin: 30, minRAM: "6G", minDisk: "30G",
 		notes: "release-gate modern side — flutter/subiquity from 23.10",
 	},
 	{
@@ -652,7 +653,7 @@ var provisionMatrix = []provisionCase{
 		name: "edubuntu", os: "edubuntu", release: "24.04",
 		wantProvide: "ubuntu-desktop-autoinstall",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30, minRAM: "6G",
+		installMin:  90, sshMin: 30, minRAM: "6G", minDisk: "30G",
 		notes: "all catalog releases ≥24.04 — shared flutter installer",
 	},
 
@@ -675,7 +676,7 @@ var provisionMatrix = []provisionCase{
 		name: "securityonion", os: "securityonion", release: "latest",
 		wantProvide: "anaconda-kickstart",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  120, sshMin: 45, minRAM: "8G", minDisk: "100G",
+		installMin:  120, sshMin: 45, minRAM: "8G", minDisk: "100G", minFreeGB: 60,
 		notes: "Oracle-Linux anaconda base — SO services belong to provision",
 	},
 	{
@@ -955,18 +956,51 @@ func provisionE2EEnabled(t *testing.T) {
 		t.Skip("/dev/kvm unusable — TCG installs are impractically slow")
 	}
 	// WAN probe: downloads are multi-GB; fail fast instead of hanging.
-	// Retry under load — a single 5s dial flakes when parallel bulk
-	// downloads saturate the link, silently skipping real cases.
-	var c net.Conn
-	for i := 0; i < 3; i++ {
-		var err error
-		if c, err = net.DialTimeout("tcp", "deb.debian.org:443", 8*time.Second); err == nil {
-			c.Close()
-			return
-		}
-		time.Sleep(2 * time.Second)
+	// A single endpoint lies — EOL-mirror cases (mythbuntu, centos 8,
+	// fedora-core) can have outbound network yet never reach
+	// deb.debian.org, producing false "no network" skips. Probe one
+	// endpoint per mirror family the matrix actually uses; the gate
+	// opens when ANY responds and only closes when ALL fail.
+	if !wanReachable() {
+		t.Skip("no outbound network")
 	}
-	t.Skip("no outbound network")
+}
+
+// wanProbeAddrs: one endpoint per download family in the matrix —
+// Debian mirrors, the Ubuntu archive (EOL respins live there),
+// Alpine CDN and the BSD mirrors. HTTPS where the family serves it.
+var wanProbeAddrs = []string{
+	"deb.debian.org:443",
+	"archive.ubuntu.com:443",
+	"dl-cdn.alpinelinux.org:443",
+	"cdn.openbsd.org:443",
+}
+
+// wanDial is a var so tests can stub the network — the probe logic
+// (any-endpoint-wins, retry-under-load) is what needs coverage, not
+// DNS. wanRetryDelay likewise keeps the all-fail path fast in tests.
+var wanDial = func(addr string, timeout time.Duration) (net.Conn, error) {
+	return net.DialTimeout("tcp", addr, timeout)
+}
+var wanRetryDelay = 2 * time.Second
+
+// wanReachable reports whether ANY probe endpoint accepts a TCP
+// connection. Each address gets three attempts — a saturated link
+// flakes single dials and would silently skip real cases.
+func wanReachable() bool {
+	for _, addr := range wanProbeAddrs {
+		for i := 0; i < 3; i++ {
+			c, err := wanDial(addr, 8*time.Second)
+			if err == nil {
+				c.Close()
+				return true
+			}
+			if i < 2 {
+				time.Sleep(wanRetryDelay)
+			}
+		}
+	}
+	return false
 }
 
 // provisionWorkDir picks a run dir with room for multi-GB ISOs and
@@ -1134,13 +1168,126 @@ func TestProvisionRunE2E(t *testing.T) {
 // preserves the files, but never a running guest.
 func teardownProvisionRun(t *testing.T, work string) {
 	t.Helper()
-	_ = exec.Command("pkill", "-f", work).Run()
-	time.Sleep(2 * time.Second)
-	_ = exec.Command("pkill", "-9", "-f", work).Run()
+	killRunQEMU(t, work)
 	if os.Getenv("QESPEC_PROVISION_KEEP") != "1" {
 		preserveProvisionArtifacts(t, work)
 		os.RemoveAll(work)
 	}
+}
+
+// killRunQEMU terminates the QEMU processes this run owns — never a
+// blanket `pkill -f <dir>`, which would also kill unrelated user
+// processes merely mentioning the path (a `tail -f` on serial.log,
+// an editor). Identity is established two ways, both verified against
+// /proc so a recycled pid can never be hit:
+//
+//  1. `<vm>/<vm>.pid` files the launcher writes under work — the
+//     authoritative record, covering VMs whose cmdline was re-written;
+//  2. a /proc scan for `qemu-system-*` comm whose cmdline carries
+//     work as a path PREFIX argument (pidfile/drive/serial paths) —
+//     the fallback for runners killed before the pidfile landed.
+//
+// SIGTERM first, SIGKILL only for survivors after a bounded wait.
+func killRunQEMU(t *testing.T, work string) {
+	t.Helper()
+	pids := map[int]bool{}
+	for _, pid := range workPidFiles(work) {
+		pids[pid] = true
+	}
+	for _, pid := range qemuPidsForWork(work) {
+		pids[pid] = true
+	}
+	if len(pids) == 0 {
+		return
+	}
+	for pid := range pids {
+		_ = syscall.Kill(pid, syscall.SIGTERM)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		alive := false
+		for pid := range pids {
+			if PidAlive(pid) {
+				alive = true
+				break
+			}
+		}
+		if !alive {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	for pid := range pids {
+		if PidAlive(pid) {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	}
+}
+
+// workPidFiles collects pids recorded in *.pid files under work whose
+// /proc comm still names a qemu-system process — the comm check makes
+// pid reuse harmless.
+func workPidFiles(work string) []int {
+	var pids []int
+	_ = filepath.WalkDir(work, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(d.Name(), ".pid") {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+		if err != nil || pid <= 0 || !isQemuComm(pid) {
+			return nil
+		}
+		pids = append(pids, pid)
+		return nil
+	})
+	return pids
+}
+
+// qemuPidsForWork scans /proc for qemu-system-* processes whose
+// cmdline references work as a whole path argument or path prefix —
+// `-pidfile <work>/x.pid` matches, `tail -f <work>/serial.log` does
+// not (comm filter), and an unrelated substring cannot.
+func qemuPidsForWork(work string) []int {
+	var pids []int
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return nil
+	}
+	prefix := work + string(os.PathSeparator)
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil {
+			continue
+		}
+		if !isQemuComm(pid) {
+			continue
+		}
+		raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+		if err != nil {
+			continue
+		}
+		for _, arg := range strings.Split(string(raw), "\x00") {
+			if arg == work || strings.HasPrefix(arg, prefix) {
+				pids = append(pids, pid)
+				break
+			}
+		}
+	}
+	return pids
+}
+
+// isQemuComm reports whether pid's /proc comm names a qemu-system
+// process (comm truncates to 15 chars — prefix match).
+func isQemuComm(pid int) bool {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid))
+	if err != nil {
+		return false
+	}
+	return strings.HasPrefix(strings.TrimSpace(string(b)), "qemu-system-")
 }
 
 // preserveProvisionArtifacts stashes the small diagnostic files of a
@@ -1290,3 +1437,137 @@ func TestProvisionMatrixCatalog(t *testing.T) {
 		})
 	}
 }
+
+// sizeGiB parses a "<n>G"/"<n>M" resource string into GiB — "" yields
+// ok=false so callers can tell "unset" from "unparseable".
+func sizeGiB(s string) (float64, bool) {
+	if s == "" {
+		return 0, false
+	}
+	mult := 1.0
+	if strings.HasSuffix(s, "G") {
+		s = strings.TrimSuffix(s, "G")
+	} else if strings.HasSuffix(s, "M") {
+		s = strings.TrimSuffix(s, "M")
+		mult = 1.0 / 1024.0
+	} else {
+		return 0, false
+	}
+	n, err := strconv.ParseFloat(s, 64)
+	if err != nil || n <= 0 {
+		return 0, false
+	}
+	return n * mult, true
+}
+
+// TestProvisionMatrixGatingCoherence pins the resource gates so a new
+// or edited case cannot silently under-provision the guest or leave
+// the host unprotected:
+//
+//   - every ubuntu-desktop-autoinstall case shares the flutter
+//     installer's floor with the ubuntu-desktop parent (6G/30G) —
+//     respins that omit minDisk fall back to the 20G default and the
+//     installer dies mid-run;
+//   - any guest disk ≥64G must declare minFreeGB — the sparse image
+//     only protects the host until the installer writes tens of GB,
+//     which is exactly what ENOSPC'd hosts before the field existed;
+//   - a declared host floor must never exceed the guest disk itself
+//     (the floor covers realistic writes, not the whole image);
+//   - every minRAM/minDisk value must parse — a typo like "30g" or
+//     "30 GB" would silently hit the defaults.
+func TestProvisionMatrixGatingCoherence(t *testing.T) {
+	for _, tc := range provisionMatrix {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.wantProvide == "ubuntu-desktop-autoinstall" {
+				ram, okR := sizeGiB(tc.minRAM)
+				disk, okD := sizeGiB(tc.minDisk)
+				if !okR || ram < 6 {
+					t.Errorf("minRAM %q: flutter desktop installer needs ≥6G", tc.minRAM)
+				}
+				if !okD || disk < 30 {
+					t.Errorf("minDisk %q: flutter desktop installer needs ≥30G (20G default kills it)", tc.minDisk)
+				}
+			}
+			if tc.minRAM != "" {
+				if _, ok := sizeGiB(tc.minRAM); !ok {
+					t.Errorf("minRAM %q does not parse", tc.minRAM)
+				}
+			}
+			disk, hasDisk := sizeGiB(tc.minDisk)
+			if tc.minDisk != "" && !hasDisk {
+				t.Errorf("minDisk %q does not parse", tc.minDisk)
+			}
+			if hasDisk && disk >= 64 && tc.minFreeGB <= 0 {
+				t.Errorf("minDisk %q ≥64G requires minFreeGB host floor", tc.minDisk)
+			}
+			if tc.minFreeGB > 0 {
+				if !hasDisk {
+					t.Errorf("minFreeGB set but minDisk %q unset/unparseable", tc.minDisk)
+				} else if float64(tc.minFreeGB) > disk {
+					t.Errorf("minFreeGB %d exceeds guest disk %.0fG", tc.minFreeGB, disk)
+				}
+			}
+		})
+	}
+}
+
+// --- WAN probe (QEM-031) ---------------------------------------------------
+
+func TestWANProbeAddrsCoverFamilies(t *testing.T) {
+	// One endpoint per download family — a single point of failure
+	// (or a family-specific outage) must not skip the whole suite.
+	if len(wanProbeAddrs) < 3 {
+		t.Fatalf("wan probe has %d endpoints, want ≥3 families", len(wanProbeAddrs))
+	}
+	seen := map[string]bool{}
+	for _, a := range wanProbeAddrs {
+		host, _, err := net.SplitHostPort(a)
+		if err != nil || host == "" {
+			t.Fatalf("bad probe addr %q", a)
+		}
+		if seen[host] {
+			t.Fatalf("duplicate probe host %q", host)
+		}
+		seen[host] = true
+	}
+}
+
+func TestWANReachableAnyEndpointWins(t *testing.T) {
+	defer func() {
+		wanDial = func(addr string, d time.Duration) (net.Conn, error) {
+			return net.DialTimeout("tcp", addr, d)
+		}
+		wanRetryDelay = 2 * time.Second
+	}()
+	wanRetryDelay = 0
+	// Only the LAST endpoint answers — earlier families being down
+	// must not close the gate.
+	wanDial = func(addr string, d time.Duration) (net.Conn, error) {
+		if addr == wanProbeAddrs[len(wanProbeAddrs)-1] {
+			return &fakeConn{}, nil
+		}
+		return nil, fmt.Errorf("dial %s: refused", addr)
+	}
+	if !wanReachable() {
+		t.Fatal("reachable when one family answers")
+	}
+	// All endpoints down → closed gate.
+	wanDial = func(addr string, d time.Duration) (net.Conn, error) {
+		return nil, fmt.Errorf("dial %s: timeout", addr)
+	}
+	if wanReachable() {
+		t.Fatal("unreachable when every endpoint fails")
+	}
+}
+
+// fakeConn satisfies net.Conn for the probe — only Close matters.
+type fakeConn struct{}
+
+func (fakeConn) Read(b []byte) (int, error)         { return 0, io.EOF }
+func (fakeConn) Write(b []byte) (int, error)        { return len(b), nil }
+func (fakeConn) Close() error                       { return nil }
+func (fakeConn) LocalAddr() net.Addr                { return nil }
+func (fakeConn) RemoteAddr() net.Addr               { return nil }
+func (fakeConn) SetDeadline(t time.Time) error      { return nil }
+func (fakeConn) SetReadDeadline(t time.Time) error  { return nil }
+func (fakeConn) SetWriteDeadline(t time.Time) error { return nil }
