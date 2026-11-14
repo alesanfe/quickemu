@@ -207,6 +207,7 @@ func renderNetbsdInstall(p *Profile, hash string, keys []string) string {
 	host := p.Identity.Hostname
 	return `#!/bin/sh
 set -e
+trap '[ $? -eq 0 ] || { echo INSTALL-FAILED; poweroff; }' EXIT
 # Root is the read-only boot-com CD — no mkdir on /. The catalog ISO
 # rides along as a second CD (sets live under its amd64/binary/sets);
 # the target root mounts at sysinst's own /targetroot dir. The system
@@ -267,8 +268,13 @@ else
   gpt biosboot -A -c /targetroot/usr/mdec/gptmbr.bin -L BIOSBOOT $DISK 2>/dev/null || \
     gpt biosboot -c /targetroot/usr/mdec/gptmbr.bin -i 1 $DISK || true
 fi
-chroot /targetroot sh -c 'useradd -m -G wheel -s /bin/sh ` + user + `; \
-  usermod -p '"'"'` + hash + `'"'"' ` + user + `'
+chroot /targetroot sh -c 'useradd -m -G wheel -s /bin/sh ` + user + `'
+# usermod -p rejects the hash as "invalid password" under NetBSD's
+# own scheme validation — write master.passwd directly and resync
+# the pwd.db/spwd.db pair login actually reads.
+sed -i '' 's|^` + user + `:[^:]*:|` + user + `:'"'"'` + hash + `'"'"':|' \
+  /targetroot/etc/master.passwd
+chroot /targetroot pwd_mkdb -d /etc /etc/master.passwd
 mkdir -p /targetroot/home/` + user + `/.ssh
 cat > /targetroot/home/` + user + `/.ssh/authorized_keys <<'KEYS'
 ` + joinKeys(keys) + `KEYS
