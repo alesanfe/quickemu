@@ -914,6 +914,13 @@ func writeProvisionProfile(t *testing.T, tc provisionCase) string {
 		b.WriteString("[[verify]]\nname = \"ssh-alive\"\nrun = \"echo ok\"\n")
 		fmt.Fprintf(&b, "[[verify]]\nname = \"hostname\"\nrun = \"(hostname).ToLower()\"\nexpect = %q\n",
 			host)
+	} else if tc.os == "mikrotik-chr" {
+		// RouterOS sshd drops into the router CLI, not a POSIX
+		// shell — true/uname are "bad command name". /system
+		// print commands are the native equivalents.
+		b.WriteString("[[verify]]\nname = \"ssh-alive\"\nrun = \"/system resource print\"\n")
+		fmt.Fprintf(&b, "[[verify]]\nname = \"hostname\"\nrun = \"/system identity print\"\nexpect = %q\n",
+			host)
 	} else {
 		b.WriteString("[[verify]]\nname = \"ssh-alive\"\nrun = \"true\"\n")
 		// uname -n over hostname — minimal images (arch-cloud) lack the
