@@ -239,15 +239,26 @@ if [ -n "$EFIDK" ]; then
   newfs_msdos -F 32 /dev/r$(basename $EFIDK)
 fi
 mount /dev/$(basename $RDK) /targetroot
+# The sets dir ships several kern-*.tar sets that all extract to
+# ./netbsd — last one wins, leaving e.g. a Xen domU kernel that
+# cannot boot on hardware (instant triple fault). Extract every set
+# but the kernel variants, then GENERIC explicitly.
 for f in $SETS/*.tar.xz $SETS/*.tgz; do
   [ -f "$f" ] || continue
+  case ${f##*/} in kern-*) continue;; esac
   xz -dc "$f" 2>/dev/null | tar -xpf - -C /targetroot || \
     unxz -c "$f" 2>/dev/null | tar -xpf - -C /targetroot || \
     tar -xpf "$f" -C /targetroot || \
     gunzip -c "$f" | tar -xpf - -C /targetroot
 done
+for f in $SETS/kern-GENERIC.tar.xz $SETS/kern-GENERIC.tgz; do
+  [ -f "$f" ] || continue
+  xz -dc "$f" 2>/dev/null | tar -xpf - -C /targetroot || \
+    gunzip -c "$f" | tar -xpf - -C /targetroot
+done
 mkdir -p /targetroot/etc
 {
+  echo 'rc_configured=YES'
   echo 'hostname=` + host + `'
   echo 'dhcpcd=YES'
   echo 'sshd=YES'
@@ -260,6 +271,7 @@ mkdir -p /targetroot/etc
   echo 'procfs /proc procfs rw'
   echo 'tmpfs /var/shm tmpfs rw,-s=1g'
 } > /targetroot/etc/fstab
+mkdir -p /targetroot/kern /targetroot/proc /targetroot/var/shm
 if [ -n "$EFIDK" ]; then
   mkdir -p /targetroot/efi
   mount -t msdos /dev/$(basename $EFIDK) /targetroot/efi
