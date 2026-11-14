@@ -156,52 +156,74 @@ func (y *vyosLive) driveInstall(ctx context.Context, r *runCtx) error {
 	}
 	// The installer's questions vary by release — rolling adds an
 	// image-name prompt, console/drive/GRUB picks shuffle — so the
-	// loop answers by question text: the password for any pw-shaped
-	// prompt, y for destructive/continue confirmations, n for the
-	// reboot offer (we power off ourselves), Enter for every other
-	// default. Ends when the live shell prompt returns.
-	for {
-		line, err := r.waitSerialMatch(ctx,
-			`name this image|artition|[Dd]isk|[Dd]rive|[Ss]ize|`+
-				`destroy|Continue|proceed|[Cc]onsole|GRUB|grub|`+
-				`current config|copy.*config|image on|assword|`+
-				`confirm|etype|again|[Rr]eboot|vyos@vyos`,
-			timeout)
-		if err != nil {
-			return err
+	// loop classifies the question the guest is VISIBLY waiting on
+	// (the buffer tail), not the line a pattern happened to land in:
+	// questions never queue (each waits for input), so the last
+	// printed prompt is always the live one. Answers: the password
+	// for pw-shaped prompts, y for [y/N]/[Y/n] confirmations (Enter
+	// picks the printed default — on "delete all data" that's N and
+	// the install aborts), n for the reboot offer (we power off
+	// ourselves), Enter for every "(Default: X)" pick. Ends when the
+	// live shell prompt returns.
+	deadline := time.Now().Add(timeout)
+questions:
+	for time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
 		}
-		if strings.Contains(line, "vyos@vyos") {
+		if pid := r.qemuPID; pid > 0 && !pidAlive(pid) {
+			break // guest powered off mid-install
+		}
+		b, _ := os.ReadFile(log)
+		if int64(len(b)) <= r.serMark {
+			time.Sleep(time.Second)
+			continue
+		}
+		tail := string(b[r.serMark:])
+		if len(tail) > 400 {
+			tail = tail[len(tail)-400:]
+		}
+		t := strings.TrimRight(tail, "\r\n\x00")
+		tc := strings.TrimRight(t, " ")
+		var reply string
+		switch {
+		case strings.HasSuffix(tc, "vyos@vyos:~$"):
 			if err := r.ser.write("sudo poweroff\n"); err != nil {
 				return fmt.Errorf("poweroff: %w", err)
 			}
-			break
-		}
-		// Classify on the tail only: the match may span a logical line
-		// that still carries the previous prompt ("…password: What
-		// console…"), and answering a console/drive question with the
-		// password aborts the whole install ("Invalid value").
-		tail := line
-		if len(tail) > 48 {
-			tail = tail[len(tail)-48:]
-		}
-		reply := "\n"
-		switch {
-		case strings.Contains(tail, "assword"),
-			strings.Contains(tail, "confirm"),
-			strings.Contains(tail, "etype"),
-			strings.Contains(tail, "again"):
+			r.serMark = int64(len(b))
+			break questions
+		case strings.Contains(t, "assword for"),
+			strings.Contains(t, "onfirm password"),
+			strings.Contains(t, "etype"),
+			strings.Contains(t, "Non-empty value required"):
 			reply = pw + "\n"
-		case strings.Contains(tail, "destroy"),
-			strings.Contains(tail, "Continue"),
-			strings.Contains(tail, "proceed"):
-			reply = "y\n"
-		case strings.Contains(tail, "eboot"):
+		case strings.Contains(t, "eboot"):
 			reply = "n\n"
+		case strings.Contains(t, "[y/N]"),
+			strings.Contains(t, "[Y/n]"),
+			strings.Contains(t, "delete all data"),
+			strings.Contains(t, "destroy all data"):
+			reply = "y\n"
+		case strings.HasSuffix(t, "? "),
+			strings.HasSuffix(t, ") "),
+			strings.HasSuffix(t, "] "),
+			strings.HasSuffix(t, ": "):
+			reply = "\n"
+		default:
+			time.Sleep(time.Second)
+			continue
 		}
-		time.Sleep(time.Second)
+		r.serMark = int64(len(b))
+		time.Sleep(500 * time.Millisecond)
 		if err := r.ser.write(reply); err != nil {
 			return fmt.Errorf("install answer: %w", err)
 		}
+	}
+	if time.Now().After(deadline) {
+		return fmt.Errorf("vyos install questions not finished within %v", timeout)
 	}
 	return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout)
 }

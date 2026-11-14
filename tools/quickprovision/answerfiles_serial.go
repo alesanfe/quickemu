@@ -264,8 +264,14 @@ else
   ROOT=/dev/${DISK}p2
   EFIFS=""
 fi
-cd /usr/freebsd-dist
-for f in kernel.txz base.txz; do tar -xJf "$f" -C /mnt; done
+# FreeBSD 15 dropped the txz dist sets — the base system ships as
+# packages in the media's offline repo (pkgbase). INSTALL_AS_USER
+# keeps pkg from chrooting into the half-populated target to run
+# package scripts.
+env ASSUME_ALWAYS_YES=yes pkg -r /mnt \
+  -o REPOS_DIR=/usr/freebsd-packages/repos \
+  -o INSTALL_AS_USER=true \
+  install -y -g 'FreeBSD-*'
 echo "$ROOT / ufs rw 1 1" > /mnt/etc/fstab
 [ -n "$EFIFS" ] && echo "$EFIFS" >> /mnt/etc/fstab
 echo 'hostname="` + host + `"' >> /mnt/etc/rc.conf
