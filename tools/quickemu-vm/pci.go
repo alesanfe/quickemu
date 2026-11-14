@@ -16,6 +16,14 @@ import (
 // inventory (lspci -Dnn parity via sysfs + pci.ids).
 type pciGPUDevice struct {
 	PCI, Name, Driver, Class string
+	// NET-11: SR-IOV + IOMMU context. Physfn is the parent PF address
+	// for a VF; Totalvfs>0 marks a PF. Group is the passthrough unit —
+	// every peer in it crosses the boundary together.
+	Physfn           string
+	Totalvfs         int
+	IommuGroup       int
+	GroupPeers       []string
+	GroupNonVfioPeer bool
 }
 
 // pciGPUDevices replaces `lspci -Dnn | grep vga|3d|display` with a
@@ -59,8 +67,42 @@ func pciGPUDevices() []pciGPUDevice {
 		}
 		name := fmt.Sprintf("%s [%s]: %s %s [%s:%s]",
 			className, cls[2:6], vendor, product, vhex, dhex)
-		out = append(out, pciGPUDevice{
-			PCI: e.Name(), Name: name, Driver: drv, Class: cls[:4]})
+		d := pciGPUDevice{PCI: e.Name(), Name: name, Driver: drv, Class: cls[:4]}
+		devDir := filepath.Join("/sys/bus/pci/devices", e.Name())
+		if t, err := os.Readlink(filepath.Join(devDir, "physfn")); err == nil {
+			d.Physfn = filepath.Base(t)
+		}
+		if v := pciAttr(e.Name(), "sriov_totalvfs"); v != "" {
+			fmt.Sscanf(v, "%d", &d.Totalvfs)
+		}
+		if t, err := os.Readlink(filepath.Join(devDir, "iommu_group")); err == nil {
+			fmt.Sscanf(filepath.Base(t), "%d", &d.IommuGroup)
+		}
+		out = append(out, d)
+	}
+	// Second pass: IOMMU group peers — passing a device drags its
+	// whole group across the boundary, so peers bound to host drivers
+	// are a real hazard to surface, not a cosmetic detail.
+	for i, d := range out {
+		if d.IommuGroup == 0 {
+			continue
+		}
+		peers, err := os.ReadDir(fmt.Sprintf(
+			"/sys/kernel/iommu_groups/%d/devices", d.IommuGroup))
+		if err != nil {
+			continue
+		}
+		for _, pe := range peers {
+			if pe.Name() == d.PCI {
+				continue
+			}
+			out[i].GroupPeers = append(out[i].GroupPeers, pe.Name())
+			if t, err := os.Readlink(filepath.Join(
+				"/sys/bus/pci/devices", pe.Name(), "driver")); err == nil &&
+				filepath.Base(t) != "vfio-pci" {
+				out[i].GroupNonVfioPeer = true
+			}
+		}
 	}
 	slices.SortFunc(out, func(a, b pciGPUDevice) int { return cmp.Compare(a.PCI, b.PCI) })
 	return out
