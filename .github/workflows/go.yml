@@ -42,9 +42,16 @@ jobs:
           go-version: '1.25'
       - name: ${{ matrix.label }} — build + vet all modules (darwin gate)
         if: startsWith(matrix.os, 'macos')
+        # go.work modules don't match ./tools/... — enumerate like
+        # qedev check does (per-module dir), build+vet+test each.
+        # darwin-only paths (hvf, cocoa, virt machine, AAVMF) are
+        # exercised natively on arm64; hardware-dependent tests skip.
         run: |
-          go build ./tools/...
-          go vet ./tools/...
+          for d in tools/*/; do
+            [ -f "$d/go.mod" ] || continue
+            (cd "$d" && go build ./... && go vet ./... && \
+             case "$d" in */qespec) true ;; *) go test ./... ;; esac) || exit 1
+          done
       - name: ${{ matrix.label }} — full quality gate (linux)
         if: startsWith(matrix.os, 'ubuntu')
         run: go run ./tools/dev check
