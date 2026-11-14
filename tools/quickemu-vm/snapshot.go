@@ -6,8 +6,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
+
+	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
 // snapshotInfo: qemu-img info on the disk.
@@ -55,15 +58,20 @@ func internalSnapshots(dir string) []map[string]any {
 		return nil
 	}
 	var norm []map[string]any
+	aliases := snapAliasRead(dir)
 	for _, s := range j.Snapshots {
-		norm = append(norm, map[string]any{
+		e := map[string]any{
 			"id":            s["id"],
 			"name":          s["name"],
 			"tag":           s["name"],
 			"date":          num(s["date-sec"]) + num(s["date-nsec"])/1e9,
 			"vm-state-size": num(s["vm-state-size"]),
 			"type":          "internal",
-		})
+		}
+		if n, _ := s["name"].(string); n != "" && aliases[n] != "" {
+			e["alias"] = aliases[n]
+		}
+		norm = append(norm, e)
 	}
 	return norm
 }
@@ -344,6 +352,30 @@ func snapshotVerify(dir string) int {
 			}
 		}
 	}
+	// SNAP-01: alias records pointing at internal snapshots that no
+	// longer exist (deleted via qemu-img, image replaced) are orphan
+	// metadata — detect and prune them here.
+	live := map[string]bool{}
+	for _, s := range internalSnapshots(dir) {
+		if n, _ := s["name"].(string); n != "" {
+			live[n] = true
+		}
+	}
+	if m := snapAliasRead(dir); m != nil {
+		var orphans []string
+		for tag, alias := range m {
+			if !live[tag] {
+				orphans = append(orphans, fmt.Sprintf("%s→%s", tag, alias))
+				delete(m, tag)
+			}
+		}
+		if len(orphans) > 0 {
+			sort.Strings(orphans)
+			snapAliasWrite(dir, m)
+			fmt.Fprintf(os.Stderr, " - NOTE! Pruned %d orphan snapshot alias(es): %s\n",
+				len(orphans), strings.Join(orphans, ", "))
+		}
+	}
 	if rc == 0 {
 		info(" - Snapshot chain verified.")
 		okMap(map[string]any{"verified": true})
@@ -408,13 +440,29 @@ func snapshotConsolidate(dir, tag string) int {
 	return 0
 }
 
+// SNAP-01 alias store lives in qelib (shared with quickemu-cli's
+// live delvm/loadvm paths) — thin local delegates keep call sites
+// readable. The technical tag stays authoritative everywhere
+// qemu-img/QMP is invoked; the alias is display+lookup sugar.
+func snapAliasRead(dir string) map[string]string { return qelib.SnapAliasRead(dir) }
+
+func snapAliasWrite(dir string, m map[string]string) {
+	if err := qelib.SnapAliasWrite(dir, m); err != nil {
+		fmt.Fprintf(os.Stderr, "WARNING: could not write snapshot aliases: %v\n", err)
+	}
+}
+
+func snapAliasResolve(dir, tagOrAlias string) string {
+	return qelib.SnapAliasResolve(dir, tagOrAlias)
+}
+
 // snapshotRename renames an external (registry) snapshot: the tag
 // lands in the overlay filename (<vm>-<tag>.qcow2), so a rename is
 // file move + metadata update + rebase of any child overlay that
 // backed onto the old name + conf repoint if the renamed overlay is
 // the active disk_img. Internal qcow2 snapshots carry their name in
-// the snapshot table — qemu-img cannot rename them, so they are
-// refused explicitly rather than silently skipped.
+// the snapshot table — qemu-img cannot rename them, so the rename
+// is recorded as a visible alias (SNAP-01) instead of refusing.
 func snapshotRename(dir, tag, newTag string) int {
 	if !snapTagOk(newTag) {
 		die("INVALID_ARGS", "snapshot tag must match [A-Za-z0-9._-]+ and not start with '-'")
@@ -439,11 +487,28 @@ func snapshotRename(dir, tag, newTag string) int {
 		}
 	}
 	if idx < 0 {
-		// Internal-table snapshots are not renamable — say so.
+		// Internal-table snapshots: qcow2 cannot rename the stored
+		// tag, so record a visible alias instead (SNAP-01). The alias
+		// also guards against colliding with an existing tag/alias.
 		for _, s := range internalSnapshots(dir) {
 			if n, _ := s["name"].(string); n == tag {
-				fmt.Fprintln(os.Stderr, "ERROR! internal snapshots cannot be renamed (qcow2 table).")
-				return 1
+				for at, al := range snapAliasRead(dir) {
+					if at != tag && (at == newTag || al == newTag) {
+						fmt.Fprintf(os.Stderr, "ERROR! snapshot '%s' already exists.\n", newTag)
+						return 1
+					}
+				}
+				m := snapAliasRead(dir)
+				if m == nil {
+					m = map[string]string{}
+				}
+				m[tag] = newTag
+				snapAliasWrite(dir, m)
+				vmEvent(dir, name, "vm.snapshot-alias",
+					map[string]any{"tag": tag, "alias": newTag})
+				infof(" - Snapshot '%s' visible as '%s' (internal tag unchanged)\n", tag, newTag)
+				okMap(map[string]any{"tag": tag, "alias": newTag})
+				return 0
 			}
 		}
 		fmt.Fprintf(os.Stderr, "ERROR! no snapshot '%s'.\n", tag)

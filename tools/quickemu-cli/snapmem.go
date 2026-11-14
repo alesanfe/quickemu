@@ -16,6 +16,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
 var memSnapTagRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
@@ -169,7 +171,9 @@ func actSnapshotMemCreate() int {
 // monitor loadvm (instant revert). Stopped VM → cold boot with
 // -loadvm <tag> via the conf override channel.
 func actSnapshotMemApply() int {
-	tag := cli.snapshotTag
+	// loadvm/-loadvm need the qcow2 table tag — resolve the
+	// user-visible alias first (SNAP-01).
+	tag := qelib.SnapAliasResolve(vmdir(), cli.snapshotTag)
 	fail := func(code, msg string) int {
 		if cli.outFmt == "json" {
 			emitFail("vm.snapshot.apply", code, msg)
@@ -229,7 +233,9 @@ func actSnapshotMemApply() int {
 // actSnapshotMemDelete: delvm on a running VM (qemu-img -d refuses
 // on a live image); stopped VMs keep the qemu-img path.
 func actSnapshotMemDelete() int {
-	tag := cli.snapshotTag
+	// SNAP-01: delvm needs the qcow2 table tag — resolve the
+	// user-visible alias first (no-op when it is already a tag).
+	tag := qelib.SnapAliasResolve(vmdir(), cli.snapshotTag)
 	// delvm on a live image + sidecar unregister — the stopped path
 	// delegates to the already-locked qemu-img sub (re-entrant).
 	if !vmLockAcquireOp("snapshot-delete") {

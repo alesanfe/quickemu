@@ -584,6 +584,9 @@ func opSnapshotList(dir string, _ []string) int {
 				infof("%v\t%s\n", s["id"], s["tag"])
 			}
 		}
+		for tag, alias := range snapAliasRead(dir) {
+			infof(" - alias: %s → %s\n", alias, tag)
+		}
 	}
 	return 0
 }

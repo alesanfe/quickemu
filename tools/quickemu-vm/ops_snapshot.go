@@ -41,6 +41,9 @@ func runSnapshotOp(op, dir string, args []string) int {
 		return rc
 	}
 	disk := confDisk(dir)
+	// SNAP-01: accept the visible alias anywhere the technical tag is
+	// expected — qemu-img still receives the real table name.
+	tag = snapAliasResolve(dir, tag)
 	checkSnapTagGate(op, disk, tag)
 	if _, err := os.Stat(disk); err != nil || disk == "" {
 		fmt.Println(" - NOTE! " + disk + " not found. Doing nothing.")

@@ -144,8 +144,8 @@ func actReconnectDisks() int {
 		}
 		if len(failed) > 0 {
 			emitEnvelope("vm.reconnect-disks", false, data, []any{map[string]any{
-				"code": "REOPEN_FAILED",
-				"message": fmt.Sprintf("%d device(s) did not reopen", len(failed)),
+				"code":     "REOPEN_FAILED",
+				"message":  fmt.Sprintf("%d device(s) did not reopen", len(failed)),
 				"severity": "error", "retryable": true}})
 		} else {
 			emitOK("vm.reconnect-disks", data)

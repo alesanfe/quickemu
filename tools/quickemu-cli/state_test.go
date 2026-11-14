@@ -349,7 +349,7 @@ func TestFlagSurfacesCoverKnownFlags(t *testing.T) {
 		"--operation-watch": true, "--resize-commit": true,
 	}
 	surfaces := map[string]string{
-		"usage.go":     "usage.go",
+		"usage.go":      "usage.go",
 		"quickemu.bash": "../../completions/quickemu.bash",
 		"quickemu.fish": "../../completions/quickemu.fish",
 		"quickemu.zsh":  "../../completions/quickemu.zsh",
