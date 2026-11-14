@@ -67,7 +67,7 @@ func extractBootfiles(isoPath, dirPrefix, outDir string, want []string) (map[str
 	}
 	wantSet := map[string]bool{}
 	for _, w := range want {
-		wantSet[w] = true
+		wantSet[strings.ToLower(w)] = true
 	}
 	type cand struct {
 		dst     string // extracted path
@@ -82,6 +82,10 @@ func extractBootfiles(isoPath, dirPrefix, outDir string, want []string) (map[str
 		}
 		for _, k := range kids {
 			name := strings.ToLower(strings.SplitN(k.Name(), ";", 2)[0])
+			// ISO9660 level-2 names carry a trailing '.' when the file
+			// has no extension (nixos' BZIMAGE./INITRD.) — drop it so
+			// it compares equal to the wanted basename.
+			name = strings.TrimSuffix(name, ".")
 			if k.IsDir() {
 				if err := walk(k, dirMatch(name, dirPrefix)); err != nil {
 					return err
@@ -117,13 +121,192 @@ func extractBootfiles(isoPath, dirPrefix, outDir string, want []string) (map[str
 	}
 	got := map[string]string{}
 	for _, w := range want {
-		cs := cands[w]
+		cs := cands[strings.ToLower(w)]
 		if len(cs) == 0 {
 			return got, fmt.Errorf("%s not found under %s/ in %s", w, dirPrefix, isoPath)
 		}
 		got[w] = cs[0].dst
 	}
 	return got, nil
+}
+
+// extractNixosBootfiles pulls the installer's kernel+initrd out of a
+// NixOS ISO. They live under /boot/nix/store/<store-path>/bzImage and
+// .../initrd, and the ISO ships several kernels (LTS + latest): each
+// kernel's store dir and its initrd's share a version extension on the
+// ISO9660-truncated name (…PFNB.63 ↔ …QXG3.63 for 6.18.63, …A6F.4 ↔
+// …I6R.4 for 7.3.4). Picking basenames independently could pair an LTS
+// kernel with the bleeding-edge initrd and unbootably split modules —
+// group by that extension and take the first complete pair.
+func extractNixosBootfiles(isoPath, outDir string) (map[string]string, error) {
+	f, err := os.Open(isoPath)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	img, err := iso9660.OpenImage(f)
+	if err != nil {
+		return nil, err
+	}
+	root, err := img.RootDir()
+	if err != nil {
+		return nil, err
+	}
+	type file struct {
+		dir  string // normalised parent dir name
+		node *iso9660.File
+	}
+	var files []file
+	var walk func(dir *iso9660.File) error
+	walk = func(dir *iso9660.File) error {
+		kids, err := dir.GetChildren()
+		if err != nil {
+			return err
+		}
+		for _, k := range kids {
+			name := strings.ToLower(strings.SplitN(k.Name(), ";", 2)[0])
+			name = strings.TrimSuffix(name, ".")
+			if k.IsDir() {
+				if err := walk(k); err != nil {
+					return err
+				}
+				continue
+			}
+			if name == "bzimage" || name == "initrd" {
+				pdir := ""
+				if p := dir.Name(); p != "" {
+					pdir = strings.ToLower(strings.SplitN(p, ";", 2)[0])
+				}
+				files = append(files, file{dir: pdir, node: k})
+			}
+		}
+		return nil
+	}
+	if err := walk(root); err != nil {
+		return nil, err
+	}
+	// versionExt is the trailing ".NN" the ISO9660 name-truncation leaves
+	// on each store dir — the kernel/initrd version tail that pairs them.
+	versionExt := func(dir string) string {
+		if i := strings.LastIndex(dir, "."); i >= 0 {
+			return dir[i:]
+		}
+		return ""
+	}
+	byExt := map[string]map[string]*iso9660.File{}
+	var order []string
+	for _, fl := range files {
+		ext := versionExt(fl.dir)
+		m := byExt[ext]
+		if m == nil {
+			m = map[string]*iso9660.File{}
+			byExt[ext] = m
+			order = append(order, ext)
+		}
+		name := strings.ToLower(strings.SplitN(fl.node.Name(), ";", 2)[0])
+		name = strings.TrimSuffix(name, ".")
+		if m[name] == nil {
+			m[name] = fl.node
+		}
+	}
+	got := map[string]string{}
+	for _, ext := range order {
+		m := byExt[ext]
+		if m["bzimage"] == nil || m["initrd"] == nil {
+			continue
+		}
+		for base, node := range m {
+			dst := filepath.Join(outDir, base)
+			w, err := os.Create(dst)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := io.Copy(w, node.Reader()); err != nil {
+				w.Close()
+				return nil, err
+			}
+			w.Close()
+			if base == "bzimage" {
+				got["bzImage"] = dst
+			} else {
+				got["initrd"] = dst
+			}
+		}
+		return got, nil
+	}
+	return got, fmt.Errorf("no paired bzImage+initrd under boot/nix/store in %s", isoPath)
+}
+
+// nixosBootArgs reads the default APPEND line out of the installer
+// ISO's isolinux.cfg — it carries the store-path `init=` the initrd
+// needs, which changes every build and cannot be guessed. Falls back
+// to just root=fstab when the cfg cannot be read.
+func nixosBootArgs(isoPath string) string {
+	f, err := os.Open(isoPath)
+	if err != nil {
+		return "root=fstab"
+	}
+	defer f.Close()
+	img, err := iso9660.OpenImage(f)
+	if err != nil {
+		return "root=fstab"
+	}
+	root, err := img.RootDir()
+	if err != nil {
+		return "root=fstab"
+	}
+	var cfg *iso9660.File
+	var walk func(dir *iso9660.File) error
+	walk = func(dir *iso9660.File) error {
+		kids, err := dir.GetChildren()
+		if err != nil {
+			return err
+		}
+		for _, k := range kids {
+			name := strings.ToLower(strings.SplitN(k.Name(), ";", 2)[0])
+			name = strings.TrimSuffix(name, ".")
+			if k.IsDir() {
+				if err := walk(k); err != nil {
+					return err
+				}
+				continue
+			}
+			if name == "isolinux.cfg" || name == "grub.cfg" {
+				if cfg == nil {
+					cfg = k
+				}
+			}
+		}
+		return nil
+	}
+	if err := walk(root); err != nil || cfg == nil {
+		return "root=fstab"
+	}
+	body, err := io.ReadAll(cfg.Reader())
+	if err != nil {
+		return "root=fstab"
+	}
+	// isolinux: `APPEND init=... nohibernate root=fstab ...`
+	// grub:     `linux /boot/.../bzImage ${isoboot} init=... ...`
+	for _, line := range strings.Split(string(body), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "APPEND ") {
+			return strings.TrimSpace(strings.TrimPrefix(line, "APPEND "))
+		}
+		if strings.HasPrefix(line, "linux ") {
+			f := strings.Fields(line)
+			// drop `linux` and the kernel path; drop ${isoboot}
+			var out []string
+			for i, t := range f {
+				if i < 2 || strings.HasPrefix(t, "${") || strings.HasPrefix(t, "$(") {
+					continue
+				}
+				out = append(out, t)
+			}
+			return strings.Join(out, " ")
+		}
+	}
+	return "root=fstab"
 }
 
 // listISODir returns the basenames of regular files whose parent dir
@@ -152,6 +335,10 @@ func listISODir(isoPath, dirPrefix string) ([]string, error) {
 		}
 		for _, k := range kids {
 			name := strings.ToLower(strings.SplitN(k.Name(), ";", 2)[0])
+			// ISO9660 level-2 names carry a trailing '.' when the file
+			// has no extension (nixos' BZIMAGE./INITRD.) — drop it so
+			// it compares equal to the wanted basename.
+			name = strings.TrimSuffix(name, ".")
 			if k.IsDir() {
 				if err := walk(k, dirMatch(name, dirPrefix)); err != nil {
 					return err

@@ -34,8 +34,7 @@ func (n *nixosSerial) prepare(r *runCtx) error {
 		return fmt.Errorf("conf %s has no iso= — is this a NixOS ISO VM?", r.confPath)
 	}
 	iso = resolveConfPath(r.confPath, iso)
-	got, err := extractBootfiles(iso, "boot", r.vmDir,
-		[]string{"bzImage", "initrd"})
+	got, err := extractNixosBootfiles(iso, r.vmDir)
 	if err != nil {
 		return fmt.Errorf("nixos boot files: %w", err)
 	}
@@ -64,7 +63,9 @@ func (n *nixosSerial) prepare(r *runCtx) error {
 	delete(edits, "seed")
 	edits["kernel"] = got["bzImage"]
 	edits["initrd"] = got["initrd"]
-	edits["boot_args"] = "console=ttyS0"
+	// The initrd needs the store-path init= which only exists in the
+	// ISO's own boot config — nixosBootArgs lifts the default APPEND.
+	edits["boot_args"] = nixosBootArgs(iso) + " console=ttyS0"
 	return confSet(r.confPath, edits)
 }
 

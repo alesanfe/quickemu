@@ -126,6 +126,58 @@ func TestExtractBootfilesDebianLayout(t *testing.T) {
 	}
 }
 
+// TestExtractNixosBootfiles: the installer ISO ships several kernels
+// under boot/nix/store/<store-path>/ and each kernel's initrd lives in
+// a *different* store dir that only shares the version extension with
+// it (…-6.18.63 ↔ …-initrd-linux-6.18.63). Picking basenames
+// independently could pair the LTS kernel with the newest initrd —
+// assert the pair comes back version-matched.
+func TestExtractNixosBootfiles(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src")
+	put := func(rel, data string) string {
+		p := filepath.Join(src, rel)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(data), 0o644)
+		return p
+	}
+	iso := filepath.Join(dir, "nixos.iso")
+	err := writeFilesISO(iso, "NIXOS", map[string]string{
+		"/boot/nix/store/aaa-linux-6.18.63/bzImage":          put("k63", "kernel-6.18"),
+		"/boot/nix/store/bbb-initrd-linux-6.18.63/initrd":    put("i63", "initrd-6.18"),
+		"/boot/nix/store/ccc-linux-7.3.4/bzImage":            put("k73", "kernel-7.3"),
+		"/boot/nix/store/ddd-initrd-linux-7.3.4/initrd":      put("i73", "initrd-7.3"),
+		"/isolinux/isolinux.cfg":                            put("cfg",
+			"APPEND init=/nix/store/xxx-nixos-system/init root=fstab loglevel=4\n"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := extractNixosBootfiles(iso, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, want := range map[string]string{"bzImage": "kernel-", "initrd": "initrd-"} {
+		b, err := os.ReadFile(got[k])
+		if err != nil {
+			t.Fatalf("%s: %v", k, err)
+		}
+		if !strings.HasPrefix(string(b), want) {
+			t.Fatalf("%s = %q, want prefix %q", k, b, want)
+		}
+	}
+	// both must come from the same kernel version group
+	kb, _ := os.ReadFile(got["bzImage"])
+	ib, _ := os.ReadFile(got["initrd"])
+	if strings.HasSuffix(string(kb), "6.18") != strings.HasSuffix(string(ib), "6.18") {
+		t.Fatalf("mismatched pair: %q + %q", kb, ib)
+	}
+	if args := nixosBootArgs(iso); !strings.Contains(args, "root=fstab") ||
+		!strings.Contains(args, "init=/nix/store/") {
+		t.Fatalf("boot args: %q", args)
+	}
+}
+
 // TestSeedHTTPServer: the loopback file server a d-i guest reaches
 // via slirp's 10.0.2.2 gateway.
 func TestSeedHTTPServer(t *testing.T) {
