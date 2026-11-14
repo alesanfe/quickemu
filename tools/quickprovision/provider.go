@@ -101,6 +101,7 @@ var providerCtors = map[string]func() provider{
 	"kairos-configurl":           func() provider { return &kairosConfigURL{} },
 	"harvester-configurl":        func() provider { return &harvesterConfigURL{} },
 	"turnkey-live":               func() provider { return &turnkeyLive{} },
+	"parrot-live":                func() provider { return &parrotLive{} },
 	"routeros-chr":               func() provider { return &routerosChr{} },
 	"visual":                     func() provider { return &visualProvider{} },
 }

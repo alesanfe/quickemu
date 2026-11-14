@@ -76,7 +76,7 @@ func TestInferProviderMainstream(t *testing.T) {
 		"elastix":                    "anaconda-kickstart",
 		"issabel":                    "anaconda-kickstart",
 		"fedoracore":                 "anaconda-kickstart",
-		"parrotsec":                  "debian-preseed",
+		"parrotsec":                  "parrot-live",
 		"canaima":                    "debian-preseed",
 		"bosslinux":                  "debian-preseed",
 		"openmediavault":             "debian-preseed",

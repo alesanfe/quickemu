@@ -711,10 +711,10 @@ var provisionMatrix = []provisionCase{
 	// --- debian-installer family ---
 	{
 		name: "parrotsec", os: "parrotsec", release: "7.4", edition: "security",
-		wantProvide: "debian-preseed",
+		wantProvide: "parrot-live",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  60, sshMin: 30,
-		notes: "Parrot's installer is d-i derived",
+		installMin:  90, sshMin: 30, minDisk: "40G",
+		notes: "Calamares live ISO — squashfs-clone over serial (no unattended installer)",
 	},
 	{
 		name: "canaima", os: "canaima", release: "9.0", edition: "gnome",

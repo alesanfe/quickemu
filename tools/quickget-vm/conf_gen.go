@@ -107,6 +107,9 @@ var staticTweaks = map[string][]string{
 	"vanillaos":     {`disk_size="64G"`},
 	"reactos":       {`boot="legacy"`, `disk_size="12G"`, `ram="2048M"`},
 	"proxmox-ve":    {`disk_size="20G"`, `ram="4G"`},
+	// The live squashfs uncompresses to ~22GiB — the 16G default
+	// cannot hold the cloned install.
+	"parrotsec": {`disk_size="40G"`},
 }
 
 // gatedTweaks resolves tweaks that depend on the release or edition.

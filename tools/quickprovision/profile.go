@@ -194,9 +194,12 @@ var staticProviders = map[string]string{
 	// All ship a Debian-Installer ISO. OMV/Yunohost's own media
 	// bakes their preseed in — ours installs the Debian base and
 	// the appliance layer belongs to the provision stage.
-	"kali":           "debian-preseed",
-	"debian-edu":     "debian-preseed",
-	"parrotsec":      "debian-preseed",
+	"kali":       "debian-preseed",
+	"debian-edu": "debian-preseed",
+	// Parrot's ISO is a Debian-live image with Calamares — no
+	// unattended mode exists, so the provider clones the live
+	// squashfs onto the target disk over serial instead.
+	"parrotsec":      "parrot-live",
 	"canaima":        "debian-preseed",
 	"bosslinux":      "debian-preseed",
 	"openmediavault": "debian-preseed",
