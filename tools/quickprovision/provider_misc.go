@@ -162,8 +162,13 @@ func (o *openbsdAutoinstall) driveInstall(ctx context.Context, r *runCtx) error 
 		"http://10.0.2.2:%d/install.conf\n", r.artPort)); err != nil {
 		return fmt.Errorf("serial send url: %w", err)
 	}
-	r.e.progress("await-install", "install.conf fetched — unattended install running")
-	return nil
+	r.e.progress("await-install", "install.conf sent — unattended install running")
+	// Wait for the real install completion here: returning now would
+	// close the seed server via reconfigure while the guest is still
+	// fetching install.conf ("No response file found").
+	return r.awaitSerialMarker(ctx,
+		`rebooting|install.*(done|complete)|CONGRATULATIONS`,
+		time.Duration(r.p.Automation.InstallTimeoutMin)*time.Minute)
 }
 
 // --- Flatcar serial flatcar-install -------------------------------------

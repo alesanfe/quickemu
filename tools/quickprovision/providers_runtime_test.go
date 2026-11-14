@@ -558,6 +558,10 @@ func TestNetBSDDriveInstall(t *testing.T) {
 // URL is typed at the response-file prompt.
 func TestOpenBSDDriveInstall(t *testing.T) {
 	r, c2, ctx := newSerialRun(t, "(A)utoinstall")
+	// driveInstall ends by killing the guest itself (serial-marker
+	// completion) — shutdownVM needs prov/kp wired for the test run.
+	r.prov = &openbsdAutoinstall{}
+	r.kp = &keypair{}
 	errCh := make(chan error, 1)
 	go func() { errCh <- (&openbsdAutoinstall{}).driveInstall(ctx, r) }()
 
@@ -568,6 +572,10 @@ func TestOpenBSDDriveInstall(t *testing.T) {
 	if got := readSerial(t, c2); !strings.Contains(got, "install.conf") {
 		t.Fatalf("conf url %q", got)
 	}
+	// driveInstall now rides out the whole unattended run — the seed
+	// server must stay up while the guest fetches install.conf, so the
+	// driver only returns on the real completion marker.
+	appendSerial(t, r, "rebooting...")
 	if err := <-errCh; err != nil {
 		t.Fatalf("driveInstall: %v", err)
 	}
