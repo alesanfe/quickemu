@@ -611,21 +611,23 @@ func TestOpenwrtDriveInstall(t *testing.T) {
 // RouterOS first-login dialog: admin, blank stock password, license
 // 'n', password twice, then fetch/import/shutdown and the y/n confirm.
 // Prompts are appended as the dialog consumes them — serial matching
-// is ordered, so each CLI prompt must re-print like the real console.
+// is ordered, each CLI prompt re-prints like the real console, and a
+// fetch's "status:" line is the terminal frame the provider waits on.
+// Every reply ends in CR — RouterOS's line editor ignores LF.
 func TestRouterosDriveInstall(t *testing.T) {
 	r, c2, ctx := newSerialRun(t, "MikroTik Login:")
 	errCh := make(chan error, 1)
 	go func() { errCh <- (&routerosChr{}).driveInstall(ctx, r) }()
 
-	if got := readSerial(t, c2); got != "admin\n" {
+	if got := readSerial(t, c2); got != "admin\r" {
 		t.Fatalf("login reply %q", got)
 	}
 	appendSerial(t, r, "Password:")
-	if got := readSerial(t, c2); got != "\n" {
+	if got := readSerial(t, c2); got != "\r" {
 		t.Fatalf("blank password reply %q", got)
 	}
 	appendSerial(t, r, "Do you want to see the software license? [Y/n]:")
-	if got := readSerial(t, c2); got != "n\n" {
+	if got := readSerial(t, c2); got != "n\r" {
 		t.Fatalf("license reply %q", got)
 	}
 	appendSerial(t, r, "new password>")
@@ -641,11 +643,11 @@ func TestRouterosDriveInstall(t *testing.T) {
 		!strings.Contains(got, "qp.pub") {
 		t.Fatalf("pubkey fetch %q", got)
 	}
-	appendSerial(t, r, "[admin@MikroTik] >")
+	appendSerial(t, r, "status: finished\n[admin@MikroTik] >")
 	if got := readSerial(t, c2); !strings.Contains(got, "inst.rsc") {
 		t.Fatalf("rsc fetch %q", got)
 	}
-	appendSerial(t, r, "[admin@MikroTik] >")
+	appendSerial(t, r, "status: finished\n[admin@MikroTik] >")
 	if got := readSerial(t, c2); !strings.Contains(got, "/import file-name=inst.rsc") {
 		t.Fatalf("import %q", got)
 	}
@@ -654,7 +656,7 @@ func TestRouterosDriveInstall(t *testing.T) {
 		t.Fatalf("shutdown %q", got)
 	}
 	appendSerial(t, r, "Power off? [y/N]:")
-	if got := readSerial(t, c2); got != "y\n" {
+	if got := readSerial(t, c2); got != "y\r" {
 		t.Fatalf("confirm %q", got)
 	}
 	if err := <-errCh; err != nil {

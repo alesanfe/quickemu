@@ -274,26 +274,36 @@ func (m *routerosChr) driveInstall(ctx context.Context, r *runCtx) error {
 	if pw == "" {
 		pw = "Qp#" + r.vmName // RouterOS wants a non-empty admin password
 	}
+	// RouterOS's serial line editor submits on CR only — an LF leaves
+	// the typed command in the input buffer. And the idle prompt must
+	// be anchored to the end of the captured output: every typed char
+	// redraws "<prompt><partial>" so a bare `MikroTik] >` wait fires
+	// mid-typing and the next reply lands inside the unsubmitted line.
+	prompt := `MikroTik\] >\s*$`
 	steps := []dialogStep{
-		{pattern: `[Ll]ogin:`, reply: "admin\n", timeout: 15 * time.Minute},
+		{pattern: `[Ll]ogin:`, reply: "admin\r", timeout: 15 * time.Minute},
 		// CHR's stock admin account has a blank password — Enter.
-		{pattern: `assword:`, reply: "\n"},
+		{pattern: `assword:`, reply: "\r"},
 		// First-login flow varies by RouterOS release: license
 		// prompt → optional forced password change → CLI prompt.
 		// The password-change patterns are loose so a release that
 		// skips them still lands at the CLI.
-		{pattern: `software license|new password|MikroTik\] >`, reply: "n\n"},
+		{pattern: `software license|new password|MikroTik\] >`, reply: "n\r"},
 		// The masked password prompts use CR-based line editing —
 		// terminate the entries with CR or they never submit.
 		{pattern: `new password|MikroTik\] >`, reply: pw + "\r"},
 		{pattern: `repeat|confirm|MikroTik\] >`, reply: pw + "\r"},
-		{pattern: `MikroTik\] >`, reply: fmt.Sprintf(
-			"/tool fetch url=\"http://10.0.2.2:%d/qp.pub\" dst-path=qp.pub\n", r.artPort)},
-		{pattern: `MikroTik\] >`, reply: fmt.Sprintf(
-			"/tool fetch url=\"http://10.0.2.2:%d/inst.rsc\" dst-path=inst.rsc\n", r.artPort)},
-		{pattern: `MikroTik\] >`, reply: "/import file-name=inst.rsc\n", timeout: 3 * time.Minute},
-		{pattern: `MikroTik\] >`, reply: "/system shutdown\n"},
-		{pattern: `[yY]/[nN]|confirm`, reply: "y\n"},
+		{pattern: prompt, reply: fmt.Sprintf(
+			"/tool fetch url=\"http://10.0.2.2:%d/qp.pub\" dst-path=qp.pub\r", r.artPort)},
+		// fetch prints a live status meter — 'finished'/'failed' is
+		// the terminal frame, not the redraws while it downloads.
+		{pattern: `status: (finished|failed)|no such|cannot`, reply: ""},
+		{pattern: prompt, reply: fmt.Sprintf(
+			"/tool fetch url=\"http://10.0.2.2:%d/inst.rsc\" dst-path=inst.rsc\r", r.artPort)},
+		{pattern: `status: (finished|failed)|no such|cannot`, reply: ""},
+		{pattern: prompt, reply: "/import file-name=inst.rsc\r", timeout: 3 * time.Minute},
+		{pattern: prompt, reply: "/system shutdown\r"},
+		{pattern: `[yY]/[nN]|confirm`, reply: "y\r"},
 	}
 	return driveSerialDialog(ctx, r, steps, "/system shutdown")
 }
