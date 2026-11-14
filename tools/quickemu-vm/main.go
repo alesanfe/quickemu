@@ -111,6 +111,7 @@ var vmOps = map[string]func(dir string, args []string) int{
 	"vfio-scan": func(string, []string) int {
 		return vfioScan("")
 	},
+	"wol": opWol,
 	"snapshot-info": func(dir string, _ []string) int {
 		return snapshotInfo(dir)
 	},
