@@ -20,6 +20,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -56,10 +58,20 @@ func Root() string {
 	return rootDir
 }
 
-// Bin resolves a repo binary: public entries live in bin/<name>,
-// internal tools in tools/<name>/<name>.
+// Bin resolves a repo binary. When TestMain prepared a per-run build
+// dir, ONLY that dir is consulted — a stale bin/ or tools/*/ artifact
+// must never satisfy a test (freshness is the whole point). Without
+// it (helpers used outside TestMain) the repo dev-tree paths apply.
 func Bin(t *testing.T, name string) string {
 	t.Helper()
+	if testBinDir != "" {
+		p := filepath.Join(testBinDir, name)
+		if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
+			return p
+		}
+		t.Fatalf("binary %q not in test build dir %s — TestMain build incomplete", name, testBinDir)
+		return ""
+	}
 	for _, p := range []string{
 		filepath.Join(Root(), "bin", name),
 		filepath.Join(Root(), "tools", name, name),
@@ -70,6 +82,191 @@ func Bin(t *testing.T, name string) string {
 	}
 	t.Fatalf("binary %q not built — run `go run ./tools/dev build`", name)
 	return ""
+}
+
+// ---------- per-run test binary bootstrap (TestMain) ----------
+
+// testBinDir is the fresh build dir TestMain populates before m.Run().
+var testBinDir string
+
+// toolTarget is one binary the suite builds: importPath is the go
+// package, name the output filename inside the build dir.
+type toolTarget struct {
+	importPath string
+	name       string
+}
+
+// qespecSkippedBins are tools/* main packages that are not products —
+// the test harness itself and the dev task runner.
+var qespecSkippedBins = map[string]bool{"dev": true, "qespec": true}
+
+// parseEntries reads the tools/entries manifest — "<module> <public>"
+// lines, comments and "-" public names skipped — into module→public.
+func parseEntries(text string) map[string]string {
+	out := map[string]string{}
+	for _, l := range strings.Split(text, "\n") {
+		l = strings.TrimSpace(l)
+		if l == "" || strings.HasPrefix(l, "#") {
+			continue
+		}
+		f := strings.Fields(l)
+		if len(f) != 2 || f[1] == "-" {
+			continue
+		}
+		out[f[0]] = f[1]
+	}
+	return out
+}
+
+// goBin resolves the toolchain that compiled this test binary —
+// `go` is not guaranteed on PATH (nix shells, minimal CI images).
+func goBin() string {
+	if goroot := runtime.GOROOT(); goroot != "" {
+		p := filepath.Join(goroot, "bin", "go")
+		if st, err := os.Stat(p); err == nil && st.Mode()&0o111 != 0 {
+			return p
+		}
+	}
+	return "go"
+}
+
+// workspaceModuleDirs parses the go.work `use (...)` block into the
+// repo-relative module dirs — the tool modules are independent
+// modules, so a ./tools/... pattern can never resolve from root.
+func workspaceModuleDirs(root string) ([]string, error) {
+	raw, err := os.ReadFile(filepath.Join(root, "go.work"))
+	if err != nil {
+		return nil, fmt.Errorf("read go.work: %w", err)
+	}
+	var dirs []string
+	inUse := false
+	for _, l := range strings.Split(string(raw), "\n") {
+		l = strings.TrimSpace(l)
+		switch {
+		case l == "use (":
+			inUse = true
+		case inUse && l == ")":
+			inUse = false
+		case inUse || strings.HasPrefix(l, "use "):
+			f := strings.Fields(strings.TrimPrefix(l, "use"))
+			if len(f) == 1 {
+				dirs = append(dirs, f[0])
+			}
+		}
+	}
+	return dirs, nil
+}
+
+// mainImportPaths lists the import paths of every main package among
+// the workspace modules under tools/ — the same set the ship manifest
+// documents ("any other main package under tools/ ships to libexec").
+func mainImportPaths(root string) ([]string, error) {
+	dirs, err := workspaceModuleDirs(root)
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, d := range dirs {
+		if !strings.HasPrefix(d, "./tools/") || d == "./tools/qespec" {
+			continue
+		}
+		cmd := exec.Command(goBin(), "list", "-f", `{{if eq .Name "main"}}{{.ImportPath}}{{end}}`, ".")
+		cmd.Dir = filepath.Join(root, d)
+		out, err := cmd.Output()
+		if err != nil {
+			return nil, fmt.Errorf("go list %s: %w", d, err)
+		}
+		if ip := strings.TrimSpace(string(out)); ip != "" {
+			paths = append(paths, ip)
+		}
+	}
+	return paths, nil
+}
+
+// buildTargets computes the binary set: every product main package
+// answers to its module dir name (the libexec name tools/<mod>/<mod>),
+// and entry modules additionally answer to their public bin/ name —
+// tests call Bin() with both spellings.
+func buildTargets(importPaths []string, entries map[string]string) []toolTarget {
+	var targets []toolTarget
+	for _, ip := range importPaths {
+		dir := ip[strings.LastIndex(ip, "/")+1:]
+		if qespecSkippedBins[dir] {
+			continue
+		}
+		targets = append(targets, toolTarget{ip, dir})
+		if pub, ok := entries[dir]; ok && pub != dir {
+			targets = append(targets, toolTarget{ip, pub})
+		}
+	}
+	sort.Slice(targets, func(i, j int) bool { return targets[i].name < targets[j].name })
+	return targets
+}
+
+// buildOne compiles a single target into dir — the error carries the
+// package and the compiler output so a build failure is never mistaken
+// for a functional test failure.
+func buildOne(root, dir string, tg toolTarget) error {
+	cmd := exec.Command(goBin(), "build", "-o", filepath.Join(dir, tg.name), tg.importPath)
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("build %s (%s): %v\n%s", tg.name, tg.importPath, err, out)
+	}
+	return nil
+}
+
+// prepareTestBinDir builds every product binary into a fresh temp dir —
+// always, never incrementally — so a modified source can never be
+// masked by a previous artifact. The flat layout doubles as the
+// sibling-resolution layout FindTool expects (dir/<name> first), and
+// QUICKEMU_DATA_DIR keeps DataFile pointed at the repo catalog.
+// Two concurrent `go test` runs get independent dirs — no shared
+// bin/ to race on.
+func prepareTestBinDir() (string, error) {
+	root := Root()
+	paths, err := mainImportPaths(root)
+	if err != nil {
+		return "", err
+	}
+	entriesRaw, err := os.ReadFile(filepath.Join(root, "tools", "entries"))
+	if err != nil {
+		return "", fmt.Errorf("read tools/entries: %w", err)
+	}
+	targets := buildTargets(paths, parseEntries(string(entriesRaw)))
+	if len(targets) == 0 {
+		return "", fmt.Errorf("no product binaries discovered under tools/")
+	}
+	dir, err := os.MkdirTemp("", "qespec-bin-")
+	if err != nil {
+		return "", fmt.Errorf("create build dir: %w", err)
+	}
+	// Bounded parallelism: `go build` is cache-safe concurrently and
+	// ~20 cold links would otherwise dominate the suite's startup.
+	sem := make(chan struct{}, 8)
+	errs := make(chan error, len(targets))
+	var wg sync.WaitGroup
+	for _, tg := range targets {
+		wg.Add(1)
+		go func(tg toolTarget) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			if err := buildOne(root, dir, tg); err != nil {
+				errs <- err
+			}
+		}(tg)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		os.RemoveAll(dir)
+		return "", err
+	}
+	if err := os.Setenv("QUICKEMU_DATA_DIR", root); err != nil {
+		os.RemoveAll(dir)
+		return "", fmt.Errorf("set QUICKEMU_DATA_DIR: %w", err)
+	}
+	return dir, nil
 }
 
 // ---------- running tools ----------
