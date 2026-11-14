@@ -495,7 +495,6 @@ func TestRenderNetbsdInstall(t *testing.T) {
 		"gpt add -a 1m -t ffs -l ROOT $DISK",
 		"hw.disknames",
 		"-t efi -l ESP",
-		"-t bios -l BIOSBOOT",
 		"dkctl $DISK listwedges",
 		"/binary/sets",
 		"installboot",

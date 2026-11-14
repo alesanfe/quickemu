@@ -225,13 +225,15 @@ gpt destroy $DISK 2>/dev/null || true
 gpt create -f $DISK
 if [ -d /sys/firmware/efi ]; then
   gpt add -a 1m -s 128m -t efi -l ESP $DISK
-  gpt add -a 1m -t ffs -l ROOT $DISK
-else
-  gpt add -a 1m -s 32m -t bios -l BIOSBOOT $DISK
-  gpt add -a 1m -t ffs -l ROOT $DISK
 fi
-RDK=$(dkctl $DISK listwedges | awk -F: '/ROOT/{print $1}' | head -1)
-EFIDK=$(dkctl $DISK listwedges | awk -F: '/ESP/{print $1}' | head -1)
+gpt add -a 1m -t ffs -l ROOT $DISK
+# Wedges appear asynchronously once the GPT is written.
+for i in 1 2 3 4 5; do
+  RDK=$(dkctl $DISK listwedges | awk -F: '/ROOT/{print $1}' | head -1)
+  EFIDK=$(dkctl $DISK listwedges | awk -F: '/ESP/{print $1}' | head -1)
+  [ -n "$RDK" ] && break
+  sleep 1
+done
 newfs -O2 /dev/r$(basename $RDK)
 if [ -n "$EFIDK" ]; then
   newfs_msdos -F 32 /dev/r$(basename $EFIDK)
@@ -264,10 +266,14 @@ if [ -n "$EFIDK" ]; then
   mkdir -p /targetroot/efi/EFI/BOOT
   cp /targetroot/usr/mdec/bootx64.efi /targetroot/efi/EFI/BOOT/BOOTX64.EFI
 else
-  installboot -o timeout=5 /dev/r$(basename $RDK) /targetroot/usr/mdec/bootxx_ffsv2
-  gpt biosboot -A -c /targetroot/usr/mdec/gptmbr.bin -L BIOSBOOT $DISK 2>/dev/null || \
+  installboot -v -o timeout=5 /dev/r$(basename $RDK) /targetroot/usr/mdec/bootxx_ffsv2
+  gpt biosboot -A -c /targetroot/usr/mdec/gptmbr.bin -L ROOT $DISK 2>/dev/null || \
     gpt biosboot -c /targetroot/usr/mdec/gptmbr.bin -i 1 $DISK || true
 fi
+# bootxx loads /boot (second stage) which reads boot.cfg; consdev=com0
+# keeps the installed system on the serial tap.
+cp /targetroot/usr/mdec/boot /targetroot/boot
+echo 'consdev=com0' > /targetroot/boot.cfg
 chroot /targetroot sh -c 'useradd -m -G wheel -s /bin/sh ` + user + `'
 # usermod -p rejects the hash as "invalid password" under NetBSD's
 # own scheme validation — write master.passwd directly and resync
