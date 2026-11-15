@@ -3,6 +3,7 @@ package main
 
 import (
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -24,6 +25,8 @@ func scrapeReleases(osName string) []string {
 		// GitHub tags are valid releases too — older ISOs are far
 		// smaller and lighter to install.
 		return ghReleaseTags("harvester/harvester")
+	case "artixlinux":
+		return releasesArtix()
 	}
 	return nil
 }
@@ -90,6 +93,27 @@ func releasesRocky() []string {
 	for i, j := 0, len(rels)-1; i < j; i, j = i+1, j-1 {
 		rels[i], rels[j] = rels[j], rels[i]
 	}
+	return rels
+}
+
+func releasesArtix() []string {
+	// sha256sums names every ISO artix-<ed>-<yyyymmdd>-x86_64.iso —
+	// the date IS the release and only the newest date's files exist
+	// upstream, so a pinned catalog release goes stale within a week.
+	body, err := fetchString("https://iso.artixlinux.org/iso/sha256sums")
+	if err != nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	var rels []string
+	for _, m := range regexp.MustCompile(
+		`artix-[a-z0-9-]+-(\d{8})-x86_64\.iso`).FindAllStringSubmatch(body, -1) {
+		if !seen[m[1]] {
+			seen[m[1]] = true
+			rels = append(rels, m[1])
+		}
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(rels)))
 	return rels
 }
 

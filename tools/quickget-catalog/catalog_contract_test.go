@@ -24,7 +24,8 @@ func TestEveryOSHasReleases(t *testing.T) {
 	// Live-scraped release lists (scrapeReleases) are legitimately
 	// empty in the static catalog — every other OS must carry a
 	// static list (releases_<os> parity).
-	live := map[string]bool{"pureos": true, "rockylinux": true, "slitaz": true}
+	live := map[string]bool{"pureos": true, "rockylinux": true, "slitaz": true,
+		"artixlinux": true, "harvester": true}
 	for _, e := range c.Entries {
 		if len(e.Releases) == 0 && !live[e.OS] {
 			t.Errorf("%s: no releases and no scraper", e.OS)

@@ -33,15 +33,47 @@ var indexAMResolvers = map[string]osResolver{
 			ed = edition
 		}
 		base := "https://mirrors.openanolis.cn/anolis/" + release + "/isos/GA/x86_64/"
-		// 8.6+/23.x is AnolisOS-<rel>-x86_64-<ed>.iso; older drops are
+		// One listing fetch feeds every pattern — 8.6+/23.x is
+		// AnolisOS-<rel>-x86_64-<ed>.iso, older drops are
 		// AnolisOS-<rel>-(GA-|Minimal-)x86_64-dvd.iso word orders.
-		if u, s, err := indexISOsum(base, `AnolisOS-`+regexp.QuoteMeta(release)+`-x86_64-`+regexp.QuoteMeta(ed)+`\.iso`, ".md5sum"); err == nil {
-			return u, s, nil
+		body, err := fetchString(base)
+		if err != nil {
+			return "", "", err
+		}
+		var iso string
+		pats := []string{
+			`AnolisOS-` + regexp.QuoteMeta(release) + `-x86_64-` + regexp.QuoteMeta(ed) + `\.iso`,
 		}
 		if ed == "dvd" || ed == "boot" {
-			return indexISOsum(base, `AnolisOS-`+regexp.QuoteMeta(release)+`-(?:GA-)?x86_64-dvd\.iso`, ".md5sum")
+			pats = append(pats,
+				`AnolisOS-`+regexp.QuoteMeta(release)+`-(?:GA-)?x86_64-dvd\.iso`)
+		} else {
+			pats = append(pats,
+				`AnolisOS-`+regexp.QuoteMeta(release)+`-(?i:`+regexp.QuoteMeta(ed)+`)-x86_64(?:-dvd)?\.iso`)
 		}
-		return indexISOsum(base, `AnolisOS-`+regexp.QuoteMeta(release)+`-(?i:`+regexp.QuoteMeta(ed)+`)-x86_64(?:-dvd)?\.iso`, ".md5sum")
+		// 23.x dropped the minimal/boot spins — only boot/dvd/qcow2
+		// remain, so a gone edition falls back to the full installer.
+		if ed != "dvd" && ed != "boot" {
+			pats = append(pats,
+				`AnolisOS-`+regexp.QuoteMeta(release)+`-x86_64-dvd\.iso`)
+		}
+		for _, re := range pats {
+			if iso = latestMatch(body, re); iso != "" {
+				break
+			}
+		}
+		if iso == "" {
+			return "", "", fmt.Errorf("no iso matching anolis %s/%s in %s",
+				release, ed, base)
+		}
+		u := strings.TrimRight(base, "/") + "/" + strings.TrimLeft(iso, "/")
+		// 8.x ships .md5sum sidecars, 23.x ships .sha256sum — accept
+		// either before giving up on the digest.
+		sha := sumAt(u + ".md5sum")
+		if sha == "" {
+			sha = sumAt(u + ".sha256sum")
+		}
+		return u, sha, nil
 	},
 	"astralinux": func(release, edition, arch string) (string, string, error) {
 		return indexISO("https://download.astralinux.ru/astra/stable/orel/iso/", `alce-current\.iso`)

@@ -637,9 +637,7 @@
   },
   {
    "os": "artixlinux",
-   "releases": [
-    "20260813"
-   ],
+   "releases": [],
    "editions": [
     "base-dinit",
     "base-openrc",
