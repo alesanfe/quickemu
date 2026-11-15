@@ -64,24 +64,32 @@ func Root() string {
 // it (helpers used outside TestMain) the repo dev-tree paths apply.
 func Bin(t *testing.T, name string) string {
 	t.Helper()
+	if p, ok := binPath(name); ok {
+		return p
+	}
+	t.Fatalf("binary %q not found — run `go run ./tools/dev build`", name)
+	return ""
+}
+
+// binPath resolves a repo binary without a *testing.T so fuzz targets
+// and goroutines can use it. Same freshness rules as Bin.
+func binPath(name string) (string, bool) {
 	if testBinDir != "" {
 		p := filepath.Join(testBinDir, name)
 		if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
-			return p
+			return p, true
 		}
-		t.Fatalf("binary %q not in test build dir %s — TestMain build incomplete", name, testBinDir)
-		return ""
+		return "", false
 	}
 	for _, p := range []string{
 		filepath.Join(Root(), "bin", name),
 		filepath.Join(Root(), "tools", name, name),
 	} {
 		if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
-			return p
+			return p, true
 		}
 	}
-	t.Fatalf("binary %q not built — run `go run ./tools/dev build`", name)
-	return ""
+	return "", false
 }
 
 // ---------- per-run test binary bootstrap (TestMain) ----------

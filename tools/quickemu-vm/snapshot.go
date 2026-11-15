@@ -116,19 +116,19 @@ func snapMetaRead(dir string) []snapMeta {
 	return arr
 }
 
-func snapMetaWrite(dir string, arr []snapMeta) {
+func snapMetaWrite(dir string, arr []snapMeta) error {
 	tmp := snapMetaFile(dir) + ".tmp"
 	if arr == nil {
 		arr = []snapMeta{}
 	}
 	b, _ := json.Marshal(arr)
 	if err := os.WriteFile(tmp, append(b, '\n'), 0644); err != nil {
-		fmt.Fprintf(os.Stderr, "WARNING: could not write %s: %v\n", tmp, err)
-		return
+		return fmt.Errorf("could not write %s: %w", tmp, err)
 	}
 	if err := os.Rename(tmp, snapMetaFile(dir)); err != nil {
-		fmt.Fprintf(os.Stderr, "WARNING: could not update %s: %v\n", snapMetaFile(dir), err)
+		return fmt.Errorf("could not update %s: %w", snapMetaFile(dir), err)
 	}
+	return nil
 }
 
 func snapshotCreateExternal(dir, tag, desc, confPath string) int {
@@ -191,7 +191,10 @@ func snapshotCreateExternal(dir, tag, desc, confPath string) int {
 		Type:      "external",
 		CreatedAt: time.Now().UTC().Format("2006-01-02T15:04:05Z"),
 	})
-	snapMetaWrite(dir, arr)
+	if err := snapMetaWrite(dir, arr); err != nil {
+		fmt.Fprintf(os.Stderr, "ERROR! snapshot registry: %v\n", err)
+		return 1
+	}
 	// qe_event "vm.snapshot-external"
 	vmEvent(dir, name, "vm.snapshot-external", map[string]any{"tag": tag, "file": overlay})
 	infof(" - External snapshot '%s' -> %s (parent %s)\n", tag, overlay, disk)
@@ -324,7 +327,10 @@ func snapshotFork(dir, parentTag, newTag, confPath string) int {
 		Type:      "external",
 		CreatedAt: time.Now().UTC().Format("2006-01-02T15:04:05Z"),
 	})
-	snapMetaWrite(dir, arr)
+	if err := snapMetaWrite(dir, arr); err != nil {
+		fmt.Fprintf(os.Stderr, "ERROR! snapshot registry: %v\n", err)
+		return 1
+	}
 	repointDiskImg(dir, confPath, overlay)
 	vmEvent(dir, name, "vm.snapshot-fork",
 		map[string]any{"tag": newTag, "parent": parentTag, "file": overlay})
@@ -547,7 +553,9 @@ func snapshotVerify(dir string) int {
 		}
 		if len(orphans) > 0 {
 			sort.Strings(orphans)
-			snapAliasWrite(dir, m)
+			if err := snapAliasWrite(dir, m); err != nil {
+				fmt.Fprintf(os.Stderr, "WARNING: could not write snapshot aliases: %v\n", err)
+			}
 			fmt.Fprintf(os.Stderr, " - NOTE! Pruned %d orphan snapshot alias(es): %s\n",
 				len(orphans), strings.Join(orphans, ", "))
 		}
@@ -603,7 +611,10 @@ func snapshotConsolidate(dir, tag string) int {
 			rest = append(rest, s)
 		}
 	}
-	snapMetaWrite(dir, rest)
+	if err := snapMetaWrite(dir, rest); err != nil {
+		fmt.Fprintf(os.Stderr, "ERROR! snapshot registry: %v\n", err)
+		return 1
+	}
 	// qe_event "vm.snapshot-consolidate" {tag, into}
 	cname := filepath.Base(dir)
 	if c := vmConfPath(dir); c != "" {
@@ -622,10 +633,8 @@ func snapshotConsolidate(dir, tag string) int {
 // qemu-img/QMP is invoked; the alias is display+lookup sugar.
 func snapAliasRead(dir string) map[string]string { return qelib.SnapAliasRead(dir) }
 
-func snapAliasWrite(dir string, m map[string]string) {
-	if err := qelib.SnapAliasWrite(dir, m); err != nil {
-		fmt.Fprintf(os.Stderr, "WARNING: could not write snapshot aliases: %v\n", err)
-	}
+func snapAliasWrite(dir string, m map[string]string) error {
+	return qelib.SnapAliasWrite(dir, m)
 }
 
 func snapAliasResolve(dir, tagOrAlias string) string {
@@ -679,7 +688,9 @@ func snapshotRename(dir, tag, newTag string) int {
 					m = map[string]string{}
 				}
 				m[tag] = newTag
-				snapAliasWrite(dir, m)
+				if err := snapAliasWrite(dir, m); err != nil {
+					fmt.Fprintf(os.Stderr, "WARNING: could not write snapshot aliases: %v\n", err)
+				}
 				vmEvent(dir, name, "vm.snapshot-alias",
 					map[string]any{"tag": tag, "alias": newTag})
 				infof(" - Snapshot '%s' visible as '%s' (internal tag unchanged)\n", tag, newTag)
@@ -728,7 +739,10 @@ func snapshotRename(dir, tag, newTag string) int {
 			}
 		}
 	}
-	snapMetaWrite(dir, arr)
+	if err := snapMetaWrite(dir, arr); err != nil {
+		fmt.Fprintf(os.Stderr, "ERROR! snapshot registry: %v\n", err)
+		return 1
+	}
 	vmEvent(dir, name, "vm.snapshot-rename", map[string]any{"from": tag, "to": newTag})
 	infof(" - Renamed snapshot '%s' -> '%s'\n", tag, newTag)
 	okMap(map[string]any{"renamed": tag, "to": newTag, "file": newFile})

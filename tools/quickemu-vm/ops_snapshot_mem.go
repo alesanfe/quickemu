@@ -42,7 +42,10 @@ func snapshotRegister(dir, tag, typ, desc string) int {
 		Type:      typ,
 		CreatedAt: time.Now().UTC().Format("2006-01-02T15:04:05Z"),
 	})
-	snapMetaWrite(dir, arr)
+	if err := snapMetaWrite(dir, arr); err != nil {
+		fmt.Fprintf(os.Stderr, "ERROR! snapshot registry: %v\n", err)
+		return 1
+	}
 	okMap(map[string]any{"registered": tag, "type": typ})
 	return 0
 }
@@ -57,7 +60,10 @@ func snapshotUnregister(dir, tag string) int {
 			rest = append(rest, s)
 		}
 	}
-	snapMetaWrite(dir, rest)
+	if err := snapMetaWrite(dir, rest); err != nil {
+		fmt.Fprintf(os.Stderr, "ERROR! snapshot registry: %v\n", err)
+		return 1
+	}
 	okMap(map[string]any{"unregistered": tag})
 	return 0
 }
@@ -329,7 +335,10 @@ func snapshotSetDesc(dir, tag, desc string) int {
 	for i, s := range arr {
 		if s.Tag == tag {
 			arr[i].Desc = desc
-			snapMetaWrite(dir, arr)
+			if err := snapMetaWrite(dir, arr); err != nil {
+				fmt.Fprintf(os.Stderr, "ERROR! snapshot registry: %v\n", err)
+				return 1
+			}
 			okMap(map[string]any{"snapshot": tag, "desc": desc})
 			return 0
 		}
