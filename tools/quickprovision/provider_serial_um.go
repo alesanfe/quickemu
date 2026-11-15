@@ -222,7 +222,8 @@ echo "__UM_ANACONDA_RC__ $ARC"
 # --- payload RPMs anaconda resolved and downloaded ---------------------
 RPMDIR=/var/tmp/dnf.package.cache
 if ! ls "$RPMDIR"/*.rpm >/dev/null 2>&1; then
-  RPMDIR=$(find /var/tmp /tmp /run -name '*.rpm' 2>/dev/null | head -1 | xargs -r dirname)
+  RPMDIR=$(find /var/tmp /var/cache /tmp /run /root /home -name '*.rpm' \
+    2>/dev/null | head -1 | xargs -r dirname)
 fi
 echo "RPMDIR=$RPMDIR"
 ls "$RPMDIR"/*.rpm >/dev/null 2>&1 || { fail norpms; exit 1; }
