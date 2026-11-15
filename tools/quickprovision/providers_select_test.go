@@ -38,7 +38,7 @@ func TestInferProviderMainstream(t *testing.T) {
 		"opencloudos":                "anaconda-kickstart",
 		"openeuler":                  "anaconda-kickstart",
 		"springdale":                 "anaconda-kickstart",
-		"ultramarine":                "anaconda-kickstart",
+		"ultramarine":                "ultramarine-live",
 		"opensuse-slowroll":          "opensuse-autoyast",
 		"archlinux":                  "arch-pacstrap",
 		"nethserver":                 "anaconda-kickstart",

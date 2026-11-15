@@ -231,7 +231,7 @@ var staticProviders = map[string]string{
 	"nethserver":    "anaconda-kickstart",
 	"ovirt-node":    "anaconda-kickstart",
 	"koozali":       "anaconda-kickstart",
-	"ultramarine":   "anaconda-kickstart",
+	"ultramarine":   "ultramarine-live",
 	"nobara":        "anaconda-kickstart",
 	"risios":        "anaconda-kickstart",
 	"securityonion": "anaconda-kickstart",

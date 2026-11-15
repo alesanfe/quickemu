@@ -97,8 +97,10 @@ func renderKickstart(p *Profile, hash string, keys []string) string {
 	// Netinst editions (boot/netinst/everything ISOs) omit the source
 	// command so anaconda falls back to the product's default remote
 	// mirror. ovirt-node names its editions el8/el9 but ships a
-	// repo-less installer ISO — same treatment by OS name.
-	netinst := p.System.OS == "ovirt-node"
+	// repo-less installer ISO, and ultramarine's live-anaconda image
+	// carries its product repos inside the squashfs — both get the
+	// same no-source treatment, keyed by OS name.
+	netinst := p.System.OS == "ovirt-node" || p.System.OS == "ultramarine"
 	switch strings.ToLower(p.System.Edition) {
 	case "boot", "netinst", "netboot", "network", "everything":
 		netinst = true

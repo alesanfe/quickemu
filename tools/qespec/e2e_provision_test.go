@@ -450,7 +450,7 @@ var provisionMatrix = []provisionCase{
 	},
 	{
 		name: "ultramarine", os: "ultramarine", release: "latest",
-		wantProvide: "anaconda-kickstart",
+		wantProvide: "ultramarine-live",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  90, sshMin: 30, minDisk: "25G",
 		notes: "scrape prefers -anaconda ISOs; readymade variants skipped",

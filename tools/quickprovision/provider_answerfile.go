@@ -169,10 +169,15 @@ func (a *anacondaKickstart) sshUser(p *Profile) string { return p.Identity.Usern
 
 func (a *anacondaKickstart) prepare(r *runCtx) error {
 	return prepareSeedBoot(r, seedBootSpec{
-		noISO:   "is this a DVD/netinst ISO VM?",
-		isoDir:  "images/pxeboot",
-		kernel:  "vmlinuz",
-		initrd:  "initrd.img",
+		noISO:  "is this a DVD/netinst ISO VM?",
+		isoDir: "images/pxeboot",
+		kernel: "vmlinuz",
+		initrd: "initrd.img",
+		// live-anaconda ISOs (ultramarine) keep the loader pair under
+		// boot/ with an initramfs.img name instead of images/pxeboot.
+		alts: []seedBootLayout{
+			{isoDir: "boot", kernel: "vmlinuz", initrd: "initramfs.img"},
+		},
 		bootErr: "anaconda boot files",
 		answer:  "ks.cfg",
 		label:   "kickstart",

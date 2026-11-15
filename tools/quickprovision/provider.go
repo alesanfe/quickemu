@@ -103,6 +103,7 @@ var providerCtors = map[string]func() provider{
 	"turnkey-live":               func() provider { return &turnkeyLive{} },
 	"parrot-live":                func() provider { return &parrotLive{} },
 	"hardenedbsd-shell":          func() provider { return &hardenedBSDShell{} },
+	"ultramarine-live":           func() provider { return &ultramarineLive{} },
 	"routeros-chr":               func() provider { return &routerosChr{} },
 	"visual":                     func() provider { return &visualProvider{} },
 }
@@ -216,6 +217,18 @@ type seedBootSpec struct {
 	label    string // progress label for the served file
 	render   func(p *Profile, hash string, keys []string) string
 	bootArgs func(url string) string
+	// alts are fallback {dir,kernel,initrd} layouts tried in order
+	// when the primary pair is absent — live-anaconda ISOs (ultramarine)
+	// keep the loader under boot/ with an initramfs.img name.
+	alts []seedBootLayout
+}
+
+// seedBootLayout is one {isoDir,kernel,initrd} candidate inside a
+// seedBootSpec.
+type seedBootLayout struct {
+	isoDir string
+	kernel string
+	initrd string
 }
 
 // prepareSeedBoot is the shared prepare() for ISO-boot answer-file
@@ -228,8 +241,17 @@ func prepareSeedBoot(r *runCtx, s seedBootSpec) error {
 		return fmt.Errorf("conf %s has no iso= — %s", r.confPath, s.noISO)
 	}
 	iso = resolveConfPath(r.confPath, iso)
-	got, err := extractBootfiles(iso, s.isoDir, r.vmDir,
-		[]string{s.kernel, s.initrd})
+	layouts := append([]seedBootLayout{{s.isoDir, s.kernel, s.initrd}}, s.alts...)
+	var got map[string]string
+	var kern, init string
+	var err error
+	for _, l := range layouts {
+		if got, err = extractBootfiles(iso, l.isoDir, r.vmDir,
+			[]string{l.kernel, l.initrd}); err == nil {
+			kern, init = l.kernel, l.initrd
+			break
+		}
+	}
 	if err != nil {
 		return fmt.Errorf("%s: %w", s.bootErr, err)
 	}
@@ -251,8 +273,8 @@ func prepareSeedBoot(r *runCtx, s seedBootSpec) error {
 	r.e.progress("prepare", fmt.Sprintf("%s served at %s", s.label, url))
 	edits := commonConfEdits(r)
 	delete(edits, "seed")
-	edits["kernel"] = got[s.kernel]
-	edits["initrd"] = got[s.initrd]
+	edits["kernel"] = got[kern]
+	edits["initrd"] = got[init]
 	edits["boot_args"] = s.bootArgs(url)
 	return confSet(r.confPath, edits)
 }

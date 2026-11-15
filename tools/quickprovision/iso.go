@@ -491,3 +491,30 @@ func alpineRelease(isoPath string) string {
 	}
 	return "latest-stable"
 }
+
+// isoVolumeID reads the ISO9660 primary volume descriptor's volume
+// identifier — the string dracut's root=live:CDLABEL= matches against
+// the attached media's filesystem label.
+func isoVolumeID(isoPath string) (string, error) {
+	f, err := os.Open(isoPath)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	buf := make([]byte, 2048)
+	if _, err := f.ReadAt(buf, 16*2048); err != nil {
+		return "", err
+	}
+	if buf[0] != 1 || string(buf[1:6]) != "CD001" {
+		return "", fmt.Errorf("no ISO9660 primary volume descriptor")
+	}
+	id := string(buf[40:72])
+	if i := strings.IndexByte(id, 0); i >= 0 {
+		id = id[:i]
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return "", fmt.Errorf("empty volume identifier")
+	}
+	return id, nil
+}
