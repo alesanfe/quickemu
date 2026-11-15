@@ -794,7 +794,7 @@ func TestRenderHarvesterConfig(t *testing.T) {
 	for _, want := range []string{
 		"scheme_version: 1",
 		"hostname: harv1",
-		"password: pw123",
+		"password: \"pw123\"",
 		"ssh-ed25519 AAAA",
 		"mode: install",
 		"device: /dev/vda",

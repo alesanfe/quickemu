@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"golang.org/x/crypto/ssh"
@@ -323,11 +324,89 @@ func (r *runCtx) seal() error {
 		"conf": r.confPath, "disk": disk, "snapshot": snapDone,
 		"sshPort": r.sshPort, "finishedAt": time.Now().UTC().Format(time.RFC3339),
 	}
+	if !r.startedAt.IsZero() {
+		manifest["durationSeconds"] = int(time.Since(r.startedAt).Seconds())
+	}
 	if snapErr != "" {
 		manifest["snapshotError"] = snapErr
 	}
 	b, _ := json.MarshalIndent(manifest, "", "  ")
-	return os.WriteFile(filepath.Join(r.artDir, "manifest.json"), b, 0o644)
+	if err := os.WriteFile(filepath.Join(r.artDir, "manifest.json"), b, 0o644); err != nil {
+		return err
+	}
+	// QP-SEC-003: the ephemeral SSH private key has done its job —
+	// the sealed VM is reached with the profile's own authorized
+	// keys, not the automation credential. It must not outlive the
+	// run inside the artifacts (where it also sat one GET away from
+	// the seed server before the allowlist).
+	if r.kp != nil && r.kp.privPath != "" {
+		_ = os.Remove(r.kp.privPath)
+	}
+	// QP-SEC-009: integrity evidence — sha256 of every payload file
+	// left in the artifacts so a tampered answer file or extracted
+	// payload is detectable after the fact.
+	writeSHA256SUMS(r.artDir)
+	// QP-OBS-006: a human-readable run summary alongside the
+	// machine-readable manifest — interpretable without opening
+	// every log.
+	writeRunSummary(r, manifest, snapErr)
+	return nil
+}
+
+// writeRunSummary emits summary.txt: the at-a-glance record of what
+// ran, how long it took and where the evidence lives.
+func writeRunSummary(r *runCtx, manifest map[string]any, snapErr string) {
+	var b strings.Builder
+	fmt.Fprintf(&b, "quickprovision run %s\n", r.runID)
+	fmt.Fprintf(&b, "  profile:   %s (%s %s)\n",
+		r.p.Profile.Name, r.p.System.OS, r.p.System.Release)
+	fmt.Fprintf(&b, "  provider:  %s\n", r.prov.id())
+	fmt.Fprintf(&b, "  vm:        %s (%s)\n", r.vmName, r.vmDir)
+	if d, ok := manifest["durationSeconds"]; ok {
+		fmt.Fprintf(&b, "  duration:  %ds\n", d)
+	}
+	if snap, ok := manifest["snapshot"].(string); ok && snap != "" {
+		fmt.Fprintf(&b, "  snapshot:  %s\n", snap)
+	}
+	if snapErr != "" {
+		fmt.Fprintf(&b, "  snapshot error: %s\n", snapErr)
+	}
+	fmt.Fprintf(&b, "  ssh port:  %d (user %s)\n",
+		r.sshPort, r.prov.sshUser(r.p))
+	fmt.Fprintf(&b, "  artifacts: %s\n", r.artDir)
+	fmt.Fprintf(&b, "  evidence:  events.jsonl (phases), serial.log (console), "+
+		"http.log (seed requests), SHA256SUMS (payload integrity)\n")
+	_ = os.WriteFile(filepath.Join(r.artDir, "summary.txt"),
+		[]byte(b.String()), 0o644)
+}
+
+// artifactSkip lists run-state/transient files excluded from
+// SHA256SUMS — logs and markers aren't payloads.
+var artifactSkip = map[string]bool{
+	"serial.log": true, "http.log": true, "events.jsonl": true,
+	"state.json": true, ".install-done": true, "SHA256SUMS": true,
+}
+
+// writeSHA256SUMS hashes every regular file in dir (non-recursive)
+// into a SHA256SUMS manifest — the same format sha256sum -c reads.
+func writeSHA256SUMS(dir string) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	var b strings.Builder
+	for _, e := range ents {
+		if e.IsDir() || artifactSkip[e.Name()] {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			continue
+		}
+		fmt.Fprintf(&b, "%x  %s\n", sha256.Sum256(data), e.Name())
+	}
+	_ = os.WriteFile(filepath.Join(dir, "SHA256SUMS"),
+		[]byte(b.String()), 0o644)
 }
 
 func (r *runCtx) failRun(code string, err error) int {

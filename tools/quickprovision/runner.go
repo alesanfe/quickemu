@@ -39,6 +39,7 @@ type runCtx struct {
 	artPort    int          // seedSrv's guest-reachable port (slirp)
 	ser        *serialTap   // live serial conn for guest input
 	serMark    int64        // serial.log offset consumed by pattern waits
+	startedAt  time.Time    // run start — duration lands in manifest/summary
 }
 
 // planSteps is the step list a run will execute — surfaced by `plan`
@@ -97,7 +98,7 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 	}
 	steps := planSteps(prov)
 	r := &runCtx{p: p, prov: prov, workdir: workdir,
-		profileDir: profileDir, runID: newRunID()}
+		profileDir: profileDir, runID: newRunID(), startedAt: time.Now()}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	// Host safety net: a guest disk write can outgrow the free space

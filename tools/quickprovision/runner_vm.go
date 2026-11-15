@@ -81,6 +81,14 @@ func (r *runCtx) acquire(ctx context.Context) error {
 // launch starts the VM headless — quickemu spawns qemu detached and
 // exits, the .pid/qmp/serial sockets are the observable handles.
 func (r *runCtx) launch(ctx context.Context) error {
+	// QP-OBS-003: record the EFFECTIVE boot wiring — what the conf
+	// actually hands the kernel after every prepare/reconfigure edit,
+	// not what the profile requested. Empty on the second launch is
+	// itself evidence the installer keys were dropped.
+	r.e.progress("launch", fmt.Sprintf(
+		"boot wiring: kernel=%q initrd=%q args=%q",
+		confGet(r.confPath, "kernel"), confGet(r.confPath, "initrd"),
+		confGet(r.confPath, "boot_args")))
 	if _, err := toolOut(ctx, "quickemu", "--vm", r.confPath); err != nil {
 		return fmt.Errorf("quickemu --vm: %w", err)
 	}
@@ -115,18 +123,87 @@ func (r *runCtx) awaitInstall(ctx context.Context) error {
 	timeout := time.Duration(r.p.Automation.InstallTimeoutMin) * time.Minute
 	// Providers that type into the guest over the serial console
 	// (archlinux pacstrap) drive the install themselves.
+	var err error
 	if d, ok := r.prov.(serialDriver); ok {
-		return d.driveInstall(ctx, r)
+		err = d.driveInstall(ctx, r)
+	} else {
+		switch c := r.prov.completion(); c.kind {
+		case completeSerial:
+			err = r.awaitSerialMarker(ctx, c.serialRegex, timeout)
+		case completeWebhook:
+			err = r.awaitWebhook(ctx, timeout)
+		default:
+			err = r.awaitPoweroff(ctx, timeout)
+		}
 	}
-	switch c := r.prov.completion(); c.kind {
-	case completeSerial:
-		return r.awaitSerialMarker(ctx, c.serialRegex, timeout)
-	case completeWebhook:
-		return r.awaitWebhook(ctx, timeout)
-	default:
-		return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout)
+	// QP-OBS-007: a bare "timed out" is undebuggable — attach the last
+	// guest-visible activity (serial tail + seed requests) so the
+	// failure report shows where the install actually stalled.
+	if err != nil && ctx.Err() == nil {
+		return fmt.Errorf("%w\n%s", err, r.installDiagnostics())
 	}
+	return err
 }
+
+// installDiagnostics summarizes the last guest-visible activity for
+// failure reports: the tail of the serial console and the last seed
+// HTTP requests the guest made.
+func (r *runCtx) installDiagnostics() string {
+	var b strings.Builder
+	if data, err := os.ReadFile(filepath.Join(r.artDir, "serial.log")); err == nil {
+		lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+		if len(lines) > 6 {
+			lines = lines[len(lines)-6:]
+		}
+		b.WriteString("last serial output:\n")
+		for _, l := range lines {
+			if l = strings.TrimSpace(l); l != "" {
+				b.WriteString("  " + l + "\n")
+			}
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(r.artDir, "http.log")); err == nil {
+		lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+		if len(lines) > 4 {
+			lines = lines[len(lines)-4:]
+		}
+		if len(lines) > 0 {
+			b.WriteString("last seed requests:\n")
+			for _, l := range lines {
+				b.WriteString("  " + l + "\n")
+			}
+		}
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// awaitPoweroff is the completePoweroff wait plus the dwell floor —
+// split out so awaitInstall can attach diagnostics uniformly.
+func (r *runCtx) awaitPoweroff(ctx context.Context, timeout time.Duration) error {
+	// completePoweroff trusts the guest's own shutdown as the
+	// completion signal — but a guest that dies seconds after
+	// boot (bad kernel args, kernel panic, killed qemu) produces
+	// the same nil. Nothing installs in under half a minute, so
+	// floor the dwell: an early exit is a boot/install failure,
+	// not a completed install (QP-COMP-003).
+	start := time.Now()
+	if err := waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout); err != nil {
+		return err
+	}
+	if d := time.Since(start); d < minPoweroffDwell {
+		return fmt.Errorf("guest powered off %.0fs into the install — "+
+			"too early to be a completed install (boot failure or crash?)",
+			d.Seconds())
+	}
+	return nil
+}
+
+// minPoweroffDwell is the shortest plausible install→poweroff window.
+// Real installs take minutes; sub-30s exits are boot failures, not
+// completions. Generous on purpose — the floor exists to catch
+// instant crashes, not to race legitimate fast installs. A var (not
+// const) so tests can shrink it.
+var minPoweroffDwell = 30 * time.Second
 
 // awaitWebhook watches for the .install-done marker an installer
 // webhook POSTs to the seed server, or a guest poweroff — whichever

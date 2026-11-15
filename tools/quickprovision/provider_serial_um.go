@@ -189,7 +189,7 @@ mount -t sysfs sysfs /sys 2>/dev/null || true
 mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
 mount -t devpts devpts /dev/pts 2>/dev/null || true
 
-fail() { echo "__UM_INSTALL_F''AIL__ $*"; sync; sleep 2; poweroff -f; }
+fail() { echo __UM_INSTALL_F''AIL__ "$*"; sync; sleep 2; poweroff -f; }
 
 PORT=` + fmt.Sprint(port) + `
 curl -sf "http://10.0.2.2:$PORT/ks.cfg" -o /tmp/ks.cfg \
@@ -278,9 +278,9 @@ kernel-install add-all 2>&1 | tail -6 || true
 ls /boot/loader/entries/*.conf >/dev/null 2>&1 || echo "__UM_NO_BLS__"
 grub2-install --target=x86_64-efi --efi-directory=/boot/efi \
   --removable --no-nvram --force 2>&1 | tail -6 || true
-[ -f /boot/efi/EFI/BOOT/BOOTX64.EFI ] || { echo "__UM_INSTALL_F''AIL__ nobootloader"; exit 1; }
+[ -f /boot/efi/EFI/BOOT/BOOTX64.EFI ] || { echo __UM_INSTALL_F''AIL__ nobootloader; exit 1; }
 grub2-mkconfig -o /boot/grub2/grub.cfg 2>&1 | tail -5 || true
-[ -s /boot/grub2/grub.cfg ] || { echo "__UM_INSTALL_F''AIL__ nogrubcfg"; exit 1; }
+[ -s /boot/grub2/grub.cfg ] || { echo __UM_INSTALL_F''AIL__ nogrubcfg; exit 1; }
 CHROOT
 
 # --- fstab, ESP grub stub, serial console -------------------------------

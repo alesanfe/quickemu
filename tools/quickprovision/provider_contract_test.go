@@ -164,11 +164,11 @@ func TestSeedServerIsolation(t *testing.T) {
 		t.Fatalf("seed servers collided on port %d", p1)
 	}
 	// A file written for VM1 must not be visible to VM2's server.
-	if err := os.WriteFile(filepath.Join(d1, "only-vm1.txt"),
+	if err := os.WriteFile(filepath.Join(d1, "ks.cfg"),
 		[]byte("secret"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	url := fmt.Sprintf("http://127.0.0.1:%d/only-vm1.txt", p2)
+	url := fmt.Sprintf("http://127.0.0.1:%d/ks.cfg", p2)
 	resp, err := http.Get(url)
 	if err != nil {
 		t.Fatalf("vm2 seed server unreachable: %v", err)
@@ -179,7 +179,7 @@ func TestSeedServerIsolation(t *testing.T) {
 	}
 	// And VM1's own server does serve it — proves the 404 above is
 	// isolation, not a dead server.
-	resp, err = http.Get(fmt.Sprintf("http://127.0.0.1:%d/only-vm1.txt", p1))
+	resp, err = http.Get(fmt.Sprintf("http://127.0.0.1:%d/ks.cfg", p1))
 	if err != nil {
 		t.Fatalf("vm1 seed server unreachable: %v", err)
 	}

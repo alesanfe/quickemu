@@ -122,6 +122,12 @@ func TestDispatchSteps(t *testing.T) {
 	os.MkdirAll(r.artDir, 0o755)
 	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
 	defer r.e.close()
+	// The fake run has no live guest — its "poweroff" is instant, so
+	// shrink the dwell floor or await-install reads it as an early
+	// crash (QP-COMP-003).
+	oldDwell := minPoweroffDwell
+	minPoweroffDwell = time.Nanosecond
+	defer func() { minPoweroffDwell = oldDwell }()
 	ctx := context.Background()
 
 	steps := map[string]bool{ // id → expect success offline

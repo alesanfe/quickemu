@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -126,6 +127,29 @@ func loadProfile(path string) (*Profile, error) {
 	// (useradd, preseed late_command), Nix attrnames, sudoers paths
 	// and JSON — keep only the POSIX-login subset everywhere.
 	p.Identity.Username = safeUsername(p.Identity.Username)
+	// Locale fields reach shell (zoneinfo ln -sf), YAML answer files,
+	// Nix strings, kickstart and the quickemu conf — all unquoted.
+	// Restrict each to its real-world charset (QP-SEC-004/005).
+	p.Locale.Lang = safeLocale(p.Locale.Lang)
+	p.Locale.Keyboard = safeKeymap(p.Locale.Keyboard)
+	p.Locale.Timezone = safeZone(p.Locale.Timezone)
+	p.Machine.RAM = safeAlnum(p.Machine.RAM)
+	p.Machine.DiskSize = safeAlnum(p.Machine.DiskSize)
+	p.Machine.Boot = safeAlnum(p.Machine.Boot)
+	// A password is typed verbatim into serial dialogs (vyos,
+	// routeros) — CR/LF would inject extra answers into the
+	// conversation. No legitimate password needs them here.
+	p.Identity.Password = strings.Map(func(r rune) rune {
+		if r == '\r' || r == '\n' {
+			return -1
+		}
+		return r
+	}, p.Identity.Password)
+	// authorized_keys lines support leading OPTIONS (command=, env=,
+	// from=) — a crafted "key" could smuggle `command="…"` into every
+	// guest's authorized_keys. Keep only the strict
+	// "type base64 [comment]" shape (QP-SEC-004).
+	p.Identity.SSHAuthorizedKeys = cleanSSHKeys(p.Identity.SSHAuthorizedKeys)
 	// GUEST-06: password_env keeps secrets out of the TOML — the
 	// value is resolved from the process environment at load time so
 	// answer-file rendering stays unchanged.
@@ -490,6 +514,88 @@ func safeUsername(s string) string {
 	}
 	if len(out) > 32 {
 		out = out[:32]
+	}
+	return out
+}
+
+// safeAlnum keeps only [A-Za-z0-9] — for values like machine.ram
+// ("4G") that land inside quickemu's key="value" conf lines where a
+// quote, backslash or newline would corrupt the file.
+func safeAlnum(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
+			(r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	if out := b.String(); len(out) > 32 {
+		return out[:32]
+	} else {
+		return out
+	}
+}
+
+// safeZone keeps the zoneinfo charset [A-Za-z0-9_+./-] — "UTC",
+// "Europe/Madrid", "Etc/GMT+3" all survive; shell/YAML metachars die.
+func safeZone(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
+			(r >= '0' && r <= '9') || r == '_' || r == '+' ||
+			r == '.' || r == '/' || r == '-' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// safeKeymap keeps [a-z0-9_-] — console keymaps are lowercase
+// ("us", "es", "de-latin1-nodeadkeys").
+func safeKeymap(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') ||
+			r == '_' || r == '-' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// safeLocale keeps [A-Za-z0-9_.@-] — covers "en_US.UTF-8", "C",
+// "POSIX" and modifiers like "ca_ES.UTF-8@valencia" while stripping
+// quotes/newlines that would break YAML/Nix/shell contexts.
+func safeLocale(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
+			(r >= '0' && r <= '9') || r == '_' || r == '.' ||
+			r == '@' || r == '-' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// sshKeyShapeRe is the only authorized_keys form quickprovision
+// emits: "<type> <base64> [comment]" — no leading options, no
+// whitespace tricks, single line.
+var sshKeyShapeRe = regexp.MustCompile(
+	`^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|` +
+		`ecdsa-sha2-nistp521|sk-ssh-ed25519@openssh.com|` +
+		`sk-ecdsa-sha2-nistp256@openssh.com) [A-Za-z0-9+/=]+( [^\r\n]+)?$`)
+
+// cleanSSHKeys drops any authorized_keys line that isn't the strict
+// key shape — option prefixes (command=, environment=, from=) and
+// embedded newlines are rejected outright (QP-SEC-004).
+func cleanSSHKeys(keys []string) []string {
+	out := keys[:0]
+	for _, k := range keys {
+		k = strings.TrimSpace(k)
+		if sshKeyShapeRe.MatchString(k) {
+			out = append(out, k)
+		}
 	}
 	return out
 }

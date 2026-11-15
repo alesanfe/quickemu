@@ -560,7 +560,7 @@ func renderHarvesterConfig(p *Profile, hash string, keys []string) string {
 	sb.WriteString("scheme_version: 1\n")
 	sb.WriteString("os:\n")
 	sb.WriteString("  hostname: " + p.Identity.Hostname + "\n")
-	sb.WriteString("  password: " + pw + "\n")
+	sb.WriteString("  password: " + yamlQ(pw) + "\n")
 	sb.WriteString("  ntp_servers: []\n")
 	sb.WriteString("  dns_nameservers: []\n")
 	sb.WriteString("  ssh_authorized_keys:\n")

@@ -8,9 +8,75 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path"
 	"strings"
 	"time"
 )
+
+// seedPublicFiles is the allowlist of artDir basenames the embedded
+// server may serve — everything else is host-side run state, never
+// guest payload: id_ed25519 (the ephemeral SSH private key),
+// serial.log, events.jsonl, state.json, manifest.json and every
+// dotfile including the .install-done marker itself. Default-deny:
+// directory listings are off and a provider that needs a new
+// fetchable file must add it here consciously (QP-SEC-001).
+var seedPublicFiles = map[string]bool{
+	"answer.toml": true, "answer.txt": true, "auto_inst.cfg.pl": true,
+	"autoinstall.yaml": true, "autounattend.xml": true,
+	"configuration.nix": true, "config.yaml": true, "firstboot.sh": true,
+	"ignition.json": true, "install.conf": true, "install.sh": true,
+	"install.toml": true, "inst.rsc": true, "keys.pub": true,
+	"ks.cfg": true, "preseed.cfg": true, "qp.pub": true,
+	"setup.apkovl": true, "user-data": true, "meta-data": true,
+	"vendor-data": true, "network-config": true,
+}
+
+// seedHandler serves allowlisted payloads and appends one line per
+// request to <dir>/http.log — QP-OBS-004: which seed file the guest
+// asked for, when, and what it got back.
+func seedHandler(dir string) http.Handler {
+	fileServer := http.FileServer(http.Dir(dir))
+	logPath := dir + "/http.log"
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := path.Base(r.URL.Path)
+		// No subdirectories, no dotfiles, allowlist only — denied
+		// requests are logged too: a guest probing for files it
+		// shouldn't see is itself diagnostic evidence.
+		if strings.Contains(strings.TrimPrefix(r.URL.Path, "/"), "/") ||
+			strings.HasPrefix(name, ".") || !seedPublicFiles[name] {
+			http.NotFound(w, r)
+			seedLog(logPath, r, 404)
+			return
+		}
+		lw := &statusWriter{ResponseWriter: w, status: 200}
+		fileServer.ServeHTTP(lw, r)
+		seedLog(logPath, r, lw.status)
+	})
+}
+
+// seedLog appends one request line to the guest-fetch log.
+func seedLog(logPath string, r *http.Request, status int) {
+	line := fmt.Sprintf("%s %s %s %d\n",
+		time.Now().UTC().Format(time.RFC3339),
+		r.Method, r.URL.Path, status)
+	if f, err := os.OpenFile(logPath,
+		os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+		_, _ = f.WriteString(line)
+		f.Close()
+	}
+}
+
+// statusWriter captures the response code for the request log —
+// FileServer writes 200/304/404 through WriteHeader.
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
+}
 
 // startSeedHTTPServer serves dir over loopback HTTP and returns the
 // bound port — slirp guests reach the host at 10.0.2.2, so a d-i
@@ -21,13 +87,23 @@ import (
 // run closes it at reconfigure (or exits).
 func startSeedHTTPServer(dir string) (int, *http.Server, error) {
 	mux := http.NewServeMux()
-	mux.Handle("/", http.FileServer(http.Dir(dir)))
+	mux.Handle("/", seedHandler(dir))
 	mux.HandleFunc("/done", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method", http.StatusMethodNotAllowed)
 			return
 		}
-		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		// A real installer webhook always carries a payload — an empty
+		// POST is not a completion signal (QP-COMP-015).
+		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20+1))
+		if err != nil || len(body) == 0 {
+			http.Error(w, "empty body", http.StatusBadRequest)
+			return
+		}
+		if len(body) > 1<<20 {
+			http.Error(w, "too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		if err := os.WriteFile(dir+"/.install-done", body, 0o644); err == nil {
 			w.WriteHeader(http.StatusNoContent)
 		} else {

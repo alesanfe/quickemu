@@ -173,7 +173,7 @@ func TestHarvesterConfigYAMLValid(t *testing.T) {
 	var p2 Profile
 	p2.Identity.Hostname = "h"
 	if !strings.Contains(renderHarvesterConfig(&p2, "$6$hash", nil),
-		"password: $6$hash") {
+		"password: \"$6$hash\"") {
 		t.Fatal("empty password must fall back to hash")
 	}
 }

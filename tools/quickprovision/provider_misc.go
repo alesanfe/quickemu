@@ -182,7 +182,12 @@ func (f *flatcarIgnition) id() string            { return "flatcar-ignition" }
 func (f *flatcarIgnition) needsSecondBoot() bool { return true }
 func (f *flatcarIgnition) interactive() bool     { return false }
 func (f *flatcarIgnition) completion() completion {
-	return completion{kind: completeSerial, serialRegex: `reboot|Restarting|Powering`}
+	// QP-COMP-009/011: bare "reboot"/"Restarting"/"Powering" matched
+	// any prose mention — a stray line could kill the install
+	// mid-write. The canonical systemd-shutdown phrases are the
+	// unambiguous completion signal.
+	return completion{kind: completeSerial,
+		serialRegex: `reboot: Restarting system|Powering off`}
 }
 func (f *flatcarIgnition) postInstallFiles() []string { return nil }
 func (f *flatcarIgnition) dropConfKeys() []string {
