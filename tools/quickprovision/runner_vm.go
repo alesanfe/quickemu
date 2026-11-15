@@ -26,6 +26,10 @@ func (r *runCtx) resolve() error {
 	}
 	r.e.emit("plan.resolved", map[string]any{
 		"conf": r.confPath, "sshPort": r.sshPort,
+		// AUT-STA-004/005: the ops-journal id + VM dir let consumers
+		// poll `status` for THIS run without waiting for
+		// run.completed to reveal the layout.
+		"vmDir": r.vmDir, "opId": r.opID,
 		"steps": planSteps(r.prov)})
 	return nil
 }
