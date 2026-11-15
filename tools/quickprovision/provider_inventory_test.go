@@ -61,11 +61,11 @@ func inventoryProviders(t *testing.T) []providerFacts {
 // QP-GOV-001/004: the canonical count is whatever providerCtors
 // holds — pinned so adding/removing a provider forces a conscious
 // update of every consumer (matrix, docs, tests). The original
-// analysis said 34; the map actually holds 35 — reconciled here.
+// analysis said 34; the map actually holds 36 — reconciled here.
 func TestProviderInventoryCount(t *testing.T) {
 	inv := inventoryProviders(t)
-	if len(inv) != 35 {
-		t.Fatalf("providerCtors holds %d providers, expected 35", len(inv))
+	if len(inv) != 36 {
+		t.Fatalf("providerCtors holds %d providers, expected 36", len(inv))
 	}
 	seen := map[string]bool{}
 	for _, f := range inv {
@@ -83,7 +83,7 @@ func TestProviderInventoryCount(t *testing.T) {
 	}
 }
 
-// QP-GOV-007: reconcile the driveInstall census — the 19 serialDriver
+// QP-GOV-007: reconcile the driveInstall census — the 20 serialDriver
 // implementations are pinned by name so a silent switch to a custom
 // driver (or a dropped one) is caught.
 func TestProviderSerialDriverCensus(t *testing.T) {
@@ -97,10 +97,11 @@ func TestProviderSerialDriverCensus(t *testing.T) {
 	wantDrivers := []string{
 		"arch-pacstrap", "artix-basestrap", "calculate-clinstall",
 		"flatcar-ignition", "freebsd-shell", "gentoo-stage3",
-		"guix-serial", "hardenedbsd-shell", "netbsd-sets",
-		"nixos-serial", "openbsd-autoinstall", "openwrt-serial",
-		"parrot-live", "routeros-chr", "slackware-live",
-		"turnkey-live", "ultramarine-live", "void-xbps", "vyos-live",
+		"guix-serial", "hardenedbsd-shell", "macos-recovery",
+		"netbsd-sets", "nixos-serial", "openbsd-autoinstall",
+		"openwrt-serial", "parrot-live", "routeros-chr",
+		"slackware-live", "turnkey-live", "ultramarine-live",
+		"void-xbps", "vyos-live",
 	}
 	if len(drivers) != len(wantDrivers) {
 		t.Fatalf("serialDriver count %d, want %d\ndrivers: %v",

@@ -45,7 +45,7 @@ serial.log, o webhook `.install-done`.
    (imagen prehecha, `needsSecondBoot=false`).
 4. **Preseed HTTP + boot ISO** — debian-preseed (d-i, multi-layout de
    extracción con fallback Devuan), ubiquity-preseed (casper).
-5. **Serial-console scripted** — 19 providers `serialDriver`:
+5. **Serial-console scripted** — 20 providers `serialDriver`:
    9 delegan en `driveSerialScript` compartido (arch, artix,
    calculate, flatcar-ignition, gentoo, guix, nixos, slackware, void)
    y 10 tienen driver propio (freebsd, hardenedbsd, netbsd-sets,
@@ -68,7 +68,7 @@ serial.log, o webhook `.install-done`.
 7. **autounattend / visual** — windows-autounattend (XML, poweroff) y
    visual (interactivo por diseño).
 
-## 2. Inventario canónico (35 providers)
+## 2. Inventario canónico (36 providers)
 
 Generado por `TestProviderInventoryDump`; cualquier cambio exige
 actualizar este documento y el test.
@@ -91,6 +91,7 @@ actualizar este documento y el test.
 | harvester-configurl | seedBootSpec | no | poweroff | sí | no |
 | kairos-configurl | seedBootSpec | no | poweroff | sí | no |
 | mageia-autoinst | seedBootSpec | no | poweroff | sí | no |
+| macos-recovery | HMP screen (screendump+sendkey) | sí | poweroff | sí | no |
 | netbsd-sets | serial propio | sí | poweroff | sí | no |
 | nixos-serial | serial (shared) | sí | poweroff | sí | no |
 | nocloud-image | nocloud | no | poweroff | no | no |
@@ -113,14 +114,17 @@ actualizar este documento y el test.
 
 **Recuentos reconciliados** (corrigen el análisis inicial):
 
-- **35 providers** en `providerCtors` (el análisis decía 34 — el mapa
-  siempre tuvo 35; `TestProviderInventoryCount` lo pinea).
-- **19 serialDriver** (driveInstall propio o delegado).
+- **36 providers** en `providerCtors` (el análisis decía 34 — el mapa
+  siempre tuvo 35; `TestProviderInventoryCount` lo pinea, y
+  macos-recovery lo subió a 36).
+- **20 serialDriver** (driveInstall propio o delegado — incluye
+  macos-recovery, que conduce recoveryOS por el monitor HMP en vez
+  de por puerto serie).
 - **9** comparten `driveSerialScript` — flatcar-ignition vive en
   `provider_misc.go` y el censo original de "ocho" lo omitió.
-- **102 casos** de matriz `qespec` sobre los 35 providers.
-- Completion: **poweroff 31**, serial-regex 3 (flatcar, openbsd,
-  ubuntu-desktop), webhook 1 (proxmox).
+- **102 casos** de matriz `qespec` sobre los 36 providers.
+- Completion: **poweroff 30**, serial-regex 5 (alpine, flatcar,
+  openbsd, slackware, ubuntu-desktop), webhook 1 (proxmox).
 - Concentración de casos (denominador = 102 casos): anaconda 24 (23,5 %),
   ubiquity 14 (13,7 %), nocloud 12 (11,8 %), debian 9 (8,8 %),
   ubuntu-desktop 8 (7,8 %) → top-5 = **64 casos (62,7 %)**. El "44 %"

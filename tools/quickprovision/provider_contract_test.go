@@ -19,6 +19,7 @@ var knownConfKeys = map[string]bool{
 	"kernel": true, "initrd": true, "boot_args": true, "iso": true,
 	"fixed_iso": true, "seed": true, "extra_args": true,
 	"unattended": true, "answer": true, "config_drive": true,
+	"img": true, "keep_media": true,
 }
 
 func TestProviderContractUniform(t *testing.T) {
@@ -126,8 +127,8 @@ func TestCompletionPoweroffJustification(t *testing.T) {
 			poweroffProviders[f.id] = true
 		}
 	}
-	if len(poweroffProviders) != 29 {
-		t.Fatalf("poweroff providers = %d, want 29", len(poweroffProviders))
+	if len(poweroffProviders) != 30 {
+		t.Fatalf("poweroff providers = %d, want 30", len(poweroffProviders))
 	}
 	// The non-poweroff completions are pinned by name.
 	for _, f := range inventoryProviders(t) {

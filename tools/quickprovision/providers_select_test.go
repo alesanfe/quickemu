@@ -26,7 +26,7 @@ func TestInferProviderMainstream(t *testing.T) {
 		"debian-edu":                 "debian-preseed",
 		"windows":                    "windows-autounattend",
 		"windows-server":             "windows-autounattend",
-		"macos":                      "visual",
+		"macos":                      "macos-recovery",
 		"alma":                       "anaconda-kickstart",
 		"centos":                     "anaconda-kickstart",
 		"centos-stream":              "anaconda-kickstart",
