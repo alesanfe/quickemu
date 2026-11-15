@@ -250,7 +250,7 @@ func (m *mageiaAutoinst) prepare(r *runCtx) error {
 			// stage1 and left $o->{method} unset, which surfaced as
 			// "no choosen media" at Choosing packages.
 			return "automatic=method:cdrom " +
-				"kickstart=/auto_inst.cfg.pl console=ttyS0 net.ifnames=0 " +
+				"kickstart=/auto_inst.cfg.pl console=ttyS0,115200 net.ifnames=0 " +
 				"rd.driver.pre=virtio_pci,virtio_blk,virtio_net"
 		},
 	})

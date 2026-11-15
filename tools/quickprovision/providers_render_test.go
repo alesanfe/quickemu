@@ -405,6 +405,18 @@ func TestRenderAutoInst(t *testing.T) {
 		"/home/dev/.ssh/authorized_keys",
 		"ssh-ed25519 AAAAKEY",
 		"ssh-ed25519 BBBKEY",
+		// net.ifcfg is the only network shape auto_install honors —
+		// 'netc' keys are dropped by drakx's translator and easy_dhcp
+		// lives in the interactive override auto_install never calls
+		// (real KVM: installed system had zero ifcfg files).
+		"'ifcfg' => { 'eth0' => { 'DEVICE' => 'eth0', 'BOOTPROTO' => 'dhcp'",
+		// postInstall must leave traces: set -x on serial, a marker
+		// file on the sealed disk, serial-getty for console login,
+		// and net.ifnames=0+console=ttyS0 pinned into grub.cfg.
+		"set -x; echo QP-POSTINSTALL-RAN > /postinstall.ran",
+		"QP-POSTINSTALL-NONROOTED",
+		"serial-getty@ttyS0.service",
+		"net.ifnames=0 console=ttyS0",
 	} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("auto_inst missing %q:\n%s", want, s)

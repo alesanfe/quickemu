@@ -48,7 +48,15 @@ func renderAutoInst(p *Profile, hash string, keys []string) string {
 	fmt.Fprintf(&sb, " 'keyboard' => { 'KEYBOARD' => 'us', 'unsafe' => 1 },\n")
 	sb.WriteString(" 'partitioning' => { 'auto_allocate' => 1, 'clearall' => 1 },\n")
 	sb.WriteString(" 'authentication' => { 'shadow' => 1, 'blowfish' => 1 },\n")
-	sb.WriteString(" 'netc' => { 'type' => 'lan', 'dhcp' => 1, 'NET_DEV' => 'eth0', 'NET_INTERFACE' => 'eth0' },\n")
+	// Network: the legacy 'netc' answer keys are almost entirely
+	// dropped by drakx's translator (any.pm %netc_translation only
+	// maps DNS/domain keys; the rest of netc is deleted), and the
+	// easy_dhcp fallback lives in the INTERACTIVE configureNetwork
+	// override — auto_install never reaches it. Real KVM result: zero
+	// ifcfg-* files → installed system had no network at all. Give
+	// $o->{net}{ifcfg} directly (same shape easy_dhcp produces); the
+	// Networking step's configure_network then writes ifcfg-eth0.
+	sb.WriteString(" 'net' => { 'ifcfg' => { 'eth0' => { 'DEVICE' => 'eth0', 'BOOTPROTO' => 'dhcp', 'NETMASK' => '255.255.255.0', 'ONBOOT' => 'yes' } } },\n")
 	fmt.Fprintf(&sb, " 'hostname' => '%s',\n", host)
 	fmt.Fprintf(&sb, " 'superuser' => { 'name' => 'root', 'pw' => '%s', 'shell' => '/bin/bash', 'home' => '/root', 'realname' => 'root', 'icon' => 'default' },\n", hash)
 	fmt.Fprintf(&sb, " 'users' => [ { 'name' => '%s', 'pw' => '%s', 'shell' => '/bin/bash', 'home' => '/home/%s', 'realname' => '%s', 'icon' => 'default', 'groups' => [] } ],\n", user, hash, user, user)
@@ -63,6 +71,10 @@ func renderAutoInst(p *Profile, hash string, keys []string) string {
 	// have no authorized_keys support anywhere in stage2, so the run
 	// key + profile keys are dropped here; sshd is enabled via a
 	// wants-symlink since systemctl has no manager inside the chroot.
+	// set -x + a marker file make a silent chroot failure visible on
+	// the serial log and on the sealed disk (real KVM: an earlier
+	// postInstall produced zero traces — no .ssh, no sudoers, and the
+	// sshd wants-symlink ctime stayed at the drakx services step).
 	var keyLines strings.Builder
 	for _, k := range keys {
 		if k = strings.TrimSpace(k); k != "" {
@@ -75,8 +87,32 @@ func renderAutoInst(p *Profile, hash string, keys []string) string {
 	// tries the forced path first; the perl reboot(2) syscall is the
 	// deterministic fallback (RB_POWER_OFF=0x4321fedc, magic2
 	// 0x28121969=672274793, nr 169 on x86_64) and needs no init.
-	fmt.Fprintf(&sb, " 'postInstall' => 'mkdir -p /home/%s/.ssh /etc/sudoers.d && chmod 700 /home/%s/.ssh && %stouch /home/%s/.ssh/authorized_keys && chown -R %s:%s /home/%s/.ssh && chmod 600 /home/%s/.ssh/authorized_keys && echo \"%s ALL=(ALL) NOPASSWD:ALL\" > /etc/sudoers.d/%s && chmod 440 /etc/sudoers.d/%s; ln -sf /usr/lib/systemd/system/sshd.service /etc/systemd/system/multi-user.target.wants/sshd.service 2>/dev/null; poweroff -f 2>/dev/null; perl -e \"syscall(169,0xfee1dead,672274793,0x4321fedc,0)\" 2>/dev/null; poweroff 2>/dev/null',\n",
-		user, user, keyLines.String(), user, user, user, user, user, user, user, user)
+	// The grub.cfg sed pins net.ifnames=0 (drakx only propagates
+	// console= from /proc/cmdline, never net.ifnames — without it the
+	// installed NIC is enp1s0 and ifcfg-eth0 matches nothing) and
+	// console=ttyS0 as a belt to the drakx propagation suspenders.
+	// serial-getty@ttyS0 gives a login prompt on the serial console.
+	post := "set -x; " +
+		"echo QP-POSTINSTALL-RAN > /postinstall.ran; " +
+		"mkdir -p /home/" + user + "/.ssh /etc/sudoers.d /etc/systemd/system/getty.target.wants && " +
+		"chmod 700 /home/" + user + "/.ssh && " +
+		keyLines.String() +
+		"touch /home/" + user + "/.ssh/authorized_keys && " +
+		"chown -R " + user + ":" + user + " /home/" + user + "/.ssh && " +
+		"chmod 600 /home/" + user + "/.ssh/authorized_keys && " +
+		"echo \"" + user + " ALL=(ALL) NOPASSWD:ALL\" > /etc/sudoers.d/" + user + " && " +
+		"chmod 440 /etc/sudoers.d/" + user + "; " +
+		"ln -sf /usr/lib/systemd/system/sshd.service /etc/systemd/system/multi-user.target.wants/sshd.service 2>/dev/null; " +
+		"ln -sf /usr/lib/systemd/system/serial-getty@.service /etc/systemd/system/getty.target.wants/serial-getty@ttyS0.service 2>/dev/null; " +
+		"sed -i \"s/ audit=0/ audit=0 net.ifnames=0 console=ttyS0/\" /boot/grub2/grub.cfg 2>/dev/null; " +
+		"poweroff -f 2>/dev/null; " +
+		"perl -e \"syscall(169,0xfee1dead,672274793,0x4321fedc,0)\" 2>/dev/null; " +
+		"poweroff 2>/dev/null"
+	fmt.Fprintf(&sb, " 'postInstall' => '%s',\n", post)
+	// Canary for the non-chroot hook: if this marker never reaches the
+	// serial log, drakx never dispatched postInstall at all and the
+	// chroot theory is wrong.
+	sb.WriteString(" 'postInstallNonRooted' => 'echo QP-POSTINSTALL-NONROOTED >&2',\n")
 	sb.WriteString("};\n")
 	return sb.String()
 }
