@@ -89,6 +89,13 @@ func (h *hardenedBSDShell) driveInstall(ctx context.Context, r *runCtx) error {
 		time.Sleep(120 * time.Millisecond)
 	}
 	time.Sleep(time.Second)
+	// '5' flips "Cons: Dual (Video primary)" to serial-only — without
+	// it /dev/console stays on the (headless) framebuffer and the
+	// single-user shell prompt never reaches the serial socket.
+	if err := r.ser.write("5"); err != nil {
+		return fmt.Errorf("serial console toggle: %w", err)
+	}
+	time.Sleep(time.Second)
 	// '2' boots single-user directly (loader menu takes the digit, no
 	// ENTER needed). The kernel then asks for the shell pathname.
 	if err := r.ser.write("2"); err != nil {
@@ -108,15 +115,18 @@ func (h *hardenedBSDShell) driveInstall(ctx context.Context, r *runCtx) error {
 		}
 	}
 	// Single-user root is the live env on a read-only ISO root:
-	// dhclient needs writable /var/run+/var/db (tmpfs), /tmp is
-	// already tmpfs. dhclient is only for fetching install.sh — the
-	// dist sets themselves come off the ISO, no network needed after.
+	// dhclient needs writable /var/run+/var/db and the fetched script
+	// needs /tmp — all tmpfs (verified: /tmp stays read-only here).
 	time.Sleep(2 * time.Second)
+	// The FAI''L quoting keeps the literal marker out of the tty echo —
+	// waitSerialMatch scans the log and a plain 'echo __HBSD_INSTALL_
+	// FAIL__' in the command line would false-positive before the
+	// script even runs.
 	cmd := fmt.Sprintf(
-		"for d in /var/run /var/db; do mount -t tmpfs tmpfs $d 2>/dev/null; done; "+
+		"for d in /tmp /var/run /var/db; do mount -t tmpfs tmpfs $d 2>/dev/null; done; "+
 			"dhclient vtnet0; "+
 			"fetch -qo - http://10.0.2.2:%d/install.sh > /tmp/install.sh && "+
-			"sh /tmp/install.sh || echo __HBSD_INSTALL_FAIL__fetch\n",
+			"sh /tmp/install.sh || echo __HBSD_INSTALL_FAI''L__fetch\n",
 		r.artPort)
 	if err := r.ser.write(cmd); err != nil {
 		return fmt.Errorf("serial send: %w", err)

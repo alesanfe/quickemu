@@ -343,8 +343,10 @@ fi
 tar -xf /usr/freebsd-dist/base.txz -C /mnt
 tar -xf /usr/freebsd-dist/kernel.txz -C /mnt
 if [ -n "$EFIFS" ]; then
-  mkdir -p /mnt/boot/efi/efi/boot
   mount -t msdosfs /dev/${DISK}p1 /mnt/boot/efi
+  # mkdir must run ON the mounted FAT — doing it before the mount
+  # leaves the dirs hidden under the filesystem.
+  mkdir -p /mnt/boot/efi/efi/boot
   # removable-media path is the only entry OVMF will find
   cp /mnt/boot/loader.efi /mnt/boot/efi/efi/boot/bootx64.efi
 fi
