@@ -54,9 +54,12 @@ func renderAutoInst(p *Profile, hash string, keys []string) string {
 	// easy_dhcp fallback lives in the INTERACTIVE configureNetwork
 	// override — auto_install never reaches it. Real KVM result: zero
 	// ifcfg-* files → installed system had no network at all. Give
-	// $o->{net}{ifcfg} directly (same shape easy_dhcp produces); the
-	// Networking step's configure_network then writes ifcfg-eth0.
-	sb.WriteString(" 'net' => { 'ifcfg' => { 'eth0' => { 'DEVICE' => 'eth0', 'BOOTPROTO' => 'dhcp', 'NETMASK' => '255.255.255.0', 'ONBOOT' => 'yes' } } },\n")
+	// $o->{net} directly (same shape easy_dhcp produces); the
+	// Networking step's configure_network then writes ifcfg-eth0 and
+	// write_network_conf/write_hostname consume network.* — without
+	// network.HOSTNAME the installed /etc/hostname stayed "localhost"
+	// (real KVM disk autopsy).
+	fmt.Fprintf(&sb, " 'net' => { 'network' => { 'HOSTNAME' => '%s' }, 'ifcfg' => { 'eth0' => { 'DEVICE' => 'eth0', 'BOOTPROTO' => 'dhcp', 'NETMASK' => '255.255.255.0', 'ONBOOT' => 'yes' } } },\n", host)
 	fmt.Fprintf(&sb, " 'hostname' => '%s',\n", host)
 	fmt.Fprintf(&sb, " 'superuser' => { 'name' => 'root', 'pw' => '%s', 'shell' => '/bin/bash', 'home' => '/root', 'realname' => 'root', 'icon' => 'default' },\n", hash)
 	fmt.Fprintf(&sb, " 'users' => [ { 'name' => '%s', 'pw' => '%s', 'shell' => '/bin/bash', 'home' => '/home/%s', 'realname' => '%s', 'icon' => 'default', 'groups' => [] } ],\n", user, hash, user, user)
@@ -105,6 +108,22 @@ func renderAutoInst(p *Profile, hash string, keys []string) string {
 		"ln -sf /usr/lib/systemd/system/sshd.service /etc/systemd/system/multi-user.target.wants/sshd.service 2>/dev/null; " +
 		"ln -sf /usr/lib/systemd/system/serial-getty@.service /etc/systemd/system/getty.target.wants/serial-getty@ttyS0.service 2>/dev/null; " +
 		"sed -i \"s/ audit=0/ audit=0 net.ifnames=0 console=ttyS0/\" /boot/grub2/grub.cfg 2>/dev/null; " +
+		// Persistent journal: /var/log/journal must exist with the
+		// right mode or journald stays volatile and every boot log —
+		// including sshd-keygen failures — dies with /run (real KVM:
+		// disk autopsy found an empty journal dir).
+		"mkdir -p /var/log/journal && chmod 2755 /var/log/journal; " +
+		// sshd-keygen@*.service failed on real KVM (host keys never
+		// generated → sshd.service exited, wait-ssh timed out). The
+		// likely cause is early-boot entropy starvation timing the
+		// oneshot units out — pre-generate the keys here where the
+		// pool is already warm; sshd.service only Wants the keygen
+		// target, so existing keys are enough.
+		"timeout 120 /usr/bin/ssh-keygen -A >/dev/null 2>&1; " +
+		// /etc/hosts gets a hostname alias — drakx only writes
+		// /etc/hostname via network.HOSTNAME and leaves hosts at the
+		// localhost-only default.
+		"grep -q \" " + host + "\" /etc/hosts 2>/dev/null || echo \"127.0.1.1 " + host + "\" >> /etc/hosts; " +
 		"poweroff -f 2>/dev/null; " +
 		"perl -e \"syscall(169,0xfee1dead,672274793,0x4321fedc,0)\" 2>/dev/null; " +
 		"poweroff 2>/dev/null"
