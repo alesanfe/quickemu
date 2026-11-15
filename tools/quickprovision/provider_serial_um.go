@@ -206,6 +206,195 @@ mount -t devpts devpts /dev/pts 2>/dev/null || true
 
 fail() { echo __UM_INSTALL_F''AIL__ "$*"; sync; sleep 2; poweroff -f; }
 
+# === clone mode: live rootfs image -> disk ==============================
+# Fedora-live hybrids ship the installed rootfs two ways: an ext4
+# LiveOS/rootfs.img loop-mounted as the live root (risios) — dd it
+# straight onto the target, no repos needed — or a squashfs live env
+# where anaconda must resolve RPMs from whatever repos the image
+# carries (ultramarine). The image wins when present: it is already a
+# complete installed system, so the whole anaconda/repo question
+# disappears (risios's Fedora 38 repos are EOL and its anaconda
+# reports "Found no CD-ROM" anyway).
+CLONE_SRC=""
+for c in /LiveOS/rootfs.img /run/initramfs/live/LiveOS/rootfs.img; do
+  [ -f "$c" ] && { CLONE_SRC=$c; break; }
+done
+LOOP=$(losetup -a 2>/dev/null | awk '/rootfs\.img/{print $1; exit}')
+[ -n "$LOOP" ] && CLONE_SRC=$LOOP
+if [ -n "$CLONE_SRC" ]; then
+  echo "__UM_MODE__ clone $CLONE_SRC"
+  DISK=/dev/vda; [ -b "$DISK" ] || DISK=/dev/sda
+  for m in $(findmnt -rn -o TARGET,SOURCE 2>/dev/null \
+      | awk '$2 ~ /^\/dev\/vd[a-z][0-9]*$/{print $1}' | sort -u) \
+      /mnt/sysroot /mnt/dst /mnt/esp /tmp/efi-stage; do
+    umount -R "$m" 2>/dev/null || umount -l "$m" 2>/dev/null || true
+  done
+  wipefs -a "$DISK" 2>/dev/null || true
+  parted -s "$DISK" mklabel gpt \
+    mkpart ESP fat32 1MiB 601MiB set 1 esp on \
+    mkpart root ext4 601MiB 100%
+  partprobe "$DISK" 2>/dev/null || blockdev --rereadpt "$DISK"
+  sleep 2
+  mkfs.vfat -F32 -n ESP "${DISK}1" || { fail mkfsesp; exit 1; }
+  dd if="$CLONE_SRC" of="${DISK}2" bs=8M conv=fsync status=progress \
+    || { fail ddclone; exit 1; }
+  resize2fs "${DISK}2" >/dev/null 2>&1 || true
+  RU=$(blkid -s UUID -o value "${DISK}2")
+  EU=$(blkid -s UUID -o value "${DISK}1")
+  T=/mnt/sysroot
+  mount "${DISK}2" "$T" || { fail mountroot; exit 1; }
+  mkdir -p "$T/boot/efi"
+  for d in proc sys dev run; do mkdir -p "$T/$d"; done
+  mount --bind /proc "$T/proc" 2>/dev/null || mount -t proc proc "$T/proc"
+  mount --bind /sys "$T/sys" 2>/dev/null || mount -t sysfs sysfs "$T/sys"
+  mount --bind /dev "$T/dev" 2>/dev/null || mount -t devtmpfs devtmpfs "$T/dev"
+  mount --bind /run "$T/run" 2>/dev/null || true
+  # The cloned rootfs carries its own EFI tree under /boot/efi (the
+  # same files the live ISO boots from). Stage it aside BEFORE
+  # mounting the ESP — the mount would shadow the source directory.
+  # Fallback: the live ISO's own /EFI/BOOT on the initramfs mount.
+  mkdir -p /tmp/efi-stage
+  cp -a "$T"/boot/efi/EFI /tmp/efi-stage/ 2>/dev/null || true
+  if [ ! -d /tmp/efi-stage/EFI/BOOT ]; then
+    B=$(find /run/initramfs /mnt /media -maxdepth 6 -name 'BOOTX64.EFI' \
+      2>/dev/null | head -1)
+    [ -n "$B" ] && { mkdir -p /tmp/efi-stage/EFI; \
+      cp -a "$(dirname "$B")" /tmp/efi-stage/EFI/BOOT 2>/dev/null || true; }
+  fi
+  mount "${DISK}1" "$T/boot/efi" || { fail mountesp; exit 1; }
+  [ -d /tmp/efi-stage/EFI ] && cp -a /tmp/efi-stage/EFI "$T/boot/efi/" || true
+  rm -rf /tmp/efi-stage
+  # Static grub.cfg: the cloned rootfs has no EFI grub modules, so
+  # grub2-mkconfig cannot run — the image's removable stub plus a
+  # hand-written config is the deterministic path. Written to the
+  # rootfs config dir and both ESP entries.
+  KERN=$(ls "$T"/boot/vmlinuz-* 2>/dev/null | head -1)
+  INITRD=$(ls "$T"/boot/initramfs-*.img 2>/dev/null | head -1)
+  [ -n "$KERN" ] && [ -n "$INITRD" ] || { fail nobootfiles; exit 1; }
+  cat > /tmp/grub.cfg <<EOF
+serial --speed=115200 --unit=0 --word=8 --parity=no --stop=1
+terminal_input serial console
+terminal_output serial console
+search --no-floppy --fs-uuid --set=root $RU
+set prefix=(\$root)/boot/grub2
+linux /boot/$(basename "$KERN") root=UUID=$RU ro console=ttyS0 earlyprintk=ttyS0
+initrd /boot/$(basename "$INITRD")
+boot
+EOF
+  mkdir -p "$T/boot/grub2" "$T/boot/efi/EFI/BOOT" "$T/boot/efi/EFI/fedora"
+  cp /tmp/grub.cfg "$T/boot/grub2/grub.cfg"
+  cp /tmp/grub.cfg "$T/boot/efi/EFI/BOOT/grub.cfg"
+  cp /tmp/grub.cfg "$T/boot/efi/EFI/fedora/grub.cfg"
+  { [ -f "$T/boot/efi/EFI/BOOT/BOOTX64.EFI" ] \
+    || [ -f "$T/boot/efi/EFI/fedora/grubx64.efi" ] \
+    || [ -f "$T/boot/efi/EFI/fedora/shimx64.efi" ]; } \
+    || { fail nobootloader; exit 1; }
+  # The cloned initramfs was built host-only for the image's original
+  # storage and can lack virtio_blk — the disk then never appears and
+  # dracut drops to an emergency shell (seen on the manual UEFI probe:
+  # /sys/block showed only sr0). Rebuild it generic inside the chroot;
+  # if virtio_blk still isn't packaged, swap in the live ISO's own
+  # initrd — proven to boot this exact root=UUID.
+  KVER=$(basename "$KERN" | sed 's/^vmlinuz-//')
+  chroot "$T" dracut --force --no-hostonly \
+    "/boot/initramfs-${KVER}.img" "${KVER}" 2>&1 | tail -5 || true
+  if ! chroot "$T" lsinitrd "/boot/initramfs-${KVER}.img" 2>/dev/null \
+      | grep -q virtio_blk; then
+    for cand in /run/initramfs/live/images/pxeboot/initrd.img \
+        /run/initramfs/live/images/pxeboot/initramfs.img \
+        /run/initramfs/live/boot/initramfs.img \
+        /run/initramfs/live/isolinux/initrd.img; do
+      [ -f "$cand" ] && cp "$cand" "$T/boot/initramfs-${KVER}.img" \
+        && echo "__UM_INITRD__ live-fallback" && break
+    done
+  fi
+
+  # --- fstab, identity, network, services (same contract as below) ---
+  cat > "$T/etc/fstab" <<EOF
+UUID=$RU / ext4 defaults 0 1
+UUID=$EU /boot/efi vfat umask=0077 0 2
+EOF
+  echo "` + host + `" > "$T/etc/hostname"
+  grep -q "` + host + `" "$T/etc/hosts" 2>/dev/null || echo "127.0.1.1 ` + host + `" >> "$T/etc/hosts"
+  cat > "$T/etc/locale.conf" <<EOF
+LANG=` + lang + `
+EOF
+  ln -sf "/usr/share/zoneinfo/` + tz + `" "$T/etc/localtime" 2>/dev/null || true
+  cat > "$T/etc/vconsole.conf" <<EOF
+KEYMAP=` + kbd + `
+EOF
+  mkdir -p "$T/etc/NetworkManager/system-connections"
+  cat > "$T/etc/NetworkManager/system-connections/quickprovision.nmconnection" <<'EOF'
+[connection]
+id=quickprovision
+uuid=1b6f8a2c-9d4e-4f7a-b2c1-3e5f7a9b0d2c
+type=ethernet
+autoconnect=true
+autoconnect-priority=10
+
+[ethernet]
+
+[ipv4]
+method=auto
+
+[ipv6]
+method=auto
+EOF
+  chmod 600 "$T/etc/NetworkManager/system-connections/quickprovision.nmconnection"
+
+  chroot "$T" bash -s <<'CHROOT'
+set -x
+cat /proc/sys/kernel/random/uuid > /etc/machine-id 2>/dev/null || true
+useradd -m -s /bin/bash ` + u + ` 2>/dev/null || true
+usermod -p '` + hash + `' ` + u + `
+usermod -aG wheel ` + u + ` 2>/dev/null || true
+mkdir -p /home/` + u + `/.ssh
+cat > /home/` + u + `/.ssh/authorized_keys <<'KEYS'
+` + strings.Join(keys, "\n") + `
+KEYS
+chmod 700 /home/` + u + `/.ssh
+chmod 600 /home/` + u + `/.ssh/authorized_keys
+chown -R ` + u + `:` + u + ` /home/` + u + `/.ssh
+echo '` + u + ` ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/` + u + `
+chmod 440 /etc/sudoers.d/` + u + `
+passwd -l root 2>/dev/null || true
+passwd -l liveuser 2>/dev/null || true
+# systemctl enable would talk to the LIVE systemd over the
+# bind-mounted /run and write wants-links into the live overlay —
+# plain symlinks are the offline-safe equivalent.
+linkunit() {
+  local link=$1 wants=$2 src=""
+  for d in /etc/systemd/system /usr/local/lib/systemd/system \
+      /usr/lib/systemd/system /lib/systemd/system; do
+    [ -f "$d/$link" ] && { src="$d/$link"; break; }
+  done
+  if [ -z "$src" ] && [[ $link == *@* ]]; then
+    local tpl="${link%%@*}@.service"
+    for d in /etc/systemd/system /usr/local/lib/systemd/system \
+        /usr/lib/systemd/system /lib/systemd/system; do
+      [ -f "$d/$tpl" ] && { src="$d/$tpl"; break; }
+    done
+  fi
+  [ -n "$src" ] || return 0
+  mkdir -p "/etc/systemd/system/$wants"
+  ln -sf "$src" "/etc/systemd/system/$wants/$link"
+}
+linkunit sshd.service multi-user.target.wants
+linkunit qemu-guest-agent.service multi-user.target.wants
+linkunit ssh.socket sockets.target.wants
+linkunit serial-getty@ttyS0.service getty.target.wants
+firewall-cmd --permanent --add-service=ssh 2>/dev/null || true
+sed -i 's/^SELINUX=.*/SELINUX=permissive/' /etc/selinux/config 2>/dev/null || true
+CHROOT
+
+  sync
+  echo __UM_INSTALL_D''ONE__
+  umount -R "$T" 2>/dev/null || true
+  poweroff -f
+  exit 0
+fi
+echo "__UM_MODE__ anaconda"
+
 PORT=` + fmt.Sprint(port) + `
 curl -sf "http://10.0.2.2:$PORT/ks.cfg" -o /tmp/ks.cfg \
   || { fail noks; exit 1; }
@@ -442,7 +631,30 @@ chown -R ` + u + `:` + u + ` /home/` + u + `/.ssh
 echo '` + u + ` ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/` + u + `
 chmod 440 /etc/sudoers.d/` + u + `
 passwd -l root 2>/dev/null || true
-systemctl enable sshd qemu-guest-agent ssh.socket 2>/dev/null || true
+# systemctl enable talks to the LIVE systemd over the bind-mounted
+# /run and writes wants-links into the live overlay — plain symlinks
+# are the offline-safe equivalent.
+linkunit() {
+  local link=$1 wants=$2 src=""
+  for d in /etc/systemd/system /usr/local/lib/systemd/system \
+      /usr/lib/systemd/system /lib/systemd/system; do
+    [ -f "$d/$link" ] && { src="$d/$link"; break; }
+  done
+  if [ -z "$src" ] && [[ $link == *@* ]]; then
+    local tpl="${link%%@*}@.service"
+    for d in /etc/systemd/system /usr/local/lib/systemd/system \
+        /usr/lib/systemd/system /lib/systemd/system; do
+      [ -f "$d/$tpl" ] && { src="$d/$tpl"; break; }
+    done
+  fi
+  [ -n "$src" ] || return 0
+  mkdir -p "/etc/systemd/system/$wants"
+  ln -sf "$src" "/etc/systemd/system/$wants/$link"
+}
+linkunit sshd.service multi-user.target.wants
+linkunit qemu-guest-agent.service multi-user.target.wants
+linkunit ssh.socket sockets.target.wants
+linkunit serial-getty@ttyS0.service getty.target.wants
 firewall-cmd --permanent --add-service=ssh 2>/dev/null || true
 sed -i 's/^SELINUX=.*/SELINUX=permissive/' /etc/selinux/config 2>/dev/null || true
 CHROOT

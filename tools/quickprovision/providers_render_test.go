@@ -305,7 +305,20 @@ func TestRenderUltramarineInstall(t *testing.T) {
 		"ssh-ed25519 BBBB",
 		"dev ALL=(ALL) NOPASSWD:ALL",
 		"passwd -l root",
-		"systemctl enable sshd qemu-guest-agent ssh.socket",
+		// systemctl enable would talk to the LIVE systemd over the
+		// bind-mounted /run and write wants-links into the live
+		// overlay — offline symlinks are the equivalent.
+		"linkunit sshd.service multi-user.target.wants",
+		"linkunit ssh.socket sockets.target.wants",
+		"linkunit qemu-guest-agent.service multi-user.target.wants",
+		"linkunit serial-getty@ttyS0.service getty.target.wants",
+		// Fedora-live hybrids with a loop-mounted LiveOS/rootfs.img
+		// (risios) take the clone path: dd the image to disk and boot
+		// it with a static grub.cfg — no anaconda/repos involved.
+		"rootfs.img",
+		"__UM_MODE__",
+		"dd if=\"$CLONE_SRC\"",
+		"dracut --force --no-hostonly",
 		"sync",
 		"__UM_INSTALL_D''ONE__",
 		"poweroff",

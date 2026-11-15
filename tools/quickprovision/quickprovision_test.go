@@ -766,6 +766,14 @@ func TestUltramarineLivePrepare(t *testing.T) {
 		"anaconda -T -C",
 		"rpm --root",
 		"__UM_INSTALL_D''ONE__",
+		// Fedora-live hybrids with a loop-mounted LiveOS/rootfs.img
+		// (risios) take the clone path: dd the image, static grub.cfg,
+		// offline wants-symlinks instead of systemctl enable (which
+		// would write into the live overlay via the bind-mounted /run).
+		"rootfs.img",
+		"__UM_MODE__",
+		"linkunit sshd.service",
+		"linkunit serial-getty@ttyS0.service",
 	} {
 		if !strings.Contains(string(inst), want) {
 			t.Fatalf("install.sh missing %s", want)
