@@ -1110,12 +1110,21 @@ func TestEmitter(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-	if len(lines) != 6 {
+	// AUT-CON-001: seq 0 is the protocol handshake, run events start at 1.
+	if len(lines) != 7 {
 		t.Fatalf("events %v", lines)
 	}
-	var first, last map[string]any
-	json.Unmarshal([]byte(lines[0]), &first)
-	json.Unmarshal([]byte(lines[5]), &last)
+	var proto, first, last map[string]any
+	json.Unmarshal([]byte(lines[0]), &proto)
+	json.Unmarshal([]byte(lines[1]), &first)
+	json.Unmarshal([]byte(lines[6]), &last)
+	if proto["event"] != "protocol" || proto["seq"].(float64) != 0 {
+		t.Fatalf("protocol rec %v", proto)
+	}
+	pd, _ := proto["data"].(map[string]any)
+	if pd["name"] != "quickprovision-jsonl" || pd["version"].(float64) != 1 {
+		t.Fatalf("protocol data %v", pd)
+	}
 	if first["seq"].(float64) != 1 || first["event"] != "run.started" || first["run"] != "run-1" {
 		t.Fatalf("rec %v", first)
 	}

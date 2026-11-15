@@ -143,63 +143,105 @@ func (r *runCtx) awaitInstall(ctx context.Context) error {
 	// guest-visible activity (serial tail + seed requests) so the
 	// failure report shows where the install actually stalled.
 	if err != nil && ctx.Err() == nil {
-		return fmt.Errorf("%w\n%s", err, r.installDiagnostics())
+		diag := r.installDiagnostics()
+		// AUT-DIA-001: structured diagnostics precede run.failed so
+		// consumers render sections instead of parsing prose. The
+		// human-readable blob stays in the error for legacy readers.
+		r.e.emit("run.diagnostics", diag.data)
+		r.diagDone = true
+		return fmt.Errorf("%w\n%s", err, diag.text)
 	}
 	return err
+}
+
+// installDiag bundles the structured event payload with the legacy
+// prose rendering of the same evidence.
+type installDiag struct {
+	data map[string]any
+	text string
 }
 
 // installDiagnostics summarizes the last guest-visible activity for
 // failure reports: a screendump, the tail of the serial console and
 // the last seed HTTP requests the guest made.
-func (r *runCtx) installDiagnostics() string {
-	r.captureScreen()
+func (r *runCtx) installDiagnostics() installDiag {
+	screenshot := r.captureScreen()
 	var b strings.Builder
-	if data, err := os.ReadFile(filepath.Join(r.artDir, "serial.log")); err == nil {
-		lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
-		if len(lines) > 6 {
+	data := map[string]any{
+		"reason": "install-failed",
+		"phase":  "await-install",
+		"serial": map[string]any{
+			"path": "serial.log",
+		},
+		"seed": map[string]any{
+			"path": "http.log",
+		},
+		"screenshots": []any{},
+		"errors":      []any{},
+	}
+	if screenshot != "" {
+		data["screenshots"] = []any{map[string]any{
+			"path":       screenshot,
+			"capturedAt": time.Now().UTC().Format("2006-01-02T15:04:05Z"),
+		}}
+	}
+	if raw, err := os.ReadFile(filepath.Join(r.artDir, "serial.log")); err == nil {
+		lines := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+		truncated := len(lines) > 6
+		if truncated {
 			lines = lines[len(lines)-6:]
 		}
+		data["serial"].(map[string]any)["tail"] = tailLines(strings.Join(lines, "\n"), 6)
+		data["serial"].(map[string]any)["truncated"] = truncated
 		b.WriteString("last serial output:\n")
 		for _, l := range lines {
 			if l = strings.TrimSpace(l); l != "" {
 				b.WriteString("  " + l + "\n")
 			}
 		}
+	} else {
+		data["errors"] = append(data["errors"].([]any), "serial.log: "+err.Error())
 	}
-	if data, err := os.ReadFile(filepath.Join(r.artDir, "http.log")); err == nil {
-		lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
-		if len(lines) > 4 {
+	if raw, err := os.ReadFile(filepath.Join(r.artDir, "http.log")); err == nil {
+		lines := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+		truncated := len(lines) > 4
+		if truncated {
 			lines = lines[len(lines)-4:]
 		}
 		if len(lines) > 0 {
+			data["seed"].(map[string]any)["tail"] = tailLines(strings.Join(lines, "\n"), 4)
+			data["seed"].(map[string]any)["truncated"] = truncated
 			b.WriteString("last seed requests:\n")
 			for _, l := range lines {
 				b.WriteString("  " + l + "\n")
 			}
 		}
+	} else {
+		data["errors"] = append(data["errors"].([]any), "http.log: "+err.Error())
 	}
-	return strings.TrimRight(b.String(), "\n")
+	return installDiag{data: data, text: strings.TrimRight(b.String(), "\n")}
 }
 
 // captureScreen grabs a QMP screendump (PPM) of the guest display
 // into artDir — visual evidence for interactive installs (QP-INF-008)
 // and a last-resort diagnostic when the serial console goes silent.
 // Best-effort: every failure is ignored because the VM may already
-// be gone or the display headless.
-func (r *runCtx) captureScreen() {
+// be gone or the display headless. Returns the artifact-relative
+// filename on success, "" otherwise.
+func (r *runCtx) captureScreen() string {
 	if r.vmDir == "" || r.vmName == "" {
-		return
+		return ""
 	}
 	conn, err := net.DialTimeout("unix",
 		qelib.SockPath(r.vmDir, r.vmName, qelib.SockQMP), 2*time.Second)
 	if err != nil {
-		return
+		return ""
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 	rd := bufio.NewReader(conn)
 	if _, err := rd.ReadBytes('\n'); err != nil { // QMP greeting
-		return
+		return ""
 	}
 	send := func(cmd string) bool {
 		if _, err := conn.Write([]byte(cmd + "\n")); err != nil {
@@ -209,15 +251,20 @@ func (r *runCtx) captureScreen() {
 		return err == nil
 	}
 	if !send(`{"execute":"qmp_capabilities"}`) {
-		return
+		return ""
 	}
-	out := filepath.Join(r.artDir,
-		"screen-"+time.Now().UTC().Format("20060102-150405")+".ppm")
+	name := "screen-" + time.Now().UTC().Format("20060102-150405") + ".ppm"
+	out := filepath.Join(r.artDir, name)
 	if send(`{"execute":"screendump","arguments":{"filename":` +
 		strconv.Quote(out) + `}}`) {
-		r.e.progress("await-install",
-			"screenshot saved: "+filepath.Base(out))
+		// AUT-EVI-007: the screenshot path rides the progress event so
+		// consumers get a direct action, not just log text.
+		r.e.emit("step.progress", map[string]any{
+			"step": "await-install", "message": "screenshot saved",
+			"screenshot": name})
+		return name
 	}
+	return ""
 }
 
 // awaitPoweroff is the completePoweroff wait plus the dwell floor —

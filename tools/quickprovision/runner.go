@@ -40,6 +40,8 @@ type runCtx struct {
 	ser        *serialTap   // live serial conn for guest input
 	serMark    int64        // serial.log offset consumed by pattern waits
 	startedAt  time.Time    // run start — duration lands in manifest/summary
+	curStep    string       // step currently dispatching — lands in run.failed.phase
+	diagDone   bool         // run.diagnostics already emitted this failure
 }
 
 // planSteps is the step list a run will execute — surfaced by `plan`
@@ -176,6 +178,7 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 			return r.failRun("CANCELLED", fmt.Errorf("run cancelled"))
 		}
 		opSet(r.vmDir, r.opID, "running", i*100/total)
+		r.curStep = id
 		err := r.e.step(id, i+1, total, func() error {
 			return r.dispatch(ctx, id)
 		})

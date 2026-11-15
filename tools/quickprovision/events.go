@@ -21,13 +21,46 @@ import (
 // UTC. Events are also mirrored into the run's events.jsonl artifact
 // and the VM event file so `quickemu --events` can read them.
 type emitter struct {
-	mu    sync.Mutex
-	seq   int
-	runID string
-	vm    string
-	vmDir string
-	out   *os.File
-	art   *os.File
+	mu        sync.Mutex
+	seq       int
+	runID     string
+	vm        string
+	vmDir     string
+	out       *os.File
+	art       *os.File
+	protoSent bool
+}
+
+// protocolVersion is the quickprovision-jsonl contract version. It is
+// emitted as the first record of every stdout stream so consumers can
+// feature-detect; a missing protocol record means legacy contract (v0).
+// Bump only for breaking envelope changes — new event types are minor.
+const protocolVersion = 1
+
+// emitProtocol writes the protocol handshake record. It goes to stdout
+// on every invocation (each run/resume is a fresh stream) but to the
+// events.jsonl artifact only when that file is new — a resumed run
+// appends to an artifact that already carries its own protocol record.
+func (e *emitter) emitProtocol() {
+	rec := map[string]any{
+		"seq":   0,
+		"ts":    time.Now().UTC().Format("2006-01-02T15:04:05Z"),
+		"event": "protocol",
+		"run":   e.runID,
+		"vm":    e.vm,
+		"data": map[string]any{
+			"name":            "quickprovision-jsonl",
+			"version":         protocolVersion,
+			"producerVersion": qelib.QEVersion,
+		},
+	}
+	b, _ := json.Marshal(rec)
+	if e.out != nil {
+		fmt.Fprintln(e.out, string(b))
+	}
+	if e.art != nil && e.seq == 0 {
+		fmt.Fprintln(e.art, string(b))
+	}
 }
 
 func newEmitter(runID, vm, vmDir, artDir string, quiet bool) *emitter {
@@ -49,6 +82,10 @@ func newEmitter(runID, vm, vmDir, artDir string, quiet bool) *emitter {
 func (e *emitter) emit(typ string, data any) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if !e.protoSent {
+		e.protoSent = true
+		e.emitProtocol()
+	}
 	e.seq++
 	rec := map[string]any{
 		"seq":   e.seq,

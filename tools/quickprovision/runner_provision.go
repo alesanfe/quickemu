@@ -346,11 +346,102 @@ func (r *runCtx) seal() error {
 	// left in the artifacts so a tampered answer file or extracted
 	// payload is detectable after the fact.
 	writeSHA256SUMS(r.artDir)
+	// AUT-EVI-001: the sealed artifact inventory as a structured
+	// event — consumers render an evidence browser without scanning
+	// the filesystem or parsing SHA256SUMS themselves.
+	r.emitArtifactsManifest(true)
 	// QP-OBS-006: a human-readable run summary alongside the
 	// machine-readable manifest — interpretable without opening
 	// every log.
 	writeRunSummary(r, manifest, snapErr)
 	return nil
+}
+
+// artifactType classifies an evidence file into the normalized
+// vocabulary of AUT-EVI-002; unknown names stay "unknown" so the GUI
+// renders them without failing.
+func artifactType(name string) string {
+	switch {
+	case name == "events.jsonl":
+		return "event-log"
+	case name == "serial.log":
+		return "serial-log"
+	case name == "http.log":
+		return "http-log"
+	case name == "summary.txt":
+		return "summary"
+	case name == "SHA256SUMS":
+		return "checksums"
+	case name == "state.json":
+		return "state"
+	case strings.HasPrefix(name, "screen-") && strings.HasSuffix(name, ".ppm"):
+		return "screenshot"
+	case strings.HasSuffix(name, ".toml"):
+		return "profile"
+	case strings.HasSuffix(name, ".plan.json"):
+		return "plan"
+	default:
+		return "unknown"
+	}
+}
+
+// emitArtifactsManifest publishes the artifact inventory as an
+// `artifacts` event. sealed reflects whether SHA256SUMS was written;
+// on failure paths a partial manifest (sealed=false) still lists
+// whatever evidence exists. Paths stay relative to artDir and never
+// escape it — only direct children are listed.
+func (r *runCtx) emitArtifactsManifest(sealed bool) {
+	if r.artDir == "" || r.e == nil {
+		return
+	}
+	entries, err := os.ReadDir(r.artDir)
+	if err != nil {
+		return
+	}
+	files := []any{}
+	for _, ent := range entries {
+		if ent.IsDir() {
+			continue
+		}
+		info, err := ent.Info()
+		if err != nil {
+			continue
+		}
+		rel := ent.Name()
+		f := map[string]any{
+			"path": rel,
+			"type": artifactType(rel),
+			"size": info.Size(),
+		}
+		// Hash from SHA256SUMS when present so the manifest agrees
+		// with the sealed checksums file byte-for-byte.
+		if sealed {
+			if h := sha256FromSums(r.artDir, rel); h != "" {
+				f["sha256"] = h
+			}
+		}
+		files = append(files, f)
+	}
+	r.e.emit("artifacts", map[string]any{
+		"directory": r.artDir,
+		"sealed":    sealed,
+		"files":     files,
+	})
+}
+
+// sha256FromSums extracts one file's digest from a SHA256SUMS file
+// ("<hex>  <name>" lines). Returns "" when absent or unparseable.
+func sha256FromSums(dir, name string) string {
+	b, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS"))
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.HasSuffix(line, "  "+name) {
+			return strings.Fields(line)[0]
+		}
+	}
+	return ""
 }
 
 // writeRunSummary emits summary.txt: the at-a-glance record of what
@@ -410,8 +501,22 @@ func writeSHA256SUMS(dir string) {
 }
 
 func (r *runCtx) failRun(code string, err error) int {
+	// AUT-ERR-002: structured failure fields — consumers decide from
+	// `code`, never by parsing `error`. `error`/`message` stay
+	// duplicated for one transition window (AUT-DIA-002).
 	r.e.emit("run.failed", map[string]any{
-		"error": err.Error(), "code": code})
+		"error":   err.Error(),
+		"message": err.Error(),
+		"code":    code,
+		"phase":   r.curStep,
+		"recoverable": code == "STEP_FAILED" ||
+			code == "INSTALL_TIMEOUT" || code == "CANCELLED",
+		"resumable":            code == "STEP_FAILED",
+		"diagnosticsAvailable": r.diagDone,
+	})
+	// AUT-EVI-001: partial evidence manifest on failure — whatever
+	// was captured before the abort is still listed for the GUI.
+	r.emitArtifactsManifest(false)
 	if r.opID != "" {
 		opFail(r.vmDir, r.opID, code, err.Error())
 	}
