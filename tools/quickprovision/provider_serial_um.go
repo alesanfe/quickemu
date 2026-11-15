@@ -219,7 +219,8 @@ CLONE_SRC=""
 for c in /LiveOS/rootfs.img /run/initramfs/live/LiveOS/rootfs.img; do
   [ -f "$c" ] && { CLONE_SRC=$c; break; }
 done
-LOOP=$(losetup -a 2>/dev/null | awk '/rootfs\.img/{print $1; exit}')
+LOOP=$(losetup -a 2>/dev/null | grep 'rootfs\.img' \
+  | grep -o '/dev/loop[0-9]*' | head -1)
 [ -n "$LOOP" ] && CLONE_SRC=$LOOP
 if [ -n "$CLONE_SRC" ]; then
   echo "__UM_MODE__ clone $CLONE_SRC"
