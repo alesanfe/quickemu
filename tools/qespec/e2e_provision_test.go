@@ -24,12 +24,14 @@ package qespec
 //  when the gates are absent.
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -843,24 +845,7 @@ func TestProvisionPlanMatrix(t *testing.T) {
 				ids = append(ids, fmt.Sprint(s))
 			}
 			assertStepSubset(t, ids, tc.wantSteps)
-			if tc.interactive {
-				// planSteps ends visual providers at launch — the
-				// pipeline is exactly resolve→acquire-image→prepare→
-				// launch and must never leak post-launch steps.
-				const visualPipelineLen = 4
-				if len(ids) != visualPipelineLen {
-					t.Fatalf("visual pipeline should be %d steps, got %v",
-						visualPipelineLen, ids)
-				}
-				for _, banned := range []string{
-					"wait-ssh", "provision", "verify", "shutdown", "seal",
-				} {
-					if slices.Contains(ids, banned) {
-						t.Fatalf("visual run leaked post-launch step %q: %v",
-							banned, ids)
-					}
-				}
-			}
+			assertPipelineShape(t, ids, tc.interactive)
 			if got, _ := data["interactive"].(bool); got != tc.interactive {
 				t.Fatalf("interactive=%v want %v", got, tc.interactive)
 			}
@@ -883,6 +868,140 @@ func assertStepSubset(t *testing.T, got, want []string) {
 	t.Helper()
 	if !assertStepsPresent(got, want) {
 		t.Fatalf("steps %v missing ordered subset %v", got, want)
+	}
+}
+
+// pipelineShapeViolation returns "" when ids is exactly a declared
+// pipeline shape, else a description of the deviation. The shapes are
+// the closed contract planSteps declares: base(3) + middle + tail(5),
+// middle ∈ {[launch], second-boot quad}, interactive = base+launch.
+func pipelineShapeViolation(ids []string, interactive bool) string {
+	base := []string{"resolve", "acquire-image", "prepare"}
+	tail := []string{"wait-ssh", "provision", "verify", "shutdown", "seal"}
+	if interactive {
+		want := append(append([]string{}, base...), "launch")
+		if !slices.Equal(ids, want) {
+			return fmt.Sprintf("interactive pipeline %v != declared %v", ids, want)
+		}
+		return ""
+	}
+	if len(ids) < len(base)+1+len(tail) {
+		return fmt.Sprintf("pipeline too short for base+middle+tail: %v", ids)
+	}
+	if !slices.Equal(ids[:len(base)], base) {
+		return fmt.Sprintf("pipeline head %v != %v", ids[:len(base)], base)
+	}
+	if !slices.Equal(ids[len(ids)-len(tail):], tail) {
+		return fmt.Sprintf("pipeline tail %v != %v",
+			ids[len(ids)-len(tail):], tail)
+	}
+	mid := ids[len(base) : len(ids)-len(tail)]
+	oneBoot := []string{"launch"}
+	secondBoot := []string{
+		"launch-install", "await-install", "reconfigure", "launch-installed",
+	}
+	if !slices.Equal(mid, oneBoot) && !slices.Equal(mid, secondBoot) {
+		return fmt.Sprintf("pipeline middle %v is not a declared shape", mid)
+	}
+	seen := map[string]bool{}
+	for _, s := range ids {
+		if seen[s] {
+			return fmt.Sprintf("duplicate step %q in %v", s, ids)
+		}
+		seen[s] = true
+	}
+	return ""
+}
+
+// assertPipelineShape enforces the closed step contract — rejects
+// absent steps, undeclared extras, duplicates and reordering without
+// hardcoding a pipeline length (QEM-035/036).
+func assertPipelineShape(t *testing.T, ids []string, interactive bool) {
+	t.Helper()
+	if v := pipelineShapeViolation(ids, interactive); v != "" {
+		t.Fatal(v)
+	}
+}
+
+// The subset helper's contract, pinned: ordered presence with extras
+// allowed (optional pipeline steps), never exactness — exactness is
+// assertPipelineShape's job.
+func TestAssertStepsPresent(t *testing.T) {
+	cases := []struct {
+		name string
+		got  []string
+		want []string
+		ok   bool
+	}{
+		{"exact", []string{"a", "b"}, []string{"a", "b"}, true},
+		{"extras allowed", []string{"a", "x", "b", "y"}, []string{"a", "b"}, true},
+		{"missing middle", []string{"a", "c"}, []string{"a", "b"}, false},
+		{"reordered", []string{"b", "a"}, []string{"a", "b"}, false},
+		{"missing tail", []string{"a"}, []string{"a", "b"}, false},
+		{"empty want", []string{"a"}, nil, true},
+		{"empty got", nil, []string{"a"}, false},
+	}
+	for _, c := range cases {
+		if got := assertStepsPresent(c.got, c.want); got != c.ok {
+			t.Errorf("%s: assertStepsPresent(%v,%v)=%v want %v",
+				c.name, c.got, c.want, got, c.ok)
+		}
+	}
+}
+
+// pipelineShapeViolation accepts exactly the two declared pipeline
+// shapes (plus the interactive prefix) and rejects every deviation —
+// the QEM-035/036 contract, exercised as a pure predicate.
+func TestPipelineShapeViolation(t *testing.T) {
+	oneBoot := []string{
+		"resolve", "acquire-image", "prepare", "launch",
+		"wait-ssh", "provision", "verify", "shutdown", "seal",
+	}
+	secondBoot := []string{
+		"resolve", "acquire-image", "prepare",
+		"launch-install", "await-install", "reconfigure", "launch-installed",
+		"wait-ssh", "provision", "verify", "shutdown", "seal",
+	}
+	visual := []string{"resolve", "acquire-image", "prepare", "launch"}
+	cat := func(parts ...[]string) []string {
+		var out []string
+		for _, p := range parts {
+			out = append(out, p...)
+		}
+		return out
+	}
+	valid := []struct {
+		name        string
+		ids         []string
+		interactive bool
+	}{
+		{"one-boot", oneBoot, false},
+		{"second-boot", secondBoot, false},
+		{"interactive", visual, true},
+	}
+	for _, c := range valid {
+		if v := pipelineShapeViolation(c.ids, c.interactive); v != "" {
+			t.Errorf("%s: valid pipeline rejected: %s", c.name, v)
+		}
+	}
+	invalid := []struct {
+		name        string
+		ids         []string
+		interactive bool
+	}{
+		{"absent middle", cat(oneBoot[:3], oneBoot[4:]), false},
+		{"undeclared extra", cat(oneBoot[:4], []string{"teleport"}, oneBoot[4:]), false},
+		{"duplicate", cat(oneBoot[:4], []string{"launch"}, oneBoot[4:]), false},
+		{"reordered tail", cat(oneBoot[:4],
+			[]string{"provision", "wait-ssh", "verify", "shutdown", "seal"}), false},
+		{"visual leak", cat(visual, []string{"wait-ssh", "provision"}), true},
+		{"visual reordered", []string{"acquire-image", "resolve", "prepare", "launch"}, true},
+		{"truncated", oneBoot[:5], false},
+	}
+	for _, c := range invalid {
+		if v := pipelineShapeViolation(c.ids, c.interactive); v == "" {
+			t.Errorf("%s: bad pipeline accepted: %v", c.name, c.ids)
+		}
 	}
 }
 
@@ -1166,6 +1285,7 @@ func TestProvisionRunE2E(t *testing.T) {
 				if last := evs[len(evs)-1]["event"]; last != "run.completed" {
 					t.Fatalf("visual run ended on %v", last)
 				}
+				assertPipelineShape(t, done, true)
 				return
 			}
 
@@ -1181,6 +1301,7 @@ func TestProvisionRunE2E(t *testing.T) {
 			if last := evs[len(evs)-1]["event"]; last != "run.completed" {
 				t.Fatalf("run ended on %v — tail: %s", last, stdoutTail(r.Stdout, 8))
 			}
+			assertPipelineShape(t, done, false)
 
 			// 6. the sealed snapshot must be visible to quickemu —
 			// the .conf sits beside its vm dir in the standard layout.
@@ -1355,6 +1476,16 @@ func preserveProvisionArtifacts(t *testing.T, work string) {
 	dest := filepath.Join(base, "artifacts",
 		fmt.Sprintf("%s-%s", name, time.Now().Format("20060102-150405")))
 	stashProvisionArtifacts(work, dest)
+	// Manifest ties the package to case, tool version, failing phase
+	// and content hashes — a bare directory of logs is not
+	// self-describing post-mortem evidence (QEM-038).
+	ver := ""
+	if p, ok := binPath("quickprovision"); ok {
+		if out, err := exec.Command(p, "--version").Output(); err == nil {
+			ver = strings.TrimSpace(string(out))
+		}
+	}
+	writeArtifactManifest(dest, name, ver)
 }
 
 // stashProvisionArtifacts copies the small diagnostic files of a run —
@@ -1368,9 +1499,11 @@ func stashProvisionArtifacts(work, dest string) int {
 		if err != nil || d.IsDir() {
 			return nil
 		}
-		switch filepath.Base(path) {
-		case "serial.log", "events.jsonl", "state.json":
-		default:
+		base := filepath.Base(path)
+		// Diagnostic set: run journal + state + serial log, plus
+		// VM-level <vm>.events.jsonl journals (rotated by qelib).
+		if base != "serial.log" && base != "events.jsonl" &&
+			base != "state.json" && !strings.HasSuffix(base, ".events.jsonl") {
 			return nil
 		}
 		rel := strings.TrimPrefix(path, work+string(filepath.Separator))
@@ -1388,6 +1521,89 @@ func stashProvisionArtifacts(work, dest string) int {
 		return nil
 	})
 	return stashed
+}
+
+// artifactFile is one hashed entry of a preserved failure package.
+type artifactFile struct {
+	Path   string `json:"path"`
+	Bytes  int64  `json:"bytes"`
+	SHA256 string `json:"sha256"`
+}
+
+// artifactManifest makes a preserved failure package self-describing:
+// which case produced it, when, with which tool build, where it died
+// and what each file's digest is (QEM-038).
+type artifactManifest struct {
+	Case        string         `json:"case"`
+	CollectedAt string         `json:"collected_at"`
+	ToolVersion string         `json:"tool_version,omitempty"`
+	Phase       string         `json:"phase,omitempty"`
+	Files       []artifactFile `json:"files"`
+}
+
+// writeArtifactManifest walks dest and writes manifest.json listing
+// every stashed file with size+sha256, deriving the failure phase from
+// the run journal (last step.failed, else last step.started). Best
+// effort throughout — a manifest write must never mask the failure
+// evidence it describes.
+func writeArtifactManifest(dest, caseName, toolVersion string) {
+	m := artifactManifest{
+		Case:        caseName,
+		CollectedAt: time.Now().UTC().Format(time.RFC3339),
+		ToolVersion: toolVersion,
+		Phase:       artifactPhase(dest),
+	}
+	_ = filepath.WalkDir(dest, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Base(path) == "manifest.json" {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+		rel, _ := filepath.Rel(dest, path)
+		m.Files = append(m.Files, artifactFile{
+			Path:   filepath.ToSlash(rel),
+			Bytes:  int64(len(b)),
+			SHA256: fmt.Sprintf("%x", sha256.Sum256(b)),
+		})
+		return nil
+	})
+	out, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return
+	}
+	_ = os.WriteFile(filepath.Join(dest, "manifest.json"),
+		append(out, '\n'), 0o600)
+}
+
+// artifactPhase reconstructs where a preserved run died: the step of
+// the last step.failed event in any run journal under dest, else the
+// last step.started (died mid-step), else "" when no journal exists.
+func artifactPhase(dest string) string {
+	var failed, started string
+	_ = filepath.WalkDir(dest, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Base(path) != "events.jsonl" {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+		for _, e := range parseRunEvents(string(b)) {
+			switch e["event"] {
+			case "step.failed":
+				failed = eventStep(e)
+			case "step.started":
+				started = eventStep(e)
+			}
+		}
+		return nil
+	})
+	if failed != "" {
+		return failed
+	}
+	return started
 }
 
 // removeProvisionISOs deletes installer media once a case ends — the
@@ -1440,6 +1656,89 @@ func stdoutTail(out string, n int) string {
 		lines = lines[len(lines)-n:]
 	}
 	return strings.Join(lines, "\n")
+}
+
+// provisionFamilyTotals is the reconciled case inventory (QEM-040):
+// every matrix case resolves to exactly one primary provider, and
+// these per-provider totals are the auditable sum — 102 cases. The
+// evaluation's "~75" was a stale approximation; this table is the
+// canonical count. Adding or removing a case fails here until the
+// totals are consciously re-pinned.
+var provisionFamilyTotals = map[string]int{
+	"alpine-unattended":          1,
+	"anaconda-kickstart":         24,
+	"arch-pacstrap":              2,
+	"artix-basestrap":            1,
+	"calculate-clinstall":        1,
+	"coreos-ignition":            1,
+	"debian-preseed":             9,
+	"flatcar-ignition":           1,
+	"freebsd-shell":              1,
+	"gentoo-stage3":              1,
+	"guix-serial":                1,
+	"hardenedbsd-shell":          1,
+	"harvester-configurl":        1,
+	"kairos-configurl":           1,
+	"mageia-autoinst":            1,
+	"netbsd-sets":                1,
+	"nixos-serial":               1,
+	"nocloud-image":              12,
+	"openbsd-autoinstall":        1,
+	"opensuse-autoyast":          2,
+	"openwrt-serial":             1,
+	"parrot-live":                1,
+	"proxmox-autoinstall":        4,
+	"routeros-chr":               1,
+	"slackware-live":             1,
+	"turnkey-live":               2,
+	"ubuntu-autoinstall":         1,
+	"ubuntu-desktop-autoinstall": 7,
+	"ubiquity-preseed":           14,
+	"ultramarine-live":           1,
+	"visual":                     1,
+	"void-xbps":                  1,
+	"vyos-live":                  1,
+	"windows-autounattend":       2,
+}
+
+// TestProvisionMatrixInventory pins the reconciled inventory: unique
+// case IDs, non-empty provider per case, and per-provider totals that
+// must sum to the pinned table — the mathematical check QEM-040 asks
+// for so sharding/coverage math never drifts from reality.
+func TestProvisionMatrixInventory(t *testing.T) {
+	seen := map[string]bool{}
+	got := map[string]int{}
+	for _, tc := range provisionMatrix {
+		if tc.name == "" {
+			t.Fatal("case with empty name")
+		}
+		if seen[tc.name] {
+			t.Fatalf("duplicate case id %q", tc.name)
+		}
+		seen[tc.name] = true
+		if tc.wantProvide == "" {
+			t.Fatalf("%s: no primary provider", tc.name)
+		}
+		got[tc.wantProvide]++
+	}
+	var total, pinned int
+	for p, n := range got {
+		total += n
+		if provisionFamilyTotals[p] != n {
+			t.Errorf("provider %s: %d cases, inventory pins %d",
+				p, n, provisionFamilyTotals[p])
+		}
+	}
+	for p, n := range provisionFamilyTotals {
+		pinned += n
+		if got[p] == 0 {
+			t.Errorf("inventory pins %s×%d but no case uses it", p, n)
+		}
+	}
+	if total != pinned {
+		t.Fatalf("matrix sums to %d cases, inventory pins %d", total, pinned)
+	}
+	t.Logf("provision inventory: %d cases across %d providers", total, len(got))
 }
 
 // TestProvisionMatrixCatalog guards the matrix against typos: every

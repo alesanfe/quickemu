@@ -6,6 +6,8 @@
 package qespec
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,6 +23,7 @@ func TestStashProvisionArtifacts(t *testing.T) {
 	for _, rel := range []string{
 		"vm/serial.log",
 		"vm/events.jsonl",
+		"vm/vm.events.jsonl", // VM-level journal (<vm>.events.jsonl)
 		"state.json",
 		"vm/disk.qcow2", // bulk — never stashed
 		"vm/conf.iso",   // media — never stashed
@@ -32,10 +35,12 @@ func TestStashProvisionArtifacts(t *testing.T) {
 	}
 
 	got := stashProvisionArtifacts(work, dest)
-	if got != 3 {
-		t.Fatalf("stashed %d files, want 3", got)
+	if got != 4 {
+		t.Fatalf("stashed %d files, want 4", got)
 	}
-	for _, rel := range []string{"vm/serial.log", "vm/events.jsonl", "state.json"} {
+	for _, rel := range []string{
+		"vm/serial.log", "vm/events.jsonl", "vm/vm.events.jsonl", "state.json",
+	} {
 		b, err := os.ReadFile(filepath.Join(dest, rel))
 		if err != nil {
 			t.Fatalf("missing stashed %s: %v", rel, err)
@@ -52,8 +57,85 @@ func TestStashProvisionArtifacts(t *testing.T) {
 		}
 		return nil
 	})
-	if len(extras) != 3 {
+	if len(extras) != 4 {
 		t.Fatalf("unexpected files stashed: %v", extras)
+	}
+}
+
+func TestWriteArtifactManifest(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "artifacts", "case-x")
+	os.MkdirAll(filepath.Join(dest, "vm"), 0o755)
+	os.WriteFile(filepath.Join(dest, "vm", "serial.log"),
+		[]byte("boot log"), 0o600)
+	os.WriteFile(filepath.Join(dest, "vm", "events.jsonl"), []byte(
+		`{"seq":1,"event":"step.started","data":{"step":"prepare"}}`+"\n"+
+			`{"seq":2,"event":"step.failed","data":{"step":"await-install"}}`+"\n"),
+		0o600)
+	os.WriteFile(filepath.Join(dest, "state.json"), []byte("{}"), 0o600)
+
+	writeArtifactManifest(dest, "TestProvisionRunE2E/alpine", "quickprovision/9.9.9")
+
+	b, err := os.ReadFile(filepath.Join(dest, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m artifactManifest
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatalf("manifest not JSON: %v", err)
+	}
+	if m.Case != "TestProvisionRunE2E/alpine" {
+		t.Fatalf("case %q", m.Case)
+	}
+	if m.ToolVersion != "quickprovision/9.9.9" {
+		t.Fatalf("version %q", m.ToolVersion)
+	}
+	if m.CollectedAt == "" {
+		t.Fatal("missing collected_at")
+	}
+	// Phase derives from the journal: last step.failed wins.
+	if m.Phase != "await-install" {
+		t.Fatalf("phase %q", m.Phase)
+	}
+	if len(m.Files) != 3 {
+		t.Fatalf("manifest lists %d files, want 3 (self excluded)", len(m.Files))
+	}
+	// Every entry carries a verifiable digest of the stashed bytes.
+	for _, f := range m.Files {
+		raw, err := os.ReadFile(filepath.Join(dest, filepath.FromSlash(f.Path)))
+		if err != nil {
+			t.Fatalf("manifest path %s unreadable: %v", f.Path, err)
+		}
+		if f.Bytes != int64(len(raw)) ||
+			f.SHA256 != fmt.Sprintf("%x", sha256.Sum256(raw)) {
+			t.Fatalf("%s digest/size mismatch", f.Path)
+		}
+	}
+}
+
+func TestArtifactPhase(t *testing.T) {
+	// No journal → empty phase, not a guess.
+	if got := artifactPhase(t.TempDir()); got != "" {
+		t.Fatalf("journal-less phase %q", got)
+	}
+	// Last step.failed wins over earlier starts/completions.
+	dest := t.TempDir()
+	os.MkdirAll(filepath.Join(dest, "vm"), 0o755)
+	os.WriteFile(filepath.Join(dest, "vm", "events.jsonl"), []byte(
+		`{"seq":1,"event":"step.started","data":{"step":"resolve"}}`+"\n"+
+			`{"seq":2,"event":"step.completed","data":{"step":"resolve"}}`+"\n"+
+			`{"seq":3,"event":"step.started","data":{"step":"await-install"}}`+"\n"+
+			`{"seq":4,"event":"step.failed","data":{"step":"await-install"}}`+"\n"),
+		0o600)
+	if got := artifactPhase(dest); got != "await-install" {
+		t.Fatalf("phase %q", got)
+	}
+	// Journal that never failed → last started step is the best hint.
+	dest2 := t.TempDir()
+	os.WriteFile(filepath.Join(dest2, "events.jsonl"), []byte(
+		`{"seq":1,"event":"step.started","data":{"step":"seal"}}`+"\n"),
+		0o600)
+	if got := artifactPhase(dest2); got != "seal" {
+		t.Fatalf("started-only phase %q", got)
 	}
 }
 

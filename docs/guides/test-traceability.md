@@ -33,7 +33,7 @@ QESPEC_PROVISION_E2E=1 go test ./tools/qespec/ -run Provision  # real installs
 | Op journal lifecycle (new/set/done/fail/status/watch/cancel) | `quickemu-ops/*_test.go` | unit | offline |
 | TOML ⇄ conf round-trip | `quickemu-toml/*_test.go` (hostile corpus) | unit/adversarial | offline |
 | Process identity (comm checks, no foreign kills) | `quickemu-proc/*_test.go`; qespec teardown = pidfiles + /proc verify, never `pkill -f` | unit + resilience | offline |
-| Provisioning plan matrix (~100 cases: steps, timeouts, media, families) | `qespec/e2e_provision_test.go` plan section; `qe_provision_helpers_test.go` | provisioning (plan) | offline |
+| Provisioning plan matrix (102 cases — steps, timeouts, media, families; inventory pinned by `TestProvisionMatrixInventory`) | `qespec/e2e_provision_test.go` plan section; `qe_provision_helpers_test.go` | provisioning (plan) | offline |
 | Provisioning helpers (artifact stash, ISO cleanup, shard/only, WAN probe, pidfiles, events) | `qespec/qe_provision_helpers_test.go` | unit | offline |
 | Real unattended installs per family | `QESPEC_PROVISION_E2E=1` gated cases | provisioning (real) | KVM + WAN + disk + hours |
 | Host diagnostics redaction (secrets never reach stdout) | `qespec/functional_quickreport_test.go` | functional/security | offline |
@@ -49,7 +49,7 @@ QESPEC_PROVISION_E2E=1 go test ./tools/qespec/ -run Provision  # real installs
 | QEMU e2e | `qemu-system-*`/`qemu-img` on PATH | `e2e_test.go`, `integration_test.go` |
 | KVM acceleration | `/dev/kvm` openable O_RDWR | faster e2e; required by provisioning |
 | WAN | any of 4 mirror endpoints :443 | downloads/provisioning |
-| Real provisioning | `QESPEC_PROVISION_E2E=1` + KVM + WAN + `minFreeGB` per case | the ~100-case install matrix |
+| Real provisioning | `QESPEC_PROVISION_E2E=1` + KVM + WAN + `minFreeGB` per case | the 102-case install matrix |
 | Provision CI gate | `.github/workflows/provision.yml` — `workflow_dispatch` with `shard=i/n` + `only` family filter, artifact upload on failure | scheduled/manual sharded real installs |
 | Case selection | `QESPEC_PROVISION_ONLY=<name\|family>`, `QESPEC_PROVISION_SHARD=i/n` | CI sharding |
 | Artifact forensics | `QESPEC_PROVISION_DIR` (+ `QESPEC_PROVISION_KEEP=1`) | post-mortem `serial.log`/`events.jsonl`/`state.json` |
