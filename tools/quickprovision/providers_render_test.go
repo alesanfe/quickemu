@@ -240,11 +240,12 @@ func TestRenderUltramarineInstall(t *testing.T) {
 	for _, want := range []string{
 		"PORT=4321",
 		`http://10.0.2.2:$PORT/ks.cfg`,
-		// anaconda runs FOREGROUND under `timeout` — as a background
-		// job its TUI dies on SIGTTIN/SIGTTOU (the first install.sh
-		// run "finished" in ~200ms with an RHSM DBus error).
+		// anaconda runs FOREGROUND under `timeout` inheriting the
+		// serial tty — as a background job its TUI dies on
+		// SIGTTIN/SIGTTOU, and redirecting output to a file kills it
+		// the same way (the install "finished" in ~200ms with an RHSM
+		// DBus error, twice). Progress lands on the serial console.
 		"timeout -k 30 3300 anaconda -T -C --kickstart /tmp/ks.cfg",
-		"tail -f /tmp/anaconda.log &",
 		"__UM_ANACONDA_RC__",
 		"RPMARGS=()",
 		"/var/tmp/dnf.package.cache",
@@ -285,15 +286,19 @@ func TestRenderUltramarineInstall(t *testing.T) {
 		t.Fatal("split fail marker missing")
 	}
 
-	// QP-REG-001: anaconda must stay FOREGROUND under `timeout` — a
-	// trailing & puts it in a background job whose TUI dies on
-	// SIGTTIN/SIGTTOU (the first install.sh run "finished" in ~200ms
-	// with an RHSM DBus error). Only tail -f may background.
+	// QP-REG-001: anaconda must stay FOREGROUND under `timeout` AND
+	// inherit the serial tty — a trailing & puts it in a background
+	// job whose TUI dies on SIGTTIN/SIGTTOU, and any output redirect
+	// (anaconda.log + tail -f) kills it identically (787e0fc: the
+	// install "finished" in ~200ms with an RHSM DBus error, twice).
 	for _, line := range strings.Split(s, "\n") {
 		if strings.Contains(line, "anaconda -T -C") &&
 			strings.HasSuffix(strings.TrimSpace(line), "&") {
 			t.Fatalf("anaconda must not run as a background job: %q", line)
 		}
+	}
+	if strings.Contains(s, "anaconda.log") {
+		t.Fatal("anaconda output must not redirect to a file — kills the TUI")
 	}
 	if !strings.Contains(s, "timeout -k 30 3300 anaconda") {
 		t.Fatal("anaconda timeout bound missing — wedge would burn the install window")

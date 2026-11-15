@@ -157,7 +157,10 @@ func (u *ubuntuDesktopAutoinstall) completion() completion {
 	// variants (xubuntu) never log that — their installer reboots
 	// the guest instead, so match the kernel shutdown lines too.
 	return completion{kind: completeSerial,
-		serialRegex: `ApplicationState\.DONE|reboot: Restarting system|reboot: Power down`}
+		// \b on every alternative: "ApplicationState.DONEe" or
+		// "reboot: Restarting systemd-…" must not complete a run —
+		// the corpus test pins the boundary.
+		serialRegex: `ApplicationState\.DONE\b|reboot: Restarting system\b|reboot: Power down\b`}
 }
 func (u *ubuntuDesktopAutoinstall) postInstallFiles() []string { return nil }
 
