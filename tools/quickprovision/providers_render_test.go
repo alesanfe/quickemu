@@ -220,6 +220,20 @@ func TestRenderKickstartPostTarget(t *testing.T) {
 	}
 }
 
+// QP-REG-004 regression ledger — Ultramarine/Anaconda wedge:
+// the live-session anaconda TUI died ~200ms in (RHSM DBus error)
+// whenever it was backgrounded, output-redirected or log-tailed.
+// Fix chain: aacff41 (foreground watchdog + rpm --root fallback),
+// 5b3e619 + 358b327 (RPM cache search across all dnf dirs),
+// ad5dc1b (foreground under `timeout`), 787e0fc (inherit serial tty,
+// no anaconda.log/tail -f), 631eb98 (postmortem tail of anaconda's
+// own /tmp logs on failure only). Permanent tests:
+// TestRenderUltramarineInstall (render contract, QP-REG-001/003),
+// TestUltramarineLiveDriveInstall{,Fail} (watchdog + fallback drive).
+// completionKind typing (QP-REG-002) is pinned by the provider
+// contract tests; the split FAIL marker (QP-REG-003) by the
+// "fail marker must stay split" assertion below.
+//
 // renderUltramarineInstall emits the live-session script: ks.cfg is
 // fetched back over the seed port, anaconda runs under a stall
 // watchdog, then rpm --root finishes over the payload anaconda

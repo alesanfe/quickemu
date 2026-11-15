@@ -1,0 +1,203 @@
+# Quickprovision — guías por marco, autoría de providers y troubleshooting
+
+Complementa a `provisioning.md` (inventario, rúbrica y registro de deuda).
+Este documento cubre el funcionamiento operativo de cada marco de
+instalación, el contrato que debe cumplir un provider nuevo y una guía
+de diagnóstico por familia. Todo lo descrito aquí está verificado contra
+el código en `tools/quickprovision/`; cuando el comportamiento real de
+un instalador difiera, la fuente de verdad es el código y los tests.
+
+## 1. Flujo `seedBootSpec` de extremo a extremo
+
+La mayoría de providers sigue el mismo patrón:
+
+1. **Extracción** — `iso.go` localiza kernel e initrd dentro de la ISO
+   (ISO9660, con tolerancia a truncamiento y Rock Ridge). Los nombres de
+   directorio se normalizan; los candidatos bajo el directorio pedido
+   tienen prioridad y un par kernel/initrd de versiones distintas se
+   rechaza (caso NixOS).
+2. **Render** — el provider genera el payload en `artDir/` (kickstart,
+   preseed, autoinstall, ignition, answer-file serial…).
+3. **Seed server** — `net.go` levanta un HTTP efímero en `10.0.2.2`
+   (slirp) que sirve solo basenames de una allowlist (`ks.cfg`,
+   `preseed.cfg`, `user-data`, `meta-data`, `install.sh`, …). Nunca
+   sirve `id_ed25519`, `serial.log`, `http.log`, estado ni dotfiles;
+   cada petición queda registrada en `http.log` (método, path, status —
+   nunca el query string).
+4. **Boot** — `runner_vm.go` arranca QEMU con los boot args efectivos
+   (`console=ttyS0`, `ip=dhcp`, URLs `http://10.0.2.2:<port>/…`). Los
+   args quedan registrados en el evento `run.started`.
+5. **Install** — `driveInstall` del provider habla con la consola
+   serie: login, envío del comando de instalación, espera de marcadores.
+6. **Completion** — uno de tres mecanismos (ver §6).
+7. **Post** — `wait-ssh`, `verify`, `shutdown`, `seal`. `seal`
+   elimina `id_ed25519` y escribe `SHA256SUMS` sobre los artefactos.
+
+## 2. Marcos de instalación
+
+### NoCloud / cloud-init (`nocloud-image`, `ubuntu-autoinstall`, `kairos-configurl`)
+
+- `WriteSeedISO` reconstruye una ISO seed (genisoimage/xorriso) con
+  `user-data`, `meta-data`, `vendor-data` y `network-config`.
+  `meta-data` es JSON compatible con la especificación NoCloud
+  (`instance-id`, `local-hostname`).
+- Ubuntu autoinstall usa el mismo seed NoCloud pero con
+  `autoinstall` en `user-data`; el kernel/initrd se extraen de
+  `casper/` de la ISO live.
+- Kairos consume `config.yaml` servido por HTTP (`configurl`) además
+  del seed ISO; el CIDATA va por IDE cdrom.
+
+### Ignition (`flatcar-ignition`, `coreos-ignition`, `combustion`)
+
+- Flatcar y CoreOS: el provider escribe un config Ignition (JSON con
+  `ignition.version`, `kernel`, `passwd`, `storage`, `systemd` units)
+  y lo sirve o lo embebe según el caso. La finalización es `completeSerial`:
+  se espera un marcador en la consola serie.
+- Combustion usa el formato `butane`/Ignition ligero con sus propias
+  claves; no comparte renderer con los otros dos.
+
+### Preseed (`debian-preseed`, `ubiquity-preseed`)
+
+- Debian preseed: el payload es un fichero preseed clásico servido por
+  HTTP y referenciado con `auto url=` en los boot args. La detección de
+  layout (`/preseed.cfg` vs estructuras alternativas) está cubierta por
+  fixtures en `providers_epic567_test.go`.
+- Ubiquity: variante del preseed para el instalador de escritorio
+  Ubuntu; sus 14 casos de matriz cubren releases y layouts distintos.
+
+### Kickstart/Anaconda (`anaconda-kickstart` y derivados)
+
+- 24 casos de matriz comparten el dialecto Kickstart pero cada
+  distribución tiene su propia entrada (`inst.ks`, `ks.cfg`,
+  variantes de path de kernel). openEuler usa `inst.ks` como boot arg.
+- Ultramarine (`ultramarine-live`) es la excepción deliberada: Anaconda
+  corre en foreground bajo `timeout -k 30 3300` heredando el tty serie;
+  si muere, hay fallback `rpm --root` que busca RPMs en
+  `/var/tmp/dnf.package.cache` y rutas alternativas. El marcador de
+  fallo va partido (`__UM_INSTALL_F''AIL__`) para que `set -x` no lo
+  auto-falsifique (QP-REG-003).
+
+### Drivers seriales propios (`provider_serial_*.go`)
+
+`driveSerialScript` (`provider_serial.go`) implementa el baile común:
+esperar prompt de login (o detectar autologin), enviar credenciales si
+hacen falta, esperar prompt de root, enviar `curl -sf
+http://10.0.2.2:%d/install.sh | sh`, y consumir marcadores sobre un
+stream ordenado (`serMark` evita que prompts antiguos disparen pasos
+posteriores). Los providers que NO usan el helper tienen driver propio
+en `provider_serial_<name>.go`: Alpine (inyección apkovl +
+`setup-alpine -ef`), Arch/Artix/Calculate/Gentoo/Guix/NixOS/Slackware/
+Void (pacman/basestrap/stage3/babash/nixos-rebuild), Parrot/TurnKey
+(live con persistencia), Ultramarine (anaconda+rpm fallback),
+HardenedBSD (loader dance), FreeBSD/NetBSD (installs de sets),
+VyOS/OpenWrt/RouterOS (consolas de appliances), OpenBSD (autoinstall).
+
+### Proxmox (`proxmox-autoinstall`)
+
+- Genera `PROXMOX_ANSWER` (ISO answer) y un firstboot que instala
+  authorized_keys, hostname y SSH. Completion = `completeWebhook`:
+  el guest hace `POST /done` al seed server, que escribe
+  `.install-done`; el runner espera el marcador y apaga la VM, con
+  fallback a poweroff si el guest se apaga solo. El body del webhook
+  debe ser JSON no vacío y acotado.
+
+### Windows (`windows-autounattend`)
+
+- Genera `autounattend.xml` (todo valor controlado por el usuario pasa
+  por `xmlEscape`) y una `unattended.iso`; descarga `virtio-win.iso`
+  desde fedorapeople. Completion por poweroff del instalador.
+
+### Visual (`visual`)
+
+- `interactive` por diseño: el plan termina en el lanzamiento de la VM;
+  no hay instalación automatizada. Los tests verifican que el plan se
+detiene ahí y no finge pasos posteriores.
+
+## 3. Los tres mecanismos de completion
+
+| Kind | Espera | Apagado |
+|---|---|---|
+| `completePoweroff` | desaparición del PID de QEMU | el propio guest |
+| `completeSerial` | regex sobre datos NUEVOS del serial (`serMark`) | `shutdownVM` del PID exacto del run |
+| `completeWebhook` | `.install-done` (POST /done) | `shutdownVM`, tolera poweroff espontáneo |
+
+Reglas duras:
+
+- Un poweroff a los pocos segundos de lanzar NO es un install
+  completado: `awaitInstall` aplica un dwell mínimo
+  (`minPoweroffDwell`) antes de aceptar la señal (QP-COMP-003).
+- Ningún timeout se interpreta como éxito.
+- `completeSerial` consume líneas: un prompt viejo no puede completar
+  una fase posterior.
+
+## 4. Seguridad y tratamiento de configuración
+
+- `safeHostname` (DNS-safe, minúsculas) y `safeUsername` (subset
+  POSIX válido en shell/Nix/sudoers/JSON) se aplican SIEMPRE en
+  `loadProfile`, incluidos valores explícitos.
+- Locale, keyboard, timezone, RAM, boot y disk_size se sanitizan antes
+  de renderizar.
+- Passwords: CR/LF eliminados (se teclean verbatim en diálogos
+  serie); Harvester los emite YAML-quoted.
+- `ssh_authorized_keys`: solo sobrevive la forma estricta
+  `type base64 [comment]`; opciones tipo `command=` se descartan.
+- Seed server: allowlist de basenames, sin traversal (`..`,
+  `%2e%2e`), sin query strings en logs, `POST /done` exige JSON no
+  vacío acotado.
+- `seal()`: borra `id_ed25519` y escribe `SHA256SUMS`.
+
+## 5. Checklist para añadir un provider (QP-DOC-009)
+
+Antes de integrar un provider nuevo:
+
+1. **Ficha**: nombre, familia, ISO/imagen de referencia, artefactos,
+   pasos, señal de fin, reinicios, limitaciones → `docs/provisioning.md`
+   §2 y caso en `tools/qespec/e2e_provision_test.go` (`provisionMatrix`).
+2. **Contrato**: implementar `prepare`, `dropConfKeys`,
+   `postInstallFiles`, `needsSecondBoot`, `completion`, `interactive`,
+   `sshUser` — los tests de contrato en `provider_contract_test.go`
+   deben pasar sin tocarlos.
+3. **Render**: payload + tests de render en `providers_render_test.go`
+   (o suite propia), incluyendo escaping de campos de usuario.
+4. **Drive**: `driveInstall` — reutilizar `driveSerialScript` si el
+   flujo encaja; si no, driver propio con corpus de prompts en
+   `providers_epic89_test.go` (fragmentación, CRLF, backspaces,
+   resume sin reenvío del comando).
+5. **Completion**: elegir el kind correcto; si es serial, el regex debe
+   ser específico (nada que coincida con ruido de boot); si es webhook,
+   recordar el body JSON.
+6. **Tests negativos**: configuración inválida, artefacto ausente,
+   instalación fallida — al menos uno por familia.
+7. **Matriz**: añadir caso con `wantProvide`, `wantSteps`, timeouts y
+   `notes`; `TestProvisionMatrixInventory` debe seguir cuadrando.
+8. **Docs**: entrada en este documento si el marco es nuevo, y nota en
+   el registro de deuda si queda algo pendiente de evidencia real.
+
+## 6. Troubleshooting por familia
+
+| Síntoma | Mirar primero |
+|---|---|
+| Instalador no arranca | `serial.log` cola + `events.jsonl` `run.started` (boot args reales); comparar con `wantSteps` de la matriz |
+| Seed no llega | `http.log`: ¿llegó petición? ¿404 = basename fuera de allowlist o fichero no escrito? ¿conexión rechazada = server muerto antes de tiempo? |
+| Prompt detectado tarde | prompts fragmentados: el matcher tolera fragmentos, pero un prompt radicalmente distinto necesita entrada en el corpus (`providers_epic89_test.go`) |
+| Falso "install completado" | `completePoweroff` con poweroff prematuro → revisar dwell; `completeSerial` con regex amplio → el match consume hasta fin de línea, afinar el patrón |
+| Webhook no dispara | `POST /done` debe ser JSON no vacío; comprobar en `http.log` si el guest llamó y con qué status |
+| Poweroff inmediato | boot failure o kernel/initrd mal extraídos — QP-COMP-003 lo reporta como error, no como éxito |
+| Secretos en logs | `http.log` nunca registra query string; si aparece un secreto en `serial.log` es salida del propio guest — revisar qué imprime el instalador |
+| Post-install falla | `wait-ssh` timeout → `verify` nunca corre; revisar `http.log` y cola de `serial.log` para ver si el guest quedó en installer |
+
+## 7. Limitaciones conocidas (sin evidencia real)
+
+Lo siguiente está cubierto por tests offline pero NO por una ejecución
+KVM/WAN real; no debe citarse como verificado de extremo a extremo:
+
+- Dialectos derivados de Anaconda (openEuler `inst.ks`, Springdale)
+  comparten renderer pero no tienen ISO real ejercitada.
+- Guix getty y prompts de appliances (VyOS/OpenWrt/RouterOS) tienen
+  corpus de tests, no instalación real.
+- Providers visuales/interactive (visual, parrot, turnkey) se validan
+  por contrato de plan, no por flujo completado.
+
+Cada limitación tiene tarea de cierre en el registro de deuda de
+`provisioning.md` §4; cuando una Ejecución real exista, mover el estado
+y enlazar la evidencia.

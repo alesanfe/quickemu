@@ -106,6 +106,36 @@ func TestSeedServerRequestLog(t *testing.T) {
 	}
 }
 
+// QP-SEC-012: http.log records r.URL.Path only — a guest (or a buggy
+// installer) appending ?password=… to a seed URL must not land the
+// secret in a published log.
+func TestSeedServerLogOmitsQuerySecrets(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "ks.cfg"), []byte("x"), 0o644)
+	port, srv, err := startSeedHTTPServer(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	resp, err := http.Get(fmt.Sprintf(
+		"http://127.0.0.1:%d/ks.cfg?token=S3CR3T-VALUE", port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	time.Sleep(100 * time.Millisecond)
+	b, err := os.ReadFile(filepath.Join(dir, "http.log"))
+	if err != nil {
+		t.Fatalf("http.log: %v", err)
+	}
+	if strings.Contains(string(b), "S3CR3T-VALUE") {
+		t.Fatalf("query secret leaked into http.log:\n%s", b)
+	}
+	if !strings.Contains(string(b), "GET /ks.cfg 200") {
+		t.Fatalf("http.log missing request:\n%s", b)
+	}
+}
+
 // --- private-key lifecycle + integrity (QP-SEC-003/009) ------------------
 
 // seal() must remove the ephemeral private key and leave a

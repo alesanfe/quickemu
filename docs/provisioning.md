@@ -3,6 +3,9 @@
 Estado: canónico. Este documento es la fuente de verdad del subsistema
 de provisioning; `tools/quickprovision/provider_inventory_test.go`
 verifica que el inventario coincide con el código en cada ejecución.
+Las guías operativas por marco, la checklist de autoría de providers y
+el troubleshooting están en
+[quickprovision-operators.md](quickprovision-operators.md).
 
 ## 1. Arquitectura
 
