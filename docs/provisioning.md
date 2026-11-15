@@ -55,7 +55,13 @@ serial.log, o webhook `.install-done`.
    corre `setup-alpine -ef` solo — no es serialDriver; su completion
    es `completeSerial` sobre `__ALPINE_SETUP_DONE__` porque el
    poweroff del guest no distingue éxito de fallo (rc=1 también
-   apaga — visto en ejecución KVM real).
+   apaga — visto en ejecución KVM real). slackware-live usa el mismo
+   patrón vía `serialPrompt.doneMarker`: los serialDriver con
+   `trap 'poweroff' EXIT` en su install.sh apagarían también en
+   fallo, así que `awaitSerialDone` exige el marker antes de aceptar
+   el poweroff (visto en ejecución KVM real: LILO murió con
+   "experimental device 0xfd00" y el run anterior lo reportó como
+   install completado).
 6. **ISO remaster + webhook** — proxmox-autoinstall: answer.toml +
    firstboot.sh → ISO `PROXMOX_ANSWER` reconstruido; el instalador
    POSTea `.install-done` al seed server (`completeWebhook`, único).
@@ -94,7 +100,7 @@ actualizar este documento y el test.
 | parrot-live | serial propio | sí | poweroff | sí | no |
 | proxmox-autoinstall | remaster+webhook | no | webhook | sí | no |
 | routeros-chr | serial propio | sí | poweroff | sí | no |
-| slackware-live | serial (shared) | sí | poweroff | sí | no |
+| slackware-live | serial (shared) | sí | serial `__SLACKWARE_SETUP_DONE__` | sí | no |
 | turnkey-live | serial propio | sí | poweroff | sí | no |
 | ubiquity-preseed | preseed HTTP | no | poweroff | sí | no |
 | ubuntu-autoinstall | subiquity | no | poweroff | sí | no |

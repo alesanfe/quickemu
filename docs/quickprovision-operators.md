@@ -199,6 +199,15 @@ KVM/WAN real; no debe citarse como verificado de extremo a extremo:
   corpus de tests, no instalación real.
 - Providers visuales/interactive (visual, parrot, turnkey) se validan
   por contrato de plan, no por flujo completado.
+- **slackware-live está verificado end-to-end en KVM real**
+  (slackware64-15.0-install-dvd, 2026-11-15): installpkg de todas
+  las series → `__SLACKWARE_SETUP_DONE__` → GRUB → 2º boot → SSH →
+  verify → shutdown → seal. La ejecución destapó y fijó cuatro bugs
+  reales: boot args `huge.s` (no `hugesmp`), `wget` (no `curl` en el
+  initramfs), netconfig estático slirp (no hay
+  `/usr/share/udhcpc/default.script`), bind-mounts `/dev|proc|sys`
+  para chroot, GRUB en vez de LILO (no soporta virtio-blk) y el gate
+  `doneMarker` para que un poweroff por fallo no sea falso éxito.
 - **alpine-unattended está verificado end-to-end en KVM real solo en
   v3.22** (y se espera v3.19–v3.21 por la misma vía apkovl). En v3.23
   y v3.24 `setup-alpine` muere dentro de "Disk & Install" con
