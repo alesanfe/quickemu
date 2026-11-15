@@ -865,10 +865,16 @@ func (m *macosRecovery) runGuestSetup(ctx context.Context, r *runCtx,
 	// Terminal open in recoveryOS — fetch and run macsetup.sh. The
 	// seed ISO mounts at /Volumes/MACSETUP when virtio-cdrom works;
 	// curl over slirp is the fallback.
+	// Only run in recoveryOS — /Install macOS *.app exists solely in
+	// the recovery ramdisk. If a wrong picker entry landed on the
+	// installed system this guard exits instead of running the
+	// payload against the live volumes.
 	setupCmd := fmt.Sprintf(
-		`f=$(ls /Volumes/*/macsetup.sh 2>/dev/null | head -1); `+
+		`ls -d "/Install macOS "*.app >/dev/null 2>&1 && { `+
+			`f=$(ls /Volumes/*/macsetup.sh 2>/dev/null | head -1); `+
 			`if [ -n "$f" ]; then bash "$f"; `+
-			`else curl -fsS http://10.0.2.2:%d/macsetup.sh | bash; fi`,
+			`else curl -fsS http://10.0.2.2:%d/macsetup.sh | bash; fi; `+
+			`} || echo "__NOT_RECOVERY__"`,
 		r.artPort)
 	r.e.progress("await-install", "macOS: running macsetup.sh in recovery")
 	scr.typeText(setupCmd, macTypeDelay)
