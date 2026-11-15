@@ -72,7 +72,7 @@ func (f *freebsdShell) driveInstall(ctx context.Context, r *runCtx) error {
 	// on the real dialog. On serial the installer first asks for a
 	// console type — Enter takes the vt100 default.
 	line, err := r.waitSerialMatch(ctx,
-		`Console type|Live CD|FreeBSD Installer`,
+		`Console type|Live CD|BSD Installer`,
 		15*time.Minute)
 	if err != nil {
 		return err
@@ -83,7 +83,7 @@ func (f *freebsdShell) driveInstall(ctx context.Context, r *runCtx) error {
 			return fmt.Errorf("serial term: %w", err)
 		}
 		if err := r.waitSerialPattern(ctx,
-			`Live CD|FreeBSD Installer`,
+			`Live CD|BSD Installer`,
 			3*time.Minute); err != nil {
 			return err
 		}
