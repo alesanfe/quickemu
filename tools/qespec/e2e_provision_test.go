@@ -293,10 +293,11 @@ var provisionMatrix = []provisionCase{
 	},
 	{
 		name: "macos", os: "macos", release: "sonoma",
-		wantProvide: "visual", interactive: true,
-		wantSteps:  []string{"acquire-image", "prepare", "launch"},
-		installMin: 10,
-		notes:      "recoveryOS is interactive — run ends at launch by design",
+		wantProvide: "macos-recovery",
+		wantSteps: []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin: 150, sshMin: 30, minRAM: "8G", minDisk: "64G",
+		notes: "HMP-driven recoveryOS install — eraseDisk+startosinstall, " +
+			"recovery detach, Setup Assistant skip via second recovery pass",
 	},
 
 	// --- remaining cloud-init images (nocloud-image) -------------------

@@ -48,7 +48,10 @@ func macFetch(url, dest, token string) int {
 	req.Header.Set("Connection", "close")
 	req.Header.Set("User-Agent", "InternetRecovery/1.0")
 	req.Header.Set("Cookie", "AssetToken="+token)
-	resp, err := httpProbe.Do(req)
+	// DLClient, not httpProbe: the recovery image is ~1 GB and the
+	// probe client's 30s blanket deadline kills any real transfer
+	// mid-body (observed: context deadline exceeded at ~340 MB).
+	resp, err := qelib.DLClient.Do(req)
 	if err != nil {
 		fmt.Println(err)
 		return 1

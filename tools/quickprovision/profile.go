@@ -241,7 +241,6 @@ var staticProviders = map[string]string{
 	"turnkeylinux":   "turnkey-live",
 	"windows":        "windows-autounattend",
 	"windows-server": "windows-autounattend",
-	"macos":          "visual",
 	// The Qubes installer is anaconda with documented kickstart
 	// support.
 	"qubes": "anaconda-kickstart",
@@ -326,6 +325,11 @@ var staticProviders = map[string]string{
 	// Raw image, already-installed — serial console gives a root
 	// shell; first-boot config (dropbear+dhcp) is driven there.
 	"openwrt": "openwrt-serial",
+	// recoveryOS has no serial console — the HMP monitor drives the
+	// OpenCore picker, recovery Terminal (eraseDisk+startosinstall),
+	// the install reboots and a second recovery pass that writes the
+	// user/SSH/.AppleSetupDone payload before first boot.
+	"macos": "macos-recovery",
 	// CHR ships serial console — the first-login dialog is fixed;
 	// ssh key + dhcp + identity land via a fetched .rsc.
 	"mikrotik-chr": "routeros-chr",

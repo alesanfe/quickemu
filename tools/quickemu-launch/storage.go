@@ -121,8 +121,10 @@ func prepareStorage(c Conf, dir string) error {
 	}
 	if remoteDiskURI(d) {
 		// Remote disk: no file ops apply. Treat it as provisioned —
-		// installer media detaches exactly like a used local disk.
-		if c.get("guest_os", "") != "kolibrios" {
+		// installer media detaches exactly like a used local disk
+		// (keep_media=1 retains it — quickprovision's macOS recovery
+		// pass needs the installer attached to an installed disk).
+		if c.get("guest_os", "") != "kolibrios" && !confOn(c, "keep_media") {
 			c["iso"] = ""
 			c["img"] = ""
 		}
@@ -158,8 +160,10 @@ func prepareStorage(c Conf, dir string) error {
 	}
 	// DISK_USED=yes: a used disk means the OS is installed — detach
 	// installer media so the guest boots from disk (kolibrios keeps
-	// its floppy/iso attached on every boot).
-	if c.get("guest_os", "") != "kolibrios" {
+	// its floppy/iso attached on every boot; keep_media=1 does the
+	// same for guests that must re-enter installer media on an
+	// already-provisioned disk, e.g. macOS recovery guest-setup).
+	if c.get("guest_os", "") != "kolibrios" && !confOn(c, "keep_media") {
 		c["iso"] = ""
 		c["img"] = ""
 	}

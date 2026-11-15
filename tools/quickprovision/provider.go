@@ -105,6 +105,7 @@ var providerCtors = map[string]func() provider{
 	"hardenedbsd-shell":          func() provider { return &hardenedBSDShell{} },
 	"ultramarine-live":           func() provider { return &ultramarineLive{} },
 	"routeros-chr":               func() provider { return &routerosChr{} },
+	"macos-recovery":             func() provider { return &macosRecovery{} },
 	"visual":                     func() provider { return &visualProvider{} },
 }
 
