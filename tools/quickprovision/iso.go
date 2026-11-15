@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/kdomanski/iso9660"
+	"github.com/klauspost/compress/zstd"
 )
 
 // dirNorm folds an ISO9660 dir name to alnum lowercase — the base
@@ -407,25 +408,121 @@ func pickAlpineFlavor(names []string, isoBase string) (string, bool) {
 	return pairs[0], true
 }
 
-// injectInitramfsFile appends a file to a gzipped initramfs cpio. The
-// kernel unpacks concatenated archives, so the payload is added as a
-// second newc archive after the original stream — no walk or rewrite
-// of the existing entries needed.
-func injectInitramfsFile(initrd, name string, data []byte, mode int64) error {
-	f, err := os.Open(initrd)
+// initramfsCodec is the compression wrapper around a cpio archive —
+// gzip for most distro initrds, zstd for drakx all.rdz (Mageia).
+type initramfsCodec int
+
+const (
+	codecGzip initramfsCodec = iota
+	codecZstd
+)
+
+// initramfsMagic sniffs the compression from the first bytes of the
+// file — gzip 1f 8b, zstd 28 b5 2f fd.
+func initramfsMagic(path string) (initramfsCodec, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	var magic [4]byte
+	if _, err := io.ReadFull(f, magic[:]); err != nil {
+		return 0, err
+	}
+	switch {
+	case magic[0] == 0x1f && magic[1] == 0x8b:
+		return codecGzip, nil
+	case magic[0] == 0x28 && magic[1] == 0xb5 && magic[2] == 0x2f && magic[3] == 0xfd:
+		return codecZstd, nil
+	}
+	return 0, fmt.Errorf("initramfs %s: unrecognised compression magic %x", path, magic)
+}
+
+// decodeInitramfs returns the raw cpio stream of a compressed
+// initramfs file.
+func decodeInitramfs(path string, codec initramfsCodec) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var r io.Reader
+	switch codec {
+	case codecGzip:
+		zr, err := gzip.NewReader(f)
+		if err != nil {
+			return nil, fmt.Errorf("initramfs %s: %w", path, err)
+		}
+		defer zr.Close()
+		r = zr
+	case codecZstd:
+		zr, err := zstd.NewReader(f)
+		if err != nil {
+			return nil, fmt.Errorf("initramfs %s: %w", path, err)
+		}
+		defer zr.Close()
+		r = zr.IOReadCloser()
+	}
+	raw, err := io.ReadAll(r)
+	if err != nil {
+		return nil, fmt.Errorf("initramfs %s: %w", path, err)
+	}
+	return raw, nil
+}
+
+// encodeInitramfs writes raw cpio back out under the same codec.
+func encodeInitramfs(path string, codec initramfsCodec, raw []byte) error {
+	tmp := path + ".inj"
+	out, err := os.Create(tmp)
 	if err != nil {
 		return err
 	}
-	zr, err := gzip.NewReader(f)
-	if err != nil {
-		f.Close()
-		return fmt.Errorf("initramfs %s: %w", initrd, err)
+	fail := func(err error) error {
+		out.Close()
+		os.Remove(tmp)
+		return err
 	}
-	raw, err := io.ReadAll(zr)
-	zr.Close()
-	f.Close()
+	switch codec {
+	case codecGzip:
+		zw := gzip.NewWriter(out)
+		if _, err := zw.Write(raw); err != nil {
+			return fail(err)
+		}
+		if err := zw.Close(); err != nil {
+			return fail(err)
+		}
+	case codecZstd:
+		zw, err := zstd.NewWriter(out)
+		if err != nil {
+			return fail(err)
+		}
+		if _, err := zw.Write(raw); err != nil {
+			zw.Close()
+			return fail(err)
+		}
+		if err := zw.Close(); err != nil {
+			return fail(err)
+		}
+	}
+	if err := out.Close(); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// injectInitramfsFile appends a file to a compressed initramfs cpio
+// (gzip or zstd). The kernel unpacks concatenated archives, so the
+// payload is added as a second newc archive after the original stream
+// — no walk or rewrite of the existing entries needed.
+func injectInitramfsFile(initrd, name string, data []byte, mode int64) error {
+	codec, err := initramfsMagic(initrd)
 	if err != nil {
-		return fmt.Errorf("initramfs %s: %w", initrd, err)
+		return err
+	}
+	raw, err := decodeInitramfs(initrd, codec)
+	if err != nil {
+		return err
 	}
 
 	var buf bytes.Buffer
@@ -434,28 +531,7 @@ func injectInitramfsFile(initrd, name string, data []byte, mode int64) error {
 	writeNewcEntry(&buf, name, data, mode)
 	writeNewcEntry(&buf, "TRAILER!!!", nil, 0)
 	padTo(&buf, 512)
-
-	tmp := initrd + ".inj"
-	out, err := os.Create(tmp)
-	if err != nil {
-		return err
-	}
-	zw := gzip.NewWriter(out)
-	if _, err := zw.Write(buf.Bytes()); err != nil {
-		out.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := zw.Close(); err != nil {
-		out.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := out.Close(); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return os.Rename(tmp, initrd)
+	return encodeInitramfs(initrd, codec, buf.Bytes())
 }
 
 // padTo zero-pads the buffer up to a multiple of n — cpio archives

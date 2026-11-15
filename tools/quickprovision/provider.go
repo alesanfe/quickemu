@@ -217,6 +217,14 @@ type seedBootSpec struct {
 	label    string // progress label for the served file
 	render   func(p *Profile, hash string, keys []string) string
 	bootArgs func(url string) string
+	// embedAnswerInInitrd, when non-empty, is the cpio path the
+	// rendered answer file is injected into inside the loader initrd
+	// (e.g. drakx all.rdz). The seed HTTP server is skipped and
+	// bootArgs receives an empty url — the provider points
+	// kickstart=/… at the in-guest path instead. Needed when the
+	// installer fetches its answer file before any network exists
+	// (Mageia 9 stage1 never brings up net for met:cdrom).
+	embedAnswerInInitrd string
 	// alts are fallback {dir,kernel,initrd} layouts tried in order
 	// when the primary pair is absent — live-anaconda ISOs (ultramarine)
 	// keep the loader under boot/ with an initramfs.img name.
@@ -260,21 +268,33 @@ func prepareSeedBoot(r *runCtx, s seedBootSpec) error {
 		return fmt.Errorf("password hash: %w", err)
 	}
 	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	answer := []byte(s.render(r.p, hash, keys))
 	if err := os.WriteFile(filepath.Join(r.artDir, s.answer),
-		[]byte(s.render(r.p, hash, keys)), 0o644); err != nil {
+		answer, 0o644); err != nil {
 		return err
 	}
-	port, srv, err := startSeedHTTPServer(r.artDir)
-	if err != nil {
-		return err
-	}
-	r.seedSrv = srv
-	url := fmt.Sprintf("http://10.0.2.2:%d/%s", port, s.answer)
-	r.e.progress("prepare", fmt.Sprintf("%s served at %s", s.label, url))
 	edits := commonConfEdits(r)
 	delete(edits, "seed")
 	edits["kernel"] = got[kern]
 	edits["initrd"] = got[init]
+	var url string
+	if s.embedAnswerInInitrd != "" {
+		if err := injectInitramfsFile(got[init], s.embedAnswerInInitrd,
+			answer, 0o644); err != nil {
+			return fmt.Errorf("embed %s in initrd: %w",
+				s.embedAnswerInInitrd, err)
+		}
+		r.e.progress("prepare", fmt.Sprintf(
+			"%s embedded in initrd as %s", s.label, s.embedAnswerInInitrd))
+	} else {
+		port, srv, err := startSeedHTTPServer(r.artDir)
+		if err != nil {
+			return err
+		}
+		r.seedSrv = srv
+		url = fmt.Sprintf("http://10.0.2.2:%d/%s", port, s.answer)
+		r.e.progress("prepare", fmt.Sprintf("%s served at %s", s.label, url))
+	}
 	edits["boot_args"] = s.bootArgs(url)
 	return confSet(r.confPath, edits)
 }

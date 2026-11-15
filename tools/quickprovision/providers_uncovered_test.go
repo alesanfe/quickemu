@@ -8,6 +8,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/base64"
 	"os"
 	"os/exec"
@@ -16,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/BurntSushi/toml"
+	"github.com/klauspost/compress/zstd"
 )
 
 // seedBootFixture builds a runCtx whose conf points at a synthetic
@@ -51,13 +53,41 @@ func seedBootFixture(t *testing.T, files map[string]string) *runCtx {
 
 // --- mageia-autoinst ----------------------------------------------------
 
+// makeZstdInitrd builds a minimal zstd-compressed newc cpio — the
+// shape drakx all.rdz has — so prepare's initrd injection has a real
+// archive to append to.
+func makeZstdInitrd(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	for name, body := range files {
+		writeNewcEntry(&buf, strings.TrimPrefix(name, "/"), []byte(body), 0o644)
+	}
+	writeNewcEntry(&buf, "TRAILER!!!", nil, 0)
+	padTo(&buf, 512)
+	var out bytes.Buffer
+	zw, err := zstd.NewWriter(&out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := zw.Write(buf.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
 // QP-MAG-003/004 (offline slice): prepare extracts the drakx loader
 // pair (isolinux/x86_64 vmlinuz+all.rdz), renders auto_inst.cfg.pl,
-// serves it over slirp and points boot_args at the kickstart URL.
+// embeds it inside all.rdz (stage1 never networks for met:cdrom, so
+// an http kickstart URL dies with ENETUNREACH) and points boot_args
+// at the in-guest path.
 func TestMageiaAutoinstPrepare(t *testing.T) {
 	r := seedBootFixture(t, map[string]string{
 		"/isolinux/x86_64/vmlinuz": "k",
-		"/isolinux/x86_64/all.rdz": "i",
+		"/isolinux/x86_64/all.rdz": string(makeZstdInitrd(t,
+			map[string]string{"/init": "x"})),
 	})
 	m := &mageiaAutoinst{}
 	if err := m.prepare(r); err != nil {
@@ -68,20 +98,19 @@ func TestMageiaAutoinstPrepare(t *testing.T) {
 	for _, want := range []string{
 		`kernel="`, `initrd="`,
 		"automatic=met:cdrom,int:eth0,netw:dhcp",
-		"kickstart=http://10.0.2.2:",
-		"auto_inst.cfg.pl",
+		"kickstart=/auto_inst.cfg.pl",
 		"console=ttyS0", "net.ifnames=0",
 		// Mageia 9 stage2 never loads network/virtual (virtio_net)
-		// nor stage1's udev coldplugs virtio-pci — without the
-		// preload the kickstart fetch dies with ENETUNREACH.
+		// nor stage1's udev coldplugs virtio-pci — the preload keeps
+		// vda/eth0 bound for the installer and early boot.
 		"rd.driver.pre=virtio_pci,virtio_blk,virtio_net",
 	} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("conf missing %s:\n%s", want, s)
 		}
 	}
-	// The answer file lands in artDir and is served — fetch it back
-	// through the same port the conf advertises.
+	// The answer file lands in artDir (sealed artifact) AND inside
+	// the extracted initrd — decode it back and look for the render.
 	af, err := os.ReadFile(filepath.Join(r.artDir, "auto_inst.cfg.pl"))
 	if err != nil {
 		t.Fatal(err)
@@ -89,15 +118,22 @@ func TestMageiaAutoinstPrepare(t *testing.T) {
 	if !strings.Contains(string(af), "'useless_thing_accepted' => 1") {
 		t.Fatal("auto_inst.cfg.pl not rendered")
 	}
-	// The served URL must actually resolve — proves the late-write +
-	// per-request-read contract the seed server relies on.
-	var port string
+	var initrdPath string
 	for _, line := range strings.Split(s, "\n") {
-		if strings.HasPrefix(line, `boot_args="`) {
-			port = line
+		if strings.HasPrefix(line, `initrd="`) {
+			initrdPath = strings.Trim(strings.TrimPrefix(line, `initrd="`), `"`)
 		}
 	}
-	_ = port
+	if initrdPath == "" {
+		t.Fatalf("no initrd= in conf:\n%s", s)
+	}
+	raw, err := decodeInitramfs(initrdPath, codecZstd)
+	if err != nil {
+		t.Fatalf("initrd decode: %v", err)
+	}
+	if !strings.Contains(string(raw), "'useless_thing_accepted' => 1") {
+		t.Fatal("auto_inst.cfg.pl not embedded in initrd")
+	}
 	// missing iso → descriptive error, no panic.
 	r2, _ := testRunCtx(t)
 	if err := m.prepare(r2); err == nil || !strings.Contains(err.Error(), "iso=") {

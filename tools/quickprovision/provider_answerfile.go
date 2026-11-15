@@ -198,9 +198,18 @@ func (a *anacondaKickstart) prepare(r *runCtx) error {
 //
 // mageiaAutoinst drives drakx's automatic mode: the loader kernel +
 // all.rdz extracted from the DVD ISO boot with `automatic=met:cdrom`
-// (packages from the media) + `netw:dhcp` and `kickstart=` pointing at
-// the generated auto_inst.cfg.pl on the embedded HTTP server. The cfg
-// ends in a `postInstall` poweroff for an observable completion.
+// (packages from the media) + `netw:dhcp`. drakx stage1 never brings
+// up networking for a cdrom method — it only networks for
+// http/nfs/ftp methods or `netauto` — so a kickstart=http://… fetch
+// dies with ENETUNREACH before stage2's own network step runs
+// (verified on the Mageia 9 DVD, real KVM). The answer file is
+// therefore injected into all.rdz itself and kickstart points at the
+// in-guest path; drakx's loadO_ stats it locally, no network needed.
+// rd.driver.pre preloads the virtio transport+disk+net drivers:
+// stage2's ethernet_categories() omits network/virtual, so
+// virtio_net would otherwise never bind for the installed system's
+// early network bring-up either. The cfg ends in a `postInstall`
+// poweroff for an observable completion.
 type mageiaAutoinst struct{}
 
 func (m *mageiaAutoinst) id() string                 { return "mageia-autoinst" }
@@ -225,18 +234,10 @@ func (m *mageiaAutoinst) prepare(r *runCtx) error {
 		render: func(p *Profile, hash string, _ []string) string {
 			return renderAutoInst(p, hash)
 		},
-		bootArgs: func(url string) string {
-			// drakx stage2's easy_dhcp loads only the ethernet
-			// categories in list_modules.pm — network/virtual
-			// (virtio_net) is not among them, and stage1's udev
-			// never coldplugs virtio-pci either (verified on the
-			// Mageia 9 DVD: "Network is unreachable" on the
-			// kickstart fetch). Preload the whole virtio chain
-			// via dracut's rd.driver.pre so eth0/vda exist when
-			// stage2 runs; harmless on bare metal (no virtio
-			// devices to bind).
-			return "automatic=met:cdrom,int:eth0,netw:dhcp kickstart=" +
-				url + " console=ttyS0 net.ifnames=0 " +
+		embedAnswerInInitrd: "auto_inst.cfg.pl",
+		bootArgs: func(_ string) string {
+			return "automatic=met:cdrom,int:eth0,netw:dhcp " +
+				"kickstart=/auto_inst.cfg.pl console=ttyS0 net.ifnames=0 " +
 				"rd.driver.pre=virtio_pci,virtio_blk,virtio_net"
 		},
 	})

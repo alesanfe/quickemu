@@ -252,8 +252,9 @@ var provisionMatrix = []provisionCase{
 		name: "mageia", os: "mageia", release: "9", edition: "DVD",
 		wantProvide: "mageia-autoinst",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30,
-		notes: "drakx auto_inst.cfg.pl over slirp on the classic DVD",
+		installMin:  90, sshMin: 30, minRAM: "2G",
+		notes: "drakx auto_inst.cfg.pl over slirp on the classic DVD; " +
+			"2G suffices — drakx is a perl/curses installer, no live desktop",
 	},
 	{
 		name: "qubes", os: "qubes", release: "latest",
