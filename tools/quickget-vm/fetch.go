@@ -42,7 +42,15 @@ var fetch = func(url, dest, wantSHA string) int {
 		}
 	}
 	for attempt := 1; attempt <= 3; attempt++ {
-		if fetchOnce(url, part, wantSHA) == 0 {
+		// fetchOnce verifies any known digest; checksum-less .iso
+		// payloads get a magic-byte gate — scrape catalogs often
+		// carry no hash, and a 200-HTML page used to be renamed
+		// into place (bodhi prepare died on the CD001 parse).
+		good := fetchOnce(url, part, wantSHA) == 0
+		if good && wantSHA == "" {
+			good = verifyISO9660(part) == 0
+		}
+		if good {
 			break
 		}
 		if attempt == 3 {
@@ -291,6 +299,45 @@ func fetchVerify(part, wantSHA string) int {
 	}
 	fmt.Println("Good!")
 	return 0
+}
+
+// verifyISO9660 sanity-checks unverified .iso payloads: scrape-type
+// catalogs often carry no checksum, so a mirror that answers 200 with
+// an HTML interstitial/stub page used to be renamed to .iso and only
+// blew up later inside the provisioner's ISO parser (real KVM: bodhi
+// prepare died on `volume descriptor " clas" != "CD001"` — fragments
+// of an HTML page). Any CD001 volume descriptor in the descriptor
+// area proves a real ISO9660 image; anything else fails the attempt
+// so the retry loop gets another mirror.
+func verifyISO9660(part string) int {
+	if !strings.HasSuffix(part, ".iso.part") {
+		return 0
+	}
+	f, err := os.Open(part)
+	if err != nil {
+		fmt.Println(err)
+		return 1
+	}
+	defer f.Close()
+	// Volume descriptors live in sectors 16..~40; one ReadAt covers
+	// the whole area on any real image.
+	buf := make([]byte, 40*2048)
+	n, err := f.ReadAt(buf, 16*2048)
+	if err != nil && n == 0 {
+		os.Remove(part)
+		fmt.Printf("ERROR! %s too small to be an ISO image\n", part)
+		return 1
+	}
+	for off := 0; off+6 <= n; off += 2048 {
+		if buf[off] <= 3 || buf[off] == 255 {
+			if string(buf[off+1:off+6]) == "CD001" {
+				return 0
+			}
+		}
+	}
+	os.Remove(part)
+	fmt.Printf("ERROR!\n%s is not an ISO 9660 image (no CD001 volume descriptor) — likely an HTML error page.\n", part)
+	return 1
 }
 
 // hashFor resolves the digest string to (bare-hex, hasher): explicit

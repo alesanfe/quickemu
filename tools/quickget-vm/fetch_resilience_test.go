@@ -255,3 +255,49 @@ func TestFetchOnceMidBodyReset(t *testing.T) {
 		t.Fatalf(".part must retain the bytes received before reset: %v", err)
 	}
 }
+
+// TestFetchRejectsHTMLISOPayload: scrape-type catalogs often carry no
+// checksum, so a mirror answering 200 with an HTML interstitial used to
+// be renamed to .iso and only blew up inside the provisioner's ISO
+// parser (real KVM: bodhi prepare died on `volume descriptor !=
+// "CD001"` — fragments of a web page). The fetch pipeline must reject
+// non-ISO9660 .iso bodies and retry instead.
+func TestFetchRejectsHTMLISOPayload(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte(`<!doctype html><html><body><a class="x" href="/dl">s="br mirror</a></body></html>`))
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "img.iso")
+	if rc := fetch(srv.URL+"/img.iso", dest, ""); rc != 1 {
+		t.Fatalf("HTML payload must fail the .iso download, rc=%d", rc)
+	}
+	if calls != 3 {
+		t.Fatalf("expected 3 bounded attempts, saw %d", calls)
+	}
+	if _, err := os.Stat(dest); !os.IsNotExist(err) {
+		t.Fatal("HTML must never be renamed to .iso")
+	}
+	if _, err := os.Stat(dest + ".part"); !os.IsNotExist(err) {
+		t.Fatal("rejected .part must be removed, not left resumable")
+	}
+}
+
+// TestFetchAcceptsISO9660Payload: the same gate must let a real
+// descriptor area through — CD001 at a volume-descriptor sector.
+func TestFetchAcceptsISO9660Payload(t *testing.T) {
+	payload := make([]byte, 48*2048)
+	copy(payload[16*2048:], "\x01CD001\x01") // PVD: type 1 + CD001 + v1
+	srv := httptest.NewServer(rangeHandler(payload, 0))
+	defer srv.Close()
+	dest := filepath.Join(t.TempDir(), "img.iso")
+	if rc := fetch(srv.URL+"/img.iso", dest, ""); rc != 0 {
+		t.Fatalf("valid ISO9660 payload must pass, rc=%d", rc)
+	}
+	if st, err := os.Stat(dest); err != nil || st.Size() != int64(len(payload)) {
+		t.Fatalf("dest size=%v err=%v", st, err)
+	}
+}

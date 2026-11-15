@@ -70,6 +70,9 @@ func TestProgressPrinterNoTotal(t *testing.T) {
 
 func TestFetchEmitsCurlProgress(t *testing.T) {
 	payload := make([]byte, 4<<20) // 4 MiB — Content-Length known
+	// checksum-less .iso downloads must carry a CD001 volume
+	// descriptor or fetch's ISO9660 gate rejects them.
+	copy(payload[16*2048:], "\x01CD001\x01")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", fmt.Sprint(len(payload)))
 		w.Write(payload)
