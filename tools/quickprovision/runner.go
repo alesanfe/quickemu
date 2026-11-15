@@ -74,6 +74,7 @@ type runState struct {
 	Profile        string `json:"profile"`
 	Workdir        string `json:"workdir"`
 	SSHPort        int    `json:"sshPort"`
+	OpID           string `json:"opId,omitempty"` // ops-journal id for status/cancel
 	CompletedIndex int    `json:"completedIndex"` // steps[0:CompletedIndex] done
 	Status         string `json:"status"`         // running|failed|completed
 }
@@ -81,7 +82,7 @@ type runState struct {
 func (r *runCtx) saveState(completed int, status string) {
 	st := runState{
 		RunID: r.runID, Profile: r.p.sourcePath,
-		Workdir: r.workdir, SSHPort: r.sshPort,
+		Workdir: r.workdir, SSHPort: r.sshPort, OpID: r.opID,
 		CompletedIndex: completed, Status: status,
 	}
 	if b, err := json.MarshalIndent(st, "", "  "); err == nil {

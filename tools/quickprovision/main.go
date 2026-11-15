@@ -10,6 +10,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -38,6 +39,8 @@ func dispatch(args []string) int {
 		return cmdStatus(args[2:])
 	case "list":
 		return cmdList(args[2:])
+	case "verify-artifacts":
+		return cmdVerifyArtifacts(args[2:])
 	case "cancel":
 		return cmdCancel(args[2:])
 	case "resume":
@@ -255,26 +258,29 @@ func cmdCancel(args []string) int {
 // emits them as a JSON array — AUT-RUN-002/003. Read-only: corrupt or
 // partial state files are skipped, never fatal, so a GUI can always
 // show whatever evidence exists.
-func cmdList(args []string) int {
-	vmdir := flag(args, "--vmdir", "")
-	if vmdir == "" {
-		emitErr("BAD_ARGS", "--vmdir required")
-		return 1
-	}
+// runSummary is the `list` payload row — enough for a GUI to decide
+// inspect/resume/cancel without launching anything (AUT-RUN-002/003).
+type runSummary struct {
+	RunID          string `json:"runId"`
+	Profile        string `json:"profile"`
+	Workdir        string `json:"workdir"`
+	VMDir          string `json:"vmDir"`
+	ArtifactsDir   string `json:"artifactsDir"`
+	OpID           string `json:"opId,omitempty"`
+	SSHPort        int    `json:"sshPort"`
+	CompletedIndex int    `json:"completedIndex"`
+	Status         string `json:"status"`
+	Resumable      bool   `json:"resumable"`
+	External       bool   `json:"external"`
+}
+
+// listRunSummaries discovers provision runs under
+// <vmdir>/.quickprovision — read-only: corrupt or partial state files
+// are skipped, never fatal, so a GUI can always show whatever
+// evidence exists.
+func listRunSummaries(vmdir string) []runSummary {
 	matches, _ := filepath.Glob(filepath.Join(vmdir, ".quickprovision", "*", "state.json"))
-	type summary struct {
-		RunID          string `json:"runId"`
-		Profile        string `json:"profile"`
-		Workdir        string `json:"workdir"`
-		VMDir          string `json:"vmDir"`
-		ArtifactsDir   string `json:"artifactsDir"`
-		SSHPort        int    `json:"sshPort"`
-		CompletedIndex int    `json:"completedIndex"`
-		Status         string `json:"status"`
-		Resumable      bool   `json:"resumable"`
-		External       bool   `json:"external"`
-	}
-	var runs []summary
+	var runs []runSummary
 	for _, m := range matches {
 		b, err := os.ReadFile(m)
 		if err != nil {
@@ -284,21 +290,109 @@ func cmdList(args []string) int {
 		if json.Unmarshal(b, &st) != nil || st.RunID == "" {
 			continue
 		}
-		artDir := filepath.Dir(m)
-		runs = append(runs, summary{
+		runs = append(runs, runSummary{
 			RunID: st.RunID, Profile: st.Profile, Workdir: st.Workdir,
-			VMDir: vmdir, ArtifactsDir: artDir,
+			VMDir: vmdir, ArtifactsDir: filepath.Dir(m), OpID: st.OpID,
 			SSHPort: st.SSHPort, CompletedIndex: st.CompletedIndex,
 			Status:    st.Status,
 			Resumable: st.Status != "completed",
 			External:  true, // discovered, not launched by this process
 		})
 	}
+	return runs
+}
+
+func cmdList(args []string) int {
+	vmdir := flag(args, "--vmdir", "")
+	if vmdir == "" {
+		emitErr("BAD_ARGS", "--vmdir required")
+		return 1
+	}
+	runs := listRunSummaries(vmdir)
 	if runs == nil {
-		runs = []summary{}
+		runs = []runSummary{}
 	}
 	out, _ := json.Marshal(runs)
 	fmt.Println(string(out))
+	return 0
+}
+
+// artifactCheck is one SHA256SUMS row verdict.
+type artifactCheck struct {
+	Path   string `json:"path"`
+	Status string `json:"status"` // ok|missing|mismatch|invalid-path
+}
+
+// artifactVerdict is the verify-artifacts result — counts plus the
+// per-file rows the GUI renders.
+type artifactVerdict struct {
+	Results []artifactCheck `json:"results"`
+	OK      int             `json:"ok"`
+	Bad     int             `json:"bad"`
+}
+
+// verifyArtifactsDir re-hashes every file listed in dir/SHA256SUMS
+// (AUT-EVI-003) — read-only, never modifies files. A tampered
+// manifest can't point the checker outside dir (AUT-SEC-003).
+func verifyArtifactsDir(dir string) (artifactVerdict, error) {
+	b, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS"))
+	if err != nil {
+		return artifactVerdict{}, err
+	}
+	var v artifactVerdict
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) != 2 {
+			continue
+		}
+		name := fields[1]
+		if strings.Contains(name, "/") || strings.Contains(name, "..") {
+			v.Results = append(v.Results, artifactCheck{name, "invalid-path"})
+			v.Bad++
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			v.Results = append(v.Results, artifactCheck{name, "missing"})
+			v.Bad++
+			continue
+		}
+		status := "mismatch"
+		if fmt.Sprintf("%x", sha256.Sum256(data)) == fields[0] {
+			status = "ok"
+			v.OK++
+		} else {
+			v.Bad++
+		}
+		v.Results = append(v.Results, artifactCheck{name, status})
+	}
+	return v, nil
+}
+
+// cmdVerifyArtifacts emits the integrity verdict as JSON for the GUI.
+func cmdVerifyArtifacts(args []string) int {
+	dir := flag(args, "--dir", "")
+	if dir == "" {
+		emitErr("BAD_ARGS", "--dir required")
+		return 1
+	}
+	v, err := verifyArtifactsDir(dir)
+	if err != nil {
+		emitErr("NO_MANIFEST", "no SHA256SUMS in "+dir)
+		return 1
+	}
+	out, _ := json.Marshal(map[string]any{
+		"dir": dir, "checked": v.OK + v.Bad, "ok": v.OK, "bad": v.Bad,
+		"results": v.Results,
+	})
+	fmt.Println(string(out))
+	if v.Bad > 0 {
+		return 1
+	}
 	return 0
 }
 

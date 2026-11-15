@@ -71,6 +71,35 @@ Artifact `type` vocabulary (AUT-EVI-002): `event-log`, `serial-log`,
 `phase` names the step that was dispatching; `resumable` is true only
 for `STEP_FAILED` (state.json holds a valid `completedIndex`).
 
+## Run discovery, status and integrity
+
+Three read-only subcommands complement the event stream — all safe to
+call while a run is live:
+
+- `quickprovision list --vmdir <vmDir>` → JSON array of
+  `runSummary{runId, profile, workdir, vmDir, artifactsDir, opId?,
+  sshPort, completedIndex, status, resumable, external}`. `opId` is
+  present once the runner registered its ops-journal entry (empty for
+  pre-journal state files and for runs that died before `launch`).
+  Corrupt `state.json` files are skipped, never fatal.
+- `quickprovision status --vmdir <vmDir> --id <opId>` → the ops
+  journal verdict (`state`, `progress`, `type`, `vm`, `message`,
+  `code`) — the engine's authority on liveness, independent of any
+  live stdout stream. This is how a GUI answers "is this external
+  run still alive?" after a restart (AUT-STA-004).
+- `quickprovision verify-artifacts --dir <artDir>` →
+  `{dir, checked, ok, bad, results[]{path,status}}` with
+  `status ∈ ok|missing|mismatch|invalid-path`. Re-hashes every file
+  listed in `SHA256SUMS`; exit 1 when `bad > 0` or the manifest is
+  missing (`NO_MANIFEST` envelope). Manifest paths containing `/` or
+  `..` are rejected as `invalid-path` — a tampered manifest cannot
+  point the checker outside the artifact dir (AUT-SEC-003).
+
+`state.json` (inside each run's artifacts dir) persists `runId`,
+`profile`, `workdir`, `sshPort`, `opId?`, `completedIndex` and
+`status` (`running|failed|completed`) — rewritten after every step,
+so it is the resume checkpoint AND the discovery record.
+
 ## Compatibility matrix
 
 | quickgui \ quickprovision | legacy (no protocol) | v1 |
