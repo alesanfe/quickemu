@@ -37,10 +37,14 @@ func (s *slackwareLive) prepare(r *runCtx) error {
 		return fmt.Errorf("conf %s has no iso= — is this a Slackware ISO VM?", r.confPath)
 	}
 	iso = resolveConfPath(r.confPath, iso)
-	// The ISO ships kernels/{hugesmp.s,huge.s,generic.s}/bzImage — the
-	// immediate parent dir is what the prefix matcher sees, and
-	// hugesmp.s (SMP, PATA+SATA builtin) is the right installer kernel.
-	kern, err := extractBootfiles(iso, "hugesmp", r.vmDir,
+	// The ISO ships kernels/huge.s/bzImage (15.0 has no hugesmp —
+	// the old "hugesmp" prefix only worked because basename matching
+	// ignores the parent). SLACK_KERNEL must name the variant the
+	// initramfs actually carries modules for: huge.s, exactly like
+	// every isolinux label — hugesmp.s left the guest without its
+	// storage drivers and dracut dropped to emergency mode on the
+	// real KVM run.
+	kern, err := extractBootfiles(iso, "kernels", r.vmDir,
 		[]string{"bzimage"})
 	if err != nil {
 		return fmt.Errorf("slackware kernel: %w", err)
@@ -75,7 +79,7 @@ func (s *slackwareLive) prepare(r *runCtx) error {
 	// Mirrors the ISO's isolinux append line minus the initrd key the
 	// launcher adds itself.
 	edits["boot_args"] = "console=ttyS0 load_ramdisk=1 prompt_ramdisk=0 rw " +
-		"printk.time=0 SLACK_KERNEL=hugesmp.s"
+		"printk.time=0 SLACK_KERNEL=huge.s"
 	return confSet(r.confPath, edits)
 }
 
@@ -87,11 +91,15 @@ func (s *slackwareLive) driveInstall(ctx context.Context, r *runCtx) error {
 	if err := s.answerKeyboardPrompt(ctx, r); err != nil {
 		return err
 	}
-	// slackware login: root (no password on the install media).
+	// slackware login: root (no password on the install media). The
+	// installer initramfs ships wget but NOT curl (verified in
+	// initrd.img) — the shared curl command died with "command not
+	// found" on the real KVM run.
 	return driveSerialScript(ctx, r, serialPrompt{
 		loginHint:  `slackware login:|login:`,
 		loginReply: "root\n",
-		prompt:     `root@slackware|root@darkstar|/#`})
+		prompt:     `root@slackware|root@darkstar|/#`,
+		fetch:      "wget -qO-"})
 }
 
 var (

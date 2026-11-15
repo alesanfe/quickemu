@@ -124,6 +124,7 @@ type serialPrompt struct {
 	loginHint  string // regex that identifies a getty login prompt
 	loginReply string // bytes sent at login (may carry a password line)
 	prompt     string // regex for the ready root shell
+	fetch      string // downloader prefix; empty = "curl -sf"
 }
 
 // driveSerialScript is the shared live-ISO steering for providers
@@ -135,8 +136,12 @@ type serialPrompt struct {
 // poweroff instead of wiping a half-installed disk.
 func driveSerialScript(ctx context.Context, r *runCtx, sp serialPrompt) error {
 	timeout := time.Duration(r.p.Automation.InstallTimeoutMin) * time.Minute
+	fetch := sp.fetch
+	if fetch == "" {
+		fetch = "curl -sf"
+	}
 	cmd := fmt.Sprintf(
-		"curl -sf http://10.0.2.2:%d/install.sh | sh\n", r.artPort)
+		"%s http://10.0.2.2:%d/install.sh | sh\n", fetch, r.artPort)
 	log := filepath.Join(r.artDir, "serial.log")
 	if b, err := os.ReadFile(log); err == nil &&
 		strings.Contains(squashWS(string(b)), "install.sh|sh") {
