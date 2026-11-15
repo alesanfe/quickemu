@@ -2,9 +2,14 @@ package qespec
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -335,4 +340,166 @@ func TestQuickgetcImgSource(t *testing.T) {
 	if strings.Contains(string(b), `iso="`) {
 		t.Errorf("img source wrongly wrote iso key:\n%s", b)
 	}
+}
+
+// ---- QE-023/024/025: cache cold/hot/corrupt/invalidation/concurrency ----
+// QUICKGETC_CATALOG_URL (added for this) points the daily-dataset
+// download at a fixture server; zstd blobs are produced by the zstd
+// CLI — the same format quickgetc decodes via klauspost.
+
+// zstdBlob compresses catalog JSON into the .zst wire format.
+func zstdBlob(t *testing.T, jsonData string) []byte {
+	t.Helper()
+	if _, err := exec.LookPath("zstd"); err != nil {
+		t.Skip("zstd CLI not installed — cannot build .zst fixture")
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "in.json")
+	out := filepath.Join(dir, "out.zst")
+	os.WriteFile(src, []byte(jsonData), 0o644)
+	cmd := exec.Command("zstd", "-q", "-f", "-o", out, src)
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("zstd fixture: %v\n%s", err, b)
+	}
+	b, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+const qgcCatalogFixture = `[{"name":"cacheos","pretty_name":"CacheOS","guest_os":"linux","homepage":"https://cache.example","description":"cache test",
+ "releases":[{"release":"1","edition":null,"arch":"x86_64","ram":2147483648,
+  "iso":[{"web":{"url":"ISOURL/disk.iso","file_name":"disk.iso"}}]}]}]`
+
+// catalogServer serves the .zst blob and counts hits — hot-cache runs
+// must not touch it, stale-cache runs must hit it exactly once more.
+func catalogServer(t *testing.T, blob []byte) (*httptest.Server, *int32) {
+	t.Helper()
+	var hits int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		w.Header().Set("Content-Type", "application/zstd")
+		w.Write(blob)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &hits
+}
+
+func qgcCacheRun(t *testing.T, cache, catURL string, args ...string) Result {
+	t.Helper()
+	return Run(t, "quickgetc",
+		[]RunOpt{InDir(t.TempDir()),
+			Env("XDG_CACHE_HOME="+cache,
+				"QUICKGETC_CATALOG_URL="+catURL)},
+		args...)
+}
+
+// QE-023 cold+hot and QE-024 invalidation: an absent cache downloads
+// once; a same-day cache never re-downloads; a yesterday-mtime cache
+// re-downloads (the daily-catalog contract).
+func TestQuickgetcCacheLifecycle(t *testing.T) {
+	blob := zstdBlob(t, strings.ReplaceAll(qgcCatalogFixture, "ISOURL", "https://x.example"))
+	srv, hits := catalogServer(t, blob)
+	dir := t.TempDir()
+	cache := filepath.Join(dir, "cache")
+	os.MkdirAll(cache, 0o755)
+	catURL := srv.URL + "/quickget_data.json.zst"
+
+	// Cold: no cache files at all → HEAD redirect probe + GET
+	// download + decode + list (webGet probes before fetching).
+	r := qgcCacheRun(t, cache, catURL, "--list")
+	if r.Failed() {
+		t.Fatalf("cold --list rc=%d: %s", r.Code, r.Combined())
+	}
+	r.Contains(t, "cacheos")
+	if got := atomic.LoadInt32(hits); got != 2 {
+		t.Fatalf("cold cache: server hits=%d want 2 (HEAD+GET)", got)
+	}
+	zst := filepath.Join(cache, "quickget_data.json.zst")
+	if _, err := os.Stat(zst); err != nil {
+		t.Fatalf("download did not populate %s: %v", zst, err)
+	}
+
+	// Hot: same-day .zst → zero additional hits.
+	r = qgcCacheRun(t, cache, catURL, "--list")
+	r.Contains(t, "cacheos")
+	if got := atomic.LoadInt32(hits); got != 2 {
+		t.Fatalf("hot cache touched network: hits=%d want 2", got)
+	}
+
+	// Invalidation: yesterday's .zst is stale → exactly one re-download.
+	old := time.Now().Add(-25 * time.Hour)
+	os.Chtimes(zst, old, old)
+	r = qgcCacheRun(t, cache, catURL, "--list")
+	r.Contains(t, "cacheos")
+	if got := atomic.LoadInt32(hits); got != 4 {
+		t.Fatalf("stale cache: hits=%d want 4 (HEAD+GET re-download)", got)
+	}
+}
+
+// QE-023 corrupt override: an unparseable quickget_data.json must not
+// shadow a valid .zst — the override only wins when it decodes.
+func TestQuickgetcCacheCorruptJSONOverride(t *testing.T) {
+	blob := zstdBlob(t, strings.ReplaceAll(qgcCatalogFixture, "ISOURL", "https://x.example"))
+	srv, hits := catalogServer(t, blob)
+	dir := t.TempDir()
+	cache := filepath.Join(dir, "cache")
+	os.MkdirAll(cache, 0o755)
+	// Poison the JSON override AND pre-seed a valid fresh .zst.
+	os.WriteFile(filepath.Join(cache, "quickget_data.json"),
+		[]byte("{not json"), 0o644)
+	os.WriteFile(filepath.Join(cache, "quickget_data.json.zst"), blob, 0o644)
+
+	r := qgcCacheRun(t, cache, srv.URL+"/x.zst", "--list")
+	if r.Failed() {
+		t.Fatalf("corrupt-override --list rc=%d: %s", r.Code, r.Combined())
+	}
+	r.Contains(t, "cacheos")
+	if got := atomic.LoadInt32(hits); got != 0 {
+		t.Fatalf("valid hot .zst should not download: hits=%d", got)
+	}
+}
+
+// QE-025: concurrent cold-cache populates must all succeed and leave
+// a decodable catalog — a torn download must not poison the cache.
+func TestQuickgetcCacheConcurrent(t *testing.T) {
+	blob := zstdBlob(t, strings.ReplaceAll(qgcCatalogFixture, "ISOURL", "https://x.example"))
+	srv, _ := catalogServer(t, blob)
+	dir := t.TempDir()
+	cache := filepath.Join(dir, "cache")
+	os.MkdirAll(cache, 0o755)
+	catURL := srv.URL + "/quickget_data.json.zst"
+
+	bin := Bin(t, "quickgetc")
+	const n = 4
+	var wg sync.WaitGroup
+	errs := make(chan string, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			cmd := exec.Command(bin, "--list")
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(),
+				"XDG_CACHE_HOME="+cache,
+				"QUICKGETC_CATALOG_URL="+catURL)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				errs <- fmt.Sprintf("rc err: %v\n%s", err, out)
+				return
+			}
+			if !strings.Contains(string(out), "cacheos") {
+				errs <- "cacheos missing from --list"
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for e := range errs {
+		t.Error(e)
+	}
+	// The surviving cache must decode — a torn write would fail here.
+	r := qgcCacheRun(t, cache, catURL, "--list")
+	r.Contains(t, "cacheos")
 }

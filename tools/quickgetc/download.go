@@ -36,7 +36,18 @@ const (
 
 // cacheURL is a var so tests can point the daily-catalog download at a
 // fixture server (same seam as checkClient elsewhere).
-var cacheURL = "https://github.com/lj3954/quickget_configs/releases/download/daily/quickget_data.json.zst"
+// QUICKGETC_CATALOG_URL overrides it for hermetic end-to-end runs —
+// the e2e suite serves a local .zst and exercises the real
+// download→decode path with zero WAN.
+var cacheURL = envOr("QUICKGETC_CATALOG_URL",
+	"https://github.com/lj3954/quickget_configs/releases/download/daily/quickget_data.json.zst")
+
+func envOr(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
 
 // HTTP clients come from qelib — same transport policy everywhere:
 // probes die in 30s, downloads bound dial+header but stream
@@ -87,9 +98,26 @@ func populateCache() []OSEntry {
 	if !cacheIsValid(p) {
 		fmt.Println("Downloading quickget data from " + cacheURL)
 		os.MkdirAll(cacheDir, 0755)
-		if webGet(cacheURL, cacheDir, cacheFile, nil) != 0 {
+		// Download to a pid-unique staging name and rename into place:
+		// webGet streams straight to its destination, so two concurrent
+		// quickgetc processes would otherwise interleave writes and
+		// leave a torn .zst that fails decode (and gets deleted under
+		// the other reader). Rename is atomic — the cache only ever
+		// holds a complete file or nothing.
+		tmp := fmt.Sprintf("%s.dl.%d", cacheFile, os.Getpid())
+		if webGet(cacheURL, cacheDir, tmp, nil) != 0 {
 			fmt.Println("ERROR! Failed to download catalog data.")
+			os.Remove(filepath.Join(cacheDir, tmp))
 			os.Exit(1)
+		}
+		if err := os.Rename(filepath.Join(cacheDir, tmp), p); err != nil {
+			// Cross-device or busy fallback: copy then drop the stage.
+			if cerr := qelib.CopyFile(filepath.Join(cacheDir, tmp), p); cerr != nil {
+				fmt.Printf("ERROR! Failed to install catalog data: %v\n", cerr)
+				os.Remove(filepath.Join(cacheDir, tmp))
+				os.Exit(1)
+			}
+			os.Remove(filepath.Join(cacheDir, tmp))
 		}
 	}
 	raw, err := os.ReadFile(p)
