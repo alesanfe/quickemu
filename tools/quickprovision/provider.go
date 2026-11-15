@@ -187,7 +187,12 @@ func baseMetaData(p *Profile, r *runCtx) string {
 // profile's resources and the SSH forward.
 func commonConfEdits(r *runCtx) map[string]string {
 	m := map[string]string{
-		"display":       "none",
+		// VNC surface instead of bare -display none: QMP screendump
+		// then yields real frames for failure diagnostics and
+		// interactive installs (QP-INF-008). Loopback-only, display
+		// 0 → TCP 5900, no GL cost.
+		"display":       "vnc",
+		"vnc_listen":    "127.0.0.1:0",
 		"monitor":       "socket",
 		"serial":        "socket",
 		"ram":           r.p.Machine.RAM,

@@ -458,7 +458,8 @@ func TestAuthKeysYAML(t *testing.T) {
 func TestCommonConfEdits(t *testing.T) {
 	r, dir := testRunCtx(t)
 	m := commonConfEdits(r)
-	if m["display"] != "none" || m["monitor"] != "socket" ||
+	if m["display"] != "vnc" || m["vnc_listen"] != "127.0.0.1:0" ||
+		m["monitor"] != "socket" ||
 		m["serial"] != "socket" || m["ram"] != "4G" ||
 		m["cpu_cores"] != "2" || m["port_forwards"] != "2222:22" ||
 		m["seed"] != filepath.Join(dir, "seed.iso") {
@@ -1340,7 +1341,7 @@ func TestNoCloudPrepare(t *testing.T) {
 	b, _ := os.ReadFile(r.confPath)
 	s := string(b)
 	for _, want := range []string{
-		`display="none"`, `seed="`, `port_forwards="2222:22"`, `ram="4G"`} {
+		`display="vnc"`, `vnc_listen="127.0.0.1:0"`, `seed="`, `port_forwards="2222:22"`, `ram="4G"`} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("conf missing %s:\n%s", want, s)
 		}

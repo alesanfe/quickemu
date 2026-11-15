@@ -1,12 +1,15 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"github.com/alesanfe/quickemu/tools/qelib"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -146,9 +149,10 @@ func (r *runCtx) awaitInstall(ctx context.Context) error {
 }
 
 // installDiagnostics summarizes the last guest-visible activity for
-// failure reports: the tail of the serial console and the last seed
-// HTTP requests the guest made.
+// failure reports: a screendump, the tail of the serial console and
+// the last seed HTTP requests the guest made.
 func (r *runCtx) installDiagnostics() string {
+	r.captureScreen()
 	var b strings.Builder
 	if data, err := os.ReadFile(filepath.Join(r.artDir, "serial.log")); err == nil {
 		lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
@@ -175,6 +179,45 @@ func (r *runCtx) installDiagnostics() string {
 		}
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// captureScreen grabs a QMP screendump (PPM) of the guest display
+// into artDir — visual evidence for interactive installs (QP-INF-008)
+// and a last-resort diagnostic when the serial console goes silent.
+// Best-effort: every failure is ignored because the VM may already
+// be gone or the display headless.
+func (r *runCtx) captureScreen() {
+	if r.vmDir == "" || r.vmName == "" {
+		return
+	}
+	conn, err := net.DialTimeout("unix",
+		qelib.SockPath(r.vmDir, r.vmName, qelib.SockQMP), 2*time.Second)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	rd := bufio.NewReader(conn)
+	if _, err := rd.ReadBytes('\n'); err != nil { // QMP greeting
+		return
+	}
+	send := func(cmd string) bool {
+		if _, err := conn.Write([]byte(cmd + "\n")); err != nil {
+			return false
+		}
+		_, err := rd.ReadBytes('\n')
+		return err == nil
+	}
+	if !send(`{"execute":"qmp_capabilities"}`) {
+		return
+	}
+	out := filepath.Join(r.artDir,
+		"screen-"+time.Now().UTC().Format("20060102-150405")+".ppm")
+	if send(`{"execute":"screendump","arguments":{"filename":` +
+		strconv.Quote(out) + `}}`) {
+		r.e.progress("await-install",
+			"screenshot saved: "+filepath.Base(out))
+	}
 }
 
 // awaitPoweroff is the completePoweroff wait plus the dwell floor —
