@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -493,6 +494,44 @@ func TestProviderMeta(t *testing.T) {
 	}
 }
 
+// The serial/live providers' contract: second boot restores the stock
+// conf (ISO/kernel/initrd/boot_args dropped), poweroff completes the
+// run, and sshUser matches what the installer actually creates.
+func TestProviderMetaSerialLive(t *testing.T) {
+	var p Profile
+	p.Identity.Username = "dev"
+
+	h := &hardenedBSDShell{}
+	if h.id() != "hardenedbsd-shell" || !h.needsSecondBoot() || h.interactive() {
+		t.Fatal("hardenedbsd-shell meta")
+	}
+	if h.completion().kind != completePoweroff {
+		t.Fatal("hardenedbsd-shell completion")
+	}
+	if got := h.dropConfKeys(); len(got) != 2 ||
+		got[0] != "iso" || got[1] != "fixed_iso" {
+		t.Fatalf("hbsd drop keys %v", got)
+	}
+	if h.sshUser(&p) != "root" {
+		t.Fatal("hardenedbsd installs root-only — no sudo on base sets")
+	}
+
+	u := &ultramarineLive{}
+	if u.id() != "ultramarine-live" || !u.needsSecondBoot() || u.interactive() {
+		t.Fatal("ultramarine-live meta")
+	}
+	if u.completion().kind != completePoweroff {
+		t.Fatal("ultramarine-live completion")
+	}
+	want := []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}
+	if got := u.dropConfKeys(); !slices.Equal(got, want) {
+		t.Fatalf("ultramarine drop keys %v", got)
+	}
+	if u.sshUser(&p) != "dev" {
+		t.Fatal("ultramarine sshUser must be the profile user")
+	}
+}
+
 // --- seed.go + iso.go -------------------------------------------------------
 
 func TestBuildSeed(t *testing.T) {
@@ -584,6 +623,282 @@ func TestExtractBootfiles(t *testing.T) {
 	os.WriteFile(junk, []byte("not an iso"), 0o600)
 	if _, err := extractBootfiles(junk, "casper", out, nil); err == nil {
 		t.Fatal("bad image must fail")
+	}
+}
+
+// isoVolumeID reads the ISO9660 primary volume descriptor — the label
+// dracut's root=live:CDLABEL= matches against. writeFilesISO stamps a
+// real PVD, so the fixtures exercise the true on-disk layout.
+func TestIsoVolumeID(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "f")
+	if err := os.WriteFile(src, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	iso := filepath.Join(dir, "v.iso")
+	if err := writeFilesISO(iso, "ULT-LIVE-40", map[string]string{
+		"/a": src,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := isoVolumeID(iso)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "ULT-LIVE-40" {
+		t.Fatalf("volume id %q", got)
+	}
+	// cidata seed ISOs report their label through the same path.
+	seed := makeTestISO(t, map[string]string{"/user-data": src})
+	if got, err := isoVolumeID(seed); err != nil || got != "cidata" {
+		t.Fatalf("cidata volid %q err=%v", got, err)
+	}
+	// Missing file, non-ISO content and truncated images all fail.
+	if _, err := isoVolumeID(iso + ".none"); err == nil {
+		t.Fatal("missing iso must fail")
+	}
+	junk := filepath.Join(dir, "junk.iso")
+	if err := os.WriteFile(junk, []byte("not an iso"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := isoVolumeID(junk); err == nil {
+		t.Fatal("non-ISO content must fail")
+	}
+	short := filepath.Join(dir, "short.iso")
+	if err := os.WriteFile(short, make([]byte, 100), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := isoVolumeID(short); err == nil {
+		t.Fatal("truncated image must fail")
+	}
+}
+
+// ultramarineLive.prepare: the -live-anaconda ISO keeps its loader
+// pair under boot/ (not images/pxeboot) and its volume label must land
+// in root=live:CDLABEL=. The fixture needs Rock Ridge names —
+// initramfs.img has a 9-char stem that diskfs ISOs truncate — so the
+// image is built with genisoimage when available (same tool class the
+// e2e lane uses for real media); without it the case skips honestly.
+func TestUltramarineLivePrepare(t *testing.T) {
+	u := &ultramarineLive{}
+	// missing iso key → descriptive error (no ISO needed).
+	r2, _ := testRunCtx(t)
+	if err := u.prepare(r2); err == nil || !strings.Contains(err.Error(), "iso=") {
+		t.Fatalf("no-iso %v", err)
+	}
+	geniso, err := exec.LookPath("genisoimage")
+	if err != nil {
+		t.Skip("genisoimage not installed — Rock Ridge ISO names required")
+	}
+
+	r, dir := testRunCtx(t)
+	r.artDir = dir
+	r.e = newEmitter("r", "vm", dir, dir, true)
+	// The no-cdrom kickstart branch keys on System.OS — a real
+	// ultramarine profile carries it from the catalog.
+	r.p.System.OS = "ultramarine"
+	t.Cleanup(func() {
+		if r.seedSrv != nil {
+			r.seedSrv.Close()
+		}
+	})
+	srcDir := filepath.Join(dir, "isoroot")
+	if err := os.MkdirAll(filepath.Join(srcDir, "boot"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"vmlinuz":       "kernel",
+		"initramfs.img": "initrd",
+	} {
+		if err := os.WriteFile(filepath.Join(srcDir, "boot", name),
+			[]byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	iso := filepath.Join(dir, "ultra.iso")
+	if out, err := exec.Command(geniso, "-o", iso, "-V", "ULT-40",
+		"-r", "-J", "-quiet", srcDir).CombinedOutput(); err != nil {
+		t.Fatalf("genisoimage: %v\n%s", err, out)
+	}
+	if err := confSet(r.confPath, map[string]string{"iso": iso}); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.prepare(r); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(r.confPath)
+	s := string(b)
+	for _, want := range []string{
+		`kernel="`, `initrd="`,
+		`boot_args="root=live:CDLABEL=ULT-40 rd.live.image console=ttyS0"`,
+	} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("conf missing %s:\n%s", want, s)
+		}
+	}
+	// The answer file is rendered and the seed ISO edit is dropped —
+	// the live image needs no cidata, only the served ks.cfg.
+	if strings.Contains(s, "seed=") {
+		t.Fatalf("seed= must be removed for live-anaconda:\n%s", s)
+	}
+	ks, err := os.ReadFile(filepath.Join(dir, "ks.cfg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"rootpw --lock", "sshkey", "poweroff"} {
+		if !strings.Contains(string(ks), want) {
+			t.Fatalf("ks.cfg missing %s:\n%s", want, ks)
+		}
+	}
+	// ultramarine is a netinst-class OS → no cdrom source line.
+	if strings.Contains(string(ks), "\ncdrom\n") {
+		t.Fatal("ultramarine ks must not source packages from cdrom")
+	}
+}
+
+// prepareSeedBoot's alts fallback: layouts are tried in order —
+// primary first, then each alt until extractBootfiles succeeds. The
+// synthetic spec uses 8.3-safe names because diskfs fixtures cannot
+// represent stems >8 chars (a real live-anaconda ISO's initramfs.img
+// needs Rock Ridge — the genisoimage-gated TestUltramarineLivePrepare
+// covers the real provider path).
+func TestPrepareSeedBootAltLayouts(t *testing.T) {
+	mkRun := func(t *testing.T, files map[string]string) *runCtx {
+		r, dir := testRunCtx(t)
+		r.artDir = dir
+		r.e = newEmitter("r", "vm", dir, dir, true)
+		t.Cleanup(func() {
+			if r.seedSrv != nil {
+				r.seedSrv.Close()
+			}
+		})
+		mapped := map[string]string{}
+		for inIso, body := range files {
+			src := filepath.Join(dir, "src"+strings.ReplaceAll(inIso, "/", "_"))
+			if err := os.WriteFile(src, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			mapped[inIso] = src
+		}
+		iso := filepath.Join(dir, "dvd.iso")
+		if err := writeFilesISO(iso, "DVD", mapped); err != nil {
+			t.Fatal(err)
+		}
+		if err := confSet(r.confPath, map[string]string{"iso": iso}); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	spec := seedBootSpec{
+		noISO:   "test iso?",
+		isoDir:  "images/pxeboot",
+		kernel:  "vmlinuz",
+		initrd:  "initrd.img",
+		alts:    []seedBootLayout{{isoDir: "boot", kernel: "vmlinuz", initrd: "initrd.img"}},
+		bootErr: "test boot files",
+		answer:  "answer.txt",
+		label:   "test",
+		render:  func(p *Profile, hash string, keys []string) string { return "ANSWER" },
+		bootArgs: func(url string) string {
+			return "url=" + url
+		},
+	}
+
+	// Alt-only ISO: images/pxeboot absent → boot/ layout wins.
+	r := mkRun(t, map[string]string{
+		"/boot/vmlinuz":    "ak",
+		"/boot/initrd.img": "ai",
+	})
+	if err := prepareSeedBoot(r, spec); err != nil {
+		t.Fatalf("alt layout: %v", err)
+	}
+	b, _ := os.ReadFile(filepath.Join(r.vmDir, "initrd.img"))
+	if string(b) != "ai" {
+		t.Fatalf("alt initrd content %q", b)
+	}
+	cb, _ := os.ReadFile(r.confPath)
+	if !strings.Contains(string(cb), "url=http://10.0.2.2:") {
+		t.Fatalf("boot_args lacks answer url:\n%s", cb)
+	}
+	if _, err := os.Stat(filepath.Join(r.artDir, "answer.txt")); err != nil {
+		t.Fatal("answer file not rendered")
+	}
+
+	// Both layouts present → primary images/pxeboot wins; alts are
+	// fallback only, never an override.
+	r2 := mkRun(t, map[string]string{
+		"/images/pxeboot/vmlinuz":    "pk",
+		"/images/pxeboot/initrd.img": "pi",
+		"/boot/vmlinuz":              "ak",
+		"/boot/initrd.img":           "ai",
+	})
+	if err := prepareSeedBoot(r2, spec); err != nil {
+		t.Fatalf("primary layout: %v", err)
+	}
+	b2, _ := os.ReadFile(filepath.Join(r2.vmDir, "initrd.img"))
+	if string(b2) != "pi" {
+		t.Fatalf("primary initrd content %q — alt shadowed it", b2)
+	}
+
+	// Neither layout → the spec's bootErr surfaces, not a raw extract error.
+	r3 := mkRun(t, map[string]string{"/other/vmlinuz": "x"})
+	if err := prepareSeedBoot(r3, spec); err == nil ||
+		!strings.Contains(err.Error(), "test boot files") {
+		t.Fatalf("missing layouts: %v", err)
+	}
+}
+
+// hardenedBSDShell.prepare: only the conf's iso= key matters (the ISO
+// stays attached as boot media AND /usr/freebsd-dist source); the
+// rendered install.sh and the headless conf edits are the contract.
+func TestHardenedBSDShellPrepare(t *testing.T) {
+	r, dir := testRunCtx(t)
+	r.artDir = dir
+	r.e = newEmitter("r", "vm", dir, dir, true)
+	t.Cleanup(func() {
+		if r.seedSrv != nil {
+			r.seedSrv.Close()
+		}
+	})
+	if err := confSet(r.confPath, map[string]string{"iso": "/x/hbsd.iso"}); err != nil {
+		t.Fatal(err)
+	}
+	h := &hardenedBSDShell{}
+	if err := h.prepare(r); err != nil {
+		t.Fatal(err)
+	}
+	sh, err := os.ReadFile(filepath.Join(dir, "install.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(sh)
+	for _, want := range []string{
+		"__HBSD_INSTALL_DONE__", "__HBSD_INSTALL_FAIL__",
+		"gpart", "freebsd-dist", "authorized_keys", "sshd_enable",
+	} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("install.sh missing %s", want)
+		}
+	}
+	// The run key + profile keys must be baked into authorized_keys.
+	if !strings.Contains(s, strings.TrimSpace(r.kp.pub)) {
+		t.Fatal("install.sh lacks the run public key")
+	}
+	b, _ := os.ReadFile(r.confPath)
+	cs := string(b)
+	if strings.Contains(cs, "seed=") {
+		t.Fatalf("seed= must be removed — install.sh is fetched, not cidata:\n%s", cs)
+	}
+	if !strings.Contains(cs, `iso="`) {
+		t.Fatalf("iso must stay for first boot:\n%s", cs)
+	}
+	if h.sshUser(r.p) != "root" {
+		t.Fatal("hardenedbsd shell installs as root — no sudo exists")
+	}
+	// missing iso key → descriptive error.
+	r2, _ := testRunCtx(t)
+	if err := h.prepare(r2); err == nil || !strings.Contains(err.Error(), "iso=") {
+		t.Fatalf("no-iso %v", err)
 	}
 }
 

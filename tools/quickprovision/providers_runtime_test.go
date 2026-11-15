@@ -633,6 +633,117 @@ func TestOpenBSDDriveInstall(t *testing.T) {
 	}
 }
 
+// drainSerial accumulates tap writes until the buffer contains want —
+// for drivers that emit many small paced writes (the loader-menu
+// SPACE spam) where one readSerial per step doesn't apply.
+func drainSerial(t *testing.T, c net.Conn, want string) string {
+	t.Helper()
+	c.SetReadDeadline(time.Now().Add(60 * time.Second))
+	var b strings.Builder
+	buf := make([]byte, 4096)
+	for !strings.Contains(b.String(), want) {
+		n, err := c.Read(buf)
+		if err != nil {
+			t.Fatalf("drain %q: %v (got %q)", want, err, b.String())
+		}
+		b.Write(buf[:n])
+	}
+	return b.String()
+}
+
+// HardenedBSD: SPACE pauses the loader countdown (30 paced writes),
+// '5' flips the console to serial-only, '2' picks single-user, RETURN
+// accepts the default shell path, then the tmpfs+dhclient+fetch line
+// runs install.sh. The DONE marker ends it; FAIL must surface.
+func TestHardenedBSDShellDriveInstall(t *testing.T) {
+	run := func(t *testing.T, marker string, wantErr string) {
+		r, c2, ctx := newSerialRun(t, "Autoboot in 10 seconds")
+		errCh := make(chan error, 1)
+		go func() { errCh <- (&hardenedBSDShell{}).driveInstall(ctx, r) }()
+
+		// 30×SPACE pause spam + '5' console toggle + '2' single-user.
+		got := drainSerial(t, c2, "5")
+		if n := strings.Count(got, " "); n < 30 {
+			t.Fatalf("pause spam %d spaces in %q", n, got)
+		}
+		if got := readSerial(t, c2); got != "2" {
+			t.Fatalf("single-user key %q", got)
+		}
+		// pathname prompt → RETURN → root@ shell → fetch command.
+		appendSerial(t, r, "Enter pathname of shell or [Enter] for /bin/sh:")
+		if got := readSerial(t, c2); got != "\r" {
+			t.Fatalf("shell-path reply %q", got)
+		}
+		appendSerial(t, r, "root@hbsd #")
+		cmd := readSerial(t, c2)
+		for _, want := range []string{"tmpfs", "dhclient vtnet0",
+			"install.sh", "10.0.2.2:1234"} {
+			if !strings.Contains(cmd, want) {
+				t.Fatalf("hbsd cmd missing %s: %q", want, cmd)
+			}
+		}
+		appendSerial(t, r, marker)
+		err := <-errCh
+		if wantErr == "" && err != nil {
+			t.Fatalf("driveInstall: %v", err)
+		}
+		if wantErr != "" && (err == nil || !strings.Contains(err.Error(), wantErr)) {
+			t.Fatalf("want err %q got %v", wantErr, err)
+		}
+	}
+
+	t.Run("done", func(t *testing.T) {
+		run(t, "__HBSD_INSTALL_DONE__", "")
+	})
+	t.Run("fail", func(t *testing.T) {
+		run(t, "__HBSD_INSTALL_FAIL__fetch", "install failed")
+	})
+}
+
+// Resume path: a serial.log that already shows install.sh ran skips
+// straight to waiting for the guest to exit — no menu dance.
+func TestHardenedBSDShellResume(t *testing.T) {
+	r, _, ctx := newSerialRun(t, "fetch ran install.sh fine")
+	if err := (&hardenedBSDShell{}).driveInstall(ctx, r); err != nil {
+		t.Fatalf("resume: %v", err)
+	}
+}
+
+// Ultramarine live-anaconda: login as liveuser, prove the shell with a
+// quoted marker, then curl ks.cfg + `anaconda -T -C`. Completion is
+// either the guest powering off (ks `poweroff`) or the UMRC=<n> line —
+// covered here is the RC path, which then powers off itself.
+func TestUltramarineLiveDriveInstall(t *testing.T) {
+	r, c2, ctx := newSerialRun(t, "ultramarine login:")
+	errCh := make(chan error, 1)
+	go func() { errCh <- (&ultramarineLive{}).driveInstall(ctx, r) }()
+
+	// getty prompt seeded in serial.log → liveuser login
+	// (password-less) → RDY probe.
+	if got := readSerial(t, c2); got != "liveuser\n" {
+		t.Fatalf("login reply %q", got)
+	}
+	if got := readSerial(t, c2); !strings.Contains(got, "__UM_''RDY__") {
+		t.Fatalf("rdy probe %q", got)
+	}
+	appendSerial(t, r, "__UM_RDY__")
+	cmd := readSerial(t, c2)
+	for _, want := range []string{"ks.cfg", "anaconda -T -C", "10.0.2.2:1234"} {
+		if !strings.Contains(cmd, want) {
+			t.Fatalf("um cmd missing %s: %q", want, cmd)
+		}
+	}
+	// anaconda returned without powering off → the driver sends its
+	// own poweroff once it sees UMRC=<n> past the consumed mark.
+	appendSerial(t, r, "UMRC=0")
+	if got := readSerial(t, c2); got != "sync; poweroff\n" {
+		t.Fatalf("poweroff reply %q", got)
+	}
+	if err := <-errCh; err != nil {
+		t.Fatalf("driveInstall: %v", err)
+	}
+}
+
 // appendSerial simulates the guest printing more output: tailSerial's
 // writer appends to serial.log and the wait loop re-reads it.
 func appendSerial(t *testing.T, r *runCtx, s string) {

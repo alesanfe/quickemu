@@ -443,6 +443,48 @@ func TestRenderSerialInstallScripts(t *testing.T) {
 	}
 }
 
+// renderHardenedBSDInstall is a 70-line dist-set installer — the
+// generic "#!/bin/sh" check can't see a dropped gpart branch or a
+// missing ESP copy. Pin the invariants that make it work: UEFI/BIOS
+// partition layouts, dist extraction BEFORE the ESP mount (tar must
+// never write into FAT), the removable-media loader path OVMF needs,
+// rc.conf/fstab/loader.conf content and both completion markers.
+func TestRenderHardenedBSDInstall(t *testing.T) {
+	var p Profile
+	p.Identity.Hostname = "hbsd1"
+	p.Identity.Username = "dev"
+	p.Locale.Timezone = "Europe/Madrid"
+	got := renderHardenedBSDInstall(&p, []string{"ssh-ed25519 AAAA"})
+	for _, want := range []string{
+		// completion markers the serial driver waits on
+		"__HBSD_INSTALL_DONE__", "__HBSD_INSTALL_FAIL__",
+		// dist sets off the attached ISO
+		"freebsd-dist/base.txz", "freebsd-dist/kernel.txz",
+		// UEFI branch: ESP + loader.efi at the removable-media path
+		"gpart add -t efi", "newfs_msdos", "bootx64.efi",
+		"machdep.bootmethod",
+		// BIOS branch: gptboot + pmbr bootcode
+		"gpart add -t freebsd-boot", "gptboot", "pmbr",
+		// ordering invariant: dist extraction precedes the ESP mount
+		// rc.conf / fstab / loader.conf
+		"sshd_enable", "ifconfig_vtnet0", "PermitRootLogin prohibit-password",
+		"console=\"comconsole\"",
+		// profile interpolation
+		`hostname="hbsd1"`, "zoneinfo/Europe/Madrid", "ssh-ed25519 AAAA",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("hardenedbsd install missing %q", want)
+		}
+	}
+	// The ESP mount must come AFTER the base+kernel extraction —
+	// tar writing into a FAT filesystem corrupts long paths.
+	extract := strings.Index(got, "freebsd-dist/base.txz")
+	espMount := strings.Index(got, "mount -t msdosfs /dev/${DISK}p1 /mnt/boot/efi")
+	if extract < 0 || espMount < 0 || extract > espMount {
+		t.Fatal("dist extraction must precede the ESP mount")
+	}
+}
+
 func TestRenderGuixConfig(t *testing.T) {
 	var p Profile
 	p.Identity.Hostname = "guix1"
