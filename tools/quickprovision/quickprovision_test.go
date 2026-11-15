@@ -1276,6 +1276,47 @@ func TestTryVisualFallback(t *testing.T) {
 	}
 }
 
+// AUT-FILE-004: provision file sources are fingerprinted at run
+// start; a source swapped before transfer emits SOURCE_CHANGED.
+func TestProvisionSourceFingerprint(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "hello.txt")
+	if err := os.WriteFile(src, []byte("v1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	art := t.TempDir()
+	r := &runCtx{
+		p:         &Profile{},
+		profileDir: dir,
+		artDir:    art,
+		e:         newEmitter("r", "vm", t.TempDir(), art, true),
+	}
+	r.p.Provision.Files = append(r.p.Provision.Files, struct {
+		Source      string `toml:"source"`
+		Destination string `toml:"destination"`
+		Mode        string `toml:"mode"`
+		Owner       string `toml:"owner"`
+	}{Source: "hello.txt", Destination: "/etc/hello.txt"})
+	r.snapshotProvisionSources()
+	if _, ok := r.srcHash["/etc/hello.txt"]; !ok {
+		t.Fatal("snapshot missed the source")
+	}
+	// Unchanged content → no warning.
+	r.warnSourceChanged("/etc/hello.txt", []byte("v1"))
+	// Swapped content → SOURCE_CHANGED warning lands in events.jsonl.
+	r.warnSourceChanged("/etc/hello.txt", []byte("v2-longer"))
+	b, err := os.ReadFile(filepath.Join(art, "events.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "SOURCE_CHANGED") {
+		t.Fatalf("no SOURCE_CHANGED in events:\n%s", b)
+	}
+	if strings.Count(string(b), "SOURCE_CHANGED") != 1 {
+		t.Fatal("warning fired for unchanged content too")
+	}
+}
+
 func TestOpCancelled(t *testing.T) {
 	dir := t.TempDir()
 	if opCancelled(dir, "nope") {

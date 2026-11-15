@@ -206,6 +206,28 @@ func cmdPlan(args []string) int {
 			"allowVisualInstall": p.Automation.AllowVisualInstall,
 		},
 	}
+	// AUT-FILE-004: fingerprint provision.files sources at plan time
+	// — size+sha256 when readable, an explicit error otherwise. The
+	// run re-fingerprints at start and warns (SOURCE_CHANGED) if a
+	// source was swapped during the install.
+	if len(p.Provision.Files) > 0 {
+		files := make([]any, 0, len(p.Provision.Files))
+		for _, f := range p.Provision.Files {
+			src := f.Source
+			if !filepath.IsAbs(src) {
+				src = filepath.Join(filepath.Dir(pf), src)
+			}
+			ent := map[string]any{"destination": f.Destination}
+			if b, err := os.ReadFile(src); err == nil {
+				ent["bytes"] = len(b)
+				ent["sha256"] = fmt.Sprintf("%x", sha256.Sum256(b))
+			} else {
+				ent["error"] = "unreadable: " + err.Error()
+			}
+			files = append(files, ent)
+		}
+		data["provisionFiles"] = files
+	}
 	if len(warnings) > 0 {
 		data["warnings"] = warnings
 	}

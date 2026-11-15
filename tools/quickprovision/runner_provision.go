@@ -134,6 +134,49 @@ func (r *runCtx) provisionServices(c *ssh.Client, priv string) {
 	}
 }
 
+// fileSrcHash resolves a provision.files source exactly like the
+// transfer loops do and fingerprints "size:sha256" — "" when the
+// source can't be read.
+func (r *runCtx) fileSrcHash(src string) string {
+	if !filepath.IsAbs(src) {
+		src = filepath.Join(r.profileDir, src)
+	}
+	b, err := os.ReadFile(src)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%d:%x", len(b), sha256.Sum256(b))
+}
+
+// snapshotProvisionSources fingerprints every declared file source
+// at run start (AUT-FILE-004) so provisionFiles/provisionWindows can
+// flag a source that changed while the installer ran.
+func (r *runCtx) snapshotProvisionSources() {
+	r.srcHash = map[string]string{}
+	for _, f := range r.p.Provision.Files {
+		if h := r.fileSrcHash(f.Source); h != "" {
+			r.srcHash[f.Destination] = h
+		}
+	}
+}
+
+// warnSourceChanged emits SOURCE_CHANGED when the bytes about to be
+// uploaded no longer match the run-start fingerprint.
+func (r *runCtx) warnSourceChanged(dest string, b []byte) {
+	want, ok := r.srcHash[dest]
+	if !ok {
+		return
+	}
+	cur := fmt.Sprintf("%d:%x", len(b), sha256.Sum256(b))
+	if want != cur {
+		r.e.emit("warning", map[string]any{
+			"code": "SOURCE_CHANGED",
+			"message": fmt.Sprintf(
+				"provision file %s changed since the run started — "+
+					"uploading current content", dest)})
+	}
+}
+
 // provisionFiles uploads the profile's files — relative sources
 // resolve against the profile directory. Each transfer emits
 // provision.file.started/completed|failed (AUT-FILE-005).
@@ -153,6 +196,7 @@ func (r *runCtx) provisionFiles(c *ssh.Client, priv string) error {
 				"error": "read source: " + err.Error()})
 			return fmt.Errorf("provision file %s: %w", src, err)
 		}
+		r.warnSourceChanged(f.Destination, b)
 		mode := f.Mode
 		if mode == "" {
 			mode = "0644"
@@ -596,6 +640,7 @@ func (r *runCtx) provisionWindows(ctx context.Context, c *ssh.Client) error {
 				"error": "read source: " + err.Error()})
 			return fmt.Errorf("provision file %s: %w", src, err)
 		}
+		r.warnSourceChanged(f.Destination, b)
 		if err := sshWriteWin(c, f.Destination, b); err != nil {
 			r.e.emit("provision.file", map[string]any{
 				"destination": f.Destination, "status": "failed",

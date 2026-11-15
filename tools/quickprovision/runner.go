@@ -36,15 +36,16 @@ type runCtx struct {
 	qemuPID     int // spawned by this run's launch — 0 until then
 	kp          *keypair
 	e           *emitter
-	seedSrv     *http.Server // preseed answer-file server, if any
-	artPort     int          // seedSrv's guest-reachable port (slirp)
-	ser         *serialTap   // live serial conn for guest input
-	serMark     int64        // serial.log offset consumed by pattern waits
-	startedAt   time.Time    // run start — duration lands in manifest/summary
-	curStep     string       // step currently dispatching — lands in run.failed.phase
-	diagDone    bool         // run.diagnostics already emitted this failure
-	origin      string       // QUICKPROVISION_ORIGIN — gui|cli|batch|…
-	profileHash string       // sha256 of the loaded profile file
+	seedSrv     *http.Server      // preseed answer-file server, if any
+	artPort     int               // seedSrv's guest-reachable port (slirp)
+	ser         *serialTap        // live serial conn for guest input
+	serMark     int64             // serial.log offset consumed by pattern waits
+	startedAt   time.Time         // run start — duration lands in manifest/summary
+	curStep     string            // step currently dispatching — lands in run.failed.phase
+	diagDone    bool              // run.diagnostics already emitted this failure
+	origin      string            // QUICKPROVISION_ORIGIN — gui|cli|batch|…
+	profileHash string            // sha256 of the loaded profile file
+	srcHash     map[string]string // AUT-FILE-004: dest → "size:sha256" at run start
 }
 
 // planSteps is the step list a run will execute — surfaced by `plan`
@@ -206,6 +207,12 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 		}
 	}
 	r.saveState(start, "running")
+
+	// AUT-FILE-004: fingerprint every provision.files source now —
+	// the install can take tens of minutes and the file could be
+	// swapped or edited before provisionFiles reads it. A mismatch
+	// at transfer time surfaces as a SOURCE_CHANGED warning.
+	r.snapshotProvisionSources()
 
 	total := len(steps)
 	for i := start; i < total; i++ {
