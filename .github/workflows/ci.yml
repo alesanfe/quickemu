@@ -27,7 +27,12 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           if [ -w /dev/kvm ]; then echo "e2e accel=kvm"; else echo "e2e accel=tcg"; fi
       - name: Go spec suite (contract, functional, e2e w/ real QEMU)
+        env:
+          QESPEC_JSON_OUT: /tmp/qespec-report.json
         run: go run ./tools/dev specs
+      - name: Record spec stats (duration, skips, slowest)
+        if: always()
+        run: go run ./tools/dev metrics teststats /tmp/qespec-report.json
       - name: Assert no residual processes
         if: always()
         run: |

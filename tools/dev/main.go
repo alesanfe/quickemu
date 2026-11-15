@@ -8,6 +8,7 @@
 //	qedev quality [--full]       single root gate: gofmt + check [+ specs] + coverage summary
 //	qedev metrics chaoss         CHAOSS snapshot from git history
 //	qedev metrics record [k=v..] append a record to docs/quality/history.jsonl
+//	qedev metrics teststats <report> spec stats from a go test -json report
 //	qedev metrics structure      structural counts: LOC, tests, execs, deps
 //	qedev metrics trend          report trends; exits 1 on regression
 //	qedev probe                  nightly quickget --check against upstream sources
@@ -20,7 +21,9 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -282,7 +285,10 @@ func cmdTest() int {
 }
 
 // cmdSpecs runs the Go spec suite; kept a separate command so CI/docs
-// have a stable name for the former ShellSpec runner.
+// have a stable name for the former ShellSpec runner. With
+// QESPEC_JSON_OUT set it also emits a `go tool test2json` report at
+// that path (for `qedev metrics teststats`) while keeping the human
+// -v stream on stdout; -count=1 guarantees real test events.
 func cmdSpecs() int {
 	r := root()
 	d := filepath.Join(r, "tools", "qespec")
@@ -290,7 +296,29 @@ func cmdSpecs() int {
 		fmt.Fprintln(os.Stderr, "qedev: tools/qespec not found")
 		return 1
 	}
-	return errRc(runFn(d, goTool(), nil, "test", "-timeout", "15m", "-v", "./..."))
+	jsonOut := os.Getenv("QESPEC_JSON_OUT")
+	if jsonOut == "" {
+		return errRc(runFn(d, goTool(), nil, "test", "-timeout", "15m", "-v", "./..."))
+	}
+	var buf bytes.Buffer
+	cmd := execCommand(goTool(), "test", "-count=1", "-timeout", "15m", "-v", "./...")
+	cmd.Dir = d
+	cmd.Stdout = io.MultiWriter(os.Stdout, &buf)
+	cmd.Stderr = os.Stderr
+	rc := 0
+	if err := cmd.Run(); err != nil {
+		rc = 1
+	}
+	conv := execCommand(goTool(), "tool", "test2json")
+	conv.Dir = d
+	conv.Stdin = &buf
+	out, err := conv.Output()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "qedev: test2json failed: %v\n", err)
+	} else if werr := os.WriteFile(jsonOut, out, 0o644); werr != nil {
+		fmt.Fprintf(os.Stderr, "qedev: write %s: %v\n", jsonOut, werr)
+	}
+	return rc
 }
 
 // cmdQuality is the single root gate a developer (and CI) runs:

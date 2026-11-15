@@ -12,6 +12,7 @@
 | QEMU boot (TCG) | qespec e2e test | ≤60s |
 | QEMU shutdown | qespec e2e test | ≤10s |
 | flaky tests | repeated CI failures | 0 in required |
+| spec stats | `qedev metrics teststats` (ci.yml, via `QESPEC_JSON_OUT`) | duration, top-level pass/fail/skip, skip events, slowest-5, skipped names → `history.jsonl` (`spec_*` keys) |
 
 ## Release-level metrics
 

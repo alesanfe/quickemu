@@ -6,6 +6,7 @@ package qespec
 import (
 	"bufio"
 	"encoding/json"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -144,7 +145,14 @@ func specHostileQMP(t *testing.T, script func(c net.Conn)) string {
 				return
 			}
 			go func() {
-				defer c.Close()
+				// Drain until the client closes (or a bounded deadline)
+				// before closing: an instant close after the script can
+				// RST the client's final write under load (EPIPE flake).
+				defer func() {
+					c.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+					io.Copy(io.Discard, c)
+					c.Close()
+				}()
 				script(c)
 			}()
 		}

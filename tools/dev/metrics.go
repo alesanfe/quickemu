@@ -407,7 +407,7 @@ func workspaceDrift(r string, mods []string) []string {
 
 func cmdMetrics(args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: qedev metrics chaoss|record|trend|structure [k=v...]")
+		fmt.Fprintln(os.Stderr, "usage: qedev metrics chaoss|record|trend|structure|teststats [args]")
 		return 2
 	}
 	switch args[0] {
@@ -419,6 +419,12 @@ func cmdMetrics(args []string) int {
 		return metricTrend()
 	case "structure":
 		return metricStructure()
+	case "teststats":
+		if len(args) < 2 {
+			fmt.Fprintln(os.Stderr, "usage: qedev metrics teststats <go-test-json-report>")
+			return 2
+		}
+		return metricTestStats(args[1])
 	}
 	return 2
 }
