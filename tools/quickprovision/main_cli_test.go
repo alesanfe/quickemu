@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // AUT-EVI-003: verify-artifacts re-hashes SHA256SUMS entries — ok,
@@ -95,5 +96,64 @@ func TestListRunSummariesOpID(t *testing.T) {
 	}
 	if r.ArtifactsDir != runDir {
 		t.Fatalf("artifactsDir = %q, want %q", r.ArtifactsDir, runDir)
+	}
+}
+
+// AUT-LIF-003: resume must refuse while the owning runner looks
+// alive — live worker pid, fresh state.json — and allow it once the
+// evidence says the runner is gone.
+func TestRunAppearsLive(t *testing.T) {
+	vmdir := t.TempDir()
+	runDir := filepath.Join(vmdir, ".quickprovision", "run-1")
+	if err := os.MkdirAll(filepath.Join(vmdir, "ops"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(runDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stateFile := filepath.Join(runDir, "state.json")
+	st := runState{
+		RunID: "run-1", Profile: "/tmp/p.toml", Workdir: "/tmp/w",
+		OpID: "op-1", CompletedIndex: 1, Status: "running",
+	}
+	writeState := func() {
+		b, _ := json.Marshal(st)
+		if err := os.WriteFile(stateFile, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeState()
+
+	// No ops entry at all + fresh state.json → possibly live.
+	if live, _ := runAppearsLive(vmdir, &st); !live {
+		t.Fatal("fresh running state should look live")
+	}
+
+	// Ops entry naming a dead pid → not live even with fresh state.
+	op := map[string]any{
+		"operationId": "op-1", "state": "running",
+		"workerPid": 1 << 30, // implausible pid
+	}
+	b, _ := json.Marshal(op)
+	if err := os.WriteFile(filepath.Join(vmdir, "ops", "op-1.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// state.json now stale → the freshness fallback must not fire.
+	old := time.Now().Add(-10 * time.Minute)
+	if err := os.Chtimes(stateFile, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if live, why := runAppearsLive(vmdir, &st); live {
+		t.Fatalf("dead worker should not look live (%s)", why)
+	}
+
+	// Terminal journal state + stale state.json → not live.
+	op["state"] = "completed"
+	b, _ = json.Marshal(op)
+	if err := os.WriteFile(filepath.Join(vmdir, "ops", "op-1.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if live, _ := runAppearsLive(vmdir, &st); live {
+		t.Fatal("completed op must not look live")
 	}
 }

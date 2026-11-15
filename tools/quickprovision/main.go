@@ -15,7 +15,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/alesanfe/quickemu/tools/qelib"
@@ -411,6 +413,17 @@ func cmdResume(args []string) int {
 		emitErr("RESUME", err.Error())
 		return 1
 	}
+	// AUT-LIF-003: never resume under a live runner — two processes on
+	// the same run would fight over the VM, the seed port and the
+	// ops journal. --force overrides for ops-journal-less edge cases.
+	if !hasFlag(args, "--force") {
+		if live, why := runAppearsLive(vmdir, st); live {
+			emitErr("RESUME_LIVE",
+				"run "+st.RunID+" appears live ("+why+
+					") — cancel it first or pass --force")
+			return 1
+		}
+	}
 	p, err := loadProfile(st.Profile)
 	if err != nil {
 		emitErr("RESUME", "profile: "+err.Error())
@@ -455,4 +468,62 @@ func latestUnfinishedRun(vmdir string) (*runState, error) {
 		return nil, fmt.Errorf("no unfinished runs under %s", vmdir)
 	}
 	return best, nil
+}
+
+// runAppearsLive reports whether the runner that owns this run state
+// may still be alive: the ops journal records the worker pid on every
+// step, and state.json keeps being rewritten — a fresh mtime with no
+// journal entry means a run still in its pre-launch window.
+func runAppearsLive(vmdir string, st *runState) (bool, string) {
+	if st.OpID != "" {
+		b, err := os.ReadFile(filepath.Join(vmdir, "ops", st.OpID+".json"))
+		if err == nil {
+			var o struct {
+				WorkerPID int    `json:"workerPid"`
+				State     string `json:"state"`
+			}
+			if json.Unmarshal(b, &o) == nil && o.WorkerPID > 0 &&
+				o.State != "completed" && o.State != "failed" &&
+				o.State != "cancelled" {
+				if quickprovisionPidAlive(o.WorkerPID) {
+					return true, fmt.Sprintf("worker pid %d", o.WorkerPID)
+				}
+			}
+		}
+	}
+	// No usable journal verdict — fall back to state freshness. A run
+	// killed mid-step leaves state.json at "running" forever, but its
+	// mtime stops moving; only a live runner keeps rewriting it.
+	if st.Status == "running" {
+		matches, _ := filepath.Glob(filepath.Join(vmdir,
+			".quickprovision", "*", "state.json"))
+		for _, m := range matches {
+			var probe runState
+			if b, err := os.ReadFile(m); err == nil &&
+				json.Unmarshal(b, &probe) == nil &&
+				probe.RunID == st.RunID {
+				if fi, err := os.Stat(m); err == nil &&
+					time.Since(fi.ModTime()) < 2*time.Minute {
+					return true, "state.json updated <2m ago"
+				}
+			}
+		}
+	}
+	return false, ""
+}
+
+// quickprovisionPidAlive reports whether pid is a live quickprovision
+// process — pids recycle, so a bare kill-0 could bless an unrelated
+// process and block resume forever. /proc cmdline on Linux; kill -0
+// plus comm check elsewhere.
+func quickprovisionPidAlive(pid int) bool {
+	if runtime.GOOS == "linux" {
+		b, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+		return err == nil && strings.Contains(string(b), "quickprovision")
+	}
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		return false
+	}
+	return p.Signal(syscall.Signal(0)) == nil
 }
