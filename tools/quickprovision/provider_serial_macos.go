@@ -419,13 +419,13 @@ func regionChanged(before, after []byte) bool {
 // ---------- timing constants (ported from unattended.py) ----------
 
 const (
-	macRecoverySettle   = 150 * time.Second
-	macStillMax         = 300 * time.Second
+	macRecoverySettle   = 240 * time.Second
+	macStillMax         = 600 * time.Second
 	macStillFrames      = 3
 	macTerminalPoll     = 2 * time.Second
-	macDoneQuiet        = 600 * time.Second
+	macDoneQuiet        = 900 * time.Second
 	macDoneMotion       = 120 * time.Second
-	macHungStill        = 420 * time.Second
+	macHungStill        = 600 * time.Second
 	macPickerRepress    = 30 * time.Second
 	macMaxPowerCycles   = 2
 	macPollInterval     = 6 * time.Second
