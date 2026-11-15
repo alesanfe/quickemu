@@ -259,7 +259,28 @@ func TestRenderUltramarineInstall(t *testing.T) {
 		// SIGTTIN/SIGTTOU, and redirecting output to a file kills it
 		// the same way (the install "finished" in ~200ms with an RHSM
 		// DBus error, twice). Progress lands on the serial console.
-		"timeout -k 30 3300 anaconda -T -C --kickstart /tmp/ks.cfg",
+		// anaconda's libdnf5 transaction wedges at "Preparing
+		// transaction" (single-core spin, zero disk writes), so it
+		// only resolves+downloads: a watchdog kills it once the RPM
+		// cache stops growing and rpm --root does the install.
+		"timeout -k 30 2400 anaconda -T -C --kickstart /tmp/ks.cfg",
+		"stable=$((stable+1))",
+		"pgrep -f 'anaconda -T -C'",
+		"nokernel",
+		// anaconda partitions+mounts the target early and its ks
+		// poweroff fails in the live env — detect a completed install
+		// instead of wiping it, and lazily detach leftover vda mounts
+		// before repartitioning.
+		"__UM_ANACONDA_INSTALLED__",
+		"findmnt -rn -o TARGET,SOURCE",
+		"umount -l",
+		// anaconda's Subscription module is only "optional" — that
+		// tolerates start failures, not the RHSM DBus error its
+		// install_with_tasks() raises at runtime in this live image
+		// (no rhsm.service). conf.d forbids it outright.
+		"/etc/anaconda/conf.d/99-quickprovision.conf",
+		"forbidden_modules",
+		"org.fedoraproject.Anaconda.Modules.Subscription",
 		"__UM_ANACONDA_RC__",
 		"RPMARGS=()",
 		"/var/tmp/dnf.package.cache",
@@ -306,7 +327,7 @@ func TestRenderUltramarineInstall(t *testing.T) {
 	// (anaconda.log + tail -f) kills it identically (787e0fc: the
 	// install "finished" in ~200ms with an RHSM DBus error, twice).
 	for _, line := range strings.Split(s, "\n") {
-		if strings.Contains(line, "anaconda -T -C") {
+		if strings.Contains(line, "anaconda -T -C --kickstart") {
 			trimmed := strings.TrimSpace(line)
 			if strings.HasSuffix(trimmed, "&") {
 				t.Fatalf("anaconda must not run as a background job: %q", line)
@@ -323,7 +344,7 @@ func TestRenderUltramarineInstall(t *testing.T) {
 	if strings.Contains(s, "tail -f") || strings.Contains(s, "TPID") {
 		t.Fatal("anaconda must not be tailed/backgrounded — kills the TUI")
 	}
-	if !strings.Contains(s, "timeout -k 30 3300 anaconda") {
+	if !strings.Contains(s, "timeout -k 30 2400 anaconda") {
 		t.Fatal("anaconda timeout bound missing — wedge would burn the install window")
 	}
 

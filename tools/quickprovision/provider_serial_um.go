@@ -42,10 +42,27 @@ func (u *ultramarineLive) prepare(r *runCtx) error {
 	if err != nil {
 		return fmt.Errorf("ultramarine ISO label: %w", err)
 	}
-	got, err := extractBootfiles(iso, "boot", r.vmDir,
-		[]string{"vmlinuz", "initramfs.img"})
+	// Fedora-live hybrids keep the boot pair in one of two layouts:
+	// ultramarine's /boot/{vmlinuz,initramfs.img} or the classic
+	// live ISO's /images/pxeboot/{vmlinuz,initrd.img} (risios).
+	var got map[string]string
+	for _, l := range []struct {
+		dir   string
+		names []string
+	}{
+		{"boot", []string{"vmlinuz", "initramfs.img"}},
+		{"images/pxeboot", []string{"vmlinuz", "initrd.img"}},
+		{"images/pxeboot", []string{"vmlinuz", "initramfs.img"}},
+	} {
+		if got, err = extractBootfiles(iso, l.dir, r.vmDir, l.names); err == nil {
+			break
+		}
+	}
 	if err != nil {
 		return fmt.Errorf("ultramarine boot files: %w", err)
+	}
+	if got["initramfs.img"] == "" {
+		got["initramfs.img"] = got["initrd.img"]
 	}
 	hash, err := pwHash(r.p)
 	if err != nil {
@@ -83,12 +100,10 @@ func (u *ultramarineLive) prepare(r *runCtx) error {
 }
 
 // driveInstall logs into the live session and runs install.sh. The
-// script first gives anaconda a chance to do its own install (it
-// resolves, downloads and partitions fine) but watchdog-kills the
-// transaction if it wedges at "Preparing transaction" — a stall seen
-// on both the manual probe and the first e2e attempt — then finishes
-// with rpm --root on the RPM cache anaconda already fetched. The guest
-// powers off itself at the end; __UM_INSTALL_FAIL__ marks a dead end.
+// script uses anaconda as resolver+downloader — its libdnf5
+// transaction wedges at "Preparing transaction" — then finishes with
+// rpm --root on the RPM cache anaconda fetched. The guest powers off
+// itself at the end; __UM_INSTALL_FAIL__ marks a dead end.
 func (u *ultramarineLive) driveInstall(ctx context.Context, r *runCtx) error {
 	timeout := time.Duration(r.p.Automation.InstallTimeoutMin) * time.Minute
 	if err := r.waitSerialPattern(ctx, `login:`, 15*time.Minute); err != nil {
@@ -157,14 +172,14 @@ func failTail(b []byte) string {
 }
 
 // renderUltramarineInstall emits the script run inside the live
-// session. anaconda resolves the package set, downloads it and does
-// the partitioning, but its dnf transaction wedges at "Preparing
-// transaction from installation source" — reproduced on the manual
-// probe and the first e2e attempt (30+ min of single-threaded CPU,
-// zero disk I/O). The script therefore lets anaconda run under a
-// stall watchdog, then finishes with rpm --root over the RPM cache
-// anaconda already populated, plus the kernel-install/grub2 steps a
-// normal Fedora install performs.
+// session. anaconda resolves the package set and downloads the
+// payload RPMs, but its libdnf5 transaction wedges at "Preparing
+// transaction" — reproduced on the manual probe and the e2e attempt
+// (single-core spin, zero disk writes for 30+ min). The script
+// therefore uses anaconda only as resolver+downloader: a watchdog
+// kills it once the RPM cache stops growing, then rpm --root over
+// the cached RPMs plus the kernel-install/grub2 steps a normal
+// Fedora install performs does the real installation.
 func renderUltramarineInstall(p *Profile, hash string, keys []string, port int) string {
 	u := p.Identity.Username
 	host := p.Identity.Hostname
@@ -195,22 +210,60 @@ PORT=` + fmt.Sprint(port) + `
 curl -sf "http://10.0.2.2:$PORT/ks.cfg" -o /tmp/ks.cfg \
   || { fail noks; exit 1; }
 
+# The live image ships anaconda with the Subscription module listed
+# under optional_modules — but optional only tolerates START
+# failures. Once the module runs, install_with_tasks() dereferences
+# the RHSM DBus API, which does not exist in this live environment
+# (no rhsm.service), and the whole install aborts at the Progress
+# phase. Forbid the module outright: the product repos the live
+# image carries need no subscription.
+cat > /etc/anaconda/conf.d/99-quickprovision.conf <<'EOF'
+[Anaconda]
+forbidden_modules =
+    org.fedoraproject.Anaconda.Modules.Subscription
+EOF
+
 # --- anaconda attempt ---------------------------------------------------
-# ks 'poweroff' ends the VM on success — reaching the code after 'wait'
-# means anaconda exited without finishing (stall-killed or errored) and
-# the manual path below takes over.
+# anaconda resolves the package set and downloads the payload RPMs,
+# but its libdnf5 transaction wedges at "Preparing transaction" —
+# reproduced twice: single-core spin, zero writes to the target disk,
+# no per-package progress for 30+ minutes. It is therefore used only
+# as resolver+downloader: a watchdog kills it once the RPM cache
+# stops growing, and the rpm --root path below does the real install.
+# ks 'poweroff' still ends the VM if anaconda ever completes on its
+# own; reaching the code after 'wait' means it exited without
+# finishing and the manual path takes over.
 #
 # anaconda MUST inherit the serial tty for BOTH stdout and stderr:
 # with output redirected to a file its TUI dies and the install
 # "finishes" in ~200ms with an RHSM DBus error (seen twice). Left
 # unredirected it behaves exactly like the proven manual run — its
-# progress lands on the serial console (captured in serial.log) and
-# the timeout wrapper bounds the attempt: the known failure mode is a wedge at
-# "Preparing transaction" that never returns, so a dead anaconda
-# falls through to the rpm --root path instead of burning the whole
-# install window.
-timeout -k 30 3300 anaconda -T -C --kickstart /tmp/ks.cfg
+# progress lands on the serial console (captured in serial.log).
+(
+  set +x
+  last=-1; stable=0; seen=0
+  while :; do
+    sz=$(find /var/tmp /var/cache /tmp /run /root /home -name '*.rpm' \
+      -printf '%s\n' 2>/dev/null | awk '{s+=$1} END{print s+0}')
+    [ "${sz:-0}" -gt 134217728 ] && seen=1
+    if [ "$seen" = 1 ]; then
+      if [ "$sz" = "$last" ]; then stable=$((stable+1)); else stable=0; fi
+      if [ "$stable" -ge 18 ]; then
+        for p in $(pgrep -f 'anaconda -T -C'); do
+          head -c 7 "/proc/$p/cmdline" 2>/dev/null | grep -q timeout \
+            || kill -TERM "$p" 2>/dev/null
+        done
+        break
+      fi
+    fi
+    last=$sz
+    sleep 5
+  done
+) &
+WPID=$!
+timeout -k 30 2400 anaconda -T -C --kickstart /tmp/ks.cfg
 ARC=$?
+kill "$WPID" 2>/dev/null
 echo "__UM_ANACONDA_RC__ $ARC"
 # anaconda keeps structured logs under /tmp — mirror the tails onto
 # the serial console so a failed attempt leaves the real payload
@@ -219,6 +272,16 @@ echo "__UM_ANACONDA_LOGTAIL__"
 for f in anaconda.log dnf.log packaging.log program.log; do
   echo "=== /tmp/$f ==="
   tail -80 "/tmp/$f" 2>/dev/null || true
+done
+
+# If anaconda managed a complete install, its ks 'poweroff' still
+# fails inside the live env (systemctl poweroff -> Access denied) —
+# don't wipe its work, just power off and let the second boot happen.
+for T in /mnt/sysimage /mnt/sysroot; do
+  if rpm --root "$T" -q kernel-core >/dev/null 2>&1; then
+    echo "__UM_ANACONDA_INSTALLED__"
+    sync; sleep 2; poweroff -f
+  fi
 done
 
 # --- payload RPMs anaconda resolved and downloaded ---------------------
@@ -238,9 +301,16 @@ echo "RPMARGS=${#RPMARGS[@]} files"
 [ "${#RPMARGS[@]}" -gt 0 ] || { fail norpms; exit 1; }
 
 # --- fresh GPT: ESP + one ext4 root (the layout proven to boot) --------
+# anaconda partitions and mounts the target early; a watchdog-killed
+# transaction can leave busy mounts (and stray module workers) behind,
+# so detach every vda* mount — lazily if needed — before repartitioning.
 DISK=/dev/vda; [ -b "$DISK" ] || DISK=/dev/sda
-for m in /mnt/sysimage /mnt/sysroot /mnt/install /mnt/dst /mnt/t; do
-  umount -R "$m" 2>/dev/null || true
+pkill -f 'pyanaconda.modules' 2>/dev/null
+for p in $(pgrep -f 'anaconda -T -C'); do kill -9 "$p" 2>/dev/null; done
+for m in $(findmnt -rn -o TARGET,SOURCE 2>/dev/null \
+    | awk '$2 ~ /^\/dev\/vd[a-z][0-9]*$/ {print $1}' | sort -u) \
+    /mnt/sysimage /mnt/sysroot /mnt/install /mnt/dst /mnt/t /media/*; do
+  umount -R "$m" 2>/dev/null || umount -l "$m" 2>/dev/null || true
 done
 wipefs -a "$DISK" 2>/dev/null || true
 parted -s "$DISK" mklabel gpt \
@@ -252,8 +322,8 @@ mkfs.vfat -F32 -n ESP "${DISK}1" || { fail mkfsesp; exit 1; }
 mkfs.ext4 -F -L ultraroot "${DISK}2" || { fail mkfsroot; exit 1; }
 
 T=/mnt/sysroot
-mkdir -p "$T/boot/efi"
 mount "${DISK}2" "$T" || { fail mountroot; exit 1; }
+mkdir -p "$T/boot/efi"
 mount "${DISK}1" "$T/boot/efi" || { fail mountesp; exit 1; }
 for d in proc sys dev run; do mkdir -p "$T/$d"; done
 mount --bind /proc "$T/proc" 2>/dev/null || mount -t proc proc "$T/proc"
@@ -266,7 +336,9 @@ rpm --root "$T" -ivh --replacepkgs --nosignature "${RPMARGS[@]}" \
   > /tmp/rpm-install.log 2>&1
 echo "__UM_RPM_DONE__ rc=$?"
 tail -8 /tmp/rpm-install.log
-rpm --root "$T" -q kernel-core grub2-efi-x64-modules openssh-server \
+rpm --root "$T" -q kernel-core >/dev/null 2>&1 \
+  || { fail nokernel; exit 1; }
+rpm --root "$T" -q grub2-efi-x64-modules openssh-server \
   NetworkManager sudo systemd >/dev/null 2>&1 \
   || echo "__UM_PKG_WARN__ critical package query failed"
 

@@ -266,7 +266,7 @@ var staticProviders = map[string]string{
 	"koozali":       "anaconda-kickstart",
 	"ultramarine":   "ultramarine-live",
 	"nobara":        "anaconda-kickstart",
-	"risios":        "anaconda-kickstart",
+	"risios":        "ultramarine-live",
 	"securityonion": "anaconda-kickstart",
 	"freepbx":       "anaconda-kickstart",
 	"elastix":       "anaconda-kickstart",

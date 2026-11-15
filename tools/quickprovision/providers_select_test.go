@@ -70,7 +70,7 @@ func TestInferProviderMainstream(t *testing.T) {
 		"artixlinux":                 "artix-basestrap",
 		"calculate-linux":            "calculate-clinstall",
 		"nobara":                     "anaconda-kickstart",
-		"risios":                     "anaconda-kickstart",
+		"risios":                     "ultramarine-live",
 		"securityonion":              "anaconda-kickstart",
 		"freepbx":                    "anaconda-kickstart",
 		"elastix":                    "anaconda-kickstart",
