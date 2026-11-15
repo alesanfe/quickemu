@@ -370,13 +370,20 @@ func AppendEvent(vmdir, vm string, pid int, typ, data string) {
 		os.Rename(f, f+".1")
 	}
 	seq := 1
+	missingNL := false
 	if b, err := os.ReadFile(f); err == nil {
+		missingNL = len(b) > 0 && b[len(b)-1] != '\n'
 		lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-		var last struct {
-			Seq int `json:"seq"`
-		}
-		if json.Unmarshal([]byte(lines[len(lines)-1]), &last) == nil {
-			seq = last.Seq + 1
+		// Scan backwards for the last parseable seq: a truncated or
+		// glued tail line must not reset the sequence to 1.
+		for i := len(lines) - 1; i >= 0; i-- {
+			var last struct {
+				Seq int `json:"seq"`
+			}
+			if json.Unmarshal([]byte(lines[i]), &last) == nil && last.Seq > 0 {
+				seq = last.Seq + 1
+				break
+			}
 		}
 	}
 	var pidv any
@@ -395,5 +402,10 @@ func AppendEvent(vmdir, vm string, pid int, typ, data string) {
 		return
 	}
 	defer fh.Close()
+	// A tail left mid-write has no trailing newline — start our record
+	// on a fresh line or the two glue into one invalid hybrid line.
+	if missingNL {
+		fmt.Fprint(fh, "\n")
+	}
 	fmt.Fprintln(fh, string(b))
 }

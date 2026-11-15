@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // ---- spec/functional/quickget_entry_spec.sh ----
@@ -49,16 +50,24 @@ func TestQuickgetListings(t *testing.T) {
 
 func TestQuickgetURLOps(t *testing.T) {
 	d := qgSetup(t)
-	qg(t, d, "--url", "alma").Contains(t, "alma-")
+	// --url on a scrape-driven OS (alma resolves releases live) and the
+	// --check mirror probes are WAN-bound: mirror latency varies enough
+	// that the default 60s runner budget flakes. Give them headroom —
+	// the precondition gate below still skips truly offline hosts.
+	wan := Timeout(180 * time.Second)
+	qgRun := func(args ...string) Result {
+		return Run(t, "quickget", []RunOpt{InDir(d), wan}, args...)
+	}
+	qgRun("--url", "alma").Contains(t, "alma-")
 	// --check probes hit real mirrors — skip on the WAN precondition,
 	// not on -short: an online host must exercise them even in short
 	// mode, and an offline host must skip rather than fail.
 	if !wanReachable() {
 		t.Skip("no outbound network for --check probes")
 	}
-	qg(t, d, "--check", "alma", "9", "minimal").Contains(t, "alma-")
-	qg(t, d, "--arch", "arm64", "--check", "alma", "9", "minimal").Contains(t, "alma-9")
-	qg(t, d, "--check-all-arch", "alma", "9", "minimal").Contains(t, "alma-")
+	qgRun("--check", "alma", "9", "minimal").Contains(t, "alma-")
+	qgRun("--arch", "arm64", "--check", "alma", "9", "minimal").Contains(t, "alma-9")
+	qgRun("--check-all-arch", "alma", "9", "minimal").Contains(t, "alma-")
 }
 
 func TestQuickgetValidation(t *testing.T) {

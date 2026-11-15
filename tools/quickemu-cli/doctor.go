@@ -198,16 +198,36 @@ func doctorSockets(dir, name string, live, fix bool) []string {
 	return findings
 }
 
-// doctorEventLog: a final line without '}' means the writer died
-// mid-append; fix drops only the truncated tail line.
+// doctorEventLog: any line starting with '{' that is not valid JSON is
+// a mid-write fragment (or a pre-fix glued hybrid) — scan the whole
+// file, not just the tail: an append between the crash and the doctor
+// run moves the fragment off the last line. Fix drops only the
+// malformed lines, preserving valid records.
 func doctorEventLog(ev string, fix bool) []string {
 	var findings []string
 	if b, err := os.ReadFile(ev); err == nil && len(b) > 0 {
 		lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
-		if !strings.Contains(lines[len(lines)-1], "}") {
+		bad := map[int]bool{}
+		for i, l := range lines {
+			t := strings.TrimSpace(l)
+			if !strings.HasPrefix(t, "{") {
+				continue
+			}
+			var v any
+			if json.Unmarshal([]byte(t), &v) != nil {
+				bad[i] = true
+			}
+		}
+		if len(bad) > 0 {
 			findings = append(findings, "event-truncated:"+ev)
 			if fix {
-				rest := strings.Join(lines[:len(lines)-1], "\n")
+				keep := make([]string, 0, len(lines))
+				for i, l := range lines {
+					if !bad[i] {
+						keep = append(keep, l)
+					}
+				}
+				rest := strings.Join(keep, "\n")
 				if rest != "" {
 					rest += "\n"
 				}

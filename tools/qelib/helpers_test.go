@@ -179,6 +179,37 @@ func TestAppendEvent(t *testing.T) {
 	}
 }
 
+// A tail left mid-write (no trailing newline) must not glue the next
+// record into one invalid hybrid line, and seq must continue from the
+// last parseable record — not reset to 1.
+func TestAppendEventTruncatedTail(t *testing.T) {
+	dir := t.TempDir()
+	f := filepath.Join(dir, "vm1.events.jsonl")
+	os.WriteFile(f, []byte("{\"seq\":7,\"event\":\"old\"}\n{\"seq\":8,\"ev"), 0o644)
+	AppendEvent(dir, "vm1", 1, "vm.new", "")
+	b, err := os.ReadFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("expected fragment + 2 records, got %q", b)
+	}
+	// The fragment survives as its own line — never glued.
+	if lines[1] != "{\"seq\":8,\"ev" {
+		t.Fatalf("fragment mangled: %q", lines[1])
+	}
+	var rec map[string]any
+	if err := json.Unmarshal([]byte(lines[2]), &rec); err != nil {
+		t.Fatalf("new record not valid JSON: %v", err)
+	}
+	// The fragment's seq was never committed — the new record takes
+	// the next free sequence number after the last parseable one.
+	if rec["seq"].(float64) != 8 {
+		t.Fatalf("seq did not continue past the fragment: %v", rec["seq"])
+	}
+}
+
 // CryptSalt is the deduplicated salt source for the two former
 // copies in quickget-vm and quickprovision — same SHA512-crypt charset.
 func TestCryptSalt(t *testing.T) {
