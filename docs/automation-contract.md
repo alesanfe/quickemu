@@ -70,6 +70,17 @@ parsing `output`. `provision.file` emits one `started` record followed
 by exactly one `completed` or `failed` per file; `provision.command`
 is a single record per command (rc + output tail).
 
+`warning` codes include `SOURCE_CHANGED` (AUT-FILE-004): every
+`provision.files[]` source is fingerprinted (`size:sha256`) when the
+run starts, and again at transfer time — a mismatch means the host
+file was swapped or edited during the install, and the *current*
+bytes are uploaded. `plan` exposes the same fingerprints under
+`provisionFiles[]` (`destination`, `bytes`, `sha256`, or `error`)
+so a reviewer can compare what was planned against what was sent.
+`step.progress` may carry `screenshot` (AUT-EVI-007): the
+artifact-relative filename of the latest QMP screendump, emitted
+when `captureScreen` succeeds during `await-install`.
+
 ## `run.failed` codes
 
 `KEYPAIR`, `PORTS`, `CANCELLED`, `STEP_FAILED`, `INSTALL_TIMEOUT`,
