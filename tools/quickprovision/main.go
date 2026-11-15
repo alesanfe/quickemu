@@ -325,6 +325,11 @@ func listRunSummaries(vmdir string) []runSummary {
 	matches, _ := filepath.Glob(filepath.Join(vmdir, ".quickprovision", "*", "state.json"))
 	var runs []runSummary
 	for _, m := range matches {
+		// AUT-TST-006: state.json is small by contract — cap the read
+		// so a hostile multi-GB file cannot exhaust memory.
+		if fi, err := os.Stat(m); err != nil || fi.Size() > 1<<20 {
+			continue
+		}
 		b, err := os.ReadFile(m)
 		if err != nil {
 			continue
@@ -494,7 +499,7 @@ func latestUnfinishedRun(vmdir string) (*runState, error) {
 	var bestMod time.Time
 	for _, m := range matches {
 		fi, err := os.Stat(m)
-		if err != nil {
+		if err != nil || fi.Size() > 1<<20 {
 			continue
 		}
 		b, err := os.ReadFile(m)
