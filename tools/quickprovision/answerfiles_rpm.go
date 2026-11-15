@@ -124,6 +124,17 @@ func renderAutoInst(p *Profile, hash string, keys []string) string {
 		// /etc/hostname via network.HOSTNAME and leaves hosts at the
 		// localhost-only default.
 		"grep -q \" " + host + "\" /etc/hosts 2>/dev/null || echo \"127.0.1.1 " + host + "\" >> /etc/hosts; " +
+		// sync BEFORE the power cut: the perl reboot(2) syscall below
+		// reaches kernel_power_off without a filesystem sync, and
+		// virtio-blk shutdown does not flush the page cache — every
+		// write this hook just made (authorized_keys, sudoers, ssh
+		// host keys, the grub.cfg sed, /var/log/journal) was still
+		// dirty and silently vanished. Disk autopsy of the installed
+		// image showed /postinstall.ran absent and drakx's own
+		// post-hook writes (report.bug, package_list.pl) missing too,
+		// while older install-time writes survived. sync(2) is global
+		// — it covers /mnt even from inside the chroot.
+		"sync; sleep 2; sync; " +
 		"poweroff -f 2>/dev/null; " +
 		"perl -e \"syscall(169,0xfee1dead,672274793,0x4321fedc,0)\" 2>/dev/null; " +
 		"poweroff 2>/dev/null"

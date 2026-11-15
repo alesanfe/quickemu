@@ -417,10 +417,19 @@ func TestRenderAutoInst(t *testing.T) {
 		"QP-POSTINSTALL-NONROOTED",
 		"serial-getty@ttyS0.service",
 		"net.ifnames=0 console=ttyS0",
+		// The perl reboot(2) poweroff never syncs filesystems and
+		// virtio-blk shutdown does not flush the page cache — without
+		// an explicit sync every postInstall write dies dirty in
+		// memory (real KVM disk autopsy: authorized_keys, sudoers,
+		// host keys and the grub.cfg sed all absent after poweroff).
+		"sync; sleep 2; sync;",
 	} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("auto_inst missing %q:\n%s", want, s)
 		}
+	}
+	if strings.Index(s, "sync; sleep 2; sync;") > strings.Index(s, "poweroff -f") {
+		t.Fatal("postInstall must sync before the forced poweroff")
 	}
 	// The cfg is a perl snippet — it must at least pass a syntax check
 	// when perl is around, since drakx feeds it straight to eval.
