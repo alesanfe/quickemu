@@ -3912,7 +3912,7 @@
    "arch": [
     "amd64"
    ],
-   "url": "https://sourceforge.net/projects/linux-lite/files/%RELEASE%",
+   "url": "https://downloads.sourceforge.net/project/linux-lite/%RELEASE%",
    "iso": "linux-lite-%RELEASE%-64bit.iso",
    "hash_url": "${URL}/%ISO%.sha256",
    "status": "active",
