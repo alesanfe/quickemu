@@ -675,7 +675,7 @@ var provisionMatrix = []provisionCase{
 		name: "risios", os: "risios", release: "latest",
 		wantProvide: "ultramarine-live",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30, minRAM: "6G", minDisk: "30G",
+		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "30G",
 		notes: "Fedora remix with anaconda",
 	},
 	{
