@@ -545,16 +545,15 @@ root=/dev/vda1
 read-only
 ELILO
 else
-  KIMG=$(basename /mnt/boot/vmlinuz-huge-* 2>/dev/null | head -1)
-  [ -z "$KIMG" ] && KIMG=vmlinuz
-  cat > /mnt/etc/lilo.conf <<LILO
-boot = /dev/vda
-image = /boot/$KIMG
-root = /dev/vda1
-label = slackware
-read-only
-LILO
-  chroot /mnt /sbin/lilo
+  # LILO cannot drive virtio-blk — the real KVM run died with
+  # "Fatal: Linux experimental device 0xfd00 needs to be defined"
+  # and left the disk unbootable. GRUB2 ships in the 'ap' series
+  # and handles virtio disks under BIOS boot; console=ttyS0 keeps
+  # the second boot diagnosable on the captured serial log.
+  sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT=""/GRUB_CMDLINE_LINUX_DEFAULT="console=ttyS0"/' \
+    /mnt/etc/default/grub
+  chroot /mnt grub-install --target=i386-pc /dev/vda
+  chroot /mnt grub-mkconfig -o /boot/grub/grub.cfg
 fi
 echo __SLACKWARE_SETUP_DONE__
 sync

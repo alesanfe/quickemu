@@ -895,10 +895,13 @@ func TestRenderSlackwareInstall(t *testing.T) {
 		"ssh-ed25519 AAAA",
 		"chmod +x /mnt/etc/rc.d/rc.sshd",
 		// Real-run regression pins: /dev bind (lilo stat /dev/vda),
-		// serial success marker, EXIT-trap poweroff on any exit.
+		// serial success marker, EXIT-trap poweroff on any exit,
+		// GRUB over LILO (lilo can't drive virtio-blk).
 		"mount --bind /dev /mnt/dev",
 		"__SLACKWARE_SETUP_DONE__",
 		"trap 'poweroff' EXIT",
+		"grub-install --target=i386-pc /dev/vda",
+		"console=ttyS0",
 	} {
 		if !strings.Contains(sh, want) {
 			t.Fatalf("slackware script missing %q", want)

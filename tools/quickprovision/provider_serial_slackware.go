@@ -123,7 +123,8 @@ func (s *slackwareLive) driveInstall(ctx context.Context, r *runCtx) error {
 			"ifconfig $i 10.0.2.15 netmask 255.255.255.0 up " +
 			"2>/dev/null && route add default gw 10.0.2.2 " +
 			"2>/dev/null && break; done; " +
-			"echo nameserver 10.0.2.3 > /etc/resolv.conf"})
+			"echo nameserver 10.0.2.3 > /etc/resolv.conf",
+		doneMarker: "__SLACKWARE_SETUP_DONE__"})
 }
 
 var (

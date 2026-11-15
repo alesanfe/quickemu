@@ -129,6 +129,11 @@ type serialPrompt struct {
 	// line (e.g. DHCP bring-up) — chained with ';' so it stays a
 	// single serial write and the resume echo-check still sees
 	// "install.sh|sh".
+	doneMarker string // serial regex that must appear AFTER the fetch
+	// before poweroff counts as success — empty keeps the legacy
+	// bare-poweroff wait. Providers whose install script can fail
+	// AND still power off (EXIT traps, unconditional shutdowns)
+	// need this or a half-install reads as complete.
 }
 
 // driveSerialScript is the shared live-ISO steering for providers
@@ -154,7 +159,7 @@ func driveSerialScript(ctx context.Context, r *runCtx, sp serialPrompt) error {
 	if b, err := os.ReadFile(log); err == nil &&
 		strings.Contains(squashWS(string(b)), "install.sh|sh") {
 		r.e.progress("await-install", "install already started — waiting for poweroff")
-		return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout)
+		return r.awaitSerialDone(ctx, sp.doneMarker, timeout)
 	}
 	if err := r.waitSerialPattern(ctx, sp.loginHint+`|`+sp.prompt,
 		15*time.Minute); err != nil {
@@ -181,5 +186,20 @@ func driveSerialScript(ctx context.Context, r *runCtx, sp serialPrompt) error {
 		return fmt.Errorf("serial send: %w", err)
 	}
 	r.e.progress("await-install", "install command sent — installer running")
+	return r.awaitSerialDone(ctx, sp.doneMarker, timeout)
+}
+
+// awaitSerialDone finishes a serial-driven install: with a doneMarker
+// the guest must print it before its poweroff counts — a guest that
+// exits without it is a failed install, not a completed one. Without
+// one, legacy bare-poweroff semantics apply.
+func (r *runCtx) awaitSerialDone(ctx context.Context, doneMarker string, timeout time.Duration) error {
+	if doneMarker == "" {
+		return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout)
+	}
+	if _, err := r.waitSerialMatch(ctx, doneMarker, timeout); err != nil {
+		return err
+	}
+	r.e.progress("await-install", "serial marker matched — waiting for poweroff")
 	return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout)
 }

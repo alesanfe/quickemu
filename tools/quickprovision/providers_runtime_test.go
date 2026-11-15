@@ -529,16 +529,17 @@ func TestSerialDriversSharedPath(t *testing.T) {
 		name    string
 		d       serialDriver
 		logLine string
+		marker  string // doneMarker the fake guest must echo post-fetch
 	}{
-		{"arch", &archPacstrap{}, "root@archiso ~ #"},
-		{"artix", &artixBasestrap{}, "root@artixiso ~]#"},
-		{"calculate", &calculateClinstall{}, "root@cllive ~]#"},
-		{"gentoo", &gentooStage3{}, "livecd ~ #"},
-		{"guix", &guixSerial{}, "root@guix ~]#"},
-		{"nixos", &nixosSerial{}, "root@nixos:~#"},
-		{"slackware", &slackwareLive{}, "root@slackware:~#"},
-		{"void", &voidXbps{}, "root@void-live ~]#"},
-		{"flatcar", &flatcarIgnition{}, "core@flatcar ~$"},
+		{"arch", &archPacstrap{}, "root@archiso ~ #", ""},
+		{"artix", &artixBasestrap{}, "root@artixiso ~]#", ""},
+		{"calculate", &calculateClinstall{}, "root@cllive ~]#", ""},
+		{"gentoo", &gentooStage3{}, "livecd ~ #", ""},
+		{"guix", &guixSerial{}, "root@guix ~]#", ""},
+		{"nixos", &nixosSerial{}, "root@nixos:~#", ""},
+		{"slackware", &slackwareLive{}, "root@slackware:~#", "__SLACKWARE_SETUP_DONE__"},
+		{"void", &voidXbps{}, "root@void-live ~]#", ""},
+		{"flatcar", &flatcarIgnition{}, "core@flatcar ~$", ""},
 	}
 	for _, d := range drivers {
 		t.Run(d.name, func(t *testing.T) {
@@ -548,6 +549,11 @@ func TestSerialDriversSharedPath(t *testing.T) {
 			cmd := readSerial(t, c2)
 			if !strings.Contains(cmd, "install.sh | sh") {
 				t.Fatalf("cmd %q lacks install.sh", cmd)
+			}
+			if d.marker != "" {
+				// doneMarker providers gate poweroff on the guest
+				// printing the success marker — the fake echoes it.
+				appendSerial(t, r, d.marker)
 			}
 			if err := <-errCh; err != nil {
 				t.Fatalf("driveInstall: %v", err)
