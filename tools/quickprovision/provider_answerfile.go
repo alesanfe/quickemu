@@ -243,7 +243,13 @@ func (m *mageiaAutoinst) prepare(r *runCtx) error {
 		// explicitly asks for efi.
 		defaultBoot: "legacy",
 		bootArgs: func(_ string) string {
-			return "automatic=met:cdrom,int:eth0,netw:dhcp " +
+			// method:cdrom matches the ISO's own grub entry
+			// (automatic=method:cdrom) — it makes stage1 set METHOD
+			// so stage2 resolves drakx://media to the attached DVD.
+			// The old met:/int:/netw: keys are ignored by Mageia 9's
+			// stage1 and left $o->{method} unset, which surfaced as
+			// "no choosen media" at Choosing packages.
+			return "automatic=method:cdrom " +
 				"kickstart=/auto_inst.cfg.pl console=ttyS0 net.ifnames=0 " +
 				"rd.driver.pre=virtio_pci,virtio_blk,virtio_net"
 		},

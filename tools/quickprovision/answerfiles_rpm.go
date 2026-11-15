@@ -31,6 +31,11 @@ func renderAutoInst(p *Profile, hash string) string {
 	var sb strings.Builder
 	sb.WriteString("#!/usr/bin/perl -cw\n$o = {\n")
 	sb.WriteString(" 'useless_thing_accepted' => 1,\n 'autoExitInstall' => 1,\n 'isUpgrade' => 0,\n")
+	// method => 'cdrom' mirrors --method=cdrom: stage2_phys_medium
+	// then resolves drakx://media against the attached DVD. Without
+	// it $o->{method} stays undef and urpm finds no media
+	// ("no choosen media" at Choosing packages, seen on real KVM).
+	sb.WriteString(" 'method' => 'cdrom',\n")
 	sb.WriteString(" 'interactiveSteps' => [],\n 'toDelete' => [],\n 'compssUsersChoice' => {},\n")
 	fmt.Fprintf(&sb, " 'timezone' => { 'timezone' => 'UTC', 'UTC' => 1 },\n")
 	fmt.Fprintf(&sb, " 'locale' => { 'lang' => 'en_US', 'langs' => { 'en_US' => 1 } },\n")

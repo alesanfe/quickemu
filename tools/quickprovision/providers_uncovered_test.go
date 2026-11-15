@@ -80,8 +80,8 @@ func makeZstdInitrd(t *testing.T, files map[string]string) []byte {
 
 // QP-MAG-003/004 (offline slice): prepare extracts the drakx loader
 // pair (isolinux/x86_64 vmlinuz+all.rdz), renders auto_inst.cfg.pl,
-// embeds it inside all.rdz (stage1 never networks for met:cdrom, so
-// an http kickstart URL dies with ENETUNREACH) and points boot_args
+// embeds it inside all.rdz (stage1 never networks for method:cdrom,
+// so an http kickstart URL dies with ENETUNREACH) and points boot_args
 // at the in-guest path.
 func TestMageiaAutoinstPrepare(t *testing.T) {
 	r := seedBootFixture(t, map[string]string{
@@ -97,7 +97,7 @@ func TestMageiaAutoinstPrepare(t *testing.T) {
 	s := string(b)
 	for _, want := range []string{
 		`kernel="`, `initrd="`,
-		"automatic=met:cdrom,int:eth0,netw:dhcp",
+		"automatic=method:cdrom",
 		"kickstart=/auto_inst.cfg.pl",
 		"console=ttyS0", "net.ifnames=0",
 		// UEFI auto_allocate can't satisfy drakx's ESP requirement
@@ -120,6 +120,11 @@ func TestMageiaAutoinstPrepare(t *testing.T) {
 	}
 	if !strings.Contains(string(af), "'useless_thing_accepted' => 1") {
 		t.Fatal("auto_inst.cfg.pl not rendered")
+	}
+	// drakx needs $o->{method}='cdrom' or urpm reports
+	// "no choosen media" (real KVM failure at Choosing packages).
+	if !strings.Contains(string(af), "'method' => 'cdrom'") {
+		t.Fatal("auto_inst.cfg.pl missing method => 'cdrom'")
 	}
 	var initrdPath string
 	for _, line := range strings.Split(s, "\n") {
