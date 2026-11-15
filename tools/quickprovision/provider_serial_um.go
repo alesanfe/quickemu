@@ -261,9 +261,27 @@ EOF
   done
 ) &
 WPID=$!
+# anaconda can sit silent for tens of minutes in depsolve/repo-sync
+# (risios fc38: 20+ min, zero serial output, CPU spinning). Mirror a
+# heartbeat of its own logs onto the console so serial.log shows the
+# real phase instead of a dead-looking gap.
+(
+  set +x
+  while :; do
+    sleep 90
+    echo "__UM_ANACONDA_HEARTBEAT__ $(date +%s)"
+    for f in anaconda.log dnf.log; do
+      if [ -f "/tmp/$f" ]; then
+        echo "=== /tmp/$f tail ==="
+        tail -5 "/tmp/$f" 2>/dev/null
+      fi
+    done
+  done
+) &
+HPID=$!
 timeout -k 30 2400 anaconda -T -C --kickstart /tmp/ks.cfg
 ARC=$?
-kill "$WPID" 2>/dev/null
+kill "$WPID" "$HPID" 2>/dev/null
 echo "__UM_ANACONDA_RC__ $ARC"
 # anaconda keeps structured logs under /tmp — mirror the tails onto
 # the serial console so a failed attempt leaves the real payload
