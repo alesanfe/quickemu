@@ -173,6 +173,21 @@ func TestCompletionRegexCorpus(t *testing.T) {
 			},
 		},
 		{
+			name:  "slackware-live",
+			regex: (&slackwareLive{}).completion().serialRegex,
+			pos: []string{
+				"__SLACKWARE_SETUP_DONE__",
+				"installpkg done\n__SLACKWARE_SETUP_DONE__",
+			},
+			// The EXIT trap powers off on failure too — a bare
+			// poweroff was the false-success bug this marker fixes.
+			neg: []string{
+				"Fatal: raid_setup: stat(\"/dev/vda\")",
+				"installpkg: command not found",
+				"__SLACKWARE_SETUP_FAIL__",
+			},
+		},
+		{
 			name:  "openbsd-autoinstall",
 			regex: (&openbsdAutoinstall{}).completion().serialRegex,
 			pos: []string{

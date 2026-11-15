@@ -21,10 +21,18 @@ import (
 // dialog tools needed.
 type slackwareLive struct{}
 
-func (s *slackwareLive) id() string                 { return "slackware-live" }
-func (s *slackwareLive) needsSecondBoot() bool      { return true }
-func (s *slackwareLive) interactive() bool          { return false }
-func (s *slackwareLive) completion() completion     { return completion{kind: completePoweroff} }
+func (s *slackwareLive) id() string            { return "slackware-live" }
+func (s *slackwareLive) needsSecondBoot() bool { return true }
+func (s *slackwareLive) interactive() bool     { return false }
+
+// completion is serial, not poweroff: the guest script echoes
+// __SLACKWARE_SETUP_DONE__ only after installpkg+config+lilo all
+// succeed, then powers off via an EXIT trap that also fires on
+// failure — a mid-install failure powers off WITHOUT the marker and
+// await-install reports the dead guest instead of a false success.
+func (s *slackwareLive) completion() completion {
+	return completion{kind: completeSerial, serialRegex: "__SLACKWARE_SETUP_DONE__"}
+}
 func (s *slackwareLive) postInstallFiles() []string { return nil }
 func (s *slackwareLive) dropConfKeys() []string {
 	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}

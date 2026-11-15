@@ -894,6 +894,11 @@ func TestRenderSlackwareInstall(t *testing.T) {
 		"slacker:HASH",
 		"ssh-ed25519 AAAA",
 		"chmod +x /mnt/etc/rc.d/rc.sshd",
+		// Real-run regression pins: /dev bind (lilo stat /dev/vda),
+		// serial success marker, EXIT-trap poweroff on any exit.
+		"mount --bind /dev /mnt/dev",
+		"__SLACKWARE_SETUP_DONE__",
+		"trap 'poweroff' EXIT",
 	} {
 		if !strings.Contains(sh, want) {
 			t.Fatalf("slackware script missing %q", want)

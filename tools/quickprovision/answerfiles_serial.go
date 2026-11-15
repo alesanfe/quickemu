@@ -492,6 +492,12 @@ func renderSlackwareInstall(p *Profile, hash string, keys []string) string {
 	host := p.Identity.Hostname
 	return `#!/bin/sh
 set -e
+# Completion is the serial marker, not the poweroff: trap guarantees
+# the guest dies on ANY exit (a hung install would otherwise sit at
+# the root prompt until the run timeout), while __SLACKWARE_SETUP_DONE__
+# is echoed only after every step below succeeded — same contract as
+# alpine's __ALPINE_SETUP_DONE__.
+trap 'poweroff' EXIT
 mkdir -p /cdrom /mnt
 mount /dev/sr0 /cdrom
 SERIES=slackware64
@@ -500,6 +506,13 @@ SERIES=slackware64
 printf 'label: dos\n, , L, *\n' | sfdisk /dev/vda
 mkfs.ext4 -F /dev/vda1
 mount /dev/vda1 /mnt
+# The chroot'ed tools need the live pseudo-filesystems: without the
+# /dev bind, lilo died with "Fatal: raid_setup: stat(/dev/vda)"
+# on the real KVM run — found only after a full installpkg pass.
+mkdir -p /mnt/dev /mnt/proc /mnt/sys
+mount --bind /dev /mnt/dev
+mount --bind /proc /mnt/proc
+mount --bind /sys /mnt/sys
 for d in /cdrom/$SERIES/*/; do
   installpkg --root /mnt --terse "$d"*.t?z
 done
@@ -543,6 +556,9 @@ read-only
 LILO
   chroot /mnt /sbin/lilo
 fi
+echo __SLACKWARE_SETUP_DONE__
+sync
+sleep 2
 poweroff
 `
 }
