@@ -274,10 +274,27 @@ func main() { os.Exit(run()) }
 
 func run() int {
 	args := os.Args[1:]
+	if len(args) >= 1 && (args[0] == "--help" || args[0] == "-h") {
+		fmt.Fprintln(os.Stderr, "usage: quickreport [--format json]")
+		return 0
+	}
+	if len(args) >= 1 && (args[0] == "--version" || args[0] == "-V" ||
+		args[0] == "-v") {
+		fmt.Printf("Quickemu %s\n", qelib.QEVersion)
+		return 0
+	}
 	if len(args) >= 1 && (args[0] == "--format=json" ||
 		(len(args) >= 2 && args[0] == "--format" && args[1] == "json")) {
 		// quick_report_json | tee quickreport.json
 		return captureStdout(func() { exitWith(quickReportJSON()) }, "quickreport.json")
+	}
+	if len(args) > 0 {
+		// Every sibling tool rejects unknown arguments — silently
+		// running a full host report on a typo'd flag hides the error.
+		fmt.Fprintf(os.Stderr,
+			"ERROR! unsupported argument %q (usage: quickreport [--format json])\n",
+			args[0])
+		return 2
 	}
 	// quick_report | qr_redact | tee quickreport.txt
 	return captureStdout(func() { exitWith(quickReport()) }, "quickreport.txt")

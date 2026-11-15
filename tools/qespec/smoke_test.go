@@ -23,6 +23,7 @@ type smokeProbe struct {
 	want    string // substring required; "" = non-empty output suffices
 	wantErr bool   // want lives on stderr instead of stdout
 	failOK  bool   // non-zero exit IS the contract (usage dispatchers)
+	rc      int    // exact exit code when >= 0; -1 = legacy failOK/0 rule
 }
 
 // smokeContract is the per-binary probe set. `usage` tools
@@ -36,34 +37,46 @@ var smokeContracts = []struct {
 		{args: []string{"--version"}},
 		{args: []string{"--capabilities"}, want: `"schemaVersion"`},
 		{args: []string{"--help"}, want: "--vm"},
+		{args: []string{"--qe-bogus-flag-xyz"}, want: "not a supported parameter", rc: 1},
 	}},
 	{"quickemu-env", []smokeProbe{
 		{args: []string{"--version"}},
 		{args: []string{"--help"}},
+		{args: []string{"--qe-bogus-flag-xyz"}, want: "unknown command", wantErr: true, rc: 2},
 	}},
 	{"quickemu-net", []smokeProbe{
 		// Subcommand dispatcher: unknown flags are a usage error
 		// (EX_USAGE=64) with the usage text on stderr.
-		{args: []string{"--help"}, want: "usage:", wantErr: true, failOK: true},
+		{args: []string{"--help"}, want: "usage:", wantErr: true, failOK: true, rc: -1},
+		{args: []string{"--qe-bogus-flag-xyz"}, want: "usage:", wantErr: true, rc: 64},
 	}},
 	{"quickemu-vm", []smokeProbe{
-		{args: []string{"--help"}, want: "usage:", wantErr: true, failOK: true},
+		{args: []string{"--help"}, want: "usage:", wantErr: true, failOK: true, rc: -1},
+		{args: []string{"--qe-bogus-flag-xyz"}, want: "usage:", wantErr: true, rc: 2},
 	}},
 	{"quickget", []smokeProbe{
 		{args: []string{"--version"}},
 		{args: []string{"--help"}},
+		{args: []string{"--qe-bogus-flag-xyz"}, want: "Not supported argument", rc: 1},
 	}},
 	{"quickgetc", []smokeProbe{
 		{args: []string{"--version"}},
 		{args: []string{"--help"}},
+		{args: []string{"--qe-bogus-flag-xyz"}, want: "Not supported argument", rc: 1},
 	}},
 	{"quickprovision", []smokeProbe{
 		{args: []string{"--version"}},
 		{args: []string{"--help"}},
+		{args: []string{"--qe-bogus-flag-xyz"}, want: "unknown command",
+			wantErr: true, rc: 2},
 	}},
 	{"quickreport", []smokeProbe{
 		{args: []string{"--version"}, want: "Quickemu"},
-		{args: []string{"--help"}, want: "Quickemu"},
+		{args: []string{"--help"}, want: "usage:", wantErr: true},
+		// Unknown args must fail — a typo'd flag silently running a
+		// full host report was a real contract gap (fixed with this).
+		{args: []string{"--qe-bogus-flag-xyz"}, want: "unsupported argument",
+			wantErr: true, rc: 2},
 	}},
 }
 
@@ -85,7 +98,15 @@ func TestSmokeContract(t *testing.T) {
 		for _, p := range c.probes {
 			r := Run(t, c.name, nil, p.args...)
 			label := c.name + " " + strings.Join(p.args, " ")
-			if p.failOK {
+			// rc >= 0 pins the exact exit code (QE-010); failOK keeps
+			// the legacy "any non-zero" contract for usage dispatchers.
+			if p.rc >= 0 {
+				if r.Code != p.rc {
+					t.Errorf("%s: exit %d, want %d\nstdout: %.200s\nstderr: %.200s",
+						label, r.Code, p.rc, r.Stdout, r.Stderr)
+					continue
+				}
+			} else if p.failOK {
 				if r.OK() {
 					t.Errorf("%s: expected usage-error exit, got 0", label)
 					continue
