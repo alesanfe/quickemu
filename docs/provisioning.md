@@ -1,0 +1,169 @@
+# Quickprovision — arquitectura, inventario y calidad
+
+Estado: canónico. Este documento es la fuente de verdad del subsistema
+de provisioning; `tools/quickprovision/provider_inventory_test.go`
+verifica que el inventario coincide con el código en cada ejecución.
+
+## 1. Arquitectura
+
+`quickprovision` convierte una VM recién descargada (conf + imagen) en
+un sistema instalado y accesible por SSH. La pieza central es la
+interfaz `provider` (`tools/quickprovision/provider.go`):
+
+| Método | Contrato |
+|---|---|
+| `prepare(r)` | Escribe media de respuesta (seed ISO, answer-file, config drive) y reescribe el conf para el arranque automatizado (kernel/initrd/boot_args, display=none, sockets serial/monitor, port_forwards). |
+| `dropConfKeys()` | Claves del conf a eliminar antes del primer arranque del sistema instalado — lo que re-dispararía el instalador. |
+| `postInstallFiles()` | Ficheros del vmDir a borrar al reconfigurar (p.ej. ISO de respuesta que el launcher auto-adjunta). |
+| `needsSecondBoot()` | `true` = la ejecución para el boot de instalación y relanza; `false` = imagen preinstalada, arranca directo al sistema final. |
+| `completion()` | Plan tipado de finalización (`completionKind`): `completePoweroff`, `completeSerial` (regex), `completeWebhook`. |
+| `interactive()` | `true` = el usuario completa un instalador gráfico (provider `visual`). |
+| `sshUser(p)` | Login que el seed instala. |
+
+El orquestador (`runner_vm.go awaitInstall`) nunca parsea strings de
+completion: si el provider implementa `serialDriver` (`driveInstall`),
+el driver guía la instalación tecleando en la consola serie; si no,
+espera el mecanismo declarado — exit de qemu (poweroff), marcador en
+serial.log, o webhook `.install-done`.
+
+### Marcos de instalación (7)
+
+1. **`seedBootSpec`** — answer-file renderizado → servidor HTTP slirp
+   (`10.0.2.2:<port>`) → `boot_args` apunta a la URL. Usado por
+   anaconda-kickstart, opensuse-autoyast, mageia-autoinst,
+   harvester-configurl. `prepareSeedBoot` comparte extracción de
+   kernel/initrd con layouts alternativos (`alts`).
+2. **NoCloud / cloud-init** — `buildSeed` genera user-data/meta-data
+   (JSON ⊂ YAML por compatibilidad cirros-init) + `seed.iso` vía
+   diskfs. nocloud-image, ubuntu-autoinstall, ubuntu-desktop-autoinstall,
+   combustion (config drive Flatcar-style).
+3. **Ignition** — flatcar-ignition (live env autologin `core`,
+   `flatcar-install` con ignition embebido), coreos-ignition
+   (imagen prehecha, `needsSecondBoot=false`).
+4. **Preseed HTTP + boot ISO** — debian-preseed (d-i, multi-layout de
+   extracción con fallback Devuan), ubiquity-preseed (casper).
+5. **Serial-console scripted** — 19 providers `serialDriver`:
+   9 delegan en `driveSerialScript` compartido (arch, artix,
+   calculate, flatcar-ignition, gentoo, guix, nixos, slackware, void)
+   y 10 tienen driver propio (freebsd, hardenedbsd, netbsd-sets,
+   openbsd-autoinstall, openwrt-serial, parrot-live, routeros-chr,
+   turnkey-live, ultramarine-live, vyos-live). alpine-unattended es el
+   caso especial: inyecta `setup.apkovl.tar.gz` en la ISO y el sistema
+   corre `setup-alpine -ef` solo — no es serialDriver.
+6. **ISO remaster + webhook** — proxmox-autoinstall: answer.toml +
+   firstboot.sh → ISO `PROXMOX_ANSWER` reconstruido; el instalador
+   POSTea `.install-done` al seed server (`completeWebhook`, único).
+7. **autounattend / visual** — windows-autounattend (XML, poweroff) y
+   visual (interactivo por diseño).
+
+## 2. Inventario canónico (35 providers)
+
+Generado por `TestProviderInventoryDump`; cualquier cambio exige
+actualizar este documento y el test.
+
+| Provider | Marco | serialDriver | completion | 2º boot | interactive |
+|---|---|---|---|---|---|
+| alpine-unattended | apkovl ISO inject | no | poweroff | sí | no |
+| anaconda-kickstart | seedBootSpec | no | poweroff | sí | no |
+| arch-pacstrap | serial (shared) | sí | poweroff | sí | no |
+| artix-basestrap | serial (shared) | sí | poweroff | sí | no |
+| calculate-clinstall | serial (shared) | sí | poweroff | sí | no |
+| combustion | config drive | no | poweroff | no | no |
+| coreos-ignition | ignition preimage | no | poweroff | no | no |
+| debian-preseed | preseed HTTP | no | poweroff | sí | no |
+| flatcar-ignition | ignition + serial | sí | serial-regex | sí | no |
+| freebsd-shell | serial propio | sí | poweroff | sí | no |
+| gentoo-stage3 | serial (shared) | sí | poweroff | sí | no |
+| guix-serial | serial (shared) | sí | poweroff | sí | no |
+| hardenedbsd-shell | serial propio | sí | poweroff | sí | no |
+| harvester-configurl | seedBootSpec | no | poweroff | sí | no |
+| kairos-configurl | seedBootSpec | no | poweroff | sí | no |
+| mageia-autoinst | seedBootSpec | no | poweroff | sí | no |
+| netbsd-sets | serial propio | sí | poweroff | sí | no |
+| nixos-serial | serial (shared) | sí | poweroff | sí | no |
+| nocloud-image | nocloud | no | poweroff | no | no |
+| openbsd-autoinstall | serial propio | sí | serial-regex | sí | no |
+| opensuse-autoyast | seedBootSpec | no | poweroff | sí | no |
+| openwrt-serial | serial propio | sí | poweroff | sí | no |
+| parrot-live | serial propio | sí | poweroff | sí | no |
+| proxmox-autoinstall | remaster+webhook | no | webhook | sí | no |
+| routeros-chr | serial propio | sí | poweroff | sí | no |
+| slackware-live | serial (shared) | sí | poweroff | sí | no |
+| turnkey-live | serial propio | sí | poweroff | sí | no |
+| ubiquity-preseed | preseed HTTP | no | poweroff | sí | no |
+| ubuntu-autoinstall | subiquity | no | poweroff | sí | no |
+| ubuntu-desktop-autoinstall | subiquity desktop | no | serial-regex | sí | no |
+| ultramarine-live | serial propio | sí | poweroff | sí | no |
+| visual | interactivo | no | poweroff | no | sí |
+| void-xbps | serial (shared) | sí | poweroff | sí | no |
+| vyos-live | serial propio | sí | poweroff | sí | no |
+| windows-autounattend | autounattend | no | poweroff | sí | no |
+
+**Recuentos reconciliados** (corrigen el análisis inicial):
+
+- **35 providers** en `providerCtors` (el análisis decía 34 — el mapa
+  siempre tuvo 35; `TestProviderInventoryCount` lo pinea).
+- **19 serialDriver** (driveInstall propio o delegado).
+- **9** comparten `driveSerialScript` — flatcar-ignition vive en
+  `provider_misc.go` y el censo original de "ocho" lo omitió.
+- **102 casos** de matriz `qespec` sobre los 35 providers.
+- Completion: **poweroff 31**, serial-regex 3 (flatcar, openbsd,
+  ubuntu-desktop), webhook 1 (proxmox).
+- Concentración de casos (denominador = 102 casos): anaconda 24 (23,5 %),
+  ubiquity 14 (13,7 %), nocloud 12 (11,8 %), debian 9 (8,8 %),
+  ubuntu-desktop 8 (7,8 %) → top-5 = **64 casos (62,7 %)**. El "44 %"
+  del informe mezclaba providers con casos; el denominador correcto
+  es casos.
+
+## 3. Rúbrica de calidad (QP-GOV-009)
+
+Cada área se puntúa 0-10 con evidencia; la nota del área es la mínima
+de sus criterios, no la media.
+
+| Criterio | Peso | Evidencia exigida |
+|---|---|---|
+| Contrato/interfaz | obligatorio | Implementa `provider` completo; completion kind correcto |
+| Tests directos | obligatorio | ≥1 test que ejercita prepare/render/driveInstall del provider |
+| Casos +/−/límite | alto | Positivos, negativos (config inválida, artefacto ausente) y errores |
+| Artefactos | alto | Payload validado estructuralmente, no solo `Contains` |
+| Ejecución real | bloqueante para ≥9.5 | ISO/imagen oficial + checksum + logs + estado final |
+| Errores acotados | medio | Timeouts por fase, errores diferenciados de infraestructura |
+| Deuda | bloqueante | Cero hallazgos abiertos sin tarea de cierre |
+| Reproducibilidad | medio | Mismas entradas → mismo resultado; sin estado residual |
+| Documentación | medio | Ficha en este documento + comentarios de dialecto |
+
+## 4. Registro de deuda y defectos (QP-GOV-010)
+
+| # | Hallazgo | Estado | Tarea backlog |
+|---|---|---|---|
+| D1 | 35 providers, análisis decía 34 | corregido | QP-GOV-001/004 |
+| D2 | driveSerialScript: 9 callers, no 8 (flatcar en provider_misc.go) | corregido | QP-GOV-007 |
+| D3 | Porcentajes del informe usaban denominador mixto | corregido §2 | QP-GOV-005/006 |
+| D4 | harvester/kairos/mageia/parrot/turnkey sin tests directos de render/prepare | abierto | QP-HAR/…/QP-KAI, QP-PAR/TUR, QP-MAG |
+| D5 | combustion: solo render test; sin caso de matriz propio | abierto | QP-COM |
+| D6 | guix getty "unverified on real ISO" | abierto — requiere ISO | QP-GUIX + QP-ACC-004 |
+| D7 | openEuler inst.ks "unverified" | abierto — requiere ISO | QP-ACC-004 |
+| D8 | Ningún provider ejecutado contra ISO real | abierto — requiere KVM/WAN | EPIC 2 + QP-ACC-005 |
+| D9 | Fixtures ISO9660 sin Rock Ridge (>8 chars) | abierto | QP-ISO-002/003 |
+| D10 | openwrt/routeros dropConfKeys vacío — verificar intencional | abierto | QP-NET |
+| D11 | Webhook proxmox nunca ejercitado offline | abierto | QP-PVE-004..009 |
+| D12 | 31/34 dependen de poweroff como única señal | abierto — riesgo documentado | QP-COMP |
+
+## 5. Política de versiones (QP-GOV-011)
+
+- Los providers no fijan versión de ISO: el catálogo `qespec` elige
+  release/edition y el provider recibe el ISO resultante.
+- Dialectos con marcadores de incertidumbre se declaran en el caso de
+  matriz (`notes:` en `e2e_provision_test.go`) — hoy: guix getty,
+  openEuler inst.ks.
+- Cambios de prompts/dialectos del instalador requieren: actualizar el
+  driver + corpus de logs + nota en changelog (QP-DOC-010).
+- Los tests no descargan ISOs: los fixtures son sintéticos u
+  opt-in (`genisoimage` gate) para no acoplar la suite a WAN.
+
+## 6. Informe de calidad reproducible (QP-GOV-012)
+
+`go test ./tools/quickprovision -run 'TestProviderInventory' -v`
+imprime el inventario completo (TestProviderInventoryDump). Los
+conteos de providers/drivers/completion están pineados en tests —
+dos ejecuciones sobre el mismo commit producen el mismo resultado.
