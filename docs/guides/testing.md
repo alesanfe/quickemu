@@ -1,5 +1,7 @@
 # Testing guide — operational reference
 
+Risk-by-risk coverage lives in [test-traceability.md](test-traceability.md).
+
 How to run, gate and interpret the test suites of the Quickemu
 workspace. Covers `tools/qespec` (Go) and the sibling Quickgui
 Flutter suite (`../quickgui/test/`).
