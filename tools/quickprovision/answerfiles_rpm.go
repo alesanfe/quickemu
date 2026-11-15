@@ -96,10 +96,14 @@ func renderKickstart(p *Profile, hash string, keys []string) string {
 	// `cdrom` sources packages from the media — only DVDs carry them.
 	// Netinst editions (boot/netinst/everything ISOs) omit the source
 	// command so anaconda falls back to the product's default remote
-	// mirror.
+	// mirror. ovirt-node names its editions el8/el9 but ships a
+	// repo-less installer ISO — same treatment by OS name.
+	netinst := p.System.OS == "ovirt-node"
 	switch strings.ToLower(p.System.Edition) {
 	case "boot", "netinst", "netboot", "network", "everything":
-	default:
+		netinst = true
+	}
+	if !netinst {
 		sb.WriteString("cdrom\n")
 	}
 	sb.WriteString("zerombr\nclearpart --all --initlabel\nautopart --type=plain\n")
