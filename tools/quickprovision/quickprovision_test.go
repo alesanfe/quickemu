@@ -1822,3 +1822,46 @@ func TestWriteAlpineApkovl(t *testing.T) {
 		t.Errorf("repositories must not reference absent ISO apks path:\n%s", repos)
 	}
 }
+
+// AUT-TOML-004: semantic validation rejects malformed owner/as
+// before any guest command is built — they land inside shell
+// quoting on the host side of an SSH exec.
+func TestValidateProfileOwnerAs(t *testing.T) {
+	base := `
+[system]
+os = "cirros"
+release = "0.6"
+[[provision.files]]
+source = "f.txt"
+destination = "/etc/f.txt"
+owner = "QUICKEMU_USER"
+[[provision.commands]]
+name = "c1"
+run = "true"
+as = "quickemu"
+`
+	if _, err := loadProfile(writeProfile(t, base)); err != nil {
+		t.Fatalf("valid owner/as rejected: %v", err)
+	}
+	for _, bad := range []string{
+		`owner = "root; rm -rf /"`,
+		`owner = "$(id)"`,
+		`owner = "a b"`,
+		`owner = "u:$(x)"`,
+	} {
+		body := strings.Replace(base, `owner = "QUICKEMU_USER"`, bad, 1)
+		if _, err := loadProfile(writeProfile(t, body)); err == nil {
+			t.Fatalf("hostile owner accepted: %s", bad)
+		}
+	}
+	for _, bad := range []string{
+		`as = "root --help"`,
+		`as = "$(id)"`,
+		`as = "a;b"`,
+	} {
+		body := strings.Replace(base, `as = "quickemu"`, bad, 1)
+		if _, err := loadProfile(writeProfile(t, body)); err == nil {
+			t.Fatalf("hostile as accepted: %s", bad)
+		}
+	}
+}

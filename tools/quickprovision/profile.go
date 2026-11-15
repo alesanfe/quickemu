@@ -224,6 +224,14 @@ func validateProfile(p *Profile) error {
 			return fmt.Errorf("provision.files[%d].mode %q must be octal (e.g. 0644)",
 				i, f.Mode)
 		}
+		// owner lands inside `chown <owner> <dest>` on the guest —
+		// user[:group] with POSIX name chars only, nothing shell-ish.
+		if f.Owner != "" &&
+			!regexp.MustCompile(`^[A-Za-z0-9_.-]+(:[A-Za-z0-9_.-]+)?$`).
+				MatchString(f.Owner) {
+			return fmt.Errorf("provision.files[%d].owner %q must be user[:group]",
+				i, f.Owner)
+		}
 	}
 	// provision.commands: name is the event/log identity — required
 	// and unique; run is the payload — empty commands are dead weight.
@@ -240,6 +248,13 @@ func validateProfile(p *Profile) error {
 		if strings.TrimSpace(c.Run) == "" {
 			return fmt.Errorf("provision.commands[%d] (%s) has an empty run",
 				i, c.Name)
+		}
+		// `as` becomes `sudo -u <as>` — a bare account name, never a
+		// flag or expression.
+		if c.As != "" &&
+			!regexp.MustCompile(`^[A-Za-z0-9_.-]+$`).MatchString(c.As) {
+			return fmt.Errorf("provision.commands[%d] (%s) as %q is not a valid account name",
+				i, c.Name, c.As)
 		}
 	}
 	// verify: a check without a name can't be reported; expect is a
