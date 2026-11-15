@@ -25,7 +25,7 @@ func renderArchInstall(p *Profile, hash string, keys []string) string {
 		locale = "en_US.UTF-8"
 	}
 	return `#!/bin/sh
-set -e
+set -ex
 # one bootable ext4 partition across the disk
 printf 'label: dos\n, , L, *\n' | sfdisk /dev/vda
 mkfs.ext4 -F /dev/vda1
@@ -55,8 +55,23 @@ cat > /mnt/home/` + user + `/.ssh/authorized_keys <<'KEYS'
 chmod 700 /mnt/home/` + user + `/.ssh
 chmod 600 /mnt/home/` + user + `/.ssh/authorized_keys
 arch-chroot /mnt chown -R ` + user + `:` + user + ` /home/` + user + `/.ssh
-systemctl --root=/mnt enable sshd dhcpcd
-poweroff
+systemctl --root=/mnt enable sshd dhcpcd || {
+  mkdir -p /mnt/etc/systemd/system/multi-user.target.wants
+  ln -sf /usr/lib/systemd/system/sshd.service /mnt/etc/systemd/system/multi-user.target.wants/sshd.service
+  ln -sf /usr/lib/systemd/system/dhcpcd.service /mnt/etc/systemd/system/multi-user.target.wants/dhcpcd.service
+}
+# poweroff is the completion signal — make it unconditional: plain
+# poweroff can be a no-op in the live env (systemd's "not booted with
+# systemd"), and reboot -f is WRONG here — it restarts, not powers
+# off. Each attempt is || true so set -e cannot skip the fallbacks;
+# the perl reboot(2) syscall is the deterministic last resort
+# (RB_POWER_OFF, proven on mageia's identical chroot problem).
+sync; sleep 1
+poweroff -f 2>/dev/null || true
+sleep 2
+echo o > /proc/sysrq-trigger 2>/dev/null || true
+sleep 1
+perl -e 'syscall(169,0xfee1dead,672274793,0x4321fedc,0)' 2>/dev/null || true
 `
 }
 
@@ -575,7 +590,7 @@ func renderArtixInstall(p *Profile, hash string, keys []string) string {
 		locale = "en_US.UTF-8"
 	}
 	return `#!/bin/sh
-set -e
+set -ex
 printf 'label: dos\n, , L, *\n' | sfdisk /dev/vda
 mkfs.ext4 -F /dev/vda1
 mount /dev/vda1 /mnt
@@ -605,7 +620,15 @@ else
   artix-chroot /mnt grub-install --target=i386-pc /dev/vda
 fi
 artix-chroot /mnt grub-mkconfig -o /boot/grub/grub.cfg
-poweroff
+# unconditional poweroff — see renderArchInstall: set -e must not be
+# able to skip the fallbacks, and reboot -f restarts instead of
+# powering off (wrong completion signal).
+sync; sleep 1
+poweroff -f 2>/dev/null || true
+sleep 2
+echo o > /proc/sysrq-trigger 2>/dev/null || true
+sleep 1
+perl -e 'syscall(169,0xfee1dead,672274793,0x4321fedc,0)' 2>/dev/null || true
 `
 }
 

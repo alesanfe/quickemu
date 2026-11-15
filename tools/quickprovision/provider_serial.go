@@ -89,6 +89,14 @@ func (a *archPacstrap) prepare(r *runCtx) error {
 		fmt.Sprintf("install script at http://10.0.2.2:%d/install.sh", port))
 	edits := commonConfEdits(r)
 	delete(edits, "seed")
+	// SeaBIOS unless the profile asks otherwise: the install script
+	// partitions a single bootable MBR slice with no ESP, so under
+	// OVMF the bootctl path dies and the second boot falls through
+	// to PXE (real KVM: archlinux-latest sat at "Start PXE over
+	// IPv4" forever). grub-install i386-pc is the path that works.
+	if r.p.Machine.Boot == "" {
+		edits["boot"] = "legacy"
+	}
 	edits["kernel"] = got["vmlinuz-linux"]
 	if edits["kernel"] == "" {
 		edits["kernel"] = got["vmlinuz"]

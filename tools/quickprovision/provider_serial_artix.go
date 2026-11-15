@@ -60,6 +60,13 @@ func (a *artixBasestrap) prepare(r *runCtx) error {
 		fmt.Sprintf("install script at http://10.0.2.2:%d/install.sh", port))
 	edits := commonConfEdits(r)
 	delete(edits, "seed")
+	// Same constraint as arch-pacstrap: single MBR partition, no ESP
+	// — under OVMF the bootctl path fails and the installed disk
+	// falls through to PXE on second boot. Force SeaBIOS for the
+	// grub path unless the profile explicitly picks a firmware.
+	if r.p.Machine.Boot == "" {
+		edits["boot"] = "legacy"
+	}
 	edits["kernel"] = firstOf(got, "vmlinuz-linux", "vmlinuz")
 	edits["initrd"] = firstOf(got, "initramfs-linux.img", "artix.img", "initramfs")
 	edits["boot_args"] = "console=ttyS0"
