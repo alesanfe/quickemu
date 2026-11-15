@@ -43,6 +43,26 @@ user config, and the host network (port forwards, QMP).
 | T13 | env injection (HOSTILE vars) | sanitise PATH-related vars; no eval of env |
 | T14 | CI workflow leak | minimal perms + pinned actions + no secrets on PR |
 
+## quickprovision surface (AUT-SEC-001)
+
+The provisioning engine adds its own trust boundaries on top of the
+base model — profile TOML, guest answer files, the seed HTTP server,
+SSH into the guest, and the run/evidence artifacts.
+
+| Threat | Mitigation |
+|---|---|
+| Malicious profile TOML (paths, commands, owner/mode) | Engine-side semantic validation before any step runs; destinations must be absolute guest paths, `/` and critical dirs rejected; duplicate names/dests rejected |
+| Arbitrary commands via `provision.commands` | They run *inside the guest* by design — the host never shells them out; GUI warns on risky patterns inline without blocking |
+| Path traversal in artifact/state paths | `verify-artifacts` rejects `..`/absolute paths (`invalid-path`); evidence open is basename-confined in the GUI (`safeName`) |
+| Symlinked provision source swapped plan→run | Sources fingerprinted `size:sha256` at plan and run start; mismatch emits `SOURCE_CHANGED` warning before upload |
+| Secrets in events/logs/state | `password_env` resolves from process env only; resolved secret is redacted (`«redacted»`) in command/verify output, diagnostics tails and serial marker lines; key material scrubbed at seal |
+| Seed HTTP server exposure | Bound to loopback, guest-reachable only via slirp `10.0.2.2`; lifetime tied to the run; serves only generated answer files |
+| Tampered `SHA256SUMS`/manifest | `verify-artifacts` re-hashes every listed file; a forged manifest cannot point outside the artifact dir |
+| Corrupt/malicious PPM screenshots | GUI decoder bounds dimensions (≤64 MP) and rejects malformed headers; external open still available |
+| Hostile `state.json`/runId | `list`/`status`/`resume` validate fields; resume refuses while a live runner owns the run (`RESUME_LIVE`) |
+| Argument injection into host tools | All spawns go through argv slices / `runHost()` — no shell concatenation of paths |
+| Double resume / concurrent ops | Ops-journal `workerPid` + `/proc` liveness + state freshness; engine is the exclusion authority |
+
 ## Residual Risks
 
 - Sources with trust level D/E (mirror-only, no checksum) — user warned.
