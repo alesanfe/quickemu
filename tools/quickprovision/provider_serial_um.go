@@ -200,22 +200,17 @@ curl -sf "http://10.0.2.2:$PORT/ks.cfg" -o /tmp/ks.cfg \
 # means anaconda exited without finishing (stall-killed or errored) and
 # the manual path below takes over.
 #
-# anaconda MUST run in the foreground: as a background job its TUI
-# dies on SIGTTIN/SIGTTOU when it touches /dev/tty and the install
-# "finishes" in ~200ms with an RHSM DBus error (seen on the first
-# install.sh run). stdout/stderr go to a log file — anaconda's UI
-# drives /dev/tty directly. 'timeout' bounds the attempt: the known
-# failure mode is a wedge at "Preparing transaction" that never
-# returns, so a dead anaconda falls through to the rpm --root path
-# instead of burning the whole install window. tail -f only writes
-# to the tty (never reads it), so it is safe as a background job.
-touch /tmp/anaconda.log
-tail -f /tmp/anaconda.log &
-TPID=$!
-timeout -k 30 3300 anaconda -T -C --kickstart /tmp/ks.cfg \
-  > /tmp/anaconda.log 2>&1
+# anaconda MUST inherit the serial tty for BOTH stdout and stderr:
+# with output redirected to a file its TUI dies and the install
+# "finishes" in ~200ms with an RHSM DBus error (seen twice). Left
+# unredirected it behaves exactly like the proven manual run — its
+# progress lands on the serial console (captured in serial.log) and
+# the timeout wrapper bounds the attempt: the known failure mode is a wedge at
+# "Preparing transaction" that never returns, so a dead anaconda
+# falls through to the rpm --root path instead of burning the whole
+# install window.
+timeout -k 30 3300 anaconda -T -C --kickstart /tmp/ks.cfg
 ARC=$?
-kill "$TPID" 2>/dev/null
 echo "__UM_ANACONDA_RC__ $ARC"
 
 # --- payload RPMs anaconda resolved and downloaded ---------------------
