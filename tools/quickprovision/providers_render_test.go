@@ -240,13 +240,17 @@ func TestRenderUltramarineInstall(t *testing.T) {
 	for _, want := range []string{
 		"PORT=4321",
 		`http://10.0.2.2:$PORT/ks.cfg`,
-		"anaconda -T -C --kickstart /tmp/ks.cfg",
-		"__UM_STALL_KILL__",
-		"Preparing transaction",
+		// anaconda runs FOREGROUND under `timeout` — as a background
+		// job its TUI dies on SIGTTIN/SIGTTOU (the first install.sh
+		// run "finished" in ~200ms with an RHSM DBus error).
+		"timeout -k 30 3300 anaconda -T -C --kickstart /tmp/ks.cfg",
+		"tail -f /tmp/anaconda.log &",
 		"__UM_ANACONDA_RC__",
+		"RPMARGS=()",
 		"/var/tmp/dnf.package.cache",
+		"find /var/tmp /var/cache /tmp /run /root /home",
 		"mklabel gpt",
-		`rpm --root "$T" -ivh --replacepkgs --nosignature`,
+		`rpm --root "$T" -ivh --replacepkgs --nosignature "${RPMARGS[@]}"`,
 		"__UM_RPM_DONE__",
 		"kernel-install add-all",
 		"__UM_NO_BLS__",
@@ -279,6 +283,20 @@ func TestRenderUltramarineInstall(t *testing.T) {
 	}
 	if !strings.Contains(s, "__UM_INSTALL_F''AIL__") {
 		t.Fatal("split fail marker missing")
+	}
+
+	// QP-REG-001: anaconda must stay FOREGROUND under `timeout` — a
+	// trailing & puts it in a background job whose TUI dies on
+	// SIGTTIN/SIGTTOU (the first install.sh run "finished" in ~200ms
+	// with an RHSM DBus error). Only tail -f may background.
+	for _, line := range strings.Split(s, "\n") {
+		if strings.Contains(line, "anaconda -T -C") &&
+			strings.HasSuffix(strings.TrimSpace(line), "&") {
+			t.Fatalf("anaconda must not run as a background job: %q", line)
+		}
+	}
+	if !strings.Contains(s, "timeout -k 30 3300 anaconda") {
+		t.Fatal("anaconda timeout bound missing — wedge would burn the install window")
 	}
 
 	// Empty profile fields fall back to sane defaults.
