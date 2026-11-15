@@ -250,10 +250,11 @@ var staticProviders = map[string]string{
 	"proxmox-mail-gateway":       "proxmox-autoinstall",
 	"proxmox-datacenter-manager": "proxmox-autoinstall",
 	"openbsd":                    "openbsd-autoinstall",
-	// HardenedBSD ships the stock bsdinstall menus — the same
-	// serial navigation applies.
+	// HardenedBSD's bsdinstall scriptedpart segfaults and its
+	// bsddialog menus eat serial arrow keys — the loader's single-user
+	// entry gives a root shell where gpart/tar do the install.
 	"freebsd":     "freebsd-shell",
-	"hardenedbsd": "freebsd-shell",
+	"hardenedbsd": "hardenedbsd-shell",
 	"void":        "void-xbps",
 	"gentoo":      "gentoo-stage3",
 	"flatcar":     "flatcar-ignition",

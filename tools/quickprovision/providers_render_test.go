@@ -423,10 +423,11 @@ func TestRenderSerialInstallScripts(t *testing.T) {
 	keys := []string{"ssh-ed25519 AAAA"}
 	hash := "$6$rounds/h"
 	for name, got := range map[string]string{
-		"freebsd": renderFreeBSDInstall(&p, hash, keys),
-		"void":    renderVoidInstall(&p, hash, keys, false),
-		"gentoo":  renderGentooInstall(&p, hash, keys),
-		"flatcar": renderFlatcarInstall(8443),
+		"freebsd":     renderFreeBSDInstall(&p, hash, keys),
+		"hardenedbsd": renderHardenedBSDInstall(&p, keys),
+		"void":        renderVoidInstall(&p, hash, keys, false),
+		"gentoo":      renderGentooInstall(&p, hash, keys),
+		"flatcar":     renderFlatcarInstall(8443),
 	} {
 		for _, want := range []string{"#!/bin/sh", "dev"} {
 			if !strings.Contains(got, want) {

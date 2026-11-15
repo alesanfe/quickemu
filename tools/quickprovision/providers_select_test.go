@@ -88,7 +88,7 @@ func TestInferProviderMainstream(t *testing.T) {
 		"mythbuntu":                  "ubiquity-preseed",
 		"hamonikr":                   "ubiquity-preseed",
 		"ubuntukylin":                "ubuntu-desktop-autoinstall",
-		"hardenedbsd":                "freebsd-shell",
+		"hardenedbsd":                "hardenedbsd-shell",
 		"vyos":                       "vyos-live",
 		"openwrt":                    "openwrt-serial",
 		"mikrotik-chr":               "routeros-chr",

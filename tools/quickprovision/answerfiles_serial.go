@@ -298,6 +298,79 @@ poweroff
 `
 }
 
+// --- HardenedBSD dist-set install script ------------------------------
+
+// renderHardenedBSDInstall writes the script run inside the ISO's
+// single-user shell. bsdinstall's scriptedpart segfaults on HBSD 14
+// after creating the partitions, so the script does the equivalent by
+// hand: GPT layout (EFI+UFS for UEFI, gptboot+UFS for BIOS), dist-set
+// extraction from /usr/freebsd-dist, the ESP loader copy bootconfig
+// would do, and the rc.conf/fstab/ssh config. Extraction happens
+// before the ESP is mounted so tar never writes into FAT. Root login
+// is the only account — the base sets ship no sudo and no offline pkg
+// repo.
+func renderHardenedBSDInstall(p *Profile, keys []string) string {
+	host := p.Identity.Hostname
+	tz := p.Locale.Timezone
+	if tz == "" {
+		tz = "UTC"
+	}
+	return `#!/bin/sh
+set -e
+trap '[ $? -eq 0 ] || { echo __HBSD_INSTALL_FAIL__; sync; poweroff; }' EXIT
+DISK=vtbd0
+gpart destroy -F $DISK 2>/dev/null || true
+gpart create -s gpt $DISK
+if [ "$(sysctl -n machdep.bootmethod)" = "UEFI" ]; then
+  gpart add -t efi -s 260m -l efisys $DISK
+  gpart add -t freebsd-ufs -l rootfs $DISK
+  newfs_msdos -F 32 -c 1 /dev/${DISK}p1
+  newfs -U /dev/${DISK}p2
+  mount /dev/${DISK}p2 /mnt
+  ROOT=/dev/${DISK}p2
+  EFIFS="/dev/${DISK}p1 /boot/efi msdosfs rw 2 2"
+else
+  gpart add -t freebsd-boot -s 512k -l gptboot $DISK
+  gpart add -t freebsd-ufs -l rootfs $DISK
+  gpart bootcode -b /boot/pmbr -p /boot/gptboot -i 1 $DISK
+  newfs -U /dev/${DISK}p2
+  mount /dev/${DISK}p2 /mnt
+  ROOT=/dev/${DISK}p2
+  EFIFS=""
+fi
+# dist sets straight off the ISO — kernel.txz brings kernel+modules,
+# base.txz the userland incl. /boot/loader.efi and rc.d/sshd.
+tar -xf /usr/freebsd-dist/base.txz -C /mnt
+tar -xf /usr/freebsd-dist/kernel.txz -C /mnt
+if [ -n "$EFIFS" ]; then
+  mkdir -p /mnt/boot/efi/efi/boot
+  mount -t msdosfs /dev/${DISK}p1 /mnt/boot/efi
+  # removable-media path is the only entry OVMF will find
+  cp /mnt/boot/loader.efi /mnt/boot/efi/efi/boot/bootx64.efi
+fi
+echo "$ROOT / ufs rw 1 1" > /mnt/etc/fstab
+echo "devfs /dev devfs rw 0 0" >> /mnt/etc/fstab
+[ -n "$EFIFS" ] && echo "$EFIFS" >> /mnt/etc/fstab
+echo 'hostname="` + host + `"' >> /mnt/etc/rc.conf
+echo 'sshd_enable="YES"' >> /mnt/etc/rc.conf
+echo 'ifconfig_vtnet0="DHCP"' >> /mnt/etc/rc.conf
+echo 'ifconfig_DEFAULT="DHCP"' >> /mnt/etc/rc.conf
+echo 'PermitRootLogin prohibit-password' >> /mnt/etc/ssh/sshd_config
+ln -sf /usr/share/zoneinfo/` + tz + ` /mnt/etc/localtime
+mkdir -p /mnt/root/.ssh
+cat > /mnt/root/.ssh/authorized_keys <<'KEYS'
+` + joinKeys(keys) + `KEYS
+chmod 700 /mnt/root/.ssh
+chmod 600 /mnt/root/.ssh/authorized_keys
+# serial console survives into the installed system — invaluable when
+# a headless boot misbehaves and free for SSH-only operation.
+echo 'console="comconsole"' > /mnt/boot/loader.conf
+sync
+echo __HBSD_INSTALL_DONE__
+poweroff
+`
+}
+
 // --- Void Linux xbps install script -----------------------------------
 
 // renderVoidInstall writes the script run inside the live ISO:

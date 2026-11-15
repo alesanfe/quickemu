@@ -767,10 +767,10 @@ var provisionMatrix = []provisionCase{
 	// --- freebsd family ---
 	{
 		name: "hardenedbsd", os: "hardenedbsd", release: "14-stable",
-		wantProvide: "freebsd-shell",
+		wantProvide: "hardenedbsd-shell",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  60, sshMin: 30,
-		notes: "stock bsdinstall menus on the hardened fork",
+		notes: "loader single-user → gpart/tar dist-set install",
 	},
 
 	// --- elemental datasource family ---
