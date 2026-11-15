@@ -212,6 +212,14 @@ curl -sf "http://10.0.2.2:$PORT/ks.cfg" -o /tmp/ks.cfg \
 timeout -k 30 3300 anaconda -T -C --kickstart /tmp/ks.cfg
 ARC=$?
 echo "__UM_ANACONDA_RC__ $ARC"
+# anaconda keeps structured logs under /tmp — mirror the tails onto
+# the serial console so a failed attempt leaves the real payload
+# error in serial.log instead of dying with the powered-off guest.
+echo "__UM_ANACONDA_LOGTAIL__"
+for f in anaconda.log dnf.log packaging.log program.log; do
+  echo "=== /tmp/$f ==="
+  tail -80 "/tmp/$f" 2>/dev/null || true
+done
 
 # --- payload RPMs anaconda resolved and downloaded ---------------------
 # anaconda's dnf backend caches payloads flat under
