@@ -94,18 +94,24 @@ func (s *slackwareLive) driveInstall(ctx context.Context, r *runCtx) error {
 	// slackware login: root (no password on the install media). The
 	// installer initramfs ships wget but NOT curl (verified in
 	// initrd.img) — the shared curl command died with "command not
-	// found" on the real KVM run — and no interface is configured:
-	// the fetch died with "Network is unreachable". The prelude
-	// brings up whichever netdev exists and grabs a lease via
-	// udhcpc (bounded retries) before the fetch on the same line.
+	// found" on the real KVM run — and no NIC driver is loaded: the
+	// serial log shows zero virtio_net probe lines and the fetch
+	// died with "Network is unreachable". The prelude insmods
+	// virtio_pci+virtio_net explicitly (the env does not autoload
+	// them), then walks common netdev names — /sys may not even be
+	// mounted in this env — ifconfig-up + bounded udhcpc until a
+	// lease lands, all before the fetch on the same line.
 	return driveSerialScript(ctx, r, serialPrompt{
 		loginHint:  `slackware login:|login:`,
 		loginReply: "root\n",
 		prompt:     `root@slackware|root@darkstar|/#`,
 		fetch:      "wget -qO-",
-		pre: "for i in /sys/class/net/*; do i=${i##*/}; " +
-			"[ \"$i\" = lo ] && continue; " +
-			"ifconfig $i up 2>/dev/null; " +
+		pre: "insmod /lib/modules/*/kernel/drivers/virtio/virtio_pci.ko* " +
+			"2>/dev/null; " +
+			"insmod /lib/modules/*/kernel/drivers/net/virtio_net.ko* " +
+			"2>/dev/null; " +
+			"for i in eth0 eth1 ens3 ens4 enp0s3 enp0s9 enp0s10 enp1s0; " +
+			"do ifconfig $i up 2>/dev/null && " +
 			"udhcpc -i $i -n -q -t 2 -T 3 2>/dev/null && break; done"})
 }
 
