@@ -1,0 +1,72 @@
+name: Provision E2E
+# Real unattended-install matrix (QESPEC_PROVISION_E2E). Manual trigger
+# only: each case downloads multi-GB media and boots a guest, so the
+# full ~100-case matrix is sharded across runs under controlled
+# resources — never a PR gate.
+on:
+  workflow_dispatch:
+    inputs:
+      shard:
+        description: 'Shard i/n — splits the case list (e.g. 1/8)'
+        required: true
+        default: '1/8'
+      only:
+        description: 'Optional case name or provider/family filter (comma-separated)'
+        required: false
+        default: ''
+      runner:
+        description: 'Runner label — self-hosted for dedicated KVM/disk resources'
+        type: choice
+        options: [ubuntu-latest, self-hosted]
+        default: ubuntu-latest
+
+permissions:
+  contents: read
+
+jobs:
+  provision:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: actions/setup-go@4b73464bb391e405a14327b7d613ca9d90898b08  # v5
+        with:
+          go-version: '1.25'
+      - name: Install QEMU + guest firmware
+        run: |
+          sudo apt-get -y update
+          sudo apt-get -y install qemu-utils qemu-system-x86 ovmf swtpm socat iproute2 openssh-client
+      - name: Enable KVM
+        run: |
+          # Same recipe as ci.yml: GH x86 runners expose /dev/kvm
+          # restricted to the kvm group. No-op where absent — the spec
+          # gate then skips with its printed reason.
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          if [ -w /dev/kvm ]; then echo "provision accel=kvm"; else echo "provision accel=unavailable"; fi
+      - name: Build Go binaries
+        run: go run ./tools/dev build
+      - name: Provision matrix (shard ${SHARD:-?})
+        env:
+          QESPEC_PROVISION_E2E: '1'
+          QESPEC_PROVISION_SHARD: ${{ inputs.shard }}
+          QESPEC_PROVISION_ONLY: ${{ inputs.only }}
+          QESPEC_PROVISION_DIR: /tmp/prov-artifacts
+        run: |
+          go test -count=1 -timeout 6h -v \
+            -run 'TestProvisionRunE2E' ./tools/qespec/
+      - name: Record quality metrics
+        if: always()
+        run: go run ./tools/dev metrics record provision_shard='${{ inputs.shard }}' provision_only='${{ inputs.only }}'
+      - name: Upload provision artifacts (serial/events/state)
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: provision-artifacts-${{ inputs.shard }}
+          path: /tmp/prov-artifacts/
+          if-no-files-found: ignore
+      - name: Assert no residual QEMU
+        if: always()
+        run: |
+          pgrep -af 'qemu-system|socat' && exit 1 || true

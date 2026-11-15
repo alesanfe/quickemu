@@ -50,6 +50,7 @@ QESPEC_PROVISION_E2E=1 go test ./tools/qespec/ -run Provision  # real installs
 | KVM acceleration | `/dev/kvm` openable O_RDWR | faster e2e; required by provisioning |
 | WAN | any of 4 mirror endpoints :443 | downloads/provisioning |
 | Real provisioning | `QESPEC_PROVISION_E2E=1` + KVM + WAN + `minFreeGB` per case | the ~100-case install matrix |
+| Provision CI gate | `.github/workflows/provision.yml` — `workflow_dispatch` with `shard=i/n` + `only` family filter, artifact upload on failure | scheduled/manual sharded real installs |
 | Case selection | `QESPEC_PROVISION_ONLY=<name\|family>`, `QESPEC_PROVISION_SHARD=i/n` | CI sharding |
 | Artifact forensics | `QESPEC_PROVISION_DIR` (+ `QESPEC_PROVISION_KEEP=1`) | post-mortem `serial.log`/`events.jsonl`/`state.json` |
 
