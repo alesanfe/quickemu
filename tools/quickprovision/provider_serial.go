@@ -5,9 +5,23 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
+
+// squashWS strips whitespace so a console-wrapped echo still matches:
+// serial.log records "install.s\r\nh |\r\nsh" when the 80-col wrap
+// lands inside the command, and the resume check must still see it.
+func squashWS(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch r {
+		case ' ', '\t', '\r', '\n':
+			return -1
+		}
+		return r
+	}, s)
+}
 
 // serial machinery shared by every driver in provider_serial_*.go —
 // the serialDriver contract, the prompt spec and the script pump.
@@ -125,7 +139,7 @@ func driveSerialScript(ctx context.Context, r *runCtx, sp serialPrompt) error {
 		"curl -sf http://10.0.2.2:%d/install.sh | sh\n", r.artPort)
 	log := filepath.Join(r.artDir, "serial.log")
 	if b, err := os.ReadFile(log); err == nil &&
-		strings.Contains(string(b), "install.sh | sh") {
+		strings.Contains(squashWS(string(b)), "install.sh|sh") {
 		r.e.progress("await-install", "install already started — waiting for poweroff")
 		return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout)
 	}
@@ -133,8 +147,14 @@ func driveSerialScript(ctx context.Context, r *runCtx, sp serialPrompt) error {
 		15*time.Minute); err != nil {
 		return err
 	}
-	if b, _ := os.ReadFile(log); strings.Contains(string(b), sp.loginHint) &&
-		!strings.Contains(string(b), sp.prompt) && sp.loginReply != "" {
+	// The login/prompt specs are regexes — strings.Contains can never
+	// match "artixiso login:|login:" literally (the reply was silently
+	// skipped → install hung at the getty) nor "root.{0,40}@…#" (the
+	// prompt check was dead → a spurious "root\n" hit ready shells).
+	loginRe := regexp.MustCompile(sp.loginHint)
+	promptRe := regexp.MustCompile(sp.prompt)
+	if b, _ := os.ReadFile(log); loginRe.Match(b) &&
+		!promptRe.Match(b) && sp.loginReply != "" {
 		if err := r.ser.write(sp.loginReply); err != nil {
 			return fmt.Errorf("serial login: %w", err)
 		}

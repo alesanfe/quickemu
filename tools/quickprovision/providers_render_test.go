@@ -292,13 +292,22 @@ func TestRenderUltramarineInstall(t *testing.T) {
 	// (anaconda.log + tail -f) kills it identically (787e0fc: the
 	// install "finished" in ~200ms with an RHSM DBus error, twice).
 	for _, line := range strings.Split(s, "\n") {
-		if strings.Contains(line, "anaconda -T -C") &&
-			strings.HasSuffix(strings.TrimSpace(line), "&") {
-			t.Fatalf("anaconda must not run as a background job: %q", line)
+		if strings.Contains(line, "anaconda -T -C") {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasSuffix(trimmed, "&") {
+				t.Fatalf("anaconda must not run as a background job: %q", line)
+			}
+			// Any stdout/stderr redirect kills the TUI the same way —
+			// the command line itself must be redirect-free. (The
+			// later "for f in anaconda.log …" diagnostic tail is fine:
+			// anaconda writes /tmp/anaconda.log itself.)
+			if strings.Contains(line, ">") || strings.Contains(line, "|") {
+				t.Fatalf("anaconda output must not redirect/pipe: %q", line)
+			}
 		}
 	}
-	if strings.Contains(s, "anaconda.log") {
-		t.Fatal("anaconda output must not redirect to a file — kills the TUI")
+	if strings.Contains(s, "tail -f") || strings.Contains(s, "TPID") {
+		t.Fatal("anaconda must not be tailed/backgrounded — kills the TUI")
 	}
 	if !strings.Contains(s, "timeout -k 30 3300 anaconda") {
 		t.Fatal("anaconda timeout bound missing — wedge would burn the install window")

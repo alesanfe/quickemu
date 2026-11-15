@@ -122,7 +122,7 @@ cat > /root/.ssh/authorized_keys <<'KEYS'
 ` + joinKeys(keys) + `KEYS
 chmod 700 /root/.ssh
 chmod 600 /root/.ssh/authorized_keys
-hostnamectl set-hostname ` + p.Identity.Hostname + ` 2>/dev/null || echo ` + p.Identity.Hostname + ` > /etc/hostname
+hostnamectl set-hostname '` + p.Identity.Hostname + `' 2>/dev/null || echo '` + p.Identity.Hostname + `' > /etc/hostname
 systemctl enable --now ssh 2>/dev/null || systemctl enable --now sshd 2>/dev/null || true
 `
 }

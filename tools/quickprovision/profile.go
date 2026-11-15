@@ -112,11 +112,20 @@ func loadProfile(path string) (*Profile, error) {
 		p.Profile.Name = p.System.OS + "-" + p.System.Release
 	}
 	if p.Identity.Hostname == "" {
-		p.Identity.Hostname = safeHostname(p.Profile.Name)
+		p.Identity.Hostname = p.Profile.Name
 	}
+	// Always scrub — an explicit hostname= in the TOML reaches shell
+	// (proxmox firstboot), Nix (nixos config) and XML renderers;
+	// safeHostname keeps only DNS-safe chars so "a; rm -rf /" or a
+	// quote/backtick can't inject into the guest.
+	p.Identity.Hostname = safeHostname(p.Identity.Hostname)
 	if p.Identity.Username == "" {
 		p.Identity.Username = "quickemu"
 	}
+	// Same rule as the hostname: the name lands unquoted in shell
+	// (useradd, preseed late_command), Nix attrnames, sudoers paths
+	// and JSON — keep only the POSIX-login subset everywhere.
+	p.Identity.Username = safeUsername(p.Identity.Username)
 	// GUEST-06: password_env keeps secrets out of the TOML — the
 	// value is resolved from the process environment at load time so
 	// answer-file rendering stays unchanged.
@@ -454,4 +463,33 @@ func safeHostname(s string) string {
 		}
 	}
 	return strings.Trim(b.String(), "-")
+}
+
+// safeUsername keeps the POSIX login-name subset [a-z_][a-z0-9_-]{0,31}
+// — the only charset that is simultaneously safe unquoted in shell
+// words, Nix identifiers, sudoers filenames and JSON strings. A digit
+// first char gets an "u" prefix; separators map to '-' like
+// safeHostname; anything else is dropped. Empty collapses to "user".
+func safeUsername(s string) string {
+	s = strings.ToLower(s)
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '_', r == '-':
+			b.WriteRune(r)
+		case r == ' ' || r == '.':
+			b.WriteByte('-')
+		}
+	}
+	out := strings.Trim(b.String(), "-")
+	if out == "" {
+		return "user"
+	}
+	if out[0] >= '0' && out[0] <= '9' {
+		out = "u" + out
+	}
+	if len(out) > 32 {
+		out = out[:32]
+	}
+	return out
 }

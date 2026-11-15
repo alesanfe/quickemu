@@ -1,0 +1,298 @@
+// providers_epic89_test.go — EPIC 8-9 serial-protocol edge coverage:
+// the driveSerialScript login dance, prompt-spec matching semantics
+// (fragmented appends, ANSI, CRLF, backspace), strictly-ordered
+// consumption via serMark, guest-exit fast-fail, bounded ctx failure,
+// and the resume echo-wrap case.
+package main
+
+import (
+	"context"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// deadPID returns a pid that is guaranteed reaped — waitSerialMatch
+// must fast-fail on it instead of polling until the deadline.
+func deadPID(t *testing.T) int {
+	t.Helper()
+	cmd := exec.Command("true")
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("spawn: %v", err)
+	}
+	return cmd.Process.Pid
+}
+
+// The login dance: a getty "login:" with no shell prompt must get
+// the provider's loginReply on the wire BEFORE install.sh — and a
+// multi-line reply (artix: user+password) must go out as one write.
+// Pre-fix the branch compared the raw regex text with strings.Contains
+// so "artixiso login:|login:" never matched literally and the reply
+// was never sent — the install hung at the login prompt.
+func TestDriveSerialScriptLoginDance(t *testing.T) {
+	r, c2, ctx := newSerialRun(t, "artixiso login:")
+	errCh := make(chan error, 1)
+	go func() { errCh <- (&artixBasestrap{}).driveInstall(ctx, r) }()
+
+	if got := readSerial(t, c2); got != "root\nartix\n" {
+		t.Fatalf("login reply %q want %q", got, "root\\nartix\\n")
+	}
+	// Guest accepts credentials and prints its prompt.
+	appendSerial(t, r, "root@artixiso ~]#")
+	cmd := readSerial(t, c2)
+	if !strings.Contains(cmd, "install.sh | sh") || !strings.Contains(cmd, "1234") {
+		t.Fatalf("install cmd %q lacks install.sh/port", cmd)
+	}
+	if err := <-errCh; err != nil {
+		t.Fatalf("driveInstall: %v", err)
+	}
+}
+
+// Stale "login:" scrollback + a live prompt must NOT trigger the
+// login reply — the prompt check is a regex too ("root.{0,40}@…#"
+// never literal-matches), so pre-fix the single-hint providers sent a
+// spurious "root\n" into an already-ready shell.
+func TestDriveSerialScriptSkipsLoginWhenPromptSeeded(t *testing.T) {
+	// arch's prompt regex carries .{0,60} — only regex matching sees it.
+	r, c2, ctx := newSerialRun(t,
+		"artixiso login:\nsome scrollback\nroot@archiso ~ #")
+	errCh := make(chan error, 1)
+	go func() { errCh <- (&archPacstrap{}).driveInstall(ctx, r) }()
+
+	cmd := readSerial(t, c2)
+	if strings.Contains(cmd, "root\n") && !strings.Contains(cmd, "install.sh") {
+		t.Fatalf("spurious login reply sent to ready shell: %q", cmd)
+	}
+	if !strings.Contains(cmd, "install.sh | sh") {
+		t.Fatalf("first wire bytes should be install.sh, got %q", cmd)
+	}
+	if err := <-errCh; err != nil {
+		t.Fatalf("driveInstall: %v", err)
+	}
+}
+
+// loginReply == "" (gentoo autologin) must send NOTHING even when a
+// "login:" string sits in the log — the wire stays silent until the
+// real prompt arrives, then install.sh goes out.
+func TestDriveSerialScriptEmptyLoginReply(t *testing.T) {
+	r, c2, ctx := newSerialRun(t, "gentoo login:")
+	errCh := make(chan error, 1)
+	go func() { errCh <- (&gentooStage3{}).driveInstall(ctx, r) }()
+
+	// Nothing may be written while only "login:" is present.
+	c2.SetReadDeadline(time.Now().Add(1500 * time.Millisecond))
+	buf := make([]byte, 64)
+	if n, err := c2.Read(buf); err == nil {
+		t.Fatalf("unexpected wire bytes with empty loginReply: %q", buf[:n])
+	}
+	c2.SetReadDeadline(time.Time{})
+
+	appendSerial(t, r, "livecd ~ #")
+	cmd := readSerial(t, c2)
+	if !strings.Contains(cmd, "install.sh | sh") {
+		t.Fatalf("install cmd %q lacks install.sh", cmd)
+	}
+	if err := <-errCh; err != nil {
+		t.Fatalf("driveInstall: %v", err)
+	}
+}
+
+// waitSerialMatch must accumulate across appends: a pattern split
+// over several writes still matches once complete (the matcher
+// re-reads the whole log each poll — chunk boundaries are invisible).
+func TestWaitSerialMatchFragmentedAppend(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "serial.log")
+	os.WriteFile(log, []byte("boot:\nroo"), 0o644)
+	var p Profile
+	r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm",
+		e: newEmitter("r", "vm", dir, dir, true), p: &p}
+
+	errCh := make(chan error, 1)
+	go func() { errCh <- r.waitSerialPattern(context.Background(), `root@host #`, 10*time.Second) }()
+
+	// Feed the pattern one fragment at a time — no single append
+	// contains the full match.
+	for _, frag := range []string{"t@ho", "st", " #\n"} {
+		time.Sleep(300 * time.Millisecond)
+		f, err := os.OpenFile(log, os.O_APPEND|os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.WriteString(frag)
+		f.Close()
+	}
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Fatalf("waitSerialPattern: %v", err)
+		}
+	case <-time.After(8 * time.Second):
+		t.Fatal("fragmented pattern never matched")
+	}
+}
+
+// Ordered consumption: each match advances serMark past the END of
+// its line, so a second wait can never re-fire on the same line —
+// even when one line carries two marker-shaped strings.
+func TestWaitSerialMatchConsumesThroughLineEnd(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "serial.log"),
+		[]byte("first DONE extra\nsecond DONE\n"), 0o644)
+	var p Profile
+	r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm",
+		e: newEmitter("r", "vm", dir, dir, true), p: &p}
+
+	line, err := r.waitSerialMatch(context.Background(), `DONE`, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if line != "first DONE extra" {
+		t.Fatalf("first match %q", line)
+	}
+	// The rest of line 1 ("extra") is consumed — next match is line 2.
+	line, err = r.waitSerialMatch(context.Background(), `DONE`, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if line != "second DONE" {
+		t.Fatalf("second match %q — serMark must consume through line end", line)
+	}
+	// Nothing left: a third wait must time out, not rematch scrollback.
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer cancel()
+	if _, err := r.waitSerialMatch(ctx, `DONE`, 10*time.Second); err == nil {
+		t.Fatal("third match re-fired on consumed scrollback")
+	}
+}
+
+// Prompt regexes must tolerate what real consoles emit: ANSI colour
+// escapes inside the prompt (archiso's zsh wraps root in bold-red),
+// CRLF endings and literal backspaces from line editing.
+func TestWaitSerialMatchConsoleNoise(t *testing.T) {
+	cases := []struct {
+		name    string
+		pattern string
+		line    string
+	}{
+		{"ansi-bold-root", `root.{0,40}@.{0,60}#`,
+			"\x1b[1;31mroot\x1b[0m@\x1b[1;31marchiso\x1b[0m ~ #"},
+		{"crlf", `root@nixos`, "root@nixos:~#\r"},
+		{"backspace-edit", `root@void-live|]#`, "root@v\x08oid-live ~]#"},
+		{"nulls", `]#`, "noise\x00\x00]#\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			os.WriteFile(filepath.Join(dir, "serial.log"),
+				[]byte("banner\n"+tc.line+"\n"), 0o644)
+			var p Profile
+			r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm",
+				e: newEmitter("r", "vm", dir, dir, true), p: &p}
+			if _, err := r.waitSerialMatch(context.Background(),
+				tc.pattern, 3*time.Second); err != nil {
+				t.Fatalf("pattern %q vs %q: %v", tc.pattern, tc.line, err)
+			}
+		})
+	}
+}
+
+// A guest that already exited can never print the marker — the wait
+// must fail fast on the dead pid, not poll until the deadline.
+func TestWaitSerialMatchGuestExit(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "serial.log"), []byte("nothing\n"), 0o644)
+	var p Profile
+	r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm",
+		e: newEmitter("r", "vm", dir, dir, true), p: &p,
+		qemuPID: deadPID(t)}
+	start := time.Now()
+	if _, err := r.waitSerialMatch(context.Background(), `NEVER`,
+		10*time.Minute); err == nil ||
+		!strings.Contains(err.Error(), "guest exited") {
+		t.Fatalf("err=%v want guest-exited failure", err)
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("dead-guest check took %v — should fail on first poll", elapsed)
+	}
+}
+
+// ctx cancellation must bound the wait — no install timeout is
+// reachable when the run is cancelled.
+func TestWaitSerialMatchCtxCancel(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "serial.log"), []byte("nothing\n"), 0o644)
+	var p Profile
+	r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm",
+		e: newEmitter("r", "vm", dir, dir, true), p: &p}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if _, err := r.waitSerialMatch(ctx, `NEVER`, 10*time.Minute); err == nil {
+		t.Fatal("cancelled ctx must return an error")
+	}
+}
+
+// Resume robustness: the guest echoes the typed command into
+// serial.log, and a console wrap can split "install.sh | sh" at ANY
+// byte — even inside a token. The resume check must still recognise
+// the echoed command and NOT re-send install.sh (a second pacstrap
+// run would repartition a finished disk).
+func TestDriveSerialScriptWrappedEchoResume(t *testing.T) {
+	dir := t.TempDir()
+	// Echo wrapped mid-token and mid-operator — the literal
+	// "install.sh | sh" substring is gone.
+	os.WriteFile(filepath.Join(dir, "serial.log"), []byte(
+		"root@archiso ~ # curl -sf http://10.0.2.2:1234/install.s\r\n"+
+			"h |\r\nsh\r\ninstall running\r\n"), 0o644)
+	var p Profile
+	p.Automation.InstallTimeoutMin = 1
+	c1, c2 := net.Pipe()
+	defer c1.Close()
+	defer c2.Close()
+	tap := &serialTap{}
+	tap.set(c1)
+	r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm",
+		e: newEmitter("r", "vm", dir, dir, true), p: &p, ser: tap, artPort: 1234}
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- driveSerialScript(context.Background(), r,
+			serialPrompt{prompt: `#`})
+	}()
+	// No pidfile → waitPIDGone returns nil; nothing may hit the wire.
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Fatalf("resume: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("resume path did not return")
+	}
+	c2.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+	buf := make([]byte, 64)
+	if n, err := c2.Read(buf); err == nil {
+		t.Fatalf("wrapped echo not recognised — install.sh re-sent: %q", buf[:n])
+	}
+}
+
+// A disconnected serial tap must surface as an error, not a silent
+// drop — otherwise the run waits the full install timeout for a
+// command that never left the host.
+func TestDriveSerialScriptSendError(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "serial.log"), []byte("~ # "), 0o644)
+	var p Profile
+	p.Automation.InstallTimeoutMin = 1
+	r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm",
+		e: newEmitter("r", "vm", dir, dir, true), p: &p,
+		ser: &serialTap{}, artPort: 1} // no conn set → write fails
+	if err := driveSerialScript(context.Background(), r,
+		serialPrompt{prompt: `#`}); err == nil ||
+		!strings.Contains(err.Error(), "serial send") {
+		t.Fatalf("err=%v want serial-send failure", err)
+	}
+}
