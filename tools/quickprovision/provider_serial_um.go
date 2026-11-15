@@ -199,22 +199,21 @@ curl -sf "http://10.0.2.2:$PORT/ks.cfg" -o /tmp/ks.cfg \
 # ks 'poweroff' ends the VM on success — reaching the code after 'wait'
 # means anaconda exited without finishing (stall-killed or errored) and
 # the manual path below takes over.
-anaconda -T -C --kickstart /tmp/ks.cfg > /tmp/anaconda.log 2>&1 &
-APID=$!
+#
+# anaconda MUST run in the foreground: as a background job its TUI
+# dies on SIGTTIN/SIGTTOU when it touches /dev/tty and the install
+# "finishes" in ~200ms with an RHSM DBus error (seen on the first
+# install.sh run). stdout/stderr go to a log file — anaconda's UI
+# drives /dev/tty directly. 'timeout' bounds the attempt: the known
+# failure mode is a wedge at "Preparing transaction" that never
+# returns, so a dead anaconda falls through to the rpm --root path
+# instead of burning the whole install window. tail -f only writes
+# to the tty (never reads it), so it is safe as a background job.
+touch /tmp/anaconda.log
 tail -f /tmp/anaconda.log &
 TPID=$!
-while kill -0 "$APID" 2>/dev/null; do
-  sleep 30
-  if grep -q "Preparing transaction" /tmp/anaconda.log 2>/dev/null; then
-    mt=$(stat -c %Y /tmp/anaconda.log); now=$(date +%s)
-    if [ $((now - mt)) -gt 300 ]; then
-      echo "__UM_STALL_KILL__"
-      kill -9 "$APID" 2>/dev/null
-      break
-    fi
-  fi
-done
-wait "$APID" 2>/dev/null
+timeout -k 30 3300 anaconda -T -C --kickstart /tmp/ks.cfg \
+  > /tmp/anaconda.log 2>&1
 ARC=$?
 kill "$TPID" 2>/dev/null
 echo "__UM_ANACONDA_RC__ $ARC"
