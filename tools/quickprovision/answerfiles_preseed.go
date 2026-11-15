@@ -114,6 +114,12 @@ d-i netcfg/get_hostname string ` + host + `
 d-i netcfg/get_domain string local
 d-i netcfg/choose_interface select auto
 d-i mirror/country string manual
+# Older d-i builds (bosslinux 8.0) may default mirror/protocol to
+# https, which busybox wget cannot speak — every Release fetch then
+# fails and the run stalls at "Bad archive mirror". http is the most
+# compatible choice; distros needing https override it in
+# extraPreseed (later preseed lines win).
+d-i mirror/protocol select http
 d-i mirror/http/hostname string ` + mirrorHost + `
 d-i mirror/http/directory string ` + mirrorDir + `
 d-i mirror/suite string ` + suite + `

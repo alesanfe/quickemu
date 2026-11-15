@@ -126,6 +126,26 @@ func TestRenderPreseed(t *testing.T) {
 		"debian-edu-install/profile") {
 		t.Fatalf("debian-edu must preseed the profile question:\n%s", cfg)
 	}
+	// bosslinux 8.0: buster lives on archive.debian.org, and the d-i
+	// build may default mirror/protocol to https which busybox wget
+	// cannot speak — real KVM stalled at "Bad archive mirror".
+	p.System.OS, p.System.Release = "bosslinux", "8.0"
+	cfg = renderPreseed(&p, "$6$x", nil)
+	for _, want := range []string{
+		"archive.debian.org", "/debian", "buster",
+		"d-i mirror/protocol select http",
+	} {
+		if !strings.Contains(cfg, want) {
+			t.Fatalf("bosslinux preseed missing %q:\n%s", want, cfg)
+		}
+	}
+	// canaima overrides protocol to https — the later line must win.
+	p.System.OS, p.System.Release = "canaima", "kavanayen"
+	cfg = renderPreseed(&p, "$6$x", nil)
+	if strings.Index(cfg, "mirror/protocol select https") <
+		strings.Index(cfg, "mirror/protocol select http\n") {
+		t.Fatalf("canaima https override must come after the http default:\n%s", cfg)
+	}
 }
 
 func TestRenderDesktopAutoinstall(t *testing.T) {
