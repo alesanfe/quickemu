@@ -126,14 +126,14 @@ func TestCompletionPoweroffJustification(t *testing.T) {
 			poweroffProviders[f.id] = true
 		}
 	}
-	if len(poweroffProviders) != 30 {
-		t.Fatalf("poweroff providers = %d, want 30", len(poweroffProviders))
+	if len(poweroffProviders) != 29 {
+		t.Fatalf("poweroff providers = %d, want 29", len(poweroffProviders))
 	}
-	// The three non-poweroff completions are pinned by name.
+	// The non-poweroff completions are pinned by name.
 	for _, f := range inventoryProviders(t) {
 		switch f.id {
 		case "flatcar-ignition", "openbsd-autoinstall",
-			"ubuntu-desktop-autoinstall":
+			"slackware-live", "ubuntu-desktop-autoinstall":
 			if f.completion == "poweroff" {
 				t.Fatalf("%s must use serial completion", f.id)
 			}

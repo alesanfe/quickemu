@@ -411,7 +411,9 @@ func TestProviderMetaNew(t *testing.T) {
 	}
 	sk := &slackwareLive{}
 	if !sk.needsSecondBoot() || sk.interactive() ||
-		sk.completion().kind != completePoweroff || len(sk.dropConfKeys()) != 5 {
+		sk.completion().kind != completeSerial ||
+		sk.completion().serialRegex != "__SLACKWARE_SETUP_DONE__" ||
+		len(sk.dropConfKeys()) != 5 {
 		t.Fatal("slackware meta")
 	}
 	var _ serialDriver = sk

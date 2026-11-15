@@ -54,7 +54,13 @@ func renderAutoInst(p *Profile, hash string) string {
 	fmt.Fprintf(&sb, " 'users' => [ { 'name' => '%s', 'pw' => '%s', 'shell' => '/bin/bash', 'home' => '/home/%s', 'realname' => '%s', 'icon' => 'default', 'groups' => [] } ],\n", user, hash, user, user)
 	sb.WriteString(" 'default_packages' => [ 'basesystem', 'kernel-server-latest', 'openssh-server', 'sudo', 'qemu-guest-agent' ],\n")
 	sb.WriteString(" 'services' => [ 'sshd' ],\n 'security' => 2,\n 'mkbootdisk' => 0,\n 'X' => { 'disabled' => 1 },\n")
-	fmt.Fprintf(&sb, " 'postInstall' => 'mkdir -p /mnt/etc/sudoers.d && echo \"%s ALL=(ALL) NOPASSWD:ALL\" > /mnt/etc/sudoers.d/%s && systemctl --root=/mnt enable sshd 2>/dev/null; poweroff',\n", user, user)
+	// postInstall runs as `chroot /mnt bash -c` (steps.pm exitInstall)
+	// — paths are already install-root-relative, and the trailing
+	// poweroff hits the kernel regardless of chroot, giving the
+	// completePoweroff completion contract. sshd is enabled both via
+	// the services key and a wants-symlink fallback since systemctl
+	// inside a bare chroot has no running manager.
+	fmt.Fprintf(&sb, " 'postInstall' => 'mkdir -p /etc/sudoers.d && echo \"%s ALL=(ALL) NOPASSWD:ALL\" > /etc/sudoers.d/%s && chmod 440 /etc/sudoers.d/%s; ln -sf /usr/lib/systemd/system/sshd.service /etc/systemd/system/multi-user.target.wants/sshd.service 2>/dev/null; poweroff',\n", user, user, user)
 	sb.WriteString("};\n")
 	return sb.String()
 }
