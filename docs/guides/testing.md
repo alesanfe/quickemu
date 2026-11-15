@@ -29,6 +29,9 @@ Environment knobs:
 | `QUICKEMU_REPO` | (quickgui side) override for the sibling-checkout probe |
 | `QESPEC_PROVISION_E2E=1` | enable the real-install matrix (see below) |
 | `QESPEC_PROVISION_ONLY=<substr>` | restrict the provision matrix by case-name substring |
+| `QESPEC_PROVISION_DIR=<dir>` | run-dir for provision artifacts (default: largest-free filesystem) |
+| `QESPEC_JSON_OUT=<file>` | `qedev specs` also writes the machine-readable report |
+| `QUICKGUI_STRICT_SKIPS=1` | (quickgui side) turns declared skips into failures |
 
 ### What runs always vs. what is gated
 
@@ -37,7 +40,8 @@ Environment knobs:
   servers, catalog/URL fixtures via `httptest`, download resilience
   (`.part`, resume, checksum, retries, write failures), lock
   lifecycle, adversarial downloads, smoke contract, provisioning
-  *plan* matrix (~107 subtests, no VMs launched).
+  *plan* matrix (102 cases pinned by `TestProvisionMatrixInventory`,
+  no VMs launched).
 - **Self-skipping:** tests needing `qemu-system-*`/`qemu-img`,
   `/dev/kvm`, WAN, or a bootable conf skip with a printed reason —
   a skip is a precondition miss, not a pass.
@@ -61,6 +65,22 @@ Environment knobs:
   codes).
 - Provision skips print which gate failed: env var, KVM, WAN, or
   free space — check the skip reason before assuming a regression.
+  The real-install matrix has no GitHub-hosted lane (hosted runners
+  lack KVM): `.github/workflows/provision.yml` is a
+  `workflow_dispatch` + `shard=i/n` gate for a self-hosted runner,
+  uploading failure artifacts (serial.log, events.jsonl, state.json,
+  manifest.json) per case.
+
+### Skip taxonomy (quickemu side)
+
+A skip is a precondition miss, never a pass. The gates, in order:
+
+| Gate | Reason printed | Alternative lane |
+|---|---|---|
+| `qemu-system-*`/`qemu-img` missing | binary not found | install qemu; CI image has it |
+| `/dev/kvm` not openable O_RDWR | no KVM | TCG fallback where the test allows; provision needs KVM |
+| WAN unreachable | `wanReachable()` probes 4 mirror families | offline subtests still run (e.g. `--url` catalog) |
+| Free space < `minFreeGB` | `statfs` check | `QESPEC_PROVISION_DIR` on a bigger volume |
 
 ## Quickgui — `test/`
 
@@ -88,15 +108,27 @@ envelope; PATH is the fallback under the same probe; otherwise the
 suite skips with an actionable reason. A bash quickemu (no
 envelope) never runs envelope assertions.
 
+Quickgui skip taxonomy (`test/support/skip_reasons.dart`): every
+skip carries a `SkipKind` — `tool` (binary missing), `platform`
+(unsupported OS), `device` (needs display/device), `backend` (no
+v1 quickemu), `kvm`, `fixture` (e.g. `BATTERY_CONF` unset — provide
+a bootable conf; minimal fixture recipe in `../quickgui/AGENTS.md`),
+`n/a`. `QUICKGUI_STRICT_SKIPS=1` turns any skip into a failure —
+use it in lanes that must be fully green. Lane detail, golden
+regeneration and capture policy live in `../quickgui/docs/testing/README.md`.
+
 ```sh
 # Rebuild the dev backend first so integration tests exercise it:
 cd ../quickemu && go run ./tools/dev build
 cd ../quickgui && flutter test test/integration/
 ```
 
-Goldens: `test/capture/out/` is gitignored — snapshots are
-host-local; regenerate with the documented `--update-goldens`
-flow rather than committing drift.
+Goldens and captures: `test/capture/out/` and `test/golden/failures/`
+are gitignored — snapshots are host-local. Regenerate deliberately:
+`flutter test --tags capture` (capture matrix) and
+`flutter test --update-goldens test/golden` (Alchemist baselines,
+CI mode only). Never commit drift; review diffs before updating.
+Failure artifacts are per-run and safe to delete.
 
 ## Cross-repo contract
 
