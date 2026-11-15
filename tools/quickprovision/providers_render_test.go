@@ -423,6 +423,18 @@ func TestRenderAutoInst(t *testing.T) {
 		// lives in the interactive override auto_install never calls
 		// (real KVM: installed system had zero ifcfg files).
 		"'ifcfg' => { 'eth0' => { 'DEVICE' => 'eth0', 'BOOTPROTO' => 'dhcp'",
+		// The minimal package set has NO network manager at all —
+		// systemd-networkd ships disabled and nothing reads ifcfg-*
+		// (real KVM: hostfwd port timed out forever, zero NIC config).
+		// NM's ifcfg-rh plugin is what drakx's ifcfg answer targets.
+		"'networkmanager'",
+		// /run/sshds privsep dir is tmpfs and the openssh RPM ships
+		// no tmpfiles.d entry; without it sshd can fail to start.
+		"/etc/tmpfiles.d/sshd-qp.conf",
+		// First-boot diag oneshot: three silent failure modes already
+		// burned full install cycles — dump state to serial once.
+		"qp-bootdiag.sh",
+		"===QP-BOOTDIAG===",
 		// postInstall must leave traces: set -x on serial, a marker
 		// file on the sealed disk, serial-getty for console login,
 		// and net.ifnames=0+console=ttyS0 pinned into grub.cfg.

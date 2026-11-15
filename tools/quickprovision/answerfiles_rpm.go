@@ -63,7 +63,13 @@ func renderAutoInst(p *Profile, hash string, keys []string) string {
 	fmt.Fprintf(&sb, " 'hostname' => '%s',\n", host)
 	fmt.Fprintf(&sb, " 'superuser' => { 'name' => 'root', 'pw' => '%s', 'shell' => '/bin/bash', 'home' => '/root', 'realname' => 'root', 'icon' => 'default' },\n", hash)
 	fmt.Fprintf(&sb, " 'users' => [ { 'name' => '%s', 'pw' => '%s', 'shell' => '/bin/bash', 'home' => '/home/%s', 'realname' => '%s', 'icon' => 'default', 'groups' => [] } ],\n", user, hash, user, user)
-	sb.WriteString(" 'default_packages' => [ 'basesystem', 'kernel-server-latest', 'openssh-server', 'sudo', 'qemu-guest-agent' ],\n")
+	// networkmanager is mandatory, not cosmetic: the minimal package
+	// set leaves the guest with systemd-networkd units but NOTHING
+	// enabled and no NetworkManager — drakx's ifcfg-eth0 is then dead
+	// config (real KVM: installed system had zero network, hostfwd
+	// port timed out forever). NM's ifcfg-rh plugin is exactly what
+	// drakx's 'net.ifcfg' answer was written for.
+	sb.WriteString(" 'default_packages' => [ 'basesystem', 'kernel-server-latest', 'openssh-server', 'sudo', 'qemu-guest-agent', 'networkmanager' ],\n")
 	// security=0: levels >=1 make drakx write firewall_ports and
 	// drakfirewall then drops inbound ssh (seen on real KVM — hostfwd
 	// connected but no SSH banner ever arrived). These are throwaway
@@ -107,6 +113,23 @@ func renderAutoInst(p *Profile, hash string, keys []string) string {
 		"chmod 440 /etc/sudoers.d/" + user + "; " +
 		"ln -sf /usr/lib/systemd/system/sshd.service /etc/systemd/system/multi-user.target.wants/sshd.service 2>/dev/null; " +
 		"ln -sf /usr/lib/systemd/system/serial-getty@.service /etc/systemd/system/getty.target.wants/serial-getty@ttyS0.service 2>/dev/null; " +
+		// NM belt: the rpm scriptlet should enable it, but if the
+		// wants-symlink never landed the guest boots with no network
+		// at all (nothing else reads ifcfg-* on this image).
+		"ln -sf /usr/lib/systemd/system/NetworkManager.service /etc/systemd/system/multi-user.target.wants/NetworkManager.service 2>/dev/null; " +
+		// sshd needs /run/sshd (privsep) which is tmpfs — the openssh
+		// RPM ships no tmpfiles.d entry, so create it via tmpfiles.
+		"mkdir -p /etc/tmpfiles.d && echo \"d /run/sshd 0755 root root -\" > /etc/tmpfiles.d/sshd-qp.conf; " +
+		// First-boot diagnostics to the serial console: this image
+		// has shown three distinct silent failures already (no
+		// network manager, dead sshd-keygen units, lost postInstall
+		// writes). A oneshot dumping state ~15s after multi-user
+		// turns the next failure into readable serial.log lines
+		// instead of another blind reinstall cycle.
+		"mkdir -p /usr/local/sbin && " +
+		"printf \"%s\\n\" \"#!/bin/sh\" \"sleep 15\" \"echo ===QP-BOOTDIAG===\" \"{\" \"ip -br addr\" \"ip route\" \"systemctl --failed --no-pager\" \"systemctl status sshd.service --no-pager | head -25\" \"journalctl -b --no-pager | grep -i sshd | tail -40\" \"journalctl -b --no-pager | grep -i fail | tail -30\" \"} > /dev/console 2>&1\" > /usr/local/sbin/qp-bootdiag.sh && chmod 755 /usr/local/sbin/qp-bootdiag.sh && " +
+		"printf \"%s\\n\" \"[Unit]\" \"Description=QP boot diagnostics\" \"After=network-online.target\" \"Wants=network-online.target\" \"\" \"[Service]\" \"Type=oneshot\" \"ExecStart=/usr/local/sbin/qp-bootdiag.sh\" \"\" \"[Install]\" \"WantedBy=multi-user.target\" > /etc/systemd/system/qp-bootdiag.service && " +
+		"ln -sf /etc/systemd/system/qp-bootdiag.service /etc/systemd/system/multi-user.target.wants/qp-bootdiag.service; " +
 		"sed -i \"s/ audit=0/ audit=0 net.ifnames=0 console=ttyS0/\" /boot/grub2/grub.cfg 2>/dev/null; " +
 		// Persistent journal: /var/log/journal must exist with the
 		// right mode or journald stays volatile and every boot log —
