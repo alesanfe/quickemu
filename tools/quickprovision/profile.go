@@ -418,9 +418,13 @@ func ubuntuFlavourProvider(os, release string) (provider string, ok bool) {
 	return "", false
 }
 
-// alpineReleaseOK gates the unattended provider to releases whose
-// mkinitfs supports the ssh_key boot param (≥ v3.19; "v3.XY" or
-// "latest"-style releases pass, anything unparsable is refused).
+// alpineReleaseOK gates the unattended provider to the verified
+// range. Lower bound: mkinitfs ≥ v3.19 for the apkovl flow. Upper
+// bound: v3.23+ BREAKS inside setup-alpine — apk trigger scripts
+// die with "fchdir: Not a directory"/error 127 on real KVM runs
+// (v3.22 installs cleanly end-to-end, v3.23 and v3.24 both rc=1).
+// Until upstream is re-verified, newer releases fall back to visual
+// rather than burn a download on a guaranteed failure.
 func alpineReleaseOK(release string) bool {
 	r := strings.TrimPrefix(release, "v")
 	parts := strings.SplitN(r, ".", 3)
@@ -428,7 +432,7 @@ func alpineReleaseOK(release string) bool {
 		return release == "" || release == "latest"
 	}
 	minor, err := strconv.Atoi(parts[1])
-	return parts[0] == "3" && err == nil && minor >= 19
+	return parts[0] == "3" && err == nil && minor >= 19 && minor <= 22
 }
 
 // releaseAtLeast parses the leading "N.N[.P]" of a release tag and

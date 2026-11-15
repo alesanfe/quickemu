@@ -178,15 +178,20 @@ func TestInferProviderMainstream(t *testing.T) {
 	if inferProvider(&mos) != "nocloud-image" {
 		t.Fatal("opensuse-microos qcow2 → nocloud-image")
 	}
-	// alpine: unattended needs mkinitfs ≥3.19 for the ssh_key URL.
-	var a19, a18 Profile
+	// alpine: unattended verified on v3.19–v3.22; v3.23+ fails inside
+	// setup-alpine on real KVM (apk trigger fchdir/127) → visual.
+	var a19, a18, a24 Profile
 	a19.System.OS, a19.System.Release = "alpine", "v3.22"
 	a18.System.OS, a18.System.Release = "alpine", "v3.18"
+	a24.System.OS, a24.System.Release = "alpine", "v3.24"
 	if inferProvider(&a19) != "alpine-unattended" {
 		t.Fatal("alpine v3.22 → unattended")
 	}
 	if inferProvider(&a18) != "visual" {
 		t.Fatal("alpine v3.18 → visual")
+	}
+	if inferProvider(&a24) != "visual" {
+		t.Fatal("alpine v3.24 → visual (setup-alpine broken ≥v3.23)")
 	}
 	// Flavours that switched installer mid-history are release-gated:
 	// ubiquity ≤23.04, the flutter/subiquity installer ≥23.10.
