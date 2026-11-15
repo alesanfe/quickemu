@@ -94,12 +94,19 @@ func (s *slackwareLive) driveInstall(ctx context.Context, r *runCtx) error {
 	// slackware login: root (no password on the install media). The
 	// installer initramfs ships wget but NOT curl (verified in
 	// initrd.img) — the shared curl command died with "command not
-	// found" on the real KVM run.
+	// found" on the real KVM run — and no interface is configured:
+	// the fetch died with "Network is unreachable". The prelude
+	// brings up whichever netdev exists and grabs a lease via
+	// udhcpc (bounded retries) before the fetch on the same line.
 	return driveSerialScript(ctx, r, serialPrompt{
 		loginHint:  `slackware login:|login:`,
 		loginReply: "root\n",
 		prompt:     `root@slackware|root@darkstar|/#`,
-		fetch:      "wget -qO-"})
+		fetch:      "wget -qO-",
+		pre: "for i in /sys/class/net/*; do i=${i##*/}; " +
+			"[ \"$i\" = lo ] && continue; " +
+			"ifconfig $i up 2>/dev/null; " +
+			"udhcpc -i $i -n -q -t 2 -T 3 2>/dev/null && break; done"})
 }
 
 var (

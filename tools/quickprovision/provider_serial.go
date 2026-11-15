@@ -125,6 +125,10 @@ type serialPrompt struct {
 	loginReply string // bytes sent at login (may carry a password line)
 	prompt     string // regex for the ready root shell
 	fetch      string // downloader prefix; empty = "curl -sf"
+	pre        string // extra shell run BEFORE the fetch on the same
+	// line (e.g. DHCP bring-up) — chained with ';' so it stays a
+	// single serial write and the resume echo-check still sees
+	// "install.sh|sh".
 }
 
 // driveSerialScript is the shared live-ISO steering for providers
@@ -140,8 +144,12 @@ func driveSerialScript(ctx context.Context, r *runCtx, sp serialPrompt) error {
 	if fetch == "" {
 		fetch = "curl -sf"
 	}
-	cmd := fmt.Sprintf(
-		"%s http://10.0.2.2:%d/install.sh | sh\n", fetch, r.artPort)
+	line := fmt.Sprintf(
+		"%s http://10.0.2.2:%d/install.sh | sh", fetch, r.artPort)
+	if sp.pre != "" {
+		line = sp.pre + "; " + line
+	}
+	cmd := line + "\n"
 	log := filepath.Join(r.artDir, "serial.log")
 	if b, err := os.ReadFile(log); err == nil &&
 		strings.Contains(squashWS(string(b)), "install.sh|sh") {
