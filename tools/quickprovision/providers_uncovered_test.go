@@ -121,10 +121,17 @@ func TestMageiaAutoinstPrepare(t *testing.T) {
 	if !strings.Contains(string(af), "'useless_thing_accepted' => 1") {
 		t.Fatal("auto_inst.cfg.pl not rendered")
 	}
-	// drakx needs $o->{method}='cdrom' or urpm reports
-	// "no choosen media" (real KVM failure at Choosing packages).
-	if !strings.Contains(string(af), "'method' => 'cdrom'") {
-		t.Fatal("auto_inst.cfg.pl missing method => 'cdrom'")
+	// drakx needs $o->{method}='cdrom' AND enabled_media entries or
+	// urpm reports "no choosen media" (real KVM failure at Choosing
+	// packages) — auto_install never runs the interactive media
+	// screen that would set temp_enabled otherwise.
+	for _, want := range []string{
+		"'method' => 'cdrom'",
+		"'enabled_media' => [ 'Core Release (Installer)', 'Nonfree Release (Installer)' ]",
+	} {
+		if !strings.Contains(string(af), want) {
+			t.Fatalf("auto_inst.cfg.pl missing %s", want)
+		}
 	}
 	var initrdPath string
 	for _, line := range strings.Split(s, "\n") {

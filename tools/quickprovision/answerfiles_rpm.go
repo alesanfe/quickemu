@@ -36,6 +36,12 @@ func renderAutoInst(p *Profile, hash string) string {
 	// it $o->{method} stays undef and urpm finds no media
 	// ("no choosen media" at Choosing packages, seen on real KVM).
 	sb.WriteString(" 'method' => 'cdrom',\n")
+	// In auto_install drakx only pre-selects urpm media listed in
+	// enabled_media — with the key absent every medium stays
+	// temp_enabled-unset and enable_choosen_media ignores them all
+	// (same "no choosen media" die). Names come from the DVD's
+	// media_info/media.cfg `name=` fields.
+	sb.WriteString(" 'enabled_media' => [ 'Core Release (Installer)', 'Nonfree Release (Installer)' ],\n 'supplmedia' => 0,\n")
 	sb.WriteString(" 'interactiveSteps' => [],\n 'toDelete' => [],\n 'compssUsersChoice' => {},\n")
 	fmt.Fprintf(&sb, " 'timezone' => { 'timezone' => 'UTC', 'UTC' => 1 },\n")
 	fmt.Fprintf(&sb, " 'locale' => { 'lang' => 'en_US', 'langs' => { 'en_US' => 1 } },\n")
