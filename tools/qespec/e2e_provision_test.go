@@ -1354,6 +1354,16 @@ func preserveProvisionArtifacts(t *testing.T, work string) {
 	name := strings.ReplaceAll(t.Name(), "/", "-")
 	dest := filepath.Join(base, "artifacts",
 		fmt.Sprintf("%s-%s", name, time.Now().Format("20060102-150405")))
+	stashProvisionArtifacts(work, dest)
+}
+
+// stashProvisionArtifacts copies the small diagnostic files of a run —
+// serial log, event journal, run state — into dest, preserving the
+// work-dir relative layout. Returns the number of files stashed.
+// Split from preserveProvisionArtifacts so the copy mechanics are
+// testable without a failing test context.
+func stashProvisionArtifacts(work, dest string) int {
+	stashed := 0
 	_ = filepath.WalkDir(work, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return nil
@@ -1372,9 +1382,12 @@ func preserveProvisionArtifacts(t *testing.T, work string) {
 		if err != nil {
 			return nil
 		}
-		_ = os.WriteFile(out, b, 0o600)
+		if err := os.WriteFile(out, b, 0o600); err == nil {
+			stashed++
+		}
 		return nil
 	})
+	return stashed
 }
 
 // removeProvisionISOs deletes installer media once a case ends — the
