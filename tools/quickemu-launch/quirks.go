@@ -146,7 +146,10 @@ func quirkMacosDevices(c Conf, t *OsTuning) {
 	switch rel {
 	case "monterey", "ventura", "sonoma", "sequoia", "tahoe":
 		t.Balloon = "-device virtio-balloon"
-		t.MacDiskDev = "virtio-blk-pci"
+		// AHCI, not virtio-blk: the OpenCore ESP ships no VirtioBlock
+		// kext, so macOS cannot see a virtio disk — the installer
+		// would have no target volume.
+		t.MacDiskDev = "ide-hd,bus=ahci.2"
 		t.NetDevice = "virtio-net-pci"
 		t.UsbPassthrough = "nec-usb-xhci"
 		t.ExtraArgs = append(t.ExtraArgs, "-global", "nec-usb-xhci.msi=off")
@@ -154,7 +157,7 @@ func quirkMacosDevices(c Conf, t *OsTuning) {
 		t.UsbController = "xhci"
 	case "big-sur":
 		t.Balloon = "-device virtio-balloon"
-		t.MacDiskDev = "virtio-blk-pci"
+		t.MacDiskDev = "ide-hd,bus=ahci.2"
 		t.NetDevice = "virtio-net-pci"
 		t.UsbPassthrough = "nec-usb-xhci"
 		t.ExtraArgs = append(t.ExtraArgs, "-global", "nec-usb-xhci.msi=off")
@@ -165,7 +168,7 @@ func quirkMacosDevices(c Conf, t *OsTuning) {
 		// no virtio-balloon support (BALLOON="" in os_quirks).
 		t.Balloon = ""
 		if rel == "catalina" {
-			t.MacDiskDev = "virtio-blk-pci"
+			t.MacDiskDev = "ide-hd,bus=ahci.2"
 		} else {
 			t.MacDiskDev = "ide-hd,bus=ahci.2"
 		}
@@ -231,7 +234,10 @@ func quirkMacosCPU(c Conf, arch string, t *OsTuning) {
 	intel := hostCPUVendor() == "GenuineIntel"
 	hyper := c["_hypervisor"] != ""
 	if intel && !hyper {
-		t.CPUFlags = ",-pdpe1gb,+hypervisor,vmware-cpuid-freq=on"
+		// Match osx-proxmox-next: keep pdpe1gb (macOS maps its kernel
+		// with 1GB pages — disabling it hangs recovery at the Apple
+		// logo), plus the KVM paravirt/invtsc/hypervisor bits they use.
+		t.CPUFlags = ",kvm=on,+hypervisor,+invtsc,vmware-cpuid-freq=on"
 	} else {
 		t.CPUFlags = "@Haswell-v2,vendor=GenuineIntel,-pdpe1gb,+avx,+sse,+sse2,+ssse3,vmware-cpuid-freq=on"
 	}

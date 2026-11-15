@@ -48,6 +48,9 @@ kernel=""         # direct kernel boot: path to a kernel image
 initrd=""         # initrd to pair with kernel=
 boot_args=""      # -append arguments when kernel= is set
 seed=""           # cloud-init/NoCloud seed ISO attached as a cdrom
+keep_media=""     # 1: keep img=/iso= attached even when disk_img=
+                  # already exists (macOS Recovery setup needs the
+                  # installer media alongside the installed disk)
 macaddr=""        # applied to the NIC in every mode except network="none"
 macos_release=""
 max_outputs=""    # multi-head outputs for virtio/qxl displays
