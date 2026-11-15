@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -21,27 +22,29 @@ const version = "0.1.0"
 // runCtx is everything a step needs — resolved conf, artifacts dir,
 // the ephemeral key and the chosen SSH forward.
 type runCtx struct {
-	p          *Profile
-	prov       provider
-	workdir    string // where quickget places the VM dir
-	profileDir string // profile-relative file sources resolve here
-	confPath   string
-	vmDir      string
-	vmName     string
-	artDir     string
-	runID      string
-	opID       string
-	sshPort    int
-	qemuPID    int // spawned by this run's launch — 0 until then
-	kp         *keypair
-	e          *emitter
-	seedSrv    *http.Server // preseed answer-file server, if any
-	artPort    int          // seedSrv's guest-reachable port (slirp)
-	ser        *serialTap   // live serial conn for guest input
-	serMark    int64        // serial.log offset consumed by pattern waits
-	startedAt  time.Time    // run start — duration lands in manifest/summary
-	curStep    string       // step currently dispatching — lands in run.failed.phase
-	diagDone   bool         // run.diagnostics already emitted this failure
+	p           *Profile
+	prov        provider
+	workdir     string // where quickget places the VM dir
+	profileDir  string // profile-relative file sources resolve here
+	confPath    string
+	vmDir       string
+	vmName      string
+	artDir      string
+	runID       string
+	opID        string
+	sshPort     int
+	qemuPID     int // spawned by this run's launch — 0 until then
+	kp          *keypair
+	e           *emitter
+	seedSrv     *http.Server // preseed answer-file server, if any
+	artPort     int          // seedSrv's guest-reachable port (slirp)
+	ser         *serialTap   // live serial conn for guest input
+	serMark     int64        // serial.log offset consumed by pattern waits
+	startedAt   time.Time    // run start — duration lands in manifest/summary
+	curStep     string       // step currently dispatching — lands in run.failed.phase
+	diagDone    bool         // run.diagnostics already emitted this failure
+	origin      string       // QUICKPROVISION_ORIGIN — gui|cli|batch|…
+	profileHash string       // sha256 of the loaded profile file
 }
 
 // planSteps is the step list a run will execute — surfaced by `plan`
@@ -74,15 +77,28 @@ type runState struct {
 	Profile        string `json:"profile"`
 	Workdir        string `json:"workdir"`
 	SSHPort        int    `json:"sshPort"`
-	OpID           string `json:"opId,omitempty"` // ops-journal id for status/cancel
+	OpID           string `json:"opId,omitempty"`   // ops-journal id for status/cancel
+	Origin         string `json:"origin,omitempty"` // gui|cli|batch|… (AUT-LIF-004)
+	ProfileHash    string `json:"profileHash,omitempty"`
 	CompletedIndex int    `json:"completedIndex"` // steps[0:CompletedIndex] done
 	Status         string `json:"status"`         // running|failed|completed
+}
+
+// profileHashOf returns the sha256 of the profile file — empty when
+// unreadable (a hash must never block a run).
+func profileHashOf(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 
 func (r *runCtx) saveState(completed int, status string) {
 	st := runState{
 		RunID: r.runID, Profile: r.p.sourcePath,
 		Workdir: r.workdir, SSHPort: r.sshPort, OpID: r.opID,
+		Origin: r.origin, ProfileHash: r.profileHash,
 		CompletedIndex: completed, Status: status,
 	}
 	if b, err := json.MarshalIndent(st, "", "  "); err == nil {
@@ -101,7 +117,11 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 	}
 	steps := planSteps(prov)
 	r := &runCtx{p: p, prov: prov, workdir: workdir,
-		profileDir: profileDir, runID: newRunID(), startedAt: time.Now()}
+		profileDir: profileDir, runID: newRunID(), startedAt: time.Now(),
+		origin: os.Getenv("QUICKPROVISION_ORIGIN")}
+	// AUT-TOML-001: the profile's content hash travels with the run —
+	// evidence can prove which exact TOML produced it.
+	r.profileHash = profileHashOf(p.sourcePath)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	// Host safety net: a guest disk write can outgrow the free space
@@ -149,7 +169,8 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 		}
 		r.e.emit("run.resumed", map[string]any{
 			"profile": p.Profile.Name, "fromStep": start,
-			"steps": steps})
+			"steps": steps, "profileHash": r.profileHash,
+			"origin": r.origin})
 		if r.kp, err = loadKeypair(r.artDir); err != nil {
 			return r.failRun("KEYPAIR", err)
 		}
@@ -158,7 +179,8 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 		r.e.emit("run.started", map[string]any{
 			"profile": p.Profile.Name, "os": p.System.OS,
 			"release": p.System.Release, "provider": prov.id(),
-			"steps": steps, "reuse": ferr == nil})
+			"steps": steps, "reuse": ferr == nil,
+			"profileHash": r.profileHash, "origin": r.origin})
 		if r.kp, err = genKeypair(r.artDir); err != nil {
 			return r.failRun("KEYPAIR", err)
 		}

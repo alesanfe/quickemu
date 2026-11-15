@@ -43,15 +43,16 @@ The first record of every stream:
 | event                | when                              | key `data` fields |
 |----------------------|-----------------------------------|-------------------|
 | `protocol`           | stream open                       | `name`, `version`, `producerVersion` |
-| `run.started`        | fresh run begins                  | `profile`, `os`, `release`, `provider`, `steps[]`, `reuse` |
-| `run.resumed`        | resume begins                     | `profile`, `fromStep`, `steps[]` |
+| `run.started`        | fresh run begins                  | `profile`, `os`, `release`, `provider`, `steps[]`, `reuse`, `profileHash`, `origin` |
+| `run.resumed`        | resume begins                     | `profile`, `fromStep`, `steps[]`, `profileHash`, `origin` |
 | `plan.resolved`      | VM conf resolved                  | `conf`, `sshPort`, `steps[]` |
 | `step.started`       | step begins                       | `step`, `index`, `total` |
 | `step.progress`      | mid-step heartbeat                | `step`, `message`, optional `screenshot` (artifact-relative filename) |
 | `step.completed`     | step ok                           | `step`, `index`, `total`, `progress` (0–1) |
 | `step.failed`        | step error                        | `step`, `index`, `total`, `error` |
-| `provision.command`  | per `[[provision.commands]]`      | `name`, `rc`, `output` (tail) |
-| `verify.result`      | per `[[verify]]` check            | `name`, `pass`, `rc`, `output` (tail) |
+| `provision.file`     | per `[[provision.files]]` transfer | `destination`, `index`, `total`, `status` (`started`/`completed`/`failed`), `bytes`, `sha256`, `mode`, `owner`, `error` |
+| `provision.command`  | per `[[provision.commands]]`      | `name`, `rc`, `as`, `index`, `total`, `durationMs`, `output` (tail), `truncated` |
+| `verify.result`      | per `[[verify]]` check            | `name`, `pass`, `rc`, `expected`, `matched`, `index`, `total`, `output` (tail) |
 | `run.diagnostics`    | before `run.failed` on install errors | `reason`, `phase`, `serial{path,tail,truncated}`, `seed{path,tail,truncated}`, `screenshots[]{path,capturedAt}`, `errors[]` |
 | `artifacts`          | after seal (complete) or on failure (partial, `sealed:false`) | `directory`, `sealed`, `files[]{path,type,size,sha256?}` |
 | `run.completed`      | run sealed successfully           | `vm`, `dir`, `artifacts` |
@@ -61,6 +62,13 @@ The first record of every stream:
 Artifact `type` vocabulary (AUT-EVI-002): `event-log`, `serial-log`,
 `http-log`, `summary`, `checksums`, `screenshot`, `state`, `profile`,
 `plan`, `command-output`, `unknown`. Renderers must accept `unknown`.
+
+`verify.result`: `pass` is `rc==0 && matched`; `matched` is false only
+when `expect` was set and the output lacked it — consumers can tell
+"command failed" from "output didn't contain the expectation" without
+parsing `output`. `provision.file` emits one `started` record followed
+by exactly one `completed` or `failed` per file; `provision.command`
+is a single record per command (rc + output tail).
 
 ## `run.failed` codes
 
@@ -78,10 +86,15 @@ call while a run is live:
 
 - `quickprovision list --vmdir <vmDir>` → JSON array of
   `runSummary{runId, profile, workdir, vmDir, artifactsDir, opId?,
-  sshPort, completedIndex, status, resumable, external}`. `opId` is
-  present once the runner registered its ops-journal entry (empty for
-  pre-journal state files and for runs that died before `launch`).
-  Corrupt `state.json` files are skipped, never fatal.
+  origin?, profileHash?, sshPort, completedIndex, status, resumable,
+  external}`. `opId` is present once the runner registered its
+  ops-journal entry (empty for pre-journal state files and for runs
+  that died before `launch`). `origin` is the launcher's declared
+  `QUICKPROVISION_ORIGIN` (`gui`, `cli`, `batch`, … — empty when the
+  launcher didn't set it); `profileHash` is the sha256 of the profile
+  file at run start. Both also appear in `run.started`/`run.resumed`
+  and `state.json`. Corrupt `state.json` files are skipped, never
+  fatal.
 - `quickprovision status --vmdir <vmDir> --id <opId>` → the ops
   journal verdict (`state`, `progress`, `type`, `vm`, `message`,
   `code`) — the engine's authority on liveness, independent of any

@@ -135,15 +135,22 @@ func (r *runCtx) provisionServices(c *ssh.Client, priv string) {
 }
 
 // provisionFiles uploads the profile's files — relative sources
-// resolve against the profile directory.
+// resolve against the profile directory. Each transfer emits
+// provision.file.started/completed|failed (AUT-FILE-005).
 func (r *runCtx) provisionFiles(c *ssh.Client, priv string) error {
-	for _, f := range r.p.Provision.Files {
+	for i, f := range r.p.Provision.Files {
 		src := f.Source
 		if !filepath.IsAbs(src) {
 			src = filepath.Join(r.profileDir, src)
 		}
+		r.e.emit("provision.file", map[string]any{
+			"destination": f.Destination, "index": i + 1,
+			"total": len(r.p.Provision.Files), "status": "started"})
 		b, err := os.ReadFile(src)
 		if err != nil {
+			r.e.emit("provision.file", map[string]any{
+				"destination": f.Destination, "status": "failed",
+				"error": "read source: " + err.Error()})
 			return fmt.Errorf("provision file %s: %w", src, err)
 		}
 		mode := f.Mode
@@ -151,26 +158,44 @@ func (r *runCtx) provisionFiles(c *ssh.Client, priv string) error {
 			mode = "0644"
 		}
 		if err := sshWrite(c, f.Destination, mode, b); err != nil {
+			r.e.emit("provision.file", map[string]any{
+				"destination": f.Destination, "status": "failed",
+				"error": err.Error()})
 			return fmt.Errorf("write %s: %w", f.Destination, err)
 		}
 		if f.Owner != "" {
 			_, _, _ = sshExec(c, priv+"chown "+shellQ(f.Owner)+" "+shellQ(f.Destination))
 		}
+		r.e.emit("provision.file", map[string]any{
+			"destination": f.Destination, "status": "completed",
+			"bytes": len(b), "sha256": fmt.Sprintf("%x", sha256.Sum256(b)),
+			"mode": mode, "owner": f.Owner})
 	}
 	return nil
 }
 
 // provisionCommands runs the profile's commands, honouring `as:` —
-// each failure aborts the run after emitting its event.
+// each failure aborts the run after emitting its event. AUT-CMD-004:
+// index/total/as/durationMs make the single provision.command record
+// self-describing (started/completed collapse into rc+output).
 func (r *runCtx) provisionCommands(c *ssh.Client) error {
-	for _, cmd := range r.p.Provision.Commands {
+	for i, cmd := range r.p.Provision.Commands {
 		run := cmd.Run
-		if cmd.As != "" && cmd.As != "root" {
+		effAs := "user"
+		if cmd.As == "root" {
+			effAs = "root"
+		} else if cmd.As != "" {
+			effAs = cmd.As
 			run = "sudo -u " + shellQ(cmd.As) + " sh -c " + shellQ(cmd.Run)
 		}
+		t0 := time.Now()
 		out, rc, err := sshExec(c, run)
 		r.e.emit("provision.command", map[string]any{
-			"name": cmd.Name, "rc": rc, "output": tailLines(out, 10)})
+			"name": cmd.Name, "rc": rc, "as": effAs,
+			"index": i + 1, "total": len(r.p.Provision.Commands),
+			"durationMs": time.Since(t0).Milliseconds(),
+			"output":     tailLines(out, 10),
+			"truncated":  len(out) > len(tailLines(out, 10))})
 		if err != nil || rc != 0 {
 			return fmt.Errorf("command %s failed (rc=%d)", cmd.Name, rc)
 		}
@@ -191,12 +216,16 @@ func (r *runCtx) verify(ctx context.Context) error {
 	}
 	defer c.Close()
 	var failed []string
-	for _, chk := range r.p.Verify {
+	for i, chk := range r.p.Verify {
 		out, rc, err := sshExec(c, chk.Run)
-		pass := err == nil && rc == 0 &&
-			(chk.Expect == "" || strings.Contains(out, chk.Expect))
+		matched := chk.Expect == "" || strings.Contains(out, chk.Expect)
+		pass := err == nil && rc == 0 && matched
+		// AUT-VER-003: structured verdict — consumers distinguish
+		// exec failure from expect-mismatch without parsing output.
 		r.e.emit("verify.result", map[string]any{
 			"name": chk.Name, "pass": pass, "rc": rc,
+			"expected": chk.Expect, "matched": matched,
+			"index": i + 1, "total": len(r.p.Verify),
 			"output": tailLines(out, 5)})
 		if !pass {
 			failed = append(failed, chk.Name)
@@ -552,29 +581,46 @@ func (r *runCtx) provisionWindows(ctx context.Context, c *ssh.Client) error {
 		out, _, _ := sshExec(c, cmd+" | Out-Null")
 		r.e.progress("provision", svc+": "+tailLines(out, 1))
 	}
-	for _, f := range r.p.Provision.Files {
+	for i, f := range r.p.Provision.Files {
 		src := f.Source
 		if !filepath.IsAbs(src) {
 			src = filepath.Join(r.profileDir, src)
 		}
+		r.e.emit("provision.file", map[string]any{
+			"destination": f.Destination, "index": i + 1,
+			"total": len(r.p.Provision.Files), "status": "started"})
 		b, err := os.ReadFile(src)
 		if err != nil {
+			r.e.emit("provision.file", map[string]any{
+				"destination": f.Destination, "status": "failed",
+				"error": "read source: " + err.Error()})
 			return fmt.Errorf("provision file %s: %w", src, err)
 		}
 		if err := sshWriteWin(c, f.Destination, b); err != nil {
+			r.e.emit("provision.file", map[string]any{
+				"destination": f.Destination, "status": "failed",
+				"error": err.Error()})
 			return fmt.Errorf("write %s: %w", f.Destination, err)
 		}
 		if f.Mode != "" || f.Owner != "" {
 			r.e.progress("provision", f.Destination+": mode/owner ignored on Windows (NTFS ACLs)")
 		}
+		r.e.emit("provision.file", map[string]any{
+			"destination": f.Destination, "status": "completed",
+			"bytes": len(b), "sha256": fmt.Sprintf("%x", sha256.Sum256(b))})
 	}
-	for _, cmd := range r.p.Provision.Commands {
+	for i, cmd := range r.p.Provision.Commands {
 		if cmd.As != "" && cmd.As != "root" {
 			r.e.progress("provision", cmd.Name+": 'as' ignored on Windows (session is already the install user)")
 		}
+		t0 := time.Now()
 		out, rc, err := sshExec(c, cmd.Run)
 		r.e.emit("provision.command", map[string]any{
-			"name": cmd.Name, "rc": rc, "output": tailLines(out, 10)})
+			"name": cmd.Name, "rc": rc, "as": cmd.As,
+			"index": i + 1, "total": len(r.p.Provision.Commands),
+			"durationMs": time.Since(t0).Milliseconds(),
+			"output":     tailLines(out, 10),
+			"truncated":  len(out) > len(tailLines(out, 10))})
 		if err != nil || rc != 0 {
 			return fmt.Errorf("command %s failed (rc=%d)", cmd.Name, rc)
 		}

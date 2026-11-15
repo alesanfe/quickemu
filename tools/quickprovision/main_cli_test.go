@@ -71,6 +71,7 @@ func TestListRunSummariesOpID(t *testing.T) {
 	st := runState{
 		RunID: "run-1", Profile: "/tmp/p.toml", Workdir: "/tmp/w",
 		SSHPort: 2222, OpID: "op-9", CompletedIndex: 2, Status: "running",
+		Origin: "batch", ProfileHash: "deadbeef",
 	}
 	b, _ := json.Marshal(st)
 	if err := os.WriteFile(filepath.Join(runDir, "state.json"), b, 0o600); err != nil {
@@ -94,8 +95,38 @@ func TestListRunSummariesOpID(t *testing.T) {
 		!r.Resumable || !r.External {
 		t.Fatalf("bad summary: %+v", r)
 	}
+	// AUT-LIF-004/AUT-TOML-001: provenance fields round-trip.
+	if r.Origin != "batch" || r.ProfileHash != "deadbeef" {
+		t.Fatalf("provenance lost: %+v", r)
+	}
 	if r.ArtifactsDir != runDir {
 		t.Fatalf("artifactsDir = %q, want %q", r.ArtifactsDir, runDir)
+	}
+}
+
+// AUT-TOML-001: the profile content hash is stable, content-sensitive
+// and never fatal on unreadable input.
+func TestProfileHashOf(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "p.toml")
+	if err := os.WriteFile(p, []byte("[profile]\nname = \"x\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h1 := profileHashOf(p)
+	if len(h1) != 64 {
+		t.Fatalf("hash %q", h1)
+	}
+	if h1 != profileHashOf(p) {
+		t.Fatal("hash not stable")
+	}
+	if err := os.WriteFile(p, []byte("[profile]\nname = \"y\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if profileHashOf(p) == h1 {
+		t.Fatal("hash must change with content")
+	}
+	if got := profileHashOf(filepath.Join(dir, "missing.toml")); got != "" {
+		t.Fatalf("missing file must yield empty hash, got %q", got)
 	}
 }
 

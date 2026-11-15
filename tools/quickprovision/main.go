@@ -269,6 +269,8 @@ type runSummary struct {
 	VMDir          string `json:"vmDir"`
 	ArtifactsDir   string `json:"artifactsDir"`
 	OpID           string `json:"opId,omitempty"`
+	Origin         string `json:"origin,omitempty"`
+	ProfileHash    string `json:"profileHash,omitempty"`
 	SSHPort        int    `json:"sshPort"`
 	CompletedIndex int    `json:"completedIndex"`
 	Status         string `json:"status"`
@@ -295,6 +297,7 @@ func listRunSummaries(vmdir string) []runSummary {
 		runs = append(runs, runSummary{
 			RunID: st.RunID, Profile: st.Profile, Workdir: st.Workdir,
 			VMDir: vmdir, ArtifactsDir: filepath.Dir(m), OpID: st.OpID,
+			Origin: st.Origin, ProfileHash: st.ProfileHash,
 			SSHPort: st.SSHPort, CompletedIndex: st.CompletedIndex,
 			Status:    st.Status,
 			Resumable: st.Status != "completed",
