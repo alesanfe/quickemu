@@ -311,6 +311,7 @@ var macCharMap = map[rune]string{
 	'\\': "backslash", '|': "shift-backslash", '*': "shift-8",
 	'$': "shift-4", '(': "shift-9", ')': "shift-0", '&': "shift-7",
 	'!': "shift-1", '{': "shift-bracket_left", '}': "shift-bracket_right",
+	'[': "bracket_left", ']': "bracket_right",
 	'<': "shift-comma", '>': "shift-dot", '?': "shift-slash",
 	'#': "shift-3", '%': "shift-5", '@': "shift-2", '^': "shift-6",
 	'~': "shift-grave_accent", '`': "grave_accent",

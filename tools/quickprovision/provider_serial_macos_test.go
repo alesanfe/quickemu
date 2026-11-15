@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -80,6 +81,15 @@ func TestRenderMacSetupPlaceholders(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("rendered script missing %q", want)
 		}
+	}
+	// The embedded script must parse under bash (recoveryOS ships
+	// bash 3.2 — no associative arrays, no \\n in ${} etc.).
+	f := filepath.Join(t.TempDir(), "macsetup.sh")
+	if err := os.WriteFile(f, []byte(out), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := exec.Command("bash", "-n", f).CombinedOutput(); err != nil {
+		t.Fatalf("rendered script fails bash -n: %v\n%s", err, b)
 	}
 }
 

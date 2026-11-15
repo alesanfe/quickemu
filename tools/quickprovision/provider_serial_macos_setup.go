@@ -47,7 +47,12 @@ const macSetupScript = `#!/bin/bash
 set -x
 exec 2>&1
 
-TARGET="/Volumes/Macintosh HD"
+# The install names the system volume MACOS (eraseDisk APFS MACOS);
+# "Macintosh HD" is kept as a fallback for hand-built targets.
+TARGET=""
+for v in MACOS "Macintosh HD"; do
+  [ -d "/Volumes/$v/usr" ] && TARGET="/Volumes/$v" && break
+done
 DATA="/Volumes/Data"
 export PATH="$TARGET/usr/bin:$TARGET/usr/sbin:$PATH"
 
@@ -57,8 +62,9 @@ log() { echo "[macsetup] $*"; }
 # recoveryOS leaves them unmounted after install; mount by name first,
 # then sweep every APFS volume device we can find.
 mount_target() {
-  diskutil mount "Macintosh HD" >/dev/null 2>&1 || true
-  diskutil mount "Data" >/dev/null 2>&1 || true
+  for v in MACOS "Macintosh HD" Data; do
+    diskutil mount "$v" >/dev/null 2>&1 || true
+  done
   if [ ! -d "$DATA" ]; then
     for d in $(diskutil apfs list 2>/dev/null |
         sed -n 's/.*APFS Volume Disk (Role):[[:space:]]*\(disk[0-9]*s[0-9]*\).*/\1/p' |
@@ -108,7 +114,7 @@ if ! DSCL -read "$user_path" RealName >/dev/null 2>&1; then
   DSCL -create "$user_path" PrimaryGroupID "$GID_N"
   DSCL -create "$user_path" NFSHomeDirectory "/Users/$USER"
   if [ -n "$PASS" ]; then
-    DSCL -passwd "$user_path" "$PASS"
+    ( set +x; DSCL -passwd "$user_path" "$PASS" )
   fi
   uuid=$(DSCL -read "$user_path" GeneratedUID | awk '{print $2}')
   for grp in staff admin; do
@@ -122,7 +128,26 @@ if ! DSCL -read "$user_path" RealName >/dev/null 2>&1; then
      "$DATA/Users/$USER"
 fi
 
-# --- SSH: authorized_keys + sshd enable ------------------------------
+# --- SSH: host keys + authorized_keys + sshd enable -------------------
+# Host keys first — sshd-keygen-wrapper can mint them at first boot but
+# needs a TCC grant that may not take; generating them here is
+# deterministic. /etc/ssh lives on the Data volume.
+ssh_dir="$DATA/private/etc/ssh"
+mkdir -p "$ssh_dir"
+if [ ! -f "$ssh_dir/ssh_host_ed25519_key" ]; then
+  "$TARGET/usr/bin/ssh-keygen" -q -t ed25519 \
+    -f "$ssh_dir/ssh_host_ed25519_key" -N "" || \
+  ssh-keygen -q -t ed25519 -f "$ssh_dir/ssh_host_ed25519_key" -N ""
+fi
+if [ ! -f "$ssh_dir/ssh_host_rsa_key" ]; then
+  "$TARGET/usr/bin/ssh-keygen" -q -t rsa -b 3072 \
+    -f "$ssh_dir/ssh_host_rsa_key" -N "" || \
+  ssh-keygen -q -t rsa -b 3072 -f "$ssh_dir/ssh_host_rsa_key" -N ""
+fi
+chmod 600 "$ssh_dir"/ssh_host_*_key 2>/dev/null || true
+chmod 644 "$ssh_dir"/ssh_host_*_key.pub 2>/dev/null || true
+chown -R root:wheel "$ssh_dir" 2>/dev/null || true
+
 mkdir -p "$DATA/Users/$USER/.ssh"
 echo "$PUB" > "$DATA/Users/$USER/.ssh/authorized_keys"
 chmod 700 "$DATA/Users/$USER/.ssh"
@@ -161,8 +186,10 @@ SQL
 fi
 
 # --- skip Setup Assistant --------------------------------------------
-sw_build=$(sw_vers -buildVersion 2>/dev/null || \
-  "$TARGET/usr/bin/sw_vers" -buildVersion)
+# sw_vers must come from the INSTALLED system — recoveryOS reports its
+# own build, which would never match LastSeenBuddyBuildVersion.
+sw_build=$("$TARGET/usr/bin/sw_vers" -buildVersion 2>/dev/null || \
+  sw_vers -buildVersion 2>/dev/null || echo unknown)
 sa_plist="$DATA/Users/$USER/Library/Preferences/com.apple.SetupAssistant.plist"
 mkdir -p "${sa_plist%/*}"
 plutil -create binary1 "$sa_plist" 2>/dev/null || true
