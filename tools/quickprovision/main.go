@@ -330,8 +330,12 @@ func listRunSummaries(vmdir string) []runSummary {
 			continue
 		}
 		var st runState
-		if json.Unmarshal(b, &st) != nil || st.RunID == "" {
+		if json.Unmarshal(b, &st) != nil || st.RunID == "" ||
+			!safeJournalID(st.RunID) {
 			continue
+		}
+		if !safeJournalID(st.OpID) {
+			st.OpID = ""
 		}
 		runs = append(runs, runSummary{
 			RunID: st.RunID, Profile: st.Profile, Workdir: st.Workdir,
@@ -499,8 +503,14 @@ func latestUnfinishedRun(vmdir string) (*runState, error) {
 		}
 		var st runState
 		if json.Unmarshal(b, &st) != nil || st.Status == "completed" ||
-			st.RunID == "" || st.Profile == "" {
+			st.RunID == "" || st.Profile == "" ||
+			!safeJournalID(st.RunID) {
 			continue
+		}
+		// A hostile opId must never reach ops/<id>.json — drop the
+		// journal link but keep the run resumable.
+		if !safeJournalID(st.OpID) {
+			st.OpID = ""
 		}
 		if best == nil || fi.ModTime().After(bestMod) {
 			best, bestMod = &st, fi.ModTime()
@@ -517,7 +527,7 @@ func latestUnfinishedRun(vmdir string) (*runState, error) {
 // step, and state.json keeps being rewritten — a fresh mtime with no
 // journal entry means a run still in its pre-launch window.
 func runAppearsLive(vmdir string, st *runState) (bool, string) {
-	if st.OpID != "" {
+	if st.OpID != "" && safeJournalID(st.OpID) {
 		b, err := os.ReadFile(filepath.Join(vmdir, "ops", st.OpID+".json"))
 		if err == nil {
 			var o struct {

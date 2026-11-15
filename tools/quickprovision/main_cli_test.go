@@ -104,6 +104,87 @@ func TestListRunSummariesOpID(t *testing.T) {
 	}
 }
 
+// AUT-TST-006: state.json is user-writable — hostile runId/opId
+// values must never reach filepath.Join (ops/<id>.json,
+// .quickprovision/<runID>/). Unsafe runIds are skipped entirely;
+// unsafe opIds lose the journal link but stay resumable.
+func TestListRunSummariesHostileIDs(t *testing.T) {
+	vmdir := t.TempDir()
+	mk := func(dirName, runID, opID string) {
+		dir := filepath.Join(vmdir, ".quickprovision", dirName)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		st := runState{
+			RunID: runID, Profile: "/tmp/p.toml", Workdir: "/tmp/w",
+			OpID: opID, CompletedIndex: 1, Status: "running",
+		}
+		b, _ := json.Marshal(st)
+		if err := os.WriteFile(filepath.Join(dir, "state.json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The on-disk dir is always a safe leaf — the hostile value lives
+	// in the state.json FIELD, which is what reaches filepath.Join.
+	mk("run-evil", "../../escape", "op-ok")   // traversal runId — skipped
+	mk("run-good", "run-good", "../../ops-x") // traversal opId — link dropped
+	mk("run-good2", "run-good2", "op-fine")   // clean control
+
+	runs := listRunSummaries(vmdir)
+	if len(runs) != 2 {
+		t.Fatalf("got %d runs, want 2 (hostile runId skipped)", len(runs))
+	}
+	for _, r := range runs {
+		if r.RunID == "../../escape" {
+			t.Fatal("traversal runId must not be listed")
+		}
+	}
+	var good, good2 *runSummary
+	for i := range runs {
+		switch runs[i].RunID {
+		case "run-good":
+			good = &runs[i]
+		case "run-good2":
+			good2 = &runs[i]
+		}
+	}
+	if good == nil || good2 == nil {
+		t.Fatalf("missing expected runs: %+v", runs)
+	}
+	if good.OpID != "" {
+		t.Fatalf("hostile opId must be dropped, got %q", good.OpID)
+	}
+	if good2.OpID != "op-fine" {
+		t.Fatalf("clean opId lost: %q", good2.OpID)
+	}
+	// The resume selector applies the same policy.
+	st, err := latestUnfinishedRun(vmdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.RunID == "../../escape" || (st.OpID != "" && st.OpID == "../../ops-x") {
+		t.Fatalf("latestUnfinishedRun leaked hostile id: %+v", st)
+	}
+}
+
+func TestSafeJournalID(t *testing.T) {
+	for _, ok := range []string{
+		"20261115-230829-f05ac5ea", "op-9", "a_b-c", "0123456789abcdef",
+	} {
+		if !safeJournalID(ok) {
+			t.Fatalf("safe id rejected: %q", ok)
+		}
+	}
+	for _, bad := range []string{
+		"", "../x", "a/b", `a\b`, "..", "a.b", "a b", "a;b",
+		string(make([]byte, 200)),
+	} {
+		if safeJournalID(bad) {
+			t.Fatalf("hostile id accepted: %q", bad)
+		}
+	}
+}
+
 // AUT-TOML-001: the profile content hash is stable, content-sensitive
 // and never fatal on unreadable input.
 func TestProfileHashOf(t *testing.T) {

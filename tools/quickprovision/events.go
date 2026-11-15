@@ -202,3 +202,21 @@ func newRunID() string {
 	u := uuid.NewString()
 	return time.Now().UTC().Format("20060102-150405") + "-" + u[:8]
 }
+
+// safeJournalID reports whether s is safe to embed as a single path
+// segment. Run and op ids are minted as [0-9a-f-] uuids/time stamps,
+// but state.json is user-writable — a hostile value like "../../x"
+// must never reach filepath.Join in ops/<id>.json or
+// .quickprovision/<runID>/ lookups (AUT-TST-006).
+func safeJournalID(s string) bool {
+	if len(s) == 0 || len(s) > 128 {
+		return false
+	}
+	for _, c := range s {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' ||
+			c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
+}

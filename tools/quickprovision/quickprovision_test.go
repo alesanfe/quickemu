@@ -1286,10 +1286,10 @@ func TestProvisionSourceFingerprint(t *testing.T) {
 	}
 	art := t.TempDir()
 	r := &runCtx{
-		p:         &Profile{},
+		p:          &Profile{},
 		profileDir: dir,
-		artDir:    art,
-		e:         newEmitter("r", "vm", t.TempDir(), art, true),
+		artDir:     art,
+		e:          newEmitter("r", "vm", t.TempDir(), art, true),
 	}
 	r.p.Provision.Files = append(r.p.Provision.Files, struct {
 		Source      string `toml:"source"`
