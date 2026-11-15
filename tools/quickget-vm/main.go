@@ -294,7 +294,18 @@ func getOS(osName, release, edition, dir, arch string) int {
 		fmt.Println(err)
 		return 1
 	}
-	image := filepath.Join(dir, filepath.Base(url))
+	imgName := filepath.Base(url)
+	if imgName == "download" {
+		// SourceForge /download URLs end in a bare "download" segment —
+		// the payload filename is the parent path element. Without this
+		// every scrape-type SF OS saves as "download" (no extension) and
+		// QE_FETCH_SEED lookups collide on the generic basename.
+		trimmed := strings.TrimSuffix(url, "/download")
+		if i := strings.LastIndex(trimmed, "/"); i >= 0 {
+			imgName = trimmed[i+1:]
+		}
+	}
+	image := filepath.Join(dir, imgName)
 	sha := resolveSHA(dir, url, hashURL)
 	image, rc = downloadImage(url, sha, image, dir, osName, release, edition)
 	if rc != 0 {
