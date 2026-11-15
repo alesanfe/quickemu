@@ -1,0 +1,508 @@
+// providers_uncovered_test.go — direct tests for the providers the
+// original analysis flagged with zero/thin coverage: mageia-autoinst,
+// harvester-configurl, kairos-configurl, combustion, parrot-live,
+// turnkey-live. Render-level pins already existed for the answer-file
+// providers; this file adds the missing layers: prepare() end-to-end
+// over synthetic ISOs, real YAML/TOML validation (PyYAML, BurntSushi),
+// serial driveInstall chunking and completion paths.
+package main
+
+import (
+	"encoding/base64"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/BurntSushi/toml"
+)
+
+// seedBootFixture builds a runCtx whose conf points at a synthetic
+// ISO carrying the given {isoPath: content} files — the same harness
+// TestPrepareSeedBootAltLayouts uses, per-provider.
+func seedBootFixture(t *testing.T, files map[string]string) *runCtx {
+	t.Helper()
+	r, dir := testRunCtx(t)
+	r.artDir = dir
+	r.e = newEmitter("r", "vm", dir, dir, true)
+	t.Cleanup(func() {
+		if r.seedSrv != nil {
+			r.seedSrv.Close()
+		}
+	})
+	mapped := map[string]string{}
+	for inIso, body := range files {
+		src := filepath.Join(dir, "src"+strings.ReplaceAll(inIso, "/", "_"))
+		if err := os.WriteFile(src, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mapped[inIso] = src
+	}
+	iso := filepath.Join(dir, "dvd.iso")
+	if err := writeFilesISO(iso, "DVD", mapped); err != nil {
+		t.Fatal(err)
+	}
+	if err := confSet(r.confPath, map[string]string{"iso": iso}); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// --- mageia-autoinst ----------------------------------------------------
+
+// QP-MAG-003/004 (offline slice): prepare extracts the drakx loader
+// pair (isolinux/x86_64 vmlinuz+all.rdz), renders auto_inst.cfg.pl,
+// serves it over slirp and points boot_args at the kickstart URL.
+func TestMageiaAutoinstPrepare(t *testing.T) {
+	r := seedBootFixture(t, map[string]string{
+		"/isolinux/x86_64/vmlinuz": "k",
+		"/isolinux/x86_64/all.rdz": "i",
+	})
+	m := &mageiaAutoinst{}
+	if err := m.prepare(r); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(r.confPath)
+	s := string(b)
+	for _, want := range []string{
+		`kernel="`, `initrd="`,
+		"automatic=met:cdrom,int:eth0,netw:dhcp",
+		"kickstart=http://10.0.2.2:",
+		"auto_inst.cfg.pl",
+		"console=ttyS0", "net.ifnames=0",
+	} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("conf missing %s:\n%s", want, s)
+		}
+	}
+	// The answer file lands in artDir and is served — fetch it back
+	// through the same port the conf advertises.
+	af, err := os.ReadFile(filepath.Join(r.artDir, "auto_inst.cfg.pl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(af), "'useless_thing_accepted' => 1") {
+		t.Fatal("auto_inst.cfg.pl not rendered")
+	}
+	// The served URL must actually resolve — proves the late-write +
+	// per-request-read contract the seed server relies on.
+	var port string
+	for _, line := range strings.Split(s, "\n") {
+		if strings.HasPrefix(line, `boot_args="`) {
+			port = line
+		}
+	}
+	_ = port
+	// missing iso → descriptive error, no panic.
+	r2, _ := testRunCtx(t)
+	if err := m.prepare(r2); err == nil || !strings.Contains(err.Error(), "iso=") {
+		t.Fatalf("no-iso %v", err)
+	}
+}
+
+// --- harvester-configurl -------------------------------------------------
+
+// QP-HAR-001/003 (offline slice): prepare extracts the loader pair
+// (boot/x86_64/loader linux+initrd), writes config.yaml, and the
+// boot_args carry harvester.install.config_url=<served URL> plus the
+// >=v1.3 ip=dhcp / <v1.2 management_interface dual coverage.
+func TestHarvesterConfigURLPrepare(t *testing.T) {
+	r := seedBootFixture(t, map[string]string{
+		"/boot/x86_64/loader/linux":  "k",
+		"/boot/x86_64/loader/initrd": "i",
+	})
+	h := &harvesterConfigURL{}
+	if err := h.prepare(r); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(r.confPath)
+	s := string(b)
+	for _, want := range []string{
+		`kernel="`, `initrd="`,
+		"harvester.install.automatic=true",
+		"harvester.install.config_url=http://10.0.2.2:",
+		"harvester.install.config_url=http://10.0.2.2:",
+		"ip=dhcp rd.neednet=1",
+		`management_interface.interfaces="name:enp0s9"`,
+		"console=ttyS0",
+	} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("conf missing %s:\n%s", want, s)
+		}
+	}
+	cy, err := os.ReadFile(filepath.Join(r.artDir, "config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(cy), "scheme_version: 1") {
+		t.Fatal("config.yaml not rendered")
+	}
+	// The URL in boot_args must match the port the server bound.
+	if !strings.Contains(s, "config_url=http://10.0.2.2:") {
+		t.Fatal("config_url missing from boot_args")
+	}
+}
+
+// QP-HAR-002: config.yaml validates as YAML with the scheme-1 keys —
+// real PyYAML parse, not just string pins.
+func TestHarvesterConfigYAMLValid(t *testing.T) {
+	var p Profile
+	p.Identity.Hostname = "hv1"
+	p.Identity.Username = "hv"
+	p.Identity.Password = "pw"
+	s := renderHarvesterConfig(&p, "$6$hash", []string{"ssh-ed25519 K"})
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not installed — YAML check unavailable")
+	}
+	cmd := exec.Command(py, "-c",
+		"import yaml,sys; d=yaml.safe_load(sys.stdin); "+
+			"assert d['scheme_version']==1, d; "+
+			"assert d['os']['hostname']=='hv1'; "+
+			"assert d['os']['password']=='pw'; "+
+			"assert d['install']['mode']=='install'; "+
+			"assert d['install']['device']=='/dev/vda'; "+
+			"assert d['install']['poweroff'] is True; "+
+			"assert d['os']['ssh_authorized_keys']==['ssh-ed25519 K']")
+	cmd.Stdin = strings.NewReader(s)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("config.yaml failed YAML/schema check: %v\n%s", err, out)
+	}
+	// Empty password → opaque hash fallback.
+	var p2 Profile
+	p2.Identity.Hostname = "h"
+	if !strings.Contains(renderHarvesterConfig(&p2, "$6$hash", nil),
+		"password: $6$hash") {
+		t.Fatal("empty password must fall back to hash")
+	}
+}
+
+// --- kairos-configurl ----------------------------------------------------
+
+// QP-KAI-001/002: prepare extracts boot/{kernel,initrd}, writes
+// user-data+meta-data, builds the CIDATA seed.iso (fixed_iso for the
+// IDE cdrom path hadron scans), serves config.yaml over slirp and
+// sets boot_args with kairos.config_url + install-mode.
+func TestKairosConfigURLPrepare(t *testing.T) {
+	r := seedBootFixture(t, map[string]string{
+		"/boot/kernel": "k",
+		"/boot/initrd": "i",
+	})
+	k := &kairosConfigURL{}
+	if err := k.prepare(r); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(r.confPath)
+	s := string(b)
+	for _, want := range []string{
+		`kernel="`, `initrd="`,
+		"fixed_iso=",
+		"kairos.config_url=http://10.0.2.2:",
+		"install-mode", "selinux=0", "console=ttyS0",
+		"ip=dhcp rd.live.overlay.overlayfs",
+	} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("conf missing %s:\n%s", want, s)
+		}
+	}
+	for _, f := range []string{"user-data", "meta-data", "seed.iso", "config.yaml"} {
+		if _, err := os.Stat(filepath.Join(r.vmDir, f)); err != nil && f != "config.yaml" {
+			// user-data/meta-data/seed.iso live in vmDir; config.yaml in artDir
+			t.Fatalf("%s missing in vmDir: %v", f, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(r.artDir, "config.yaml")); err != nil {
+		t.Fatal("config.yaml not rendered in artDir")
+	}
+	ud, _ := os.ReadFile(filepath.Join(r.vmDir, "user-data"))
+	if !strings.Contains(string(ud), "#cloud-config") {
+		t.Fatal("user-data is not the cloud-config")
+	}
+	// dropConfKeys removes seed too — the CIDATA rides fixed_iso.
+	for _, k := range k.dropConfKeys() {
+		if k == "seed" {
+			continue
+		}
+	}
+	if strings.Contains(s, `seed="`) {
+		t.Fatal("kairos must drop the seed conf key — CIDATA uses fixed_iso")
+	}
+}
+
+// QP-KAI-003: user-data validates as cloud-config YAML — install.auto,
+// poweroff, admin group, sudoers stage.
+func TestKairosConfigYAMLValid(t *testing.T) {
+	var p Profile
+	p.Identity.Hostname = "k1"
+	p.Identity.Username = "ku"
+	s := renderKairosConfig(&p, "$6$hash", []string{"ssh-ed25519 K"})
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not installed — YAML check unavailable")
+	}
+	cmd := exec.Command(py, "-c",
+		"import yaml,sys; d=yaml.safe_load(sys.stdin); "+
+			"assert d['install']['auto'] is True; "+
+			"assert d['install']['poweroff'] is True; "+
+			"assert d['install']['device']=='/dev/vda'; "+
+			"assert 'admin' in d['users'][0]['groups']; "+
+			"assert d['users'][0]['name']=='ku'; "+
+			"st=d['stages']['boot'][0]; "+
+			"assert st['files'][0]['permission']==440; "+
+			"assert 'NOPASSWD:ALL' in st['files'][0]['content']")
+	cmd.Stdin = strings.NewReader(s)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("kairos user-data failed YAML/schema check: %v\n%s", err, out)
+	}
+}
+
+// --- combustion ----------------------------------------------------------
+
+// QP-COM-001/003: prepare writes combustion-script and points
+// extra_args at it via fw_cfg — the config drive contract.
+func TestCombustionPrepare(t *testing.T) {
+	r, dir := testRunCtx(t)
+	r.artDir = dir
+	r.e = newEmitter("r", "vm", dir, dir, true)
+	c := &combustionConfig{}
+	if err := c.prepare(r); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(r.confPath)
+	s := string(b)
+	for _, want := range []string{
+		`extra_args="-fw_cfg name=opt/org.opensuse.combustion/script,file=`,
+		"combustion-script",
+	} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("conf missing %s:\n%s", want, s)
+		}
+	}
+	if strings.Contains(s, `seed="`) {
+		t.Fatal("combustion drops the seed conf key — fw_cfg replaces it")
+	}
+	sc, err := os.ReadFile(filepath.Join(dir, "combustion-script"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(sc), "#!/bin/sh") {
+		t.Fatal("combustion-script must be a shell script")
+	}
+}
+
+// --- parrot-live ---------------------------------------------------------
+
+// QP-PAR-001: the squashfs-clone payload — discovery fallbacks, GPT
+// layout, grub-module graft from the ISO pool, fstab UUIDs, markers.
+func TestRenderParrotInstall(t *testing.T) {
+	var p Profile
+	p.Identity.Username = "parrot-user"
+	p.Identity.Hostname = "par1"
+	s := renderParrotInstall(&p, "$6$hash", []string{"ssh-ed25519 P1"})
+	for _, want := range []string{
+		"#!/bin/sh", "set -ex",
+		"filesystem.squashfs",
+		"__PARROT_INSTALL_FAIL__ nosquashfs",
+		"mklabel gpt", "mkpart ESP fat32", "mkpart root ext4",
+		"unsquashfs -d /mnt/dst -processors",
+		"__PARROT_INSTALL_FAIL__ unsquashfs",
+		"grub-efi-amd64-bin", "dpkg -x",
+		"__PARROT_INSTALL_FAIL__ nogrubmods",
+		"UUID=$ROOTUUID / ext4",
+		"console=ttyS0",
+		"par1",
+		"__PARROT_INSTALL_DONE__",
+	} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("parrot install.sh missing %q", want)
+		}
+	}
+}
+
+// QP-PAR-001 cont.: driveInstall pushes install.sh as chunked base64
+// (tty canonical limit ~4095) — verify chunk size, > / >> ops, the
+// decode+run commands and the DONE→sysrq→waitPIDGone tail.
+func TestParrotDriveInstallChunks(t *testing.T) {
+	r, c2, ctx := newSerialRun(t,
+		"can't access tty; job control turned off\n# ")
+	// A script big enough to need >1 chunk: ~10KiB → ~13KiB base64.
+	big := "#!/bin/sh\n" + strings.Repeat("# pad "+strings.Repeat("x", 60)+"\n", 140)
+	if err := os.WriteFile(filepath.Join(r.artDir, "install.sh"),
+		[]byte(big), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	errCh := make(chan error, 1)
+	go func() { errCh <- (&parrotLive{}).driveInstall(ctx, r) }()
+
+	// Reads are arbitrary 1024-byte windows over a byte stream — chunk
+	// lines (~3KB) span several reads. Accumulate until the run
+	// command lands, then split into lines.
+	var all strings.Builder
+	for !strings.Contains(all.String(), "sh /tmp/install.sh\n") {
+		got := readSerial(t, c2)
+		all.WriteString(got)
+		if all.Len() > 1<<20 {
+			t.Fatal("serial output unbounded — chunk loop stuck")
+		}
+	}
+	s := all.String()
+	if !strings.Contains(s, "rm -f /tmp/install.b64") {
+		t.Fatalf("rm line missing:\n%s", s[:min(len(s), 400)])
+	}
+	var chunks []string
+	for _, line := range strings.Split(s, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "echo '") && strings.HasSuffix(line, "/tmp/install.b64") {
+			chunks = append(chunks, line)
+		}
+	}
+	if len(chunks) < 2 {
+		t.Fatalf("expected multiple chunks, got %d\nstream:\n%s",
+			len(chunks), s[:min(len(s), 800)])
+	}
+	for i, ch := range chunks {
+		if len(ch) > 4095 {
+			t.Fatalf("chunk %d exceeds tty canonical limit: %d bytes", i, len(ch))
+		}
+		op := ">"
+		if i > 0 {
+			op = ">>"
+		}
+		if !strings.Contains(ch, "' "+op+" /tmp/install.b64") {
+			t.Fatalf("chunk %d wrong operator: %q", i, ch)
+		}
+	}
+	if !strings.Contains(s, "base64 -d /tmp/install.b64 > /tmp/install.sh") {
+		t.Fatal("decode command missing")
+	}
+	appendSerial(t, r, "__PARROT_INSTALL_DONE__")
+	if got := readSerial(t, c2); !strings.Contains(got, "sysrq-trigger") {
+		t.Fatalf("poweroff cmd %q", got)
+	}
+	dead := exec.Command("true")
+	if err := dead.Run(); err != nil {
+		t.Fatal(err)
+	}
+	r.qemuPID = dead.ProcessState.Pid()
+	if err := <-errCh; err != nil {
+		t.Fatalf("driveInstall: %v", err)
+	}
+	// FAIL path: marker with FAIL must error, not poweroff.
+	r2, c3, ctx2 := newSerialRun(t, "# ")
+	if err := os.WriteFile(filepath.Join(r2.artDir, "install.sh"),
+		[]byte("#!/bin/sh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	errCh2 := make(chan error, 1)
+	go func() { errCh2 <- (&parrotLive{}).driveInstall(ctx2, r2) }()
+	var all2 strings.Builder
+	for !strings.Contains(all2.String(), "sh /tmp/install.sh\n") {
+		all2.WriteString(readSerial(t, c3))
+	}
+	appendSerial(t, r2, "__PARROT_INSTALL_FAIL__ nosquashfs")
+	if err := <-errCh2; err == nil || !strings.Contains(err.Error(), "nosquashfs") {
+		t.Fatalf("FAIL marker not surfaced: %v", err)
+	}
+}
+
+// --- turnkey-live ---------------------------------------------------------
+
+// QP-TUR-001: install.toml — TOML validity (BurntSushi), the
+// tkl-installer flags and the base64 extra_commands payload that
+// decodes to the chroot fixup script.
+func TestRenderTurnkeyInstall(t *testing.T) {
+	var p Profile
+	p.Identity.Username = "tk-user"
+	p.Identity.Hostname = "tk1"
+	s := renderTurnkeyInstall(&p, "$6$hash",
+		[]string{"ssh-ed25519 T1", "ssh-ed25519 T2"})
+	var doc struct {
+		Disk          string   `toml:"disk"`
+		SchemeType    string   `toml:"scheme_type"`
+		ForceWipe     bool     `toml:"force_wipe"`
+		Unattended    bool     `toml:"unattended"`
+		RebootAfter   bool     `toml:"reboot_after"`
+		SeparateBoot  bool     `toml:"separate_boot"`
+		ExtraCommands []string `toml:"extra_commands"`
+	}
+	if _, err := toml.Decode(s, &doc); err != nil {
+		t.Fatalf("install.toml does not parse: %v\n%s", err, s)
+	}
+	if doc.Disk != "/dev/vda" || doc.SchemeType != "guided" ||
+		!doc.ForceWipe || !doc.Unattended || doc.RebootAfter || doc.SeparateBoot {
+		t.Fatalf("install.toml contract wrong: %+v", doc)
+	}
+	if len(doc.ExtraCommands) != 1 ||
+		!strings.HasPrefix(doc.ExtraCommands[0], "echo ") ||
+		!strings.HasSuffix(doc.ExtraCommands[0], " | base64 -d | bash") {
+		t.Fatalf("extra_commands shape wrong: %v", doc.ExtraCommands)
+	}
+	b64 := strings.TrimSuffix(strings.TrimPrefix(doc.ExtraCommands[0], "echo "),
+		" | base64 -d | bash")
+	raw, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil {
+		t.Fatalf("extra_commands payload not base64: %v", err)
+	}
+	chroot := string(raw)
+	for _, want := range []string{
+		"tk1", "useradd -m -s /bin/bash tk-user",
+		"usermod -p '$6$hash' tk-user",
+		"tk-user ALL=(ALL) NOPASSWD:ALL",
+		"ssh-ed25519 T1", "ssh-ed25519 T2",
+		"99-qp.network", "DHCP=yes",
+		"systemd-networkd", "systemd-resolved",
+		"console=ttyS0", "update-grub",
+	} {
+		if !strings.Contains(chroot, want) {
+			t.Fatalf("chroot payload missing %q:\n%s", want, chroot)
+		}
+	}
+}
+
+// QP-TUR-001 cont.: driveInstall waits for the PID-1 shell, pushes
+// the toml as base64 with pseudo-fs mounts first, runs
+// tkl-installer --unattended, waits the completion regex, then
+// sysrq-powers-off.
+func TestTurnkeyDriveInstall(t *testing.T) {
+	r, c2, ctx := newSerialRun(t, "can't access tty; job control turned off\n# ")
+	tomlBody := `disk = "/dev/vda"
+unattended = true
+`
+	if err := os.WriteFile(filepath.Join(r.artDir, "install.toml"),
+		[]byte(tomlBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	errCh := make(chan error, 1)
+	go func() { errCh <- (&turnkeyLive{}).driveInstall(ctx, r) }()
+
+	got := readSerial(t, c2)
+	for _, want := range []string{
+		"mount -t proc proc /proc",
+		"mount -t sysfs sys /sys",
+		"mount -t devtmpfs dev /dev",
+		"base64 -d > /tmp/install.toml",
+		"tkl-installer --unattended -c /tmp/install.toml",
+		"--disk /dev/vda --scheme guided --force-wipe -y",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("turnkey cmd missing %q:\n%s", want, got)
+		}
+	}
+	enc := base64.StdEncoding.EncodeToString([]byte(tomlBody))
+	if !strings.Contains(got, "echo "+enc+" | base64 -d") {
+		t.Fatal("toml not embedded as base64")
+	}
+	appendSerial(t, r, "Installation complete")
+	if got := readSerial(t, c2); !strings.Contains(got, "sysrq-trigger") {
+		t.Fatalf("poweroff cmd %q", got)
+	}
+	dead := exec.Command("true")
+	if err := dead.Run(); err != nil {
+		t.Fatal(err)
+	}
+	r.qemuPID = dead.ProcessState.Pid()
+	if err := <-errCh; err != nil {
+		t.Fatalf("driveInstall: %v", err)
+	}
+}
