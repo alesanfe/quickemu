@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -63,6 +64,13 @@ func (u *ultramarineLive) prepare(r *runCtx) error {
 	}
 	r.seedSrv = srv
 	r.artPort = port
+	// install.sh is written after the server is up so it can embed the
+	// seed port — the server reads files per request, so the late write
+	// is still served.
+	if err := os.WriteFile(filepath.Join(r.artDir, "install.sh"),
+		[]byte(renderUltramarineInstall(r.p, hash, keys, port)), 0o644); err != nil {
+		return err
+	}
 	edits := commonConfEdits(r)
 	delete(edits, "seed")
 	edits["kernel"] = got["vmlinuz"]
@@ -74,10 +82,13 @@ func (u *ultramarineLive) prepare(r *runCtx) error {
 	return confSet(r.confPath, edits)
 }
 
-// driveInstall logs into the live session and runs the kickstart.
-// The guest either powers off itself (ks `poweroff`) or returns to
-// the login shell where we echo a marker and power off manually —
-// the poll below accepts either ending.
+// driveInstall logs into the live session and runs install.sh. The
+// script first gives anaconda a chance to do its own install (it
+// resolves, downloads and partitions fine) but watchdog-kills the
+// transaction if it wedges at "Preparing transaction" — a stall seen
+// on both the manual probe and the first e2e attempt — then finishes
+// with rpm --root on the RPM cache anaconda already fetched. The guest
+// powers off itself at the end; __UM_INSTALL_FAIL__ marks a dead end.
 func (u *ultramarineLive) driveInstall(ctx context.Context, r *runCtx) error {
 	timeout := time.Duration(r.p.Automation.InstallTimeoutMin) * time.Minute
 	if err := r.waitSerialPattern(ctx, `login:`, 15*time.Minute); err != nil {
@@ -101,18 +112,14 @@ func (u *ultramarineLive) driveInstall(ctx context.Context, r *runCtx) error {
 		return err
 	}
 	time.Sleep(2 * time.Second)
-	// anaconda -T -C prints progress on the console (captured in
-	// serial.log); its rc lands in UMRC=<n> for post-mortems. ks.cfg
-	// is fetched from the seed HTTP server over slirp.
 	cmd := fmt.Sprintf(
-		"curl -sf http://10.0.2.2:%d/ks.cfg -o /tmp/ks.cfg && "+
-			"echo '' | sudo -S anaconda -T -C --kickstart /tmp/ks.cfg; "+
-			"echo UM''RC=$?\n", r.artPort)
+		"curl -sf http://10.0.2.2:%d/install.sh -o /tmp/install.sh && "+
+			"echo '' | sudo -S bash /tmp/install.sh\n", r.artPort)
 	if err := r.ser.write(cmd); err != nil {
 		return fmt.Errorf("serial send: %w", err)
 	}
-	r.e.progress("await-install", "anaconda -T -C running from live session")
-	re := regexp.MustCompile(`UMRC=[0-9]`)
+	r.e.progress("await-install", "ultramarine install.sh running (anaconda+rpm fallback)")
+	reFail := regexp.MustCompile(`__UM_INSTALL_FAIL__`)
 	log := filepath.Join(r.artDir, "serial.log")
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
@@ -122,15 +129,228 @@ func (u *ultramarineLive) driveInstall(ctx context.Context, r *runCtx) error {
 		default:
 		}
 		if pid := r.qemuPID; pid > 0 && !pidAlive(pid) {
-			return nil // powered off — ks `poweroff` on success
+			// powered off — clean unless the fail marker was logged
+			if b, err := os.ReadFile(log); err == nil &&
+				reFail.Match(b[r.serMark:]) {
+				return fmt.Errorf("ultramarine install failed (see serial.log)")
+			}
+			return nil
 		}
-		if b, err := os.ReadFile(log); err == nil && re.Match(b[r.serMark:]) {
-			// anaconda returned without powering off — shut down
-			// ourselves so a failed run still ends cleanly.
-			_ = r.ser.write("sync; poweroff\n")
-			return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, 3*time.Minute)
+		if b, err := os.ReadFile(log); err == nil && reFail.Match(b[r.serMark:]) {
+			return fmt.Errorf("ultramarine install failed: %s",
+				failTail(b[r.serMark:]))
 		}
 		time.Sleep(5 * time.Second)
 	}
-	return fmt.Errorf("anaconda did not finish within %s", timeout)
+	return fmt.Errorf("ultramarine install did not finish within %s", timeout)
+}
+
+// failTail extracts the most recent __UM_INSTALL_FAIL__ reason line.
+func failTail(b []byte) string {
+	lines := strings.Split(string(b), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if strings.Contains(lines[i], "__UM_INSTALL_FAIL__") {
+			return strings.TrimSpace(lines[i])
+		}
+	}
+	return "unknown"
+}
+
+// renderUltramarineInstall emits the script run inside the live
+// session. anaconda resolves the package set, downloads it and does
+// the partitioning, but its dnf transaction wedges at "Preparing
+// transaction from installation source" — reproduced on the manual
+// probe and the first e2e attempt (30+ min of single-threaded CPU,
+// zero disk I/O). The script therefore lets anaconda run under a
+// stall watchdog, then finishes with rpm --root over the RPM cache
+// anaconda already populated, plus the kernel-install/grub2 steps a
+// normal Fedora install performs.
+func renderUltramarineInstall(p *Profile, hash string, keys []string, port int) string {
+	u := p.Identity.Username
+	host := p.Identity.Hostname
+	lang := p.Locale.Lang
+	if lang == "" {
+		lang = "en_US.UTF-8"
+	}
+	kbd := p.Locale.Keyboard
+	if kbd == "" {
+		kbd = "us"
+	}
+	tz := p.Locale.Timezone
+	if tz == "" {
+		tz = "UTC"
+	}
+	var b strings.Builder
+	b.WriteString(`#!/bin/bash
+# Ultramarine live-anaconda -> installed system (see provider_serial_um.go).
+set -x
+mount -t proc proc /proc 2>/dev/null || true
+mount -t sysfs sysfs /sys 2>/dev/null || true
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+mount -t devpts devpts /dev/pts 2>/dev/null || true
+
+fail() { echo "__UM_INSTALL_F''AIL__ $*"; sync; sleep 2; poweroff -f; }
+
+PORT=` + fmt.Sprint(port) + `
+curl -sf "http://10.0.2.2:$PORT/ks.cfg" -o /tmp/ks.cfg \
+  || { fail noks; exit 1; }
+
+# --- anaconda attempt ---------------------------------------------------
+# ks 'poweroff' ends the VM on success — reaching the code after 'wait'
+# means anaconda exited without finishing (stall-killed or errored) and
+# the manual path below takes over.
+anaconda -T -C --kickstart /tmp/ks.cfg > /tmp/anaconda.log 2>&1 &
+APID=$!
+tail -f /tmp/anaconda.log &
+TPID=$!
+while kill -0 "$APID" 2>/dev/null; do
+  sleep 30
+  if grep -q "Preparing transaction" /tmp/anaconda.log 2>/dev/null; then
+    mt=$(stat -c %Y /tmp/anaconda.log); now=$(date +%s)
+    if [ $((now - mt)) -gt 300 ]; then
+      echo "__UM_STALL_KILL__"
+      kill -9 "$APID" 2>/dev/null
+      break
+    fi
+  fi
+done
+wait "$APID" 2>/dev/null
+ARC=$?
+kill "$TPID" 2>/dev/null
+echo "__UM_ANACONDA_RC__ $ARC"
+
+# --- payload RPMs anaconda resolved and downloaded ---------------------
+RPMDIR=/var/tmp/dnf.package.cache
+if ! ls "$RPMDIR"/*.rpm >/dev/null 2>&1; then
+  RPMDIR=$(find /var/tmp /tmp /run -name '*.rpm' 2>/dev/null | head -1 | xargs -r dirname)
+fi
+echo "RPMDIR=$RPMDIR"
+ls "$RPMDIR"/*.rpm >/dev/null 2>&1 || { fail norpms; exit 1; }
+
+# --- fresh GPT: ESP + one ext4 root (the layout proven to boot) --------
+DISK=/dev/vda; [ -b "$DISK" ] || DISK=/dev/sda
+for m in /mnt/sysimage /mnt/sysroot /mnt/install /mnt/dst /mnt/t; do
+  umount -R "$m" 2>/dev/null || true
+done
+wipefs -a "$DISK" 2>/dev/null || true
+parted -s "$DISK" mklabel gpt \
+  mkpart ESP fat32 1MiB 601MiB set 1 esp on \
+  mkpart root ext4 601MiB 100%
+partprobe "$DISK" 2>/dev/null || blockdev --rereadpt "$DISK"
+sleep 2
+mkfs.vfat -F32 -n ESP "${DISK}1" || { fail mkfsesp; exit 1; }
+mkfs.ext4 -F -L ultraroot "${DISK}2" || { fail mkfsroot; exit 1; }
+
+T=/mnt/sysroot
+mkdir -p "$T/boot/efi"
+mount "${DISK}2" "$T" || { fail mountroot; exit 1; }
+mount "${DISK}1" "$T/boot/efi" || { fail mountesp; exit 1; }
+for d in proc sys dev run; do mkdir -p "$T/$d"; done
+mount --bind /proc "$T/proc" 2>/dev/null || mount -t proc proc "$T/proc"
+mount --bind /sys "$T/sys" 2>/dev/null || mount -t sysfs sysfs "$T/sys"
+mount --bind /dev "$T/dev" 2>/dev/null || mount -t devtmpfs devtmpfs "$T/dev"
+mount --bind /run "$T/run" 2>/dev/null || true
+
+rpm --root "$T" --initdb 2>/dev/null || true
+rpm --root "$T" -ivh --replacepkgs --nosignature "$RPMDIR"/*.rpm \
+  > /tmp/rpm-install.log 2>&1
+echo "__UM_RPM_DONE__ rc=$?"
+tail -8 /tmp/rpm-install.log
+rpm --root "$T" -q kernel-core grub2-efi-x64-modules openssh-server \
+  NetworkManager sudo systemd >/dev/null 2>&1 \
+  || echo "__UM_PKG_WARN__ critical package query failed"
+
+# --- bootloader + initramfs inside the target ---------------------------
+chroot "$T" bash -s <<'CHROOT'
+set -x
+cat /proc/sys/kernel/random/uuid > /etc/machine-id 2>/dev/null || true
+kernel-install add-all 2>&1 | tail -6 || true
+ls /boot/loader/entries/*.conf >/dev/null 2>&1 || echo "__UM_NO_BLS__"
+grub2-install --target=x86_64-efi --efi-directory=/boot/efi \
+  --removable --no-nvram --force 2>&1 | tail -6 || true
+[ -f /boot/efi/EFI/BOOT/BOOTX64.EFI ] || { echo "__UM_INSTALL_F''AIL__ nobootloader"; exit 1; }
+grub2-mkconfig -o /boot/grub2/grub.cfg 2>&1 | tail -5 || true
+[ -s /boot/grub2/grub.cfg ] || { echo "__UM_INSTALL_F''AIL__ nogrubcfg"; exit 1; }
+CHROOT
+
+# --- fstab, ESP grub stub, serial console -------------------------------
+RU=$(blkid -s UUID -o value "${DISK}2")
+EU=$(blkid -s UUID -o value "${DISK}1")
+cat > "$T/etc/fstab" <<EOF
+UUID=$RU / ext4 defaults 0 1
+UUID=$EU /boot/efi vfat umask=0077 0 2
+EOF
+mkdir -p "$T/boot/efi/EFI/fedora"
+cat > "$T/boot/efi/EFI/fedora/grub.cfg" <<EOF
+serial --speed=115200 --unit=0 --word=8 --parity=no --stop=1
+terminal_input serial console
+terminal_output serial console
+search --no-floppy --fs-uuid --set=root $RU
+set prefix=(\$root)/boot/grub2
+configfile \$prefix/grub.cfg
+EOF
+if [ -f "$T/boot/grub2/grub.cfg" ]; then
+  { printf 'serial --speed=115200 --unit=0 --word=8 --parity=no --stop=1\nterminal_input serial console\nterminal_output serial console\n'; cat "$T/boot/grub2/grub.cfg"; } \
+    > "$T/boot/grub2/grub.cfg.new" && mv "$T/boot/grub2/grub.cfg.new" "$T/boot/grub2/grub.cfg"
+fi
+for e in "$T"/boot/loader/entries/*.conf; do
+  [ -f "$e" ] && sed -i 's/^options \(.*\)$/options \1 console=ttyS0 earlyprintk=ttyS0/' "$e"
+done
+
+# --- identity, network, services ----------------------------------------
+echo "` + host + `" > "$T/etc/hostname"
+grep -q "` + host + `" "$T/etc/hosts" 2>/dev/null || echo "127.0.1.1 ` + host + `" >> "$T/etc/hosts"
+cat > "$T/etc/locale.conf" <<EOF
+LANG=` + lang + `
+EOF
+mkdir -p "$T/etc"
+ln -sf "/usr/share/zoneinfo/` + tz + `" "$T/etc/localtime" 2>/dev/null || true
+cat > "$T/etc/vconsole.conf" <<EOF
+KEYMAP=` + kbd + `
+EOF
+mkdir -p "$T/etc/NetworkManager/system-connections"
+cat > "$T/etc/NetworkManager/system-connections/quickprovision.nmconnection" <<'EOF'
+[connection]
+id=quickprovision
+uuid=1b6f8a2c-9d4e-4f7a-b2c1-3e5f7a9b0d2c
+type=ethernet
+autoconnect=true
+autoconnect-priority=10
+
+[ethernet]
+
+[ipv4]
+method=auto
+
+[ipv6]
+method=auto
+EOF
+chmod 600 "$T/etc/NetworkManager/system-connections/quickprovision.nmconnection"
+
+chroot "$T" bash -s <<'CHROOT'
+set -x
+useradd -m -s /bin/bash ` + u + ` 2>/dev/null || true
+usermod -p '` + hash + `' ` + u + `
+usermod -aG wheel ` + u + ` 2>/dev/null || true
+mkdir -p /home/` + u + `/.ssh
+cat > /home/` + u + `/.ssh/authorized_keys <<'KEYS'
+` + strings.Join(keys, "\n") + `
+KEYS
+chmod 700 /home/` + u + `/.ssh
+chmod 600 /home/` + u + `/.ssh/authorized_keys
+chown -R ` + u + `:` + u + ` /home/` + u + `/.ssh
+echo '` + u + ` ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/` + u + `
+chmod 440 /etc/sudoers.d/` + u + `
+passwd -l root 2>/dev/null || true
+systemctl enable sshd qemu-guest-agent ssh.socket 2>/dev/null || true
+firewall-cmd --permanent --add-service=ssh 2>/dev/null || true
+sed -i 's/^SELINUX=.*/SELINUX=permissive/' /etc/selinux/config 2>/dev/null || true
+CHROOT
+
+sync
+echo "__UM_INSTALL_DONE__"
+umount -R "$T" 2>/dev/null || true
+poweroff
+`)
+	return b.String()
 }

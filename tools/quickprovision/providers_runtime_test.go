@@ -710,9 +710,10 @@ func TestHardenedBSDShellResume(t *testing.T) {
 }
 
 // Ultramarine live-anaconda: login as liveuser, prove the shell with a
-// quoted marker, then curl ks.cfg + `anaconda -T -C`. Completion is
-// either the guest powering off (ks `poweroff`) or the UMRC=<n> line —
-// covered here is the RC path, which then powers off itself.
+// quoted marker, then curl install.sh + bash it. The script runs
+// anaconda under a stall watchdog and falls back to rpm --root — the
+// guest powers off itself on success (__UM_INSTALL_DONE__), so the
+// driver only waits for qemuPID death or a __UM_INSTALL_FAIL__ marker.
 func TestUltramarineLiveDriveInstall(t *testing.T) {
 	r, c2, ctx := newSerialRun(t, "ultramarine login:")
 	errCh := make(chan error, 1)
@@ -732,19 +733,42 @@ func TestUltramarineLiveDriveInstall(t *testing.T) {
 	}
 	appendSerial(t, r, "__UM_RDY__")
 	cmd := readSerial(t, c2)
-	for _, want := range []string{"ks.cfg", "anaconda -T -C", "10.0.2.2:1234"} {
+	for _, want := range []string{"install.sh", "10.0.2.2:1234", "sudo -S bash"} {
 		if !strings.Contains(cmd, want) {
 			t.Fatalf("um cmd missing %s: %q", want, cmd)
 		}
 	}
-	// anaconda returned without powering off → the driver sends its
-	// own poweroff once it sees UMRC=<n> past the consumed mark.
-	appendSerial(t, r, "UMRC=0")
-	if got := readSerial(t, c2); got != "sync; poweroff\n" {
-		t.Fatalf("poweroff reply %q", got)
+	// Guest finishes and powers off — qemuPID death is the success
+	// signal now (no more UMRC/sync;poweroff exchange).
+	dead := exec.Command("true")
+	if err := dead.Run(); err != nil {
+		t.Fatal(err)
 	}
+	r.qemuPID = dead.ProcessState.Pid()
 	if err := <-errCh; err != nil {
 		t.Fatalf("driveInstall: %v", err)
+	}
+}
+
+// A __UM_INSTALL_FAIL__ marker in serial.log must surface as an error
+// with the fail reason tail — not be mistaken for a clean poweroff.
+func TestUltramarineLiveDriveInstallFail(t *testing.T) {
+	r, c2, ctx := newSerialRun(t, "ultramarine login:")
+	errCh := make(chan error, 1)
+	go func() { errCh <- (&ultramarineLive{}).driveInstall(ctx, r) }()
+
+	for _, want := range []string{"liveuser\n", "\n"} {
+		if got := readSerial(t, c2); got != want {
+			t.Fatalf("login reply %q want %q", got, want)
+		}
+	}
+	readSerial(t, c2) // RDY probe
+	appendSerial(t, r, "__UM_RDY__")
+	readSerial(t, c2) // install.sh fetch cmd
+	appendSerial(t, r, "__UM_INSTALL_FAIL__ norpms")
+	if err := <-errCh; err == nil ||
+		!strings.Contains(err.Error(), "norpms") {
+		t.Fatalf("fail marker not surfaced: %v", err)
 	}
 }
 

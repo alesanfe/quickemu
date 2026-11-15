@@ -220,6 +220,78 @@ func TestRenderKickstartPostTarget(t *testing.T) {
 	}
 }
 
+// renderUltramarineInstall emits the live-session script: ks.cfg is
+// fetched back over the seed port, anaconda runs under a stall
+// watchdog, then rpm --root finishes over the payload anaconda
+// already resolved, plus bootloader/fstab/serial-console fixups,
+// identity + sudo, __UM_INSTALL_DONE__ and poweroff. The FAIL marker
+// stays split (F”AIL) so `set -x` output can never fake it in
+// serial.log — a literal __UM_INSTALL_FAIL__ in the script would be
+// echoed by the trace and false-positive the driver's failure grep.
+func TestRenderUltramarineInstall(t *testing.T) {
+	var p Profile
+	p.Identity.Username = "dev"
+	p.Identity.Hostname = "um1"
+	p.Locale.Lang = "es_ES.UTF-8"
+	p.Locale.Keyboard = "es"
+	p.Locale.Timezone = "Europe/Madrid"
+	s := renderUltramarineInstall(&p, "$6$salt$hash",
+		[]string{"ssh-ed25519 AAAA", "ssh-ed25519 BBBB"}, 4321)
+	for _, want := range []string{
+		"PORT=4321",
+		`http://10.0.2.2:$PORT/ks.cfg`,
+		"anaconda -T -C --kickstart /tmp/ks.cfg",
+		"__UM_STALL_KILL__",
+		"Preparing transaction",
+		"__UM_ANACONDA_RC__",
+		"/var/tmp/dnf.package.cache",
+		"mklabel gpt",
+		`rpm --root "$T" -ivh --replacepkgs --nosignature`,
+		"__UM_RPM_DONE__",
+		"kernel-install add-all",
+		"__UM_NO_BLS__",
+		"BOOTX64.EFI",
+		"nogrubcfg",
+		"UUID=$RU / ext4",
+		"terminal_input serial console",
+		"console=ttyS0",
+		`echo "um1" > "$T/etc/hostname"`,
+		"LANG=es_ES.UTF-8",
+		"KEYMAP=es",
+		"Europe/Madrid",
+		"useradd -m -s /bin/bash dev",
+		"usermod -p '$6$salt$hash' dev",
+		"ssh-ed25519 AAAA",
+		"ssh-ed25519 BBBB",
+		"dev ALL=(ALL) NOPASSWD:ALL",
+		"passwd -l root",
+		"systemctl enable sshd qemu-guest-agent ssh.socket",
+		"sync",
+		"__UM_INSTALL_DONE__",
+		"poweroff",
+	} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("install.sh missing %q", want)
+		}
+	}
+	if strings.Contains(s, "__UM_INSTALL_FAIL__") {
+		t.Fatal("fail marker must stay split — literal would self-match set -x")
+	}
+	if !strings.Contains(s, "__UM_INSTALL_F''AIL__") {
+		t.Fatal("split fail marker missing")
+	}
+
+	// Empty profile fields fall back to sane defaults.
+	var p2 Profile
+	p2.Identity.Username = "u"
+	s2 := renderUltramarineInstall(&p2, "h", nil, 1)
+	for _, want := range []string{"PORT=1", "en_US.UTF-8", "KEYMAP=us", "UTC"} {
+		if !strings.Contains(s2, want) {
+			t.Fatalf("defaults missing %q", want)
+		}
+	}
+}
+
 func TestRenderCombustion(t *testing.T) {
 	var p Profile
 	p.Identity.Hostname = "mos1"

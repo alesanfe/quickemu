@@ -754,6 +754,23 @@ func TestUltramarineLivePrepare(t *testing.T) {
 	if strings.Contains(string(ks), "\ncdrom\n") {
 		t.Fatal("ultramarine ks must not source packages from cdrom")
 	}
+	// install.sh is rendered after the seed server binds so it can
+	// embed the dynamic port — driveInstall curls it back over
+	// 10.0.2.2 and the guest powers off itself on __UM_INSTALL_DONE__.
+	inst, err := os.ReadFile(filepath.Join(dir, "install.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		fmt.Sprintf("PORT=%d", r.artPort),
+		"anaconda -T -C",
+		"rpm --root",
+		"__UM_INSTALL_DONE__",
+	} {
+		if !strings.Contains(string(inst), want) {
+			t.Fatalf("install.sh missing %s", want)
+		}
+	}
 }
 
 // prepareSeedBoot's alts fallback: layouts are tried in order —
