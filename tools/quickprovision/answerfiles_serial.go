@@ -714,6 +714,23 @@ echo 'hostname="` + host + `"' >> /mnt/etc/conf.d/hostname 2>/dev/null || \
   echo '` + host + `' > /mnt/etc/hostname
 chroot /mnt rc-update add sshd default 2>/dev/null || true
 chroot /mnt rc-update add dhcpcd default 2>/dev/null || true
+# cl-install's grub.cfg defaults to gfxterm — same headless hang as
+# arch's second boot (real KVM). Regenerate with serial terminals +
+# console=ttyS0 when grub-mkconfig is available; harmless otherwise.
+if [ -f /mnt/etc/default/grub ] || [ -x /mnt/usr/bin/grub-mkconfig ] || \
+   [ -x /mnt/usr/sbin/grub-mkconfig ] || [ -x /mnt/sbin/grub-mkconfig ]; then
+cat >> /mnt/etc/default/grub <<'GRUBEOF'
+GRUB_CMDLINE_LINUX_DEFAULT="console=ttyS0"
+GRUB_TERMINAL_INPUT="serial console"
+GRUB_TERMINAL_OUTPUT="serial console"
+GRUB_SERIAL_COMMAND="serial --unit=0 --speed=115200"
+GRUB_PRELOAD_MODULES="serial"
+GRUBEOF
+  for gm in grub-mkconfig /usr/bin/grub-mkconfig /usr/sbin/grub-mkconfig \
+            /sbin/grub-mkconfig; do
+    chroot /mnt $gm -o /boot/grub/grub.cfg 2>/dev/null && break
+  done
+fi
 poweroff
 `
 }
