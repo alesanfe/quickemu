@@ -171,7 +171,93 @@ func loadProfile(path string) (*Profile, error) {
 	if p.Automation.SSHTimeoutMin <= 0 {
 		p.Automation.SSHTimeoutMin = 15
 	}
+	if err := validateProfile(&p); err != nil {
+		return nil, err
+	}
 	return &p, nil
+}
+
+// validateProfile enforces the semantic contract AUT-TOML-004 asks
+// for — syntax-level problems the TOML parser can't see. Sanitization
+// above already ran, so values here are canonical.
+func validateProfile(p *Profile) error {
+	// machine.boot is a closed enum; anything else would silently keep
+	// the conf default and surprise the user who asked for legacy.
+	switch p.Machine.Boot {
+	case "", "efi", "legacy", "secure":
+	default:
+		return fmt.Errorf("machine.boot must be efi, legacy or secure (got %q)",
+			p.Machine.Boot)
+	}
+	if p.Machine.SSHPort < 0 || p.Machine.SSHPort > 65535 {
+		return fmt.Errorf("machine.ssh_port must be 0 (auto) or 1-65535 (got %d)",
+			p.Machine.SSHPort)
+	}
+	// password_env names an environment variable — anything outside
+	// the POSIX identifier set can never resolve.
+	if p.Identity.PasswordEnv != "" &&
+		!regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`).MatchString(p.Identity.PasswordEnv) {
+		return fmt.Errorf("identity.password_env %q is not a valid variable name",
+			p.Identity.PasswordEnv)
+	}
+	// provision.files: destination is a guest-absolute path, mode an
+	// octal permission, and no two entries may claim the same target.
+	seenDest := map[string]bool{}
+	modeRe := regexp.MustCompile(`^[0-7]{3,4}$`)
+	for i, f := range p.Provision.Files {
+		if f.Source == "" {
+			return fmt.Errorf("provision.files[%d].source is required", i)
+		}
+		if !strings.HasPrefix(f.Destination, "/") {
+			return fmt.Errorf("provision.files[%d].destination %q must be an absolute guest path",
+				i, f.Destination)
+		}
+		if f.Destination == "/" {
+			return fmt.Errorf("provision.files[%d].destination refuses to target /", i)
+		}
+		if seenDest[f.Destination] {
+			return fmt.Errorf("provision.files[%d].destination %q is declared twice",
+				i, f.Destination)
+		}
+		seenDest[f.Destination] = true
+		if f.Mode != "" && !modeRe.MatchString(f.Mode) {
+			return fmt.Errorf("provision.files[%d].mode %q must be octal (e.g. 0644)",
+				i, f.Mode)
+		}
+	}
+	// provision.commands: name is the event/log identity — required
+	// and unique; run is the payload — empty commands are dead weight.
+	seenCmd := map[string]bool{}
+	for i, c := range p.Provision.Commands {
+		if strings.TrimSpace(c.Name) == "" {
+			return fmt.Errorf("provision.commands[%d].name is required", i)
+		}
+		if seenCmd[c.Name] {
+			return fmt.Errorf("provision.commands[%d].name %q is declared twice",
+				i, c.Name)
+		}
+		seenCmd[c.Name] = true
+		if strings.TrimSpace(c.Run) == "" {
+			return fmt.Errorf("provision.commands[%d] (%s) has an empty run",
+				i, c.Name)
+		}
+	}
+	// verify: a check without a name can't be reported; expect is a
+	// substring match (documented), so only emptiness of `run` matters.
+	seenChk := map[string]bool{}
+	for i, v := range p.Verify {
+		if strings.TrimSpace(v.Name) == "" {
+			return fmt.Errorf("verify[%d].name is required", i)
+		}
+		if seenChk[v.Name] {
+			return fmt.Errorf("verify[%d].name %q is declared twice", i, v.Name)
+		}
+		seenChk[v.Name] = true
+		if strings.TrimSpace(v.Run) == "" {
+			return fmt.Errorf("verify[%d] (%s) has an empty run", i, v.Name)
+		}
+	}
+	return nil
 }
 
 // inferProvider picks the install strategy for the OS when the

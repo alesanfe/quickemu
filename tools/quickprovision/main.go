@@ -36,6 +36,8 @@ func dispatch(args []string) int {
 		return cmdRun(args[2:])
 	case "status":
 		return cmdStatus(args[2:])
+	case "list":
+		return cmdList(args[2:])
 	case "cancel":
 		return cmdCancel(args[2:])
 	case "resume":
@@ -246,6 +248,57 @@ func cmdCancel(args []string) int {
 		emitErr("OP_CANCEL", err.Error())
 		return 1
 	}
+	return 0
+}
+
+// cmdList discovers provision runs under <vmdir>/.quickprovision and
+// emits them as a JSON array — AUT-RUN-002/003. Read-only: corrupt or
+// partial state files are skipped, never fatal, so a GUI can always
+// show whatever evidence exists.
+func cmdList(args []string) int {
+	vmdir := flag(args, "--vmdir", "")
+	if vmdir == "" {
+		emitErr("BAD_ARGS", "--vmdir required")
+		return 1
+	}
+	matches, _ := filepath.Glob(filepath.Join(vmdir, ".quickprovision", "*", "state.json"))
+	type summary struct {
+		RunID          string `json:"runId"`
+		Profile        string `json:"profile"`
+		Workdir        string `json:"workdir"`
+		VMDir          string `json:"vmDir"`
+		ArtifactsDir   string `json:"artifactsDir"`
+		SSHPort        int    `json:"sshPort"`
+		CompletedIndex int    `json:"completedIndex"`
+		Status         string `json:"status"`
+		Resumable      bool   `json:"resumable"`
+		External       bool   `json:"external"`
+	}
+	var runs []summary
+	for _, m := range matches {
+		b, err := os.ReadFile(m)
+		if err != nil {
+			continue
+		}
+		var st runState
+		if json.Unmarshal(b, &st) != nil || st.RunID == "" {
+			continue
+		}
+		artDir := filepath.Dir(m)
+		runs = append(runs, summary{
+			RunID: st.RunID, Profile: st.Profile, Workdir: st.Workdir,
+			VMDir: vmdir, ArtifactsDir: artDir,
+			SSHPort: st.SSHPort, CompletedIndex: st.CompletedIndex,
+			Status:    st.Status,
+			Resumable: st.Status != "completed",
+			External:  true, // discovered, not launched by this process
+		})
+	}
+	if runs == nil {
+		runs = []summary{}
+	}
+	out, _ := json.Marshal(runs)
+	fmt.Println(string(out))
 	return 0
 }
 

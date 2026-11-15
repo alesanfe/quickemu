@@ -197,7 +197,7 @@ timezone = "UTC; touch /tmp/pwned"
 [machine]
 ram = "4G\";evil"
 disk_size = "50G\nINJECT"
-boot = "efi\";evil"
+boot = "efi"
 `), 0o600)
 	p, err := loadProfile(conf)
 	if err != nil {
@@ -211,6 +211,22 @@ boot = "efi\";evil"
 		if strings.ContainsAny(f.got, "\"';\n\r`$(){}[]<>&|\\") {
 			t.Fatalf("%s %q still carries shell metacharacters", f.name, f.got)
 		}
+	}
+	// AUT-TOML-004: a hostile boot value that survives sanitization as
+	// an invalid enum member is rejected outright — never reaches QEMU.
+	raw, err := os.ReadFile(conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := strings.Replace(string(raw), `boot = "efi"`,
+		`boot = "efi\";evil"`, 1)
+	badPath := filepath.Join(t.TempDir(), "bad.toml")
+	if err := os.WriteFile(badPath, []byte(bad), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadProfile(badPath); err == nil ||
+		!strings.Contains(err.Error(), "machine.boot") {
+		t.Fatalf("hostile boot must fail validation, got %v", err)
 	}
 	if p.Locale.Lang != "en_US.UTF-8rm-rf" {
 		t.Fatalf("lang %q", p.Locale.Lang)

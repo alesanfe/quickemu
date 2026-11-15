@@ -232,6 +232,48 @@ password_env = "QP_TEST_SECRET"
 	}
 }
 
+// AUT-TOML-004: semantic validation lives in the engine — the GUI's
+// raw-TOML mode relies on these errors being precise.
+func TestValidateProfile(t *testing.T) {
+	base := `[system]
+os = "x"
+release = "1"
+`
+	cases := []struct {
+		name string
+		toml string
+		want string
+	}{
+		{"boot-ok", base + "[machine]\nboot = \"legacy\"\n", ""},
+		{"boot-bad", base + "[machine]\nboot = \"ovmf\"\n", "machine.boot"},
+		{"port-high", base + "[machine]\nssh_port = 70000\n", "ssh_port"},
+		{"port-neg", base + "[machine]\nssh_port = -1\n", "ssh_port"},
+		{"pwenv-bad", base + "[identity]\npassword_env = \"1BAD-NAME\"\n", "password_env"},
+		{"pwenv-ok", base + "[identity]\npassword_env = \"MY_VAR_1\"\n", ""},
+		{"file-rel-dest", base + "[[provision.files]]\nsource = \"a\"\ndestination = \"etc/x\"\n", "absolute"},
+		{"file-root", base + "[[provision.files]]\nsource = \"a\"\ndestination = \"/\"\n", "target /"},
+		{"file-mode", base + "[[provision.files]]\nsource = \"a\"\ndestination = \"/etc/x\"\nmode = \"abc\"\n", "octal"},
+		{"file-dup", base + "[[provision.files]]\nsource = \"a\"\ndestination = \"/etc/x\"\n[[provision.files]]\nsource = \"b\"\ndestination = \"/etc/x\"\n", "twice"},
+		{"cmd-noname", base + "[[provision.commands]]\nrun = \"id\"\n", "name"},
+		{"cmd-empty", base + "[[provision.commands]]\nname = \"x\"\nrun = \"  \"\n", "empty run"},
+		{"cmd-dup", base + "[[provision.commands]]\nname = \"x\"\nrun = \"a\"\n[[provision.commands]]\nname = \"x\"\nrun = \"b\"\n", "twice"},
+		{"verify-noname", base + "[[verify]]\nrun = \"true\"\n", "name"},
+		{"verify-empty", base + "[[verify]]\nname = \"v\"\nrun = \"\"\n", "empty run"},
+	}
+	for _, c := range cases {
+		_, err := loadProfile(writeProfile(t, c.toml))
+		if c.want == "" {
+			if err != nil {
+				t.Errorf("%s: unexpected error %v", c.name, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: want error containing %q, got %v", c.name, c.want, err)
+		}
+	}
+}
+
 func TestLoadProfileRequired(t *testing.T) {
 	if _, err := loadProfile(writeProfile(t, `[system]
 release = "1"`)); err == nil || !strings.Contains(err.Error(), "system.os") {
