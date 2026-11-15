@@ -94,25 +94,28 @@ func (s *slackwareLive) driveInstall(ctx context.Context, r *runCtx) error {
 	// slackware login: root (no password on the install media). The
 	// installer initramfs ships wget but NOT curl (verified in
 	// initrd.img) — the shared curl command died with "command not
-	// found" on the real KVM run — and no NIC driver is loaded: the
-	// serial log shows zero virtio_net probe lines and the fetch
-	// died with "Network is unreachable". The prelude insmods
-	// virtio_pci+virtio_net explicitly (the env does not autoload
-	// them), then walks common netdev names — /sys may not even be
-	// mounted in this env — ifconfig-up + bounded udhcpc until a
-	// lease lands, all before the fetch on the same line.
+	// found" on the real KVM run — and although udev auto-loads
+	// virtio_net (eth0 is UP in the env), the env has NO
+	// /usr/share/udhcpc/default.script: udhcpc obtains the 10.0.2.15
+	// lease but never configures the interface, so the fetch died
+	// with "Network is unreachable". Verified live on a scratch
+	// boot: static slirp addressing (10.0.2.15/24 via 10.0.2.2,
+	// DNS 10.0.2.3 — QEMU user-net defaults the launcher always
+	// uses) turns the same wget into "Connection refused" against
+	// a closed port, i.e. a working route. The prelude walks
+	// /sys/class/net (mounted by rc.S), skips lo, and configures
+	// the first real NIC before the fetch on the same line.
 	return driveSerialScript(ctx, r, serialPrompt{
 		loginHint:  `slackware login:|login:`,
 		loginReply: "root\n",
 		prompt:     `root@slackware|root@darkstar|/#`,
 		fetch:      "wget -qO-",
-		pre: "insmod /lib/modules/*/kernel/drivers/virtio/virtio_pci.ko* " +
-			"2>/dev/null; " +
-			"insmod /lib/modules/*/kernel/drivers/net/virtio_net.ko* " +
-			"2>/dev/null; " +
-			"for i in eth0 eth1 ens3 ens4 enp0s3 enp0s9 enp0s10 enp1s0; " +
-			"do ifconfig $i up 2>/dev/null && " +
-			"udhcpc -i $i -n -q -t 2 -T 3 2>/dev/null && break; done"})
+		pre: "for i in /sys/class/net/*; do i=${i##*/}; " +
+			"[ \"$i\" = lo ] && continue; " +
+			"ifconfig $i 10.0.2.15 netmask 255.255.255.0 up " +
+			"2>/dev/null && route add default gw 10.0.2.2 " +
+			"2>/dev/null && break; done; " +
+			"echo nameserver 10.0.2.3 > /etc/resolv.conf"})
 }
 
 var (
