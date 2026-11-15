@@ -185,6 +185,41 @@ func TestRenderKickstart(t *testing.T) {
 	}
 }
 
+// The ultramarine live-anaconda image can mount the target at either
+// /mnt/sysimage or /mnt/sysroot depending on the build — its %post
+// must probe both and pin console=ttyS0 into the BLS entries so the
+// installed system stays reachable on serial. Other anaconda distros
+// keep the single-target form.
+func TestRenderKickstartPostTarget(t *testing.T) {
+	var p Profile
+	p.Identity.Username = "dev"
+
+	p.System.OS = "ultramarine"
+	ks := renderKickstart(&p, "$6$salt$hash", nil)
+	for _, want := range []string{
+		"T=/mnt/sysimage",
+		"/mnt/sysroot/etc/os-release",
+		"$T/etc/sudoers.d",
+		"boot/loader/entries/*.conf",
+		"console=ttyS0",
+	} {
+		if !strings.Contains(ks, want) {
+			t.Fatalf("ultramarine kickstart missing %q:\n%s", want, ks)
+		}
+	}
+
+	p.System.OS = "rocky"
+	ks = renderKickstart(&p, "$6$salt$hash", nil)
+	if !strings.Contains(ks, "/mnt/sysimage/etc/sudoers.d") {
+		t.Fatalf("rocky kickstart lost the sysimage sudoers path:\n%s", ks)
+	}
+	for _, banned := range []string{"/mnt/sysroot", "loader/entries", "console=ttyS0"} {
+		if strings.Contains(ks, banned) {
+			t.Fatalf("rocky kickstart must not contain ultramarine-only %q:\n%s", banned, ks)
+		}
+	}
+}
+
 func TestRenderCombustion(t *testing.T) {
 	var p Profile
 	p.Identity.Hostname = "mos1"
