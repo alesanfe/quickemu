@@ -231,8 +231,8 @@ func (m *mageiaAutoinst) prepare(r *runCtx) error {
 		bootErr: "drakx boot files",
 		answer:  "auto_inst.cfg.pl",
 		label:   "auto_inst",
-		render: func(p *Profile, hash string, _ []string) string {
-			return renderAutoInst(p, hash)
+		render: func(p *Profile, hash string, keys []string) string {
+			return renderAutoInst(p, hash, keys)
 		},
 		embedAnswerInInitrd: "auto_inst.cfg.pl",
 		// drakx auto_allocate on UEFI demands an ESP mounted at

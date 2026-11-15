@@ -386,17 +386,25 @@ func TestRenderAutoInst(t *testing.T) {
 	var p Profile
 	p.Identity.Hostname = "mga1"
 	p.Identity.Username = "dev"
-	s := renderAutoInst(&p, "$6$salt$hash")
+	s := renderAutoInst(&p, "$6$salt$hash",
+		[]string{"ssh-ed25519 AAAAKEY", "ssh-ed25519 BBBKEY"})
 	for _, want := range []string{
 		"$o = {",
 		"'useless_thing_accepted' => 1",
 		"'auto_allocate' => 1",
+		"'method' => 'cdrom'",
+		"'enabled_media'",
 		"'name' => 'dev'",
 		"'pw' => '$6$salt$hash'",
 		"'mga1'",
 		"poweroff",
 		"NOPASSWD:ALL",
 		"openssh-server",
+		// drakx users entries have no authorized_keys support — the
+		// run key must land via postInstall inside the chroot.
+		"/home/dev/.ssh/authorized_keys",
+		"ssh-ed25519 AAAAKEY",
+		"ssh-ed25519 BBBKEY",
 	} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("auto_inst missing %q:\n%s", want, s)

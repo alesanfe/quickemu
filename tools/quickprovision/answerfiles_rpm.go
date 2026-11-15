@@ -22,7 +22,7 @@ import (
 // past non-fatal cfg errors instead of dropping into the interactive
 // wizard; `autoExitInstall` skips the end-of-install prompt and the
 // postInstall shell hook powers the VM off for an observable exit.
-func renderAutoInst(p *Profile, hash string) string {
+func renderAutoInst(p *Profile, hash string, keys []string) string {
 	user := p.Identity.Username
 	host := p.Identity.Hostname
 	if host == "" {
@@ -57,10 +57,18 @@ func renderAutoInst(p *Profile, hash string) string {
 	// postInstall runs as `chroot /mnt bash -c` (steps.pm exitInstall)
 	// — paths are already install-root-relative, and the trailing
 	// poweroff hits the kernel regardless of chroot, giving the
-	// completePoweroff completion contract. sshd is enabled both via
-	// the services key and a wants-symlink fallback since systemctl
-	// inside a bare chroot has no running manager.
-	fmt.Fprintf(&sb, " 'postInstall' => 'mkdir -p /etc/sudoers.d && echo \"%s ALL=(ALL) NOPASSWD:ALL\" > /etc/sudoers.d/%s && chmod 440 /etc/sudoers.d/%s; ln -sf /usr/lib/systemd/system/sshd.service /etc/systemd/system/multi-user.target.wants/sshd.service 2>/dev/null; poweroff',\n", user, user, user)
+	// completePoweroff completion contract. drakx 'users' entries
+	// have no authorized_keys support anywhere in stage2, so the run
+	// key + profile keys are dropped here; sshd is enabled via a
+	// wants-symlink since systemctl has no manager inside the chroot.
+	var keyLines strings.Builder
+	for _, k := range keys {
+		if k = strings.TrimSpace(k); k != "" {
+			fmt.Fprintf(&keyLines, "echo \"%s\" >> /home/%s/.ssh/authorized_keys; ", k, user)
+		}
+	}
+	fmt.Fprintf(&sb, " 'postInstall' => 'mkdir -p /home/%s/.ssh /etc/sudoers.d && chmod 700 /home/%s/.ssh && %stouch /home/%s/.ssh/authorized_keys && chown -R %s:%s /home/%s/.ssh && chmod 600 /home/%s/.ssh/authorized_keys && echo \"%s ALL=(ALL) NOPASSWD:ALL\" > /etc/sudoers.d/%s && chmod 440 /etc/sudoers.d/%s; ln -sf /usr/lib/systemd/system/sshd.service /etc/systemd/system/multi-user.target.wants/sshd.service 2>/dev/null; poweroff',\n",
+		user, user, keyLines.String(), user, user, user, user, user, user, user, user)
 	sb.WriteString("};\n")
 	return sb.String()
 }
