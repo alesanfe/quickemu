@@ -243,6 +243,7 @@ if [ -n "$CLONE_SRC" ]; then
   RU=$(blkid -s UUID -o value "${DISK}2")
   EU=$(blkid -s UUID -o value "${DISK}1")
   T=/mnt/sysroot
+  mkdir -p "$T"
   mount "${DISK}2" "$T" || { fail mountroot; exit 1; }
   mkdir -p "$T/boot/efi"
   for d in proc sys dev run; do mkdir -p "$T/$d"; done
