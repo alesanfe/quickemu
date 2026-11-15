@@ -86,10 +86,14 @@ func (u *ultramarineLive) driveInstall(ctx context.Context, r *runCtx) error {
 	if err := r.ser.write("liveuser\n"); err != nil {
 		return fmt.Errorf("serial send: %w", err)
 	}
+	// liveuser has an empty password: if the getty asks Password: a
+	// bare Enter satisfies it, and at a plain shell it is a no-op.
+	time.Sleep(2 * time.Second)
+	_ = r.ser.write("\n")
+	time.Sleep(2 * time.Second)
 	// Confirm the shell is up before typing the payload — the getty
 	// can lag a few seconds behind the password-less login. The
 	// marker is quoted so the tty echo can't satisfy the match.
-	time.Sleep(4 * time.Second)
 	if err := r.ser.write("echo __UM_''RDY__\n"); err != nil {
 		return fmt.Errorf("serial send: %w", err)
 	}

@@ -719,9 +719,13 @@ func TestUltramarineLiveDriveInstall(t *testing.T) {
 	go func() { errCh <- (&ultramarineLive{}).driveInstall(ctx, r) }()
 
 	// getty prompt seeded in serial.log → liveuser login
-	// (password-less) → RDY probe.
+	// (password-less) → empty-Enter for a possible Password:
+	// prompt → RDY probe.
 	if got := readSerial(t, c2); got != "liveuser\n" {
 		t.Fatalf("login reply %q", got)
+	}
+	if got := readSerial(t, c2); got != "\n" {
+		t.Fatalf("empty-password enter %q", got)
 	}
 	if got := readSerial(t, c2); !strings.Contains(got, "__UM_''RDY__") {
 		t.Fatalf("rdy probe %q", got)
