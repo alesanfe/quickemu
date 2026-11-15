@@ -148,10 +148,10 @@ func TestScrapeBazzite(t *testing.T) {
 
 func TestScrapeBodhi(t *testing.T) {
 	fakeFetch(t, map[string]string{
-		"https://sourceforge.net/projects/bodhilinux/files/7.0.0/bodhi-7.0.0-64-hwe.iso.sha256": "deadbeef  bodhi-7.0.0-64-hwe.iso",
+		"https://downloads.sourceforge.net/project/bodhilinux/7.0.0/bodhi-7.0.0-64-hwe.iso.sha256": "deadbeef  bodhi-7.0.0-64-hwe.iso",
 	})
 	u, h, err := scrape("bodhi", "7.0.0", "hwe", "x86_64")
-	if err != nil || u != "https://sourceforge.net/projects/bodhilinux/files/7.0.0/bodhi-7.0.0-64-hwe.iso" || h != "deadbeef" {
+	if err != nil || u != "https://downloads.sourceforge.net/project/bodhilinux/7.0.0/bodhi-7.0.0-64-hwe.iso" || h != "deadbeef" {
 		t.Fatalf("bodhi hwe u=%q h=%q err=%v", u, h, err)
 	}
 	// standard drops the edition suffix entirely.

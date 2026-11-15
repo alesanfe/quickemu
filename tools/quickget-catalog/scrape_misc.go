@@ -46,7 +46,10 @@ var miscResolvers = map[string]osResolver{
 		if edition != "standard" && edition != "" {
 			iso = fmt.Sprintf("bodhi-%s-64-%s.iso", release, edition)
 		}
-		u := fmt.Sprintf("https://sourceforge.net/projects/bodhilinux/files/%s/%s", release, iso)
+		// downloads.sourceforge.net serves the payload directly —
+		// sourceforge.net/projects/.../files/... returns an HTML
+		// interstitial to non-browser clients.
+		u := fmt.Sprintf("https://downloads.sourceforge.net/project/bodhilinux/%s/%s", release, iso)
 		sha := ""
 		if b, err := fetchString(u + ".sha256"); err == nil {
 			if f := strings.Fields(b); len(f) > 0 {
