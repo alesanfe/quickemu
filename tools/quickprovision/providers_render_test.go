@@ -963,6 +963,39 @@ func TestRenderSlackwareInstall(t *testing.T) {
 	}
 }
 
+// grub-mkconfig providers must emit serial terminals on the installed
+// system: real KVM showed the second boot hang forever in GRUB's
+// gfxterm video init on -display none (black VGA, CPU spinning, zero
+// serial). Pin the vars AND their ordering before grub-mkconfig.
+func TestRenderGrubSerialTerminals(t *testing.T) {
+	var p Profile
+	p.Identity.Username = "dev"
+	p.Identity.Hostname = "vm1"
+	p.Locale.Lang = "en_US.UTF-8"
+	keys := []string{"ssh-ed25519 AAAA"}
+	for name, sh := range map[string]string{
+		"arch":   renderArchInstall(&p, "HASH", keys),
+		"artix":  renderArtixInstall(&p, "HASH", keys),
+		"void":   renderVoidInstall(&p, "HASH", keys, false),
+		"gentoo": renderGentooInstall(&p, "HASH", keys),
+	} {
+		for _, want := range []string{
+			`GRUB_TERMINAL_INPUT="serial console"`,
+			`GRUB_TERMINAL_OUTPUT="serial console"`,
+			`GRUB_SERIAL_COMMAND="serial --unit=0 --speed=115200"`,
+			`GRUB_PRELOAD_MODULES="serial"`,
+			`GRUB_CMDLINE_LINUX_DEFAULT="console=ttyS0"`,
+		} {
+			if !strings.Contains(sh, want) {
+				t.Fatalf("%s script missing %q", name, want)
+			}
+		}
+		if strings.Index(sh, "GRUB_TERMINAL_OUTPUT") > strings.Index(sh, "grub-mkconfig -o") {
+			t.Fatalf("%s: GRUB_TERMINAL_OUTPUT set after grub-mkconfig", name)
+		}
+	}
+}
+
 func TestRenderArtixInstall(t *testing.T) {
 	var p Profile
 	p.Identity.Username = "artix"
