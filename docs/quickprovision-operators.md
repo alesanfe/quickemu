@@ -185,6 +185,8 @@ Antes de integrar un provider nuevo:
 | Poweroff inmediato | boot failure o kernel/initrd mal extraídos — QP-COMP-003 lo reporta como error, no como éxito |
 | Secretos en logs | `http.log` nunca registra query string; si aparece un secreto en `serial.log` es salida del propio guest — revisar qué imprime el instalador |
 | Post-install falla | `wait-ssh` timeout → `verify` nunca corre; revisar `http.log` y cola de `serial.log` para ver si el guest quedó en installer |
+| `run rc=-1` sin `run.failed` en qespec | El hijo murió por señal — en la práctica suele ser el **watchdog de disco**: `events.jsonl` muestra `watchdog: host free space N MiB < 5120 MiB — aborting run`. No es bug del provider: liberar espacio en el FS del workdir (los qcow2 crecen durante installpkg) y reintentar |
+| Instalación colgada tras `installpkg` | Si el script aborta antes de `poweroff`, el guest queda en `root@…:/#` hasta `install_timeout_min`. Con providers `completeSerial` el marker distingue éxito de fallo; con `completePoweroff` un fallo tardío puede colgar — revisar cola de `serial.log` |
 
 ## 7. Limitaciones conocidas (sin evidencia real)
 
