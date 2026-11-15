@@ -168,6 +168,9 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 		r.runID = prior.RunID
 		r.artDir = filepath.Join(vmDir, ".quickprovision", r.runID)
 		start = prior.CompletedIndex
+		// AUT-STA-005: keep the SAME journal entry — the ops store is
+		// the recovery source, a resumed run must not orphan it.
+		r.opID = prior.OpID
 	}
 	os.MkdirAll(r.artDir, 0o755)
 	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, false)
@@ -187,6 +190,7 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 			"profile": p.Profile.Name, "fromStep": start,
 			"steps": steps, "profileHash": r.profileHash,
 			"origin": r.origin})
+		r.emitIdentity()
 		if r.kp, err = loadKeypair(r.artDir); err != nil {
 			return r.failRun("KEYPAIR", err)
 		}

@@ -45,7 +45,8 @@ The first record of every stream:
 | `protocol`           | stream open                       | `name`, `version`, `producerVersion` |
 | `run.started`        | fresh run begins                  | `profile`, `os`, `release`, `provider`, `steps[]`, `reuse`, `profileHash`, `origin` |
 | `run.resumed`        | resume begins                     | `profile`, `fromStep`, `steps[]`, `profileHash`, `origin` |
-| `plan.resolved`      | VM conf resolved                  | `conf`, `sshPort`, `steps[]` |
+| `plan.resolved`      | VM conf resolved                  | `conf`, `sshPort`, `steps[]`, `vmDir`, `opId` (empty for fresh downloads until `acquire-image`) |
+| `run.identity`       | ops-journal identity known        | `vmDir`, `opId` — emitted by `acquire-image` for fresh downloads and by `run.resumed` flows; consumers may poll `quickprovision status --vmdir <vmDir> --id <opId>` from this point on |
 | `step.started`       | step begins                       | `step`, `index`, `total` |
 | `step.progress`      | mid-step heartbeat                | `step`, `message`, optional `screenshot` (artifact-relative filename) |
 | `step.completed`     | step ok                           | `step`, `index`, `total`, `progress` (0–1) |

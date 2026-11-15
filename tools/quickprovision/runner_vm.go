@@ -19,7 +19,7 @@ import (
 // handling.
 
 func (r *runCtx) resolve() error {
-	if r.vmDir != "" {
+	if r.vmDir != "" && r.opID == "" {
 		if id, err := opNew(r.vmDir, r.vmName); err == nil {
 			r.opID = id
 		}
@@ -34,6 +34,19 @@ func (r *runCtx) resolve() error {
 	return nil
 }
 
+// emitIdentity publishes the ops-journal identity as soon as it is
+// known. plan.resolved carries it for pre-existing VMs; for fresh
+// quickget downloads the VM dir only materialises in acquire(), and
+// on resume the journal id comes from state.json — both cases emit
+// run.identity so status pollers never wait for run.completed.
+func (r *runCtx) emitIdentity() {
+	if r.vmDir == "" || r.opID == "" {
+		return
+	}
+	r.e.emit("run.identity", map[string]any{
+		"vmDir": r.vmDir, "opId": r.opID})
+}
+
 // acquire pulls the OS image via quickget — sibling binary, same
 // trust/hash pipeline a manual download would take.
 func (r *runCtx) acquire(ctx context.Context) error {
@@ -44,6 +57,7 @@ func (r *runCtx) acquire(ctx context.Context) error {
 				r.opID = id
 			}
 		}
+		r.emitIdentity()
 		return nil
 	}
 	args := []string{"--disable-unattended", r.p.System.OS, r.p.System.Release}
@@ -79,6 +93,7 @@ func (r *runCtx) acquire(ctx context.Context) error {
 	if id, err := opNew(vmDir, vmName); err == nil {
 		r.opID = id
 	}
+	r.emitIdentity()
 	if r.p.Machine.DiskSize != "" {
 		_ = confSet(r.confPath, map[string]string{"disk_size": r.p.Machine.DiskSize})
 	}
