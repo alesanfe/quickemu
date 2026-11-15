@@ -115,9 +115,24 @@ func renderKickstart(p *Profile, hash string, keys []string) string {
 	// parsed as ONE service name and anaconda aborts with
 	// "Error enabling service sshd qemu-guest-agent" (seen on the
 	// Everything netinst).
-	sb.WriteString("services --enabled=sshd,qemu-guest-agent\n")
+	if p.System.OS == "koozali" {
+		sb.WriteString("services --enabled=sshd\n")
+	} else {
+		sb.WriteString("services --enabled=sshd,qemu-guest-agent\n")
+	}
 	sb.WriteString("poweroff\n")
-	sb.WriteString("%packages\n@core\nopenssh-server\nsudo\nqemu-guest-agent\ncurl\n%end\n")
+	if p.System.OS == "koozali" {
+		// SME Server ships appliance groups only — comps.xml has no @core,
+		// so anaconda aborts with "missing groups or modules: @core".
+		// --nocore + an explicit EL8 base set instead.
+		sb.WriteString("%packages --nocore\n" +
+			"kernel\nkernel-core\nkernel-modules\n" +
+			"systemd\nbash\ncoreutils\nfilesystem\nxfsprogs\nsetup\n" +
+			"NetworkManager\nopenssh-server\nsudo\ncurl\n" +
+			"grub2-tools\ngrub2-tools-extra\ngrub2-efi-x64\n%end\n")
+	} else {
+		sb.WriteString("%packages\n@core\nopenssh-server\nsudo\nqemu-guest-agent\ncurl\n%end\n")
+	}
 	fmt.Fprintf(&sb, "%%post --nochroot\nmkdir -p /mnt/sysimage/etc/sudoers.d\n"+
 		"echo '%s ALL=(ALL) NOPASSWD:ALL' > /mnt/sysimage/etc/sudoers.d/%s\n"+
 		"chmod 440 /mnt/sysimage/etc/sudoers.d/%s\n%%end\n", user, user, user)
