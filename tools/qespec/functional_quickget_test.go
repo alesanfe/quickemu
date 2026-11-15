@@ -48,26 +48,58 @@ func TestQuickgetListings(t *testing.T) {
 	qg(t, d, "list").Contains(t, "alma")
 }
 
+// TestQuickgetURLOps exercises URL resolution and mirror checks. Each
+// probe is an independent subtest with its own WAN gate (QEM-014): a
+// network failure in one probe must not skip the others, and the skip
+// reason names the phase and the endpoints that were probed.
+//
+// Phases:
+//   - url-catalog: --url on a catalog-pinned OS resolves locally from
+//     catalog/data — offline, always runs.
+//   - url-scrape:  --url on a scrape-driven OS (alma resolves releases
+//     live) — WAN.
+//   - check:       --check mirror probes (default + arm64) — WAN.
+//   - check-all-arch: --check-all-arch — WAN.
 func TestQuickgetURLOps(t *testing.T) {
 	d := qgSetup(t)
-	// --url on a scrape-driven OS (alma resolves releases live) and the
-	// --check mirror probes are WAN-bound: mirror latency varies enough
-	// that the default 60s runner budget flakes. Give them headroom —
-	// the precondition gate below still skips truly offline hosts.
+	// --check probes hit real mirrors — skip on the WAN precondition,
+	// not on -short: an online host must exercise them even in short
+	// mode, and an offline host must skip rather than fail.
 	wan := Timeout(180 * time.Second)
 	qgRun := func(args ...string) Result {
 		return Run(t, "quickget", []RunOpt{InDir(d), wan}, args...)
 	}
-	qgRun("--url", "alma").Contains(t, "alma-")
-	// --check probes hit real mirrors — skip on the WAN precondition,
-	// not on -short: an online host must exercise them even in short
-	// mode, and an offline host must skip rather than fail.
-	if !wanReachable() {
-		t.Skip("no outbound network for --check probes")
+	skipWAN := func(phase string) {
+		t.Skipf("no outbound network for %s (probed %s — all unreachable)",
+			phase, strings.Join(wanProbeAddrs, ", "))
 	}
-	qgRun("--check", "alma", "9", "minimal").Contains(t, "alma-")
-	qgRun("--arch", "arm64", "--check", "alma", "9", "minimal").Contains(t, "alma-9")
-	qgRun("--check-all-arch", "alma", "9", "minimal").Contains(t, "alma-")
+
+	t.Run("url-catalog-offline", func(t *testing.T) {
+		qgRun("--url", "alpine").Contains(t, "alpine-")
+	})
+
+	t.Run("url-scrape", func(t *testing.T) {
+		if !wanReachable() {
+			skipWAN("--url alma (live scrape)")
+		}
+		qgRun("--url", "alma").Contains(t, "alma-")
+	})
+
+	t.Run("check", func(t *testing.T) {
+		if !wanReachable() {
+			skipWAN("--check alma 9 minimal")
+		}
+		qgRun("--check", "alma", "9", "minimal").Contains(t, "alma-")
+		qgRun("--arch", "arm64", "--check", "alma", "9", "minimal").
+			Contains(t, "alma-9")
+	})
+
+	t.Run("check-all-arch", func(t *testing.T) {
+		if !wanReachable() {
+			skipWAN("--check-all-arch alma 9 minimal")
+		}
+		qgRun("--check-all-arch", "alma", "9", "minimal").Contains(t, "alma-")
+	})
 }
 
 func TestQuickgetValidation(t *testing.T) {
