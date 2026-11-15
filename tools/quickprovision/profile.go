@@ -584,11 +584,16 @@ func safeLocale(s string) string {
 
 // sshKeyShapeRe is the only authorized_keys form quickprovision
 // emits: "<type> <base64> [comment]" — no leading options, no
-// whitespace tricks, single line.
+// whitespace tricks, single line. The comment charset excludes every
+// shell/perl/XML metachar (quotes, $, `, \, ;, &, <>) because renderers
+// re-interpolate the key into double-quoted shell, perl single-quoted
+// and XML contexts — "user@host" and "deploy key (prod)" pass, a
+// quote or $ in the comment drops the whole line.
 var sshKeyShapeRe = regexp.MustCompile(
 	`^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|` +
 		`ecdsa-sha2-nistp521|sk-ssh-ed25519@openssh.com|` +
-		`sk-ecdsa-sha2-nistp256@openssh.com) [A-Za-z0-9+/=]+( [^\r\n]+)?$`)
+		`sk-ecdsa-sha2-nistp256@openssh.com) [A-Za-z0-9+/=]+` +
+		`( [A-Za-z0-9 ._@:+/()=-]+)?$`)
 
 // cleanSSHKeys drops any authorized_keys line that isn't the strict
 // key shape — option prefixes (command=, environment=, from=) and

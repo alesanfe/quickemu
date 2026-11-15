@@ -238,20 +238,27 @@ release = "1"
 [identity]
 ssh_authorized_keys = [
   "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKx good@example",
+  "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKx deploy key (prod)",
   "command=\"id\" ssh-ed25519 AAAA injected",
   "environment=\"PATH=/x\" ssh-rsa AAAA injected2",
   "ssh-ed25519 AAAA\nssh-ed25519 BBBB newline",
+  "ssh-ed25519 AAAA x\"; touch /tmp/pwn; \"",
+  "ssh-ed25519 AAAA $(id)",
+  "ssh-ed25519 AAAA x'; id; '",
 ]
 `), 0o600)
 	p, err := loadProfile(conf)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Identity.SSHAuthorizedKeys) != 1 {
+	if len(p.Identity.SSHAuthorizedKeys) != 2 {
 		t.Fatalf("keys %v — only the strict shape may survive", p.Identity.SSHAuthorizedKeys)
 	}
 	if !strings.HasPrefix(p.Identity.SSHAuthorizedKeys[0], "ssh-ed25519 AAAA") {
 		t.Fatalf("surviving key %q", p.Identity.SSHAuthorizedKeys[0])
+	}
+	if p.Identity.SSHAuthorizedKeys[1] != "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKx deploy key (prod)" {
+		t.Fatalf("comment charset key %q", p.Identity.SSHAuthorizedKeys[1])
 	}
 }
 
