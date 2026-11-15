@@ -226,8 +226,18 @@ func (m *mageiaAutoinst) prepare(r *runCtx) error {
 			return renderAutoInst(p, hash)
 		},
 		bootArgs: func(url string) string {
+			// drakx stage2's easy_dhcp loads only the ethernet
+			// categories in list_modules.pm — network/virtual
+			// (virtio_net) is not among them, and stage1's udev
+			// never coldplugs virtio-pci either (verified on the
+			// Mageia 9 DVD: "Network is unreachable" on the
+			// kickstart fetch). Preload the whole virtio chain
+			// via dracut's rd.driver.pre so eth0/vda exist when
+			// stage2 runs; harmless on bare metal (no virtio
+			// devices to bind).
 			return "automatic=met:cdrom,int:eth0,netw:dhcp kickstart=" +
-				url + " console=ttyS0 net.ifnames=0"
+				url + " console=ttyS0 net.ifnames=0 " +
+				"rd.driver.pre=virtio_pci,virtio_blk,virtio_net"
 		},
 	})
 }

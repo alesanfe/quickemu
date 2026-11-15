@@ -71,6 +71,10 @@ func TestMageiaAutoinstPrepare(t *testing.T) {
 		"kickstart=http://10.0.2.2:",
 		"auto_inst.cfg.pl",
 		"console=ttyS0", "net.ifnames=0",
+		// Mageia 9 stage2 never loads network/virtual (virtio_net)
+		// nor stage1's udev coldplugs virtio-pci — without the
+		// preload the kickstart fetch dies with ENETUNREACH.
+		"rd.driver.pre=virtio_pci,virtio_blk,virtio_net",
 	} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("conf missing %s:\n%s", want, s)
