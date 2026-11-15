@@ -47,6 +47,7 @@ func TestDriveSerialScriptLoginDance(t *testing.T) {
 	if !strings.Contains(cmd, "install.sh | sh") || !strings.Contains(cmd, "1234") {
 		t.Fatalf("install cmd %q lacks install.sh/port", cmd)
 	}
+	fakeSeedFetch(t, r)
 	if err := <-errCh; err != nil {
 		t.Fatalf("driveInstall: %v", err)
 	}
@@ -70,6 +71,7 @@ func TestDriveSerialScriptSkipsLoginWhenPromptSeeded(t *testing.T) {
 	if !strings.Contains(cmd, "install.sh | sh") {
 		t.Fatalf("first wire bytes should be install.sh, got %q", cmd)
 	}
+	fakeSeedFetch(t, r)
 	if err := <-errCh; err != nil {
 		t.Fatalf("driveInstall: %v", err)
 	}
@@ -96,6 +98,7 @@ func TestDriveSerialScriptEmptyLoginReply(t *testing.T) {
 	if !strings.Contains(cmd, "install.sh | sh") {
 		t.Fatalf("install cmd %q lacks install.sh", cmd)
 	}
+	fakeSeedFetch(t, r)
 	if err := <-errCh; err != nil {
 		t.Fatalf("driveInstall: %v", err)
 	}
@@ -248,6 +251,10 @@ func TestDriveSerialScriptWrappedEchoResume(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "serial.log"), []byte(
 		"root@archiso ~ # curl -sf http://10.0.2.2:1234/install.s\r\n"+
 			"h |\r\nsh\r\ninstall running\r\n"), 0o644)
+	// AUT-SER-001: echo + fetch evidence — a real started install
+	// necessarily pulled install.sh from the seed server.
+	os.WriteFile(filepath.Join(dir, "http.log"),
+		[]byte("2026-01-01T00:00:00Z GET /install.sh 200\n"), 0o644)
 	var p Profile
 	p.Automation.InstallTimeoutMin = 1
 	c1, c2 := net.Pipe()

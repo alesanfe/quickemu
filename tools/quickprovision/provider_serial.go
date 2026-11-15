@@ -164,8 +164,13 @@ func driveSerialScript(ctx context.Context, r *runCtx, sp serialPrompt) error {
 	}
 	cmd := line + "\n"
 	log := filepath.Join(r.artDir, "serial.log")
+	// AUT-SER-001: "install already started" needs BOTH the echoed
+	// command AND the seed-server fetch — a dropped keystroke
+	// ('curl'→'ur') echoes a line that contains "install.sh|sh"
+	// yet never fetches anything, which used to read as started.
 	if b, err := os.ReadFile(log); err == nil &&
-		strings.Contains(squashWS(string(b)), "install.sh|sh") {
+		strings.Contains(squashWS(string(b)), "install.sh|sh") &&
+		seedFetchedInstall(r.artDir) {
 		r.e.progress("await-install", "install already started — waiting for poweroff")
 		return r.awaitSerialDone(ctx, sp.doneMarker, timeout)
 	}
@@ -194,7 +199,52 @@ func driveSerialScript(ctx context.Context, r *runCtx, sp serialPrompt) error {
 		return fmt.Errorf("serial send: %w", err)
 	}
 	r.e.progress("await-install", "install command sent — installer running")
+	// AUT-SER-001: the echo proves nothing — serial input drops
+	// characters at prompt boundaries. The seed log is ground truth:
+	// no /install.sh fetch within the grace window means the command
+	// never ran, so resend it once before burning the install timeout.
+	if !r.awaitSeedFetch(ctx, seedFetchGrace) {
+		r.e.progress("await-install",
+			"no install.sh fetch seen — resending command once")
+		if err := r.ser.write("\n" + cmd); err != nil {
+			return fmt.Errorf("serial resend: %w", err)
+		}
+		if !r.awaitSeedFetch(ctx, seedFetchGrace) {
+			return fmt.Errorf("guest never fetched install.sh — " +
+				"serial input lost or guest has no network route to the seed")
+		}
+	}
 	return r.awaitSerialDone(ctx, sp.doneMarker, timeout)
+}
+
+// seedFetchGrace is how long the guest gets to pull install.sh after
+// the command is typed before it is resent once — a var so tests can
+// shrink it (AUT-SER-001).
+var seedFetchGrace = 90 * time.Second
+
+// seedFetchedInstall reports whether the guest ever pulled
+// install.sh from the seed server — the only trustworthy proof the
+// typed fetch-and-run actually executed (AUT-SER-001).
+func seedFetchedInstall(artDir string) bool {
+	b, err := os.ReadFile(filepath.Join(artDir, "http.log"))
+	return err == nil && strings.Contains(string(b), "/install.sh 200")
+}
+
+// awaitSeedFetch polls the seed request log until install.sh shows a
+// 200 or the deadline hits.
+func (r *runCtx) awaitSeedFetch(ctx context.Context, d time.Duration) bool {
+	deadline := time.Now().Add(d)
+	for time.Now().Before(deadline) {
+		if seedFetchedInstall(r.artDir) {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(2 * time.Second):
+		}
+	}
+	return false
 }
 
 // awaitSerialDone finishes a serial-driven install: with a doneMarker

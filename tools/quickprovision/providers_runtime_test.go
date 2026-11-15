@@ -372,6 +372,10 @@ func TestDriveSerialScriptResume(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "serial.log"),
 		[]byte("curl -sf http://10.0.2.2:9/install.sh | sh\n"), 0o644)
+	// AUT-SER-001: a real "already started" run necessarily fetched —
+	// echo alone no longer counts.
+	os.WriteFile(filepath.Join(dir, "http.log"),
+		[]byte("2026-01-01T00:00:00Z GET /install.sh 200\n"), 0o644)
 	var p Profile
 	p.Automation.InstallTimeoutMin = 1
 	r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm",
@@ -380,6 +384,56 @@ func TestDriveSerialScriptResume(t *testing.T) {
 	if err := driveSerialScript(context.Background(), r,
 		serialPrompt{prompt: "# "}); err != nil {
 		t.Fatalf("resume: %v", err)
+	}
+}
+
+// AUT-SER-001: a dropped keystroke ('curl'→'ur') echoes a line that
+// contains "install.sh|sh" yet never fetches — the driver must
+// resend the command once, then fail fast instead of sitting at a
+// shell prompt for the whole install timeout.
+func TestDriveSerialScriptResendsLostCommand(t *testing.T) {
+	old := seedFetchGrace
+	seedFetchGrace = 300 * time.Millisecond
+	defer func() { seedFetchGrace = old }()
+
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "serial.log"), []byte(
+		"root@x ~ # ur -sf http://10.0.2.2:9/install.sh | sh\n"+
+			"sh: ur: command not found\nroot@x ~ # "), 0o644)
+	var p Profile
+	p.Automation.InstallTimeoutMin = 1
+	c1, c2 := net.Pipe()
+	defer c1.Close()
+	defer c2.Close()
+	tap := &serialTap{}
+	tap.set(c1)
+	r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm",
+		e: newEmitter("r", "vm", dir, dir, true), p: &p, ser: tap, artPort: 9}
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- driveSerialScript(context.Background(), r,
+			serialPrompt{prompt: `#`})
+	}()
+	// First wire write must be the resend — the typo'd echo does not
+	// count as started (no /install.sh fetch in http.log). net.Pipe is
+	// synchronous: each ser.write needs its own read.
+	got := readSerial(t, c2)
+	if !strings.Contains(got, "curl -sf") || !strings.Contains(got, "install.sh") {
+		t.Fatalf("resend %q lacks the install command", got)
+	}
+	got2 := readSerial(t, c2)
+	if !strings.Contains(got2, "curl -sf") {
+		t.Fatalf("second wire write %q is not the resend", got2)
+	}
+	// Guest still never fetches → bounded failure, not a timeout.
+	select {
+	case err := <-errCh:
+		if err == nil || !strings.Contains(err.Error(), "never fetched") {
+			t.Fatalf("err=%v want never-fetched failure", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("lost command did not fail fast")
 	}
 }
 
@@ -411,6 +465,7 @@ func TestDriveSerialScriptSendsInstallCmd(t *testing.T) {
 	if !strings.Contains(cmd, "install.sh | sh") || !strings.Contains(cmd, "4242") {
 		t.Fatalf("guest cmd %q lacks install.sh/port", cmd)
 	}
+	fakeSeedFetch(t, r)
 	if err := <-errCh; err != nil {
 		t.Fatalf("driveSerialScript: %v", err)
 	}
@@ -511,6 +566,15 @@ func newSerialRun(t *testing.T, logSeed string) (*runCtx, net.Conn, context.Cont
 	return r, c2, context.Background()
 }
 
+// fakeSeedFetch records the guest's install.sh pull in the seed
+// request log — driveSerialScript verifies the fetch actually
+// happened before treating the typed command as accepted (AUT-SER-001).
+func fakeSeedFetch(t *testing.T, r *runCtx) {
+	t.Helper()
+	os.WriteFile(filepath.Join(r.artDir, "http.log"),
+		[]byte("2026-01-01T00:00:00Z GET /install.sh 200\n"), 0o644)
+}
+
 func readSerial(t *testing.T, c net.Conn) string {
 	t.Helper()
 	c.SetReadDeadline(time.Now().Add(20 * time.Second))
@@ -555,6 +619,7 @@ func TestSerialDriversSharedPath(t *testing.T) {
 				// printing the success marker — the fake echoes it.
 				appendSerial(t, r, d.marker)
 			}
+			fakeSeedFetch(t, r)
 			if err := <-errCh; err != nil {
 				t.Fatalf("driveInstall: %v", err)
 			}
