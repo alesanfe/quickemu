@@ -220,13 +220,20 @@ kill "$TPID" 2>/dev/null
 echo "__UM_ANACONDA_RC__ $ARC"
 
 # --- payload RPMs anaconda resolved and downloaded ---------------------
-RPMDIR=/var/tmp/dnf.package.cache
-if ! ls "$RPMDIR"/*.rpm >/dev/null 2>&1; then
-  RPMDIR=$(find /var/tmp /var/cache /tmp /run /root /home -name '*.rpm' \
-    2>/dev/null | head -1 | xargs -r dirname)
+# anaconda's dnf backend caches payloads flat under
+# /var/tmp/dnf.package.cache; other resolvers may scatter them per
+# repo — collect every dir that holds RPMs so nothing is missed.
+RPMARGS=()
+if ls /var/tmp/dnf.package.cache/*.rpm >/dev/null 2>&1; then
+  RPMARGS+=(/var/tmp/dnf.package.cache/*.rpm)
+else
+  while IFS= read -r d; do
+    RPMARGS+=("$d"/*.rpm)
+  done < <(find /var/tmp /var/cache /tmp /run /root /home \
+    -name '*.rpm' -printf '%h\n' 2>/dev/null | sort -u)
 fi
-echo "RPMDIR=$RPMDIR"
-ls "$RPMDIR"/*.rpm >/dev/null 2>&1 || { fail norpms; exit 1; }
+echo "RPMARGS=${#RPMARGS[@]} files"
+[ "${#RPMARGS[@]}" -gt 0 ] || { fail norpms; exit 1; }
 
 # --- fresh GPT: ESP + one ext4 root (the layout proven to boot) --------
 DISK=/dev/vda; [ -b "$DISK" ] || DISK=/dev/sda
@@ -253,7 +260,7 @@ mount --bind /dev "$T/dev" 2>/dev/null || mount -t devtmpfs devtmpfs "$T/dev"
 mount --bind /run "$T/run" 2>/dev/null || true
 
 rpm --root "$T" --initdb 2>/dev/null || true
-rpm --root "$T" -ivh --replacepkgs --nosignature "$RPMDIR"/*.rpm \
+rpm --root "$T" -ivh --replacepkgs --nosignature "${RPMARGS[@]}" \
   > /tmp/rpm-install.log 2>&1
 echo "__UM_RPM_DONE__ rc=$?"
 tail -8 /tmp/rpm-install.log
