@@ -307,7 +307,7 @@ func TestRenderUltramarineInstall(t *testing.T) {
 		"passwd -l root",
 		"systemctl enable sshd qemu-guest-agent ssh.socket",
 		"sync",
-		"__UM_INSTALL_DONE__",
+		"__UM_INSTALL_D''ONE__",
 		"poweroff",
 	} {
 		if !strings.Contains(s, want) {

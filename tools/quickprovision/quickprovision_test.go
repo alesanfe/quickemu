@@ -765,7 +765,7 @@ func TestUltramarineLivePrepare(t *testing.T) {
 		fmt.Sprintf("PORT=%d", r.artPort),
 		"anaconda -T -C",
 		"rpm --root",
-		"__UM_INSTALL_DONE__",
+		"__UM_INSTALL_D''ONE__",
 	} {
 		if !strings.Contains(string(inst), want) {
 			t.Fatalf("install.sh missing %s", want)

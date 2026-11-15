@@ -430,9 +430,9 @@ sed -i 's/^SELINUX=.*/SELINUX=permissive/' /etc/selinux/config 2>/dev/null || tr
 CHROOT
 
 sync
-echo "__UM_INSTALL_DONE__"
+echo __UM_INSTALL_D''ONE__
 umount -R "$T" 2>/dev/null || true
-poweroff
+poweroff -f
 `)
 	return b.String()
 }
