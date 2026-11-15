@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
 )
 
 // provider_serial_slackware.go — serial-console installer driver.
@@ -77,9 +80,65 @@ func (s *slackwareLive) prepare(r *runCtx) error {
 }
 
 func (s *slackwareLive) driveInstall(ctx context.Context, r *runCtx) error {
+	// The installer init asks for a keyboard map before getty starts
+	// ("Enter 1 to select a keyboard map:") — answer Enter for the US
+	// default or the boot stalls there forever: the real KVM run sat
+	// on this prompt for the whole 15m login wait.
+	if err := s.answerKeyboardPrompt(ctx, r); err != nil {
+		return err
+	}
 	// slackware login: root (no password on the install media).
 	return driveSerialScript(ctx, r, serialPrompt{
 		loginHint:  `slackware login:|login:`,
 		loginReply: "root\n",
 		prompt:     `root@slackware|root@darkstar|/#`})
+}
+
+var (
+	slackKbdRe    = regexp.MustCompile(`Enter 1 to select a keyboard map:`)
+	slackLoginRe  = regexp.MustCompile(`slackware login:|login:`)
+	slackPromptRe = regexp.MustCompile(`root@slackware|root@darkstar|/#`)
+)
+
+// answerKeyboardPrompt watches NEW serial output (bytes past serMark,
+// so a resumed run's stale prompt can't retrigger) for the installer's
+// keyboard gate and answers it with Enter — US layout, the unattended
+// default. It peeks without consuming: the login dance below still
+// needs to see a fresh `slackware login:`. Bails early when the getty
+// arrives first (media that skip the keyboard question) or the guest
+// dies; a media that never asks just proceeds to the login wait.
+func (s *slackwareLive) answerKeyboardPrompt(ctx context.Context, r *runCtx) error {
+	log := filepath.Join(r.artDir, "serial.log")
+	// Resume guard — same check driveSerialScript makes: if the install
+	// command already went out, the console belongs to the installer;
+	// a stray newline could answer one of its dialogs.
+	if b, err := os.ReadFile(log); err == nil &&
+		strings.Contains(squashWS(string(b)), "install.sh|sh") {
+		return nil
+	}
+	deadline := time.Now().Add(5 * time.Minute)
+	for time.Now().Before(deadline) {
+		if pid := r.qemuPID; pid > 0 && !pidAlive(pid) {
+			return fmt.Errorf("guest exited before login")
+		}
+		if b, err := os.ReadFile(log); err == nil && int64(len(b)) > r.serMark {
+			fresh := b[r.serMark:]
+			if slackKbdRe.Match(fresh) {
+				r.e.progress("await-install", "answering keyboard-map prompt (US)")
+				if err := r.ser.write("\n"); err != nil {
+					return fmt.Errorf("serial keyboard answer: %w", err)
+				}
+				return nil
+			}
+			if slackLoginRe.Match(fresh) || slackPromptRe.Match(fresh) {
+				return nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+	return nil
 }

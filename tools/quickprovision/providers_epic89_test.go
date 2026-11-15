@@ -296,3 +296,89 @@ func TestDriveSerialScriptSendError(t *testing.T) {
 		t.Fatalf("err=%v want serial-send failure", err)
 	}
 }
+
+// Slackware's installer init gates on a keyboard-map question before
+// getty starts ("Enter 1 to select a keyboard map:") — the real KVM
+// run sat on it for the whole 15m login wait. The probe must answer
+// Enter on NEW output only, without consuming serMark (the login
+// dance still needs the fresh prompt), and bail when the getty
+// arrives first.
+func TestSlackwareKeyboardPrompt(t *testing.T) {
+	var p Profile
+	p.Automation.InstallTimeoutMin = 1
+
+	// Case 1: prompt present → "\n" goes out on the wire.
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "serial.log"), []byte(
+		"boot noise\nEnter 1 to select a keyboard map: "), 0o644)
+	c1, c2 := net.Pipe()
+	defer c1.Close()
+	defer c2.Close()
+	tap := &serialTap{}
+	tap.set(c1)
+	r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm",
+		e: newEmitter("r", "vm", dir, dir, true), p: &p, ser: tap}
+	got := make(chan string, 1)
+	go func() {
+		buf := make([]byte, 16)
+		n, _ := c2.Read(buf)
+		got <- string(buf[:n])
+	}()
+	if err := (&slackwareLive{}).answerKeyboardPrompt(
+		context.Background(), r); err != nil {
+		t.Fatalf("probe: %v", err)
+	}
+	select {
+	case s := <-got:
+		if s != "\n" {
+			t.Fatalf("wire got %q want newline (US keyboard)", s)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no answer written to serial")
+	}
+
+	// Case 2: getty arrives first (media without the gate) → no write.
+	dir2 := t.TempDir()
+	os.WriteFile(filepath.Join(dir2, "serial.log"), []byte(
+		"slackware login: "), 0o644)
+	c3, c4 := net.Pipe()
+	defer c3.Close()
+	defer c4.Close()
+	tap2 := &serialTap{}
+	tap2.set(c3)
+	r2 := &runCtx{artDir: dir2, vmDir: dir2, vmName: "vm",
+		e: newEmitter("r", "vm", dir2, dir2, true), p: &p, ser: tap2}
+	if err := (&slackwareLive{}).answerKeyboardPrompt(
+		context.Background(), r2); err != nil {
+		t.Fatalf("probe2: %v", err)
+	}
+	c4.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	buf := make([]byte, 16)
+	if n, err := c4.Read(buf); err == nil {
+		t.Fatalf("unexpected write on wire: %q", buf[:n])
+	}
+
+	// Case 3: stale prompt already consumed (serMark past it) → no
+	// write — a resumed run must not answer an old question. The
+	// probe keeps polling until ctx ends; the write check is what
+	// matters.
+	dir3 := t.TempDir()
+	body := "Enter 1 to select a keyboard map: \nmore boot\n"
+	os.WriteFile(filepath.Join(dir3, "serial.log"), []byte(body), 0o644)
+	c5, c6 := net.Pipe()
+	defer c5.Close()
+	defer c6.Close()
+	tap3 := &serialTap{}
+	tap3.set(c5)
+	r3 := &runCtx{artDir: dir3, vmDir: dir3, vmName: "vm",
+		e: newEmitter("r", "vm", dir3, dir3, true), p: &p, ser: tap3,
+		serMark: int64(len(body))} // everything already consumed
+	ctx, cancel := context.WithTimeout(context.Background(),
+		1200*time.Millisecond)
+	defer cancel()
+	_ = (&slackwareLive{}).answerKeyboardPrompt(ctx, r3) // ctx deadline expected
+	c6.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	if n, err := c6.Read(buf); err == nil {
+		t.Fatalf("stale prompt retriggered: %q", buf[:n])
+	}
+}
