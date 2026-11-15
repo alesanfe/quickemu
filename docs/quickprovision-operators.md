@@ -208,6 +208,20 @@ KVM/WAN real; no debe citarse como verificado de extremo a extremo:
   `/usr/share/udhcpc/default.script`), bind-mounts `/dev|proc|sys`
   para chroot, GRUB en vez de LILO (no soporta virtio-blk) y el gate
   `doneMarker` para que un poweroff por fallo no sea falso éxito.
+- **mageia-autoinst está verificado end-to-end en KVM real**
+  (Mageia-9-x86_64 DVD, 2026-11-15, dos ejecuciones consecutivas
+  PASS): drakx auto_install embebido en all.rdz → 18 pasos →
+  poweroff → 2º boot legacy → NetworkManager+ifcfg → sshd → verify →
+  shutdown → seal (`snapshot: prepared`). La certificación destapó
+  once bugs reales; los decisivos: `sync` antes del poweroff forzado
+  (el reboot(2) perl no sincroniza filesystems y virtio-blk no
+  vuelca page cache — todas las escrituras postInstall morían en
+  memoria), `networkmanager` en default_packages (sin él el sistema
+  instalado no tiene NINGÚN gestor de red: systemd-networkd existe
+  pero está deshabilitado y nada lee ifcfg-*), tmpfiles para
+  `/run/sshd`, y un oneshot `qp-bootdiag` que vierte estado de red/
+  sshd al console serie ~15s tras multi-user para que el próximo
+  fallo silencioso sea legible en serial.log.
 - **alpine-unattended está verificado end-to-end en KVM real solo en
   v3.22** (y se espera v3.19–v3.21 por la misma vía apkovl). En v3.23
   y v3.24 `setup-alpine` muere dentro de "Disk & Install" con
