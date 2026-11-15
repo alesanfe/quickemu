@@ -2,6 +2,7 @@ package qespec
 
 import (
 	"encoding/json"
+	"fmt"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -132,7 +133,19 @@ func TestPropertyInvariants(t *testing.T) {
 
 func TestConfParseProperty(t *testing.T) {
 	dir := t.TempDir()
-	rng := rand.New(rand.NewSource(1))
+	// QE-004: the seed is recorded and env-overridable so a CI failure
+	// can be replayed verbatim — QESPEC_SEED=<n> go test -run
+	// TestConfParseProperty reproduces the exact input stream.
+	seed := int64(1)
+	if s := os.Getenv("QESPEC_SEED"); s != "" {
+		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+			seed = n
+		} else {
+			t.Fatalf("QESPEC_SEED %q: %v", s, err)
+		}
+	}
+	t.Logf("conf-parse property seed: %d (replay: QESPEC_SEED=%d)", seed, seed)
+	rng := rand.New(rand.NewSource(seed))
 	alpha := "a-z_"
 	vals := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ._/"
 	for i := 0; i < 40; i++ {
@@ -202,16 +215,18 @@ func loadSchema(t *testing.T, name string) map[string]any {
 	return m
 }
 
-func conforms(t *testing.T, schema string, dir string, args ...string) {
-	t.Helper()
-	r := Run(t, "quickemu", []RunOpt{InDir(dir)}, args...)
-	payload := r.JSON(t)
-	sch := loadSchema(t, schema)
-
+// envelopeViolations applies the conformance rules to an already
+// decoded payload: every schema-required key present, no keys outside
+// the declared properties (the emitted surface is pinned even though
+// the schema itself allows additive evolution), and schemaVersion
+// equal to the declared const when present. Returns human-readable
+// violations; empty means conformant.
+func envelopeViolations(sch map[string]any, payload map[string]any) []string {
+	var out []string
 	req, _ := sch["required"].([]any)
 	for _, k := range req {
 		if _, ok := payload[k.(string)]; !ok {
-			t.Errorf("%s: missing required key %q in %.300s", schema, k, r.Stdout)
+			out = append(out, fmt.Sprintf("missing required key %q", k))
 		}
 	}
 	declared := map[string]bool{}
@@ -222,15 +237,27 @@ func conforms(t *testing.T, schema string, dir string, args ...string) {
 	}
 	for k := range payload {
 		if !declared[k] {
-			t.Errorf("%s: undeclared key %q emitted", schema, k)
+			out = append(out, fmt.Sprintf("undeclared key %q emitted", k))
 		}
 	}
 	if props, _ := sch["properties"].(map[string]any); props != nil {
 		if sv, ok := props["schemaVersion"].(map[string]any); ok {
 			if c, ok := sv["const"]; ok && payload["schemaVersion"] != c {
-				t.Errorf("%s: schemaVersion %v != const %v", schema, payload["schemaVersion"], c)
+				out = append(out, fmt.Sprintf("schemaVersion %v != const %v",
+					payload["schemaVersion"], c))
 			}
 		}
+	}
+	return out
+}
+
+func conforms(t *testing.T, schema string, dir string, args ...string) {
+	t.Helper()
+	r := Run(t, "quickemu", []RunOpt{InDir(dir)}, args...)
+	payload := r.JSON(t)
+	sch := loadSchema(t, schema)
+	for _, v := range envelopeViolations(sch, payload) {
+		t.Errorf("%s: %s in %.300s", schema, v, r.Stdout)
 	}
 }
 
