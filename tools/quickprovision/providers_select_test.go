@@ -338,7 +338,9 @@ func TestProviderMetaNew(t *testing.T) {
 	}
 	al := &alpineUnattended{}
 	if !al.needsSecondBoot() || al.interactive() ||
-		al.completion().kind != completePoweroff || len(al.dropConfKeys()) != 5 {
+		al.completion().kind != completeSerial ||
+		al.completion().serialRegex != "__ALPINE_SETUP_DONE__" ||
+		len(al.dropConfKeys()) != 5 {
 		t.Fatal("alpine meta")
 	}
 	ar := &archPacstrap{}

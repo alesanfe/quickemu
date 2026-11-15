@@ -1588,7 +1588,12 @@ func TestWriteAlpineApkovl(t *testing.T) {
 	if modes["etc/local.d/auto-provision.start"] != 0o755 {
 		t.Errorf("start script mode = %o, want 755", modes["etc/local.d/auto-provision.start"])
 	}
-	for _, want := range []string{"setup-alpine -ef /etc/answers", "poweroff", "ERASE_DISKS"} {
+	for _, want := range []string{
+		"setup-alpine -ef /etc/answers", "poweroff", "ERASE_DISKS",
+		// completion marker gated on rc==0 — an unconditional
+		// poweroff reported failed installs as successful.
+		"__ALPINE_SETUP_DONE__", `"$rc" -eq 0`,
+	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("start script missing %q", want)
 		}
@@ -1610,12 +1615,16 @@ func TestWriteAlpineApkovl(t *testing.T) {
 		t.Fatal("etc/apk/repositories missing")
 	}
 	for _, want := range []string{
-		"/media/cdrom/apks",
 		"http://dl-cdn.alpinelinux.org/alpine/v3.22/main",
 		"http://dl-cdn.alpinelinux.org/alpine/v3.22/community",
 	} {
 		if !strings.Contains(repos, want) {
 			t.Errorf("repositories missing %q:\n%s", want, repos)
 		}
+	}
+	// alpine-virt ships no /media/cdrom/apks — the local repo path
+	// must stay out (dead repo spammed warnings on the real run).
+	if strings.Contains(repos, "/media/cdrom") {
+		t.Errorf("repositories must not reference absent ISO apks path:\n%s", repos)
 	}
 }

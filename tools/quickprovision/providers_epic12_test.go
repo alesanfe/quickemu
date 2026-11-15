@@ -158,6 +158,21 @@ func TestCompletionRegexCorpus(t *testing.T) {
 			},
 		},
 		{
+			name:  "alpine-unattended",
+			regex: (&alpineUnattended{}).completion().serialRegex,
+			pos: []string{
+				"quickprovision: setup-alpine rc=0\n__ALPINE_SETUP_DONE__",
+				"__ALPINE_SETUP_DONE__",
+			},
+			// rc=1 powers off too — the marker is the ONLY success
+			// signal; a bare poweroff was the false-success bug.
+			neg: []string{
+				"quickprovision: setup-alpine rc=1",
+				"__ALPINE_SETUP_FAIL__",
+				"setup-alpine rc=0 (no marker yet)",
+			},
+		},
+		{
 			name:  "openbsd-autoinstall",
 			regex: (&openbsdAutoinstall{}).completion().serialRegex,
 			pos: []string{

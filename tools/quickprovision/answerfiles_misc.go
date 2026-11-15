@@ -387,24 +387,33 @@ func renderAlpineAnswers(p *Profile, pubkeys, release string) string {
 }
 
 // alpineRepos returns the repository list written into the live and
-// installed /etc/apk/repositories: the mounted ISO's local apks first
-// (always correct for the base set), then the CDN over plain HTTP —
-// setup-disk pulls the bootloader (grub-efi under OVMF) from there.
+// installed /etc/apk/repositories: the CDN over plain HTTP. The
+// alpine-virt ISO ships NO /media/cdrom/apks tree (verified on the
+// 3.24 serial log — every section warned "No such file or directory"
+// and apk fell back to the network anyway), so the local path is
+// omitted: it is dead weight that spams warnings and may confuse
+// apk trigger scripts running inside the target.
 func alpineRepos(release string) string {
 	if release == "" {
 		release = "latest-stable"
 	}
-	return "/media/cdrom/apks " +
-		"http://dl-cdn.alpinelinux.org/alpine/" + release + "/main " +
+	return "http://dl-cdn.alpinelinux.org/alpine/" + release + "/main " +
 		"http://dl-cdn.alpinelinux.org/alpine/" + release + "/community"
 }
 
 // alpineAutoStart is the local.d hook the overlay enables: stdin is
 // closed so no answer can block, output is mirrored to the console
-// (openrc swallows service output into its own log), and poweroff
-// always runs so a failed install still terminates the VM instead of
-// sitting at a prompt. MIRRORS short-circuits setup-apkrepos'
-// unconditional mirrors.txt fetch — repositories are positional.
+// (openrc swallows service output into its own log). Completion is
+// the __ALPINE_SETUP_DONE__ serial marker printed ONLY on rc==0 —
+// poweroff alone cannot be the signal because a failed
+// setup-alpine must still power off (a hung installer would burn
+// the whole timeout), and an unconditional poweroff made
+// completePoweroff report success on an empty disk (real KVM run,
+// alpine 3.24: setup-alpine rc=1 → powered off → "completed" →
+// launch-installed found a 196KB disk). The 5s sleep gives the host
+// poll loop time to consume the marker before QEMU exits.
+// MIRRORS short-circuits setup-apkrepos' unconditional
+// mirrors.txt fetch — repositories are positional.
 const alpineAutoStart = `#!/bin/sh
 exec 0<&-
 exec >/dev/console 2>&1
@@ -413,6 +422,11 @@ export MIRRORS=x
 setup-alpine -ef /etc/answers
 rc=$?
 echo "quickprovision: setup-alpine rc=$rc"
+if [ "$rc" -eq 0 ]; then
+	echo "__ALPINE_SETUP_DONE__"
+	sync
+	sleep 5
+fi
 poweroff
 `
 

@@ -52,7 +52,10 @@ serial.log, o webhook `.install-done`.
    openbsd-autoinstall, openwrt-serial, parrot-live, routeros-chr,
    turnkey-live, ultramarine-live, vyos-live). alpine-unattended es el
    caso especial: inyecta `setup.apkovl.tar.gz` en la ISO y el sistema
-   corre `setup-alpine -ef` solo — no es serialDriver.
+   corre `setup-alpine -ef` solo — no es serialDriver; su completion
+   es `completeSerial` sobre `__ALPINE_SETUP_DONE__` porque el
+   poweroff del guest no distingue éxito de fallo (rc=1 también
+   apaga — visto en ejecución KVM real).
 6. **ISO remaster + webhook** — proxmox-autoinstall: answer.toml +
    firstboot.sh → ISO `PROXMOX_ANSWER` reconstruido; el instalador
    POSTea `.install-done` al seed server (`completeWebhook`, único).
@@ -66,7 +69,7 @@ actualizar este documento y el test.
 
 | Provider | Marco | serialDriver | completion | 2º boot | interactive |
 |---|---|---|---|---|---|
-| alpine-unattended | apkovl ISO inject | no | poweroff | sí | no |
+| alpine-unattended | apkovl ISO inject | no | serial `__ALPINE_SETUP_DONE__` | sí | no |
 | anaconda-kickstart | seedBootSpec | no | poweroff | sí | no |
 | arch-pacstrap | serial (shared) | sí | poweroff | sí | no |
 | artix-basestrap | serial (shared) | sí | poweroff | sí | no |

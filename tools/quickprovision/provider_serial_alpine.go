@@ -21,10 +21,21 @@ import (
 // networking, so the guest landed on a login prompt.
 type alpineUnattended struct{}
 
-func (a *alpineUnattended) id() string                 { return "alpine-unattended" }
-func (a *alpineUnattended) needsSecondBoot() bool      { return true }
-func (a *alpineUnattended) interactive() bool          { return false }
-func (a *alpineUnattended) completion() completion     { return completion{kind: completePoweroff} }
+func (a *alpineUnattended) id() string            { return "alpine-unattended" }
+func (a *alpineUnattended) needsSecondBoot() bool { return true }
+func (a *alpineUnattended) interactive() bool     { return false }
+
+// completion is serial, not poweroff: the guest script echoes
+// __ALPINE_SETUP_DONE__ only when setup-alpine exits 0, then powers
+// off either way. A bare poweroff cannot distinguish "installed and
+// shut down" from "installer failed and shut down" — the real KVM
+// run proved it (rc=1, powered off, empty 196KB disk reported as a
+// completed install). The marker makes success explicit; on failure
+// the guest still powers off and waitSerialMatch reports "guest
+// exited before serial marker" with the serial tail attached.
+func (a *alpineUnattended) completion() completion {
+	return completion{kind: completeSerial, serialRegex: "__ALPINE_SETUP_DONE__"}
+}
 func (a *alpineUnattended) postInstallFiles() []string { return nil }
 func (a *alpineUnattended) dropConfKeys() []string {
 	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}
