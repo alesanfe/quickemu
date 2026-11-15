@@ -11,6 +11,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -1181,6 +1182,98 @@ func TestEmitter(t *testing.T) {
 	e2 := newEmitter("r2", "vm2", dir, art, true)
 	e2.emit("x", nil)
 	e2.close()
+}
+
+// AUT-CMD-005/AUT-SEC: the resolved profile secret must never cross
+// into the event stream — outputs that echo it get masked; short or
+// absent secrets leave text untouched.
+func TestRunCtxRedact(t *testing.T) {
+	r := &runCtx{p: &Profile{}}
+	r.p.Identity.Password = "s3cr3t-passw0rd"
+	in := "user s3cr3t-passw0rd logged in\nok"
+	got := r.redact(in)
+	if strings.Contains(got, "s3cr3t-passw0rd") || !strings.Contains(got, "«redacted»") {
+		t.Fatalf("secret leaked: %q", got)
+	}
+	// No password / too short → passthrough (masking 'a' would shred output).
+	r.p.Identity.Password = ""
+	if r.redact(in) != in {
+		t.Fatal("empty password must not alter output")
+	}
+	r.p.Identity.Password = "abc"
+	if r.redact("abc abc") != "abc abc" {
+		t.Fatal("short password must not be masked")
+	}
+}
+
+// AUT-FRM-002: allow_visual_install swaps a failed unattended
+// install for prepare+launch on the visual provider; every other
+// case keeps the normal failure path.
+func TestTryVisualFallback(t *testing.T) {
+	newCtx := func(allow bool, prov provider, conf string) *runCtx {
+		p := &Profile{}
+		p.Automation.AllowVisualInstall = allow
+		r := &runCtx{
+			p:        p,
+			prov:     prov,
+			confPath: conf,
+			vmDir:    t.TempDir(),
+			vmName:   "vm",
+			kp:       &keypair{},
+			e:        newEmitter("r", "vm", t.TempDir(), t.TempDir(), true),
+		}
+		return r
+	}
+	confWith := func(t *testing.T, body string) string {
+		f := filepath.Join(t.TempDir(), "vm.conf")
+		if err := os.WriteFile(f, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	err := errors.New("installer died")
+
+	// Happy path: unattended provider + flag on + install step →
+	// visual provider, stale boot keys dropped, tail = prepare+launch.
+	conf := confWith(t, "iso=\"x.iso\"\nkernel=\"vmlinuz\"\nboot_args=\"ks.cfg\"\nram=\"1G\"\n")
+	r := newCtx(true, providerCtors["debian-preseed"](), conf)
+	tail, ok := r.tryVisualFallback("launch-install", err)
+	if !ok || len(tail) != 2 || tail[0] != "prepare" || tail[1] != "launch" {
+		t.Fatalf("fallback tail = %v ok=%v", tail, ok)
+	}
+	if !r.prov.interactive() {
+		t.Fatal("provider not swapped to visual")
+	}
+	got, _ := os.ReadFile(conf)
+	if strings.Contains(string(got), "kernel=") || strings.Contains(string(got), "boot_args=") {
+		t.Fatalf("stale installer keys survived:\n%s", got)
+	}
+	if !strings.Contains(string(got), "iso=") || !strings.Contains(string(got), "ram=") {
+		t.Fatalf("unrelated keys lost:\n%s", got)
+	}
+	// dropConfKeys also carries iso/fixed_iso (post-install media
+	// detach) — iso= above proves it survives: the visual install
+	// boots FROM the attached ISO.
+
+	// Flag off → no fallback.
+	if _, ok := newCtx(false, providerCtors["debian-preseed"](), conf).tryVisualFallback("launch-install", err); ok {
+		t.Fatal("fallback without allow_visual_install")
+	}
+	// Already-visual provider → no fallback (would loop forever).
+	if _, ok := newCtx(true, &visualProvider{}, conf).tryVisualFallback("launch-install", err); ok {
+		t.Fatal("fallback on interactive provider")
+	}
+	// Outside the install phase → no fallback (resolve/prepare/
+	// wait-ssh/seal failures keep the normal path).
+	for _, step := range []string{"resolve", "prepare", "launch", "await-install-x", "wait-ssh", "seal"} {
+		if _, ok := newCtx(true, providerCtors["debian-preseed"](), conf).tryVisualFallback(step, err); ok {
+			t.Fatalf("fallback on step %q", step)
+		}
+	}
+	// await-install is in scope too.
+	if _, ok := newCtx(true, providerCtors["debian-preseed"](), conf).tryVisualFallback("await-install", err); !ok {
+		t.Fatal("await-install should fall back")
+	}
 }
 
 func TestOpCancelled(t *testing.T) {

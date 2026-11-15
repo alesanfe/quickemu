@@ -191,11 +191,11 @@ func (r *runCtx) installDiagnostics() installDiag {
 		if truncated {
 			lines = lines[len(lines)-6:]
 		}
-		data["serial"].(map[string]any)["tail"] = tailLines(strings.Join(lines, "\n"), 6)
+		data["serial"].(map[string]any)["tail"] = r.redact(tailLines(strings.Join(lines, "\n"), 6))
 		data["serial"].(map[string]any)["truncated"] = truncated
 		b.WriteString("last serial output:\n")
 		for _, l := range lines {
-			if l = strings.TrimSpace(l); l != "" {
+			if l = r.redact(strings.TrimSpace(l)); l != "" {
 				b.WriteString("  " + l + "\n")
 			}
 		}
@@ -209,11 +209,11 @@ func (r *runCtx) installDiagnostics() installDiag {
 			lines = lines[len(lines)-4:]
 		}
 		if len(lines) > 0 {
-			data["seed"].(map[string]any)["tail"] = tailLines(strings.Join(lines, "\n"), 4)
+			data["seed"].(map[string]any)["tail"] = r.redact(tailLines(strings.Join(lines, "\n"), 4))
 			data["seed"].(map[string]any)["truncated"] = truncated
 			b.WriteString("last seed requests:\n")
 			for _, l := range lines {
-				b.WriteString("  " + l + "\n")
+				b.WriteString("  " + r.redact(l) + "\n")
 			}
 		}
 	} else {
@@ -368,7 +368,7 @@ func (r *runCtx) waitSerialMatch(ctx context.Context, pattern string, timeout ti
 				for lineEnd < int64(len(b)) && b[lineEnd] != '\n' {
 					lineEnd++
 				}
-				line := strings.TrimSpace(string(b[start:lineEnd]))
+				line := r.redact(strings.TrimSpace(string(b[start:lineEnd])))
 				r.e.progress("await-install",
 					"serial marker matched: "+line)
 				r.serMark = lineEnd

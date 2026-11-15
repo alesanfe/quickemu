@@ -94,6 +94,21 @@ func profileHashOf(path string) string {
 	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 
+// redact masks the resolved profile secret (password_env value) in
+// strings bound for the event stream — AUT-CMD-005/AUT-SEC: command
+// and check output is guest-controlled text that could echo the
+// secret back (e.g. `env`, `set`, a misconfigured app). Only values
+// ≥6 chars are masked: shorter secrets would shred ordinary output.
+// Raw log artifacts keep the unredacted bytes — they are the
+// forensic record; the event stream is what crosses to consumers.
+func (r *runCtx) redact(s string) string {
+	pw := r.p.Identity.Password
+	if len(pw) < 6 {
+		return s
+	}
+	return strings.ReplaceAll(s, pw, "«redacted»")
+}
+
 func (r *runCtx) saveState(completed int, status string) {
 	st := runState{
 		RunID: r.runID, Profile: r.p.sourcePath,
@@ -206,6 +221,15 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 			return r.dispatch(ctx, id)
 		})
 		if err != nil {
+			// AUT-FRM-002: allow_visual_install hands a failed
+			// unattended install to the interactive installer on the
+			// same acquired image instead of aborting the run.
+			if fb, ok := r.tryVisualFallback(id, err); ok {
+				steps = append(steps[:i], fb...)
+				total = len(steps)
+				i--
+				continue
+			}
 			r.saveState(i, "failed")
 			r.shutdownVM()
 			return r.failRun("STEP_FAILED", fmt.Errorf("%s: %w", id, err))
@@ -217,6 +241,46 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 	r.e.emit("run.completed", map[string]any{"vm": r.vmName,
 		"dir": r.vmDir, "artifacts": r.artDir})
 	return 0
+}
+
+// tryVisualFallback implements automation.allow_visual_install: when
+// the unattended install itself fails (launch-install/await-install),
+// the run swaps to the visual provider and ends like a pure visual
+// run — prepare+launch, then run.completed; provisioning a
+// hand-installed guest is out of scope by design. Returns the
+// replacement tail of the step list (["prepare","launch"]) so the
+// caller can splice it in place of the failed step and everything
+// after it. ok=false keeps the normal failure path.
+func (r *runCtx) tryVisualFallback(step string, cause error) ([]string, bool) {
+	if !r.p.Automation.AllowVisualInstall || r.prov.interactive() {
+		return nil, false
+	}
+	if step != "launch-install" && step != "await-install" {
+		return nil, false
+	}
+	r.e.emit("warning", map[string]any{
+		"code": "VISUAL_FALLBACK",
+		"message": fmt.Sprintf(
+			"unattended %s failed (%v) — falling back to the visual "+
+				"installer; complete the setup in the VM window, the "+
+				"run ends after launch (no provision/verify/seal)",
+			step, cause)})
+	r.shutdownVM()
+	// Undo the unattended provider's boot wiring before the visual
+	// prepare rewrites the conf — otherwise the installer kernel
+	// keeps booting with kickstart-style args. dropConfKeys also
+	// lists iso/fixed_iso (post-install detaches the installer
+	// media), but here the ISO MUST stay attached — it is what the
+	// user installs from.
+	var drop []string
+	for _, k := range r.prov.dropConfKeys() {
+		if k != "iso" && k != "fixed_iso" {
+			drop = append(drop, k)
+		}
+	}
+	_ = confDrop(r.confPath, drop...)
+	r.prov = providerCtors["visual"]()
+	return []string{"prepare", "launch"}, true
 }
 
 // dispatch maps a step id to its implementation — kept as a switch so

@@ -194,7 +194,7 @@ func (r *runCtx) provisionCommands(c *ssh.Client) error {
 			"name": cmd.Name, "rc": rc, "as": effAs,
 			"index": i + 1, "total": len(r.p.Provision.Commands),
 			"durationMs": time.Since(t0).Milliseconds(),
-			"output":     tailLines(out, 10),
+			"output":     r.redact(tailLines(out, 10)),
 			"truncated":  len(out) > len(tailLines(out, 10))})
 		if err != nil || rc != 0 {
 			return fmt.Errorf("command %s failed (rc=%d)", cmd.Name, rc)
@@ -226,7 +226,7 @@ func (r *runCtx) verify(ctx context.Context) error {
 			"name": chk.Name, "pass": pass, "rc": rc,
 			"expected": chk.Expect, "matched": matched,
 			"index": i + 1, "total": len(r.p.Verify),
-			"output": tailLines(out, 5)})
+			"output": r.redact(tailLines(out, 5))})
 		if !pass {
 			failed = append(failed, chk.Name)
 		}
@@ -619,7 +619,7 @@ func (r *runCtx) provisionWindows(ctx context.Context, c *ssh.Client) error {
 			"name": cmd.Name, "rc": rc, "as": cmd.As,
 			"index": i + 1, "total": len(r.p.Provision.Commands),
 			"durationMs": time.Since(t0).Milliseconds(),
-			"output":     tailLines(out, 10),
+			"output":     r.redact(tailLines(out, 10)),
 			"truncated":  len(out) > len(tailLines(out, 10))})
 		if err != nil || rc != 0 {
 			return fmt.Errorf("command %s failed (rc=%d)", cmd.Name, rc)

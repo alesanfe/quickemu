@@ -172,6 +172,14 @@ func cmdPlan(args []string) int {
 		interactive = prov.interactive()
 	}
 	warnings = append(warnings, preflightWarnings(p)...)
+	// AUT-FRM-002: surface the fallback contract in the plan — the
+	// run ends after the visual launch, so the user knows
+	// provision/verify/seal will NOT run on that path.
+	if p.Automation.AllowVisualInstall && !interactive {
+		warnings = append(warnings, "allow_visual_install: an unattended "+
+			"install failure falls back to the visual installer — the "+
+			"run then ends after launch (no provision/verify/seal)")
+	}
 	data := map[string]any{
 		"profile":     p.Profile.Name,
 		"os":          p.System.OS,
@@ -187,6 +195,15 @@ func cmdPlan(args []string) int {
 		},
 		"identity": map[string]any{
 			"hostname": p.Identity.Hostname, "user": p.Identity.Username,
+		},
+		// AUT-FRM-001/002/006: the knobs the GUI promotes to native
+		// controls must be visible in the plan — the user confirms
+		// firmware, SSH port and visual fallback before launch.
+		"machine": map[string]any{
+			"boot": p.Machine.Boot, "sshPort": p.Machine.SSHPort,
+		},
+		"automation": map[string]any{
+			"allowVisualInstall": p.Automation.AllowVisualInstall,
 		},
 	}
 	if len(warnings) > 0 {
