@@ -53,11 +53,13 @@ func renderAutoInst(p *Profile, hash string, keys []string) string {
 	fmt.Fprintf(&sb, " 'superuser' => { 'name' => 'root', 'pw' => '%s', 'shell' => '/bin/bash', 'home' => '/root', 'realname' => 'root', 'icon' => 'default' },\n", hash)
 	fmt.Fprintf(&sb, " 'users' => [ { 'name' => '%s', 'pw' => '%s', 'shell' => '/bin/bash', 'home' => '/home/%s', 'realname' => '%s', 'icon' => 'default', 'groups' => [] } ],\n", user, hash, user, user)
 	sb.WriteString(" 'default_packages' => [ 'basesystem', 'kernel-server-latest', 'openssh-server', 'sudo', 'qemu-guest-agent' ],\n")
-	sb.WriteString(" 'services' => [ 'sshd' ],\n 'security' => 2,\n 'mkbootdisk' => 0,\n 'X' => { 'disabled' => 1 },\n")
+	// security=0: levels >=1 make drakx write firewall_ports and
+	// drakfirewall then drops inbound ssh (seen on real KVM — hostfwd
+	// connected but no SSH banner ever arrived). These are throwaway
+	// slirp automation guests; no perimeter to defend.
+	sb.WriteString(" 'services' => [ 'sshd' ],\n 'security' => 0,\n 'mkbootdisk' => 0,\n 'X' => { 'disabled' => 1 },\n")
 	// postInstall runs as `chroot /mnt bash -c` (steps.pm exitInstall)
-	// — paths are already install-root-relative, and the trailing
-	// poweroff hits the kernel regardless of chroot, giving the
-	// completePoweroff completion contract. drakx 'users' entries
+	// — paths are already install-root-relative. drakx 'users' entries
 	// have no authorized_keys support anywhere in stage2, so the run
 	// key + profile keys are dropped here; sshd is enabled via a
 	// wants-symlink since systemctl has no manager inside the chroot.
@@ -67,7 +69,13 @@ func renderAutoInst(p *Profile, hash string, keys []string) string {
 			fmt.Fprintf(&keyLines, "echo \"%s\" >> /home/%s/.ssh/authorized_keys; ", k, user)
 		}
 	}
-	fmt.Fprintf(&sb, " 'postInstall' => 'mkdir -p /home/%s/.ssh /etc/sudoers.d && chmod 700 /home/%s/.ssh && %stouch /home/%s/.ssh/authorized_keys && chown -R %s:%s /home/%s/.ssh && chmod 600 /home/%s/.ssh/authorized_keys && echo \"%s ALL=(ALL) NOPASSWD:ALL\" > /etc/sudoers.d/%s && chmod 440 /etc/sudoers.d/%s; ln -sf /usr/lib/systemd/system/sshd.service /etc/systemd/system/multi-user.target.wants/sshd.service 2>/dev/null; poweroff',\n",
+	// poweroff inside the chroot hits systemd's "Running in chroot,
+	// ignoring request" — bare `poweroff` is a no-op there (seen on
+	// real KVM: Exit step completed, VM kept running). poweroff -f
+	// tries the forced path first; the perl reboot(2) syscall is the
+	// deterministic fallback (RB_POWER_OFF=0x4321fedc, magic2
+	// 0x28121969=672274793, nr 169 on x86_64) and needs no init.
+	fmt.Fprintf(&sb, " 'postInstall' => 'mkdir -p /home/%s/.ssh /etc/sudoers.d && chmod 700 /home/%s/.ssh && %stouch /home/%s/.ssh/authorized_keys && chown -R %s:%s /home/%s/.ssh && chmod 600 /home/%s/.ssh/authorized_keys && echo \"%s ALL=(ALL) NOPASSWD:ALL\" > /etc/sudoers.d/%s && chmod 440 /etc/sudoers.d/%s; ln -sf /usr/lib/systemd/system/sshd.service /etc/systemd/system/multi-user.target.wants/sshd.service 2>/dev/null; poweroff -f 2>/dev/null; perl -e \"syscall(169,0xfee1dead,672274793,0x4321fedc,0)\" 2>/dev/null; poweroff 2>/dev/null',\n",
 		user, user, keyLines.String(), user, user, user, user, user, user, user, user)
 	sb.WriteString("};\n")
 	return sb.String()
