@@ -235,6 +235,13 @@ func (m *mageiaAutoinst) prepare(r *runCtx) error {
 			return renderAutoInst(p, hash)
 		},
 		embedAnswerInInitrd: "auto_inst.cfg.pl",
+		// drakx auto_allocate on UEFI demands an ESP mounted at
+		// /boot/EFI and the unattended path does not produce one
+		// reliably (real KVM: "You must have a ESP FAT32 partition
+		// mounted in /boot/EFI"). BIOS installs are drakx's
+		// classic path — default to legacy unless the profile
+		// explicitly asks for efi.
+		defaultBoot: "legacy",
 		bootArgs: func(_ string) string {
 			return "automatic=met:cdrom,int:eth0,netw:dhcp " +
 				"kickstart=/auto_inst.cfg.pl console=ttyS0 net.ifnames=0 " +

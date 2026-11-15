@@ -225,6 +225,11 @@ type seedBootSpec struct {
 	// installer fetches its answer file before any network exists
 	// (Mageia 9 stage1 never brings up net for met:cdrom).
 	embedAnswerInInitrd string
+	// defaultBoot is applied as conf boot= only when the profile
+	// leaves Machine.Boot empty — e.g. drakx auto_allocate cannot
+	// satisfy its UEFI ESP requirement on this path, so mageia
+	// defaults to a BIOS install unless the user asked for efi.
+	defaultBoot string
 	// alts are fallback {dir,kernel,initrd} layouts tried in order
 	// when the primary pair is absent — live-anaconda ISOs (ultramarine)
 	// keep the loader under boot/ with an initramfs.img name.
@@ -277,6 +282,9 @@ func prepareSeedBoot(r *runCtx, s seedBootSpec) error {
 	delete(edits, "seed")
 	edits["kernel"] = got[kern]
 	edits["initrd"] = got[init]
+	if s.defaultBoot != "" && r.p.Machine.Boot == "" {
+		edits["boot"] = s.defaultBoot
+	}
 	var url string
 	if s.embedAnswerInInitrd != "" {
 		if err := injectInitramfsFile(got[init], s.embedAnswerInInitrd,

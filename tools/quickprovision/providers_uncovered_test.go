@@ -100,6 +100,9 @@ func TestMageiaAutoinstPrepare(t *testing.T) {
 		"automatic=met:cdrom,int:eth0,netw:dhcp",
 		"kickstart=/auto_inst.cfg.pl",
 		"console=ttyS0", "net.ifnames=0",
+		// UEFI auto_allocate can't satisfy drakx's ESP requirement
+		// on this path — default to a BIOS install.
+		`boot="legacy"`,
 		// Mageia 9 stage2 never loads network/virtual (virtio_net)
 		// nor stage1's udev coldplugs virtio-pci — the preload keeps
 		// vda/eth0 bound for the installer and early boot.
