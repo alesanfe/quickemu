@@ -30,7 +30,12 @@ set -ex
 printf 'label: dos\n, , L, *\n' | sfdisk /dev/vda
 mkfs.ext4 -F /dev/vda1
 mount /dev/vda1 /mnt
-pacstrap -K /mnt base linux linux-firmware openssh sudo dhcpcd grub
+# -K (keep-going) exists only in newer pacman — parabola's live ISO
+# ships an older pacstrap that rejects it outright (real KVM:
+# "pacstrap: invalid option -- 'K'"). Probe once, use when present.
+KFLAG=
+if pacstrap -K --version >/dev/null 2>&1; then KFLAG=-K; fi
+pacstrap $KFLAG /mnt base linux linux-firmware openssh sudo dhcpcd grub
 # pacstrap does not run openssh's keygen scriptlet reliably — without
 # host keys sshd.service exits immediately (real KVM: wait-ssh saw
 # connection resets, no banner ever).

@@ -524,7 +524,9 @@ func TestRenderArchInstall(t *testing.T) {
 	sh := renderArchInstall(&p, "$6$salt$hash",
 		[]string{"ssh-ed25519 AAAA", "ssh-ed25519 BBBB"})
 	for _, want := range []string{
-		"pacstrap -K /mnt base linux linux-firmware",
+		// -K is probed at runtime — parabola's older pacstrap rejects it.
+		"pacstrap $KFLAG /mnt base linux linux-firmware",
+		"pacstrap -K --version",
 		"mkfs.ext4 -F /dev/vda1",
 		"/sys/firmware/efi", // runtime firmware detection
 		"grub-install --target=i386-pc",
