@@ -489,6 +489,14 @@ func gatedProvider(p *Profile) (provider string, ok bool) {
 		if alpineReleaseOK(p.System.Release) {
 			return "alpine-unattended", true
 		}
+	case "turnkey", "turnkeylinux":
+		// ≤18.x ships di-live — debconf-driven, no unattended mode —
+		// so the provider clones the live squashfs like parrot-live.
+		// 19+ has tkl-installer --unattended → static turnkey-live.
+		// Unknown tags ("latest", "") count as current → 19 path.
+		if !releaseAtLeast(p.System.Release, 19, 0) {
+			return "turnkey-clone", true
+		}
 	}
 	return "", false
 }

@@ -140,6 +140,15 @@ func gatedTweaks(osName, release, edition string) []string {
 		if edition == "education64" || edition == "edulite64" {
 			t = append(t, `disk_size="32G"`)
 		}
+	case "turnkeylinux":
+		// <=18.x ISOs are BIOS-only (single El Torito BIOS image) and
+		// the squashfs ships grub-pc with no EFI payload — the default
+		// efi firmware would never find a bootloader. 19+ ISOs are
+		// still BIOS El Torito but tkl-installer targets the running
+		// firmware, so leave them on the efi default.
+		if release != "" && release < "19" {
+			t = append(t, `boot="legacy"`)
+		}
 	case "macos":
 		// OSX-KVM's OpenCore injects IntelMausi (e1000), not VirtioNet —
 		// pin the NIC to e1000 or the guest gets no interface in either

@@ -64,8 +64,8 @@ func inventoryProviders(t *testing.T) []providerFacts {
 // analysis said 34; the map actually holds 37 — reconciled here.
 func TestProviderInventoryCount(t *testing.T) {
 	inv := inventoryProviders(t)
-	if len(inv) != 37 {
-		t.Fatalf("providerCtors holds %d providers, expected 37", len(inv))
+	if len(inv) != 38 {
+		t.Fatalf("providerCtors holds %d providers, expected 38", len(inv))
 	}
 	seen := map[string]bool{}
 	for _, f := range inv {
@@ -100,8 +100,8 @@ func TestProviderSerialDriverCensus(t *testing.T) {
 		"guix-serial", "hardenedbsd-shell", "macos-recovery",
 		"netbsd-sets", "nixos-serial", "openbsd-autoinstall",
 		"openwrt-serial", "parrot-live", "proxmox-autoinstall", "routeros-chr",
-		"slackware-live", "turnkey-live", "ultramarine-live",
-		"void-xbps", "vyos-live",
+		"slackware-live", "turnkey-clone", "turnkey-live",
+		"ultramarine-live", "void-xbps", "vyos-live",
 	}
 	if len(drivers) != len(wantDrivers) {
 		t.Fatalf("serialDriver count %d, want %d\ndrivers: %v",

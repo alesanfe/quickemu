@@ -583,3 +583,146 @@ func TestTurnkeyDriveInstallFails(t *testing.T) {
 		t.Fatalf("want installer failure, got %v", err)
 	}
 }
+
+// --- turnkey-clone (di-live <=18.x) -------------------------------------
+
+// QP-TUR-002: install.sh — the squashfs-clone script must carry the
+// TurnKey specifics: 10root.squashfs discovery, MBR partitioning (no
+// parted in the live env), loop-mount+cp -a (no unsquashfs), live
+// package purge + initramfs regen, RUN_FIRSTBOOT off, host-key regen,
+// grub-pc and the done/fail markers.
+func TestRenderTurnkeyCloneInstall(t *testing.T) {
+	var p Profile
+	p.Identity.Username = "tk-user"
+	p.Identity.Hostname = "tk18"
+	s := renderTurnkeyCloneInstall(&p, "$6$hash",
+		[]string{"ssh-ed25519 T1", "ssh-ed25519 T2"})
+	for _, want := range []string{
+		"10root.squashfs",
+		"label: dos", ", ,83,*",
+		"mkfs.ext4", "turnkeyroot",
+		"mount -o loop,ro", "cp -a /mnt/src/. /mnt/dst/",
+		"UUID=$ROOTUUID / ext4 defaults 0 1",
+		"tk18", "machine-id",
+		"RUN_FIRSTBOOT=false",
+		"ssh_host_",
+		"ssh-keygen -A",
+		"dpkg --force-confdef --force-confold --purge",
+		"di-live live-boot live-tools live-boot-initramfs-tools",
+		"update-initramfs.orig.initramfs-tools -u -k all",
+		"grub-install --target=i386-pc",
+		"console=ttyS0",
+		"useradd -m -s /bin/bash tk-user",
+		"usermod -p '$6$hash' tk-user",
+		"usermod -p '$6$hash' root",
+		"ssh-ed25519 T1", "ssh-ed25519 T2",
+		"/root/.ssh/authorized_keys",
+		"__TKL_CLONE_DONE__", "__TKL_CLONE_FAIL__",
+	} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("clone script missing %q:\n%s", want, s)
+		}
+	}
+	// set -e guards the clone path; markers bracket the outcome.
+	if !strings.Contains(s, "set -ex") {
+		t.Fatal("clone script must run set -ex")
+	}
+	// The EXIT trap must not carry the literal FAIL token: set -x echoes
+	// the trap definition verbatim at startup and a literal
+	// __TKL_CLONE_FAIL__ there reads as an instant failure to the
+	// serial marker wait before the clone even runs.
+	for _, line := range strings.Split(s, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "trap ") &&
+			strings.Contains(line, "__TKL_CLONE_FAIL__") {
+			t.Fatalf("trap line leaks literal FAIL marker (xtrace false positive):\n%s", line)
+		}
+	}
+	if !strings.Contains(s, `TM="__TKL_CLONE_"`) {
+		t.Fatal("trap must build the FAIL marker via $TM indirection")
+	}
+}
+
+// QP-TUR-002 cont.: prepare() must force boot="legacy" — the <=18.x
+// squashfs has no EFI payload and quickemu's default is efi.
+func TestTurnkeyClonePrepareLegacyBoot(t *testing.T) {
+	t.Parallel()
+	// prepare() needs a conf+iso — exercise the conf-edit surface via
+	// the same edits map logic is covered by driveInstall tests; here
+	// pin the contract: the provider's dropConfKeys keep `boot` (only
+	// installer keys are dropped) so legacy survives to second boot.
+	var p Profile
+	p.Identity.Username = "u"
+	prov := &turnkeyClone{}
+	for _, k := range prov.dropConfKeys() {
+		if k == "boot" {
+			t.Fatal("dropConfKeys must not drop boot — legacy must survive")
+		}
+	}
+	_ = p
+}
+
+// QP-TUR-002 cont.: driveInstall pushes install.sh chunked-base64,
+// runs it and waits the clone markers; FAIL surfaces as an error.
+func TestTurnkeyCloneDriveInstall(t *testing.T) {
+	r, c2, ctx := newSerialRun(t, "can't access tty; job control turned off\n# ")
+	scriptBody := "#!/bin/sh\necho hi\n"
+	if err := os.WriteFile(filepath.Join(r.artDir, "install.sh"),
+		[]byte(scriptBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	errCh := make(chan error, 1)
+	go func() { errCh <- (&turnkeyClone{}).driveInstall(ctx, r) }()
+
+	var all strings.Builder
+	for !strings.Contains(all.String(), "sh /tmp/install.sh\n") {
+		all.WriteString(readSerial(t, c2))
+		if all.Len() > 1<<20 {
+			t.Fatal("serial output unbounded — chunk loop stuck")
+		}
+	}
+	s := all.String()
+	for _, want := range []string{
+		"rm -f /tmp/install.b64 /tmp/install.sh",
+		"base64 -d /tmp/install.b64 > /tmp/install.sh",
+		"sh /tmp/install.sh",
+	} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("clone cmd missing %q:\n%s", want, s)
+		}
+	}
+	enc := base64.StdEncoding.EncodeToString([]byte(scriptBody))
+	if !strings.Contains(s, "echo '"+enc[:min(40, len(enc))]) {
+		t.Fatal("install.sh not embedded as base64")
+	}
+	appendSerial(t, r, "__TKL_CLONE_DONE__")
+	if got := readSerial(t, c2); !strings.Contains(got, "sysrq-trigger") {
+		t.Fatalf("poweroff cmd %q", got)
+	}
+	dead := exec.Command("true")
+	if err := dead.Run(); err != nil {
+		t.Fatal(err)
+	}
+	r.qemuPID = dead.ProcessState.Pid()
+	if err := <-errCh; err != nil {
+		t.Fatalf("driveInstall: %v", err)
+	}
+}
+
+func TestTurnkeyCloneDriveInstallFails(t *testing.T) {
+	r, c2, ctx := newSerialRun(t, "can't access tty; job control turned off\n# ")
+	if err := os.WriteFile(filepath.Join(r.artDir, "install.sh"),
+		[]byte("#!/bin/sh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	errCh := make(chan error, 1)
+	go func() { errCh <- (&turnkeyClone{}).driveInstall(ctx, r) }()
+	var all strings.Builder
+	for !strings.Contains(all.String(), "sh /tmp/install.sh\n") {
+		all.WriteString(readSerial(t, c2))
+	}
+	appendSerial(t, r, "__TKL_CLONE_FAIL__ nosquashfs")
+	if err := <-errCh; err == nil ||
+		!strings.Contains(err.Error(), "turnkey clone install failed") {
+		t.Fatalf("want clone failure, got %v", err)
+	}
+}

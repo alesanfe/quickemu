@@ -151,6 +151,24 @@ func TestInferProviderMainstream(t *testing.T) {
 	if inferProvider(&mgLive) != "visual" {
 		t.Fatal("mageia Live → visual")
 	}
+	// turnkeylinux is release-gated: <=18.x ships di-live (no
+	// unattended mode) → squashfs clone; 19+ has tkl-installer.
+	var tk18, tk19, tkLatest Profile
+	tk18.System.OS, tk18.System.Release = "turnkeylinux", "18.1"
+	tk19.System.OS, tk19.System.Release = "turnkeylinux", "19.0"
+	tkLatest.System.OS, tkLatest.System.Release = "turnkey", "latest"
+	if inferProvider(&tk18) != "turnkey-clone" {
+		t.Fatalf("turnkeylinux 18.1 → %q, want turnkey-clone",
+			inferProvider(&tk18))
+	}
+	if inferProvider(&tk19) != "turnkey-live" {
+		t.Fatalf("turnkeylinux 19.0 → %q, want turnkey-live",
+			inferProvider(&tk19))
+	}
+	if inferProvider(&tkLatest) != "turnkey-live" {
+		t.Fatalf("turnkey latest → %q, want turnkey-live",
+			inferProvider(&tkLatest))
+	}
 	// trisquel: only netinst runs d-i.
 	var tNet, tLive Profile
 	tNet.System.OS, tNet.System.Edition = "trisquel", "netinst"

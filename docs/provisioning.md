@@ -45,12 +45,13 @@ serial.log, o webhook `.install-done`.
    (imagen prehecha, `needsSecondBoot=false`).
 4. **Preseed HTTP + boot ISO** — debian-preseed (d-i, multi-layout de
    extracción con fallback Devuan), ubiquity-preseed (casper).
-5. **Serial-console scripted** — 20 providers `serialDriver`:
+5. **Serial-console scripted** — 21 providers `serialDriver`:
    9 delegan en `driveSerialScript` compartido (arch, artix,
    calculate, flatcar-ignition, gentoo, guix, nixos, slackware, void)
-   y 10 tienen driver propio (freebsd, hardenedbsd, netbsd-sets,
+   y 11 tienen driver propio (freebsd, hardenedbsd, netbsd-sets,
    openbsd-autoinstall, openwrt-serial, parrot-live, routeros-chr,
-   turnkey-live, ultramarine-live, vyos-live). alpine-unattended es el
+   turnkey-clone, turnkey-live, ultramarine-live, vyos-live).
+   alpine-unattended es el
    caso especial: inyecta `setup.apkovl.tar.gz` en la ISO y el sistema
    corre `setup-alpine -ef` solo — no es serialDriver; su completion
    es `completeSerial` sobre `__ALPINE_SETUP_DONE__` porque el
@@ -106,6 +107,7 @@ actualizar este documento y el test.
 | proxmox-autoinstall | remaster+webhook | no | webhook | sí | no |
 | routeros-chr | serial propio | sí | poweroff | sí | no |
 | slackware-live | serial (shared) | sí | serial `__SLACKWARE_SETUP_DONE__` | sí | no |
+| turnkey-clone | serial propio | sí | poweroff | sí | no |
 | turnkey-live | serial propio | sí | poweroff | sí | no |
 | ubiquity-preseed | preseed HTTP | no | poweroff | sí | no |
 | ubuntu-autoinstall | subiquity | no | poweroff | sí | no |
@@ -118,16 +120,16 @@ actualizar este documento y el test.
 
 **Recuentos reconciliados** (corrigen el análisis inicial):
 
-- **37 providers** en `providerCtors` (el análisis decía 34 — el mapa
+- **38 providers** en `providerCtors` (el análisis decía 34 — el mapa
   siempre tuvo 35; `TestProviderInventoryCount` lo pinea, y
-  macos-recovery lo subió a 36; macos-golden a 37).
-- **20 serialDriver** (driveInstall propio o delegado — incluye
+  macos-recovery lo subió a 36; macos-golden a 37; turnkey-clone a 38).
+- **21 serialDriver** (driveInstall propio o delegado — incluye
   macos-recovery, que conduce recoveryOS por el monitor HMP en vez
   de por puerto serie).
 - **9** comparten `driveSerialScript` — flatcar-ignition vive en
   `provider_misc.go` y el censo original de "ocho" lo omitió.
 - **103 casos** de matriz `qespec` sobre 35 providers.
-- Completion: **poweroff 31**, serial-regex 5 (alpine, flatcar,
+- Completion: **poweroff 32**, serial-regex 5 (alpine, flatcar,
   openbsd, slackware, ubuntu-desktop), webhook 1 (proxmox).
 - Concentración de casos (denominador = 103 casos): anaconda 23 (22,3 %),
   ubiquity 14 (13,6 %), nocloud 12 (11,7 %), debian 9 (8,7 %),

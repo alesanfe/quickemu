@@ -120,6 +120,7 @@ var providerCtors = map[string]func() provider{
 	"kairos-configurl":           func() provider { return &kairosConfigURL{} },
 	"harvester-configurl":        func() provider { return &harvesterConfigURL{} },
 	"turnkey-live":               func() provider { return &turnkeyLive{} },
+	"turnkey-clone":              func() provider { return &turnkeyClone{} },
 	"parrot-live":                func() provider { return &parrotLive{} },
 	"hardenedbsd-shell":          func() provider { return &hardenedBSDShell{} },
 	"ultramarine-live":           func() provider { return &ultramarineLive{} },
