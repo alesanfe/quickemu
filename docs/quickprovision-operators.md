@@ -236,7 +236,7 @@ KVM/WAN real; no debe citarse como verificado de extremo a extremo:
   comparten renderer pero no tienen ISO real ejercitada.
 - Guix getty y prompts de appliances (VyOS/OpenWrt/RouterOS) tienen
   corpus de tests, no instalación real.
-- Providers visuales/interactive (visual, parrot, turnkey) se validan
+- Providers visuales/interactive (visual, parrot) se validan
   por contrato de plan, no por flujo completado.
 - **slackware-live está verificado end-to-end en KVM real**
   (slackware64-15.0-install-dvd, 2026-11-15): installpkg de todas
@@ -270,6 +270,22 @@ KVM/WAN real; no debe citarse como verificado de extremo a extremo:
   releases nuevas caen a `visual` hasta re-verificar upstream.
   Evidencia: `.quickprovision/<run>/serial.log` + `run.completed`
   en ejecuciones locales del 2026-11-15.
+- **turnkey-clone está verificado end-to-end en KVM real**
+  (turnkey-core-18.1-bookworm-amd64.iso, 2026-11-16): di-live no
+  tiene modo unattended, así que el provider clona el 10root.squashfs
+  live → MBR/ext4 → chroot fixups (fstab, machine-id, host keys,
+  RUN_FIRSTBOOT=false, user+keys+sudoers, purge live-boot,
+  initramfs sin hooks live, grub-pc i386-pc) → `__TKL_CLONE_DONE__`
+  → poweroff → 2º boot SeaBIOS (boot="legacy") → multi-user.target
+  con ssh.service + serial-getty@ttyS0, sin wizard firstboot ni
+  búsqueda de medio live. La validación destapó dos bugs reales:
+  el EXIT trap xtraceaba su propia definición `set -x` y un
+  `__TKL_CLONE_FAIL__` literal leía como fallo instantáneo (ahora el
+  marcador se construye vía `$TM`), y la ausencia de udev bajo
+  `init=/bin/sh` dejaba `/dev/vda1` sin nodo (mknod desde
+  `/sys/class/block/*/dev`). turnkey-live (19+) tiene su propia
+  evidencia en la corrida batch del 2026-11-16 (`TKL_RC=0`, install
+  unattended completo en ~40s sobre ISO real).
 
 Cada limitación tiene tarea de cierre en el registro de deuda de
 `provisioning.md` §4; cuando una Ejecución real exista, mover el estado
