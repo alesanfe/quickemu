@@ -445,11 +445,18 @@ func TestProxmoxDriveInstallSelectsSerialEntry(t *testing.T) {
 	}
 }
 
-// A prepare-iso'd installer ISO lists "Automated Installation" as the
-// first menu entry — the default highlight — so a bare Enter selects
-// it. Arrow keys would land on a later interactive entry instead.
+// A prepare-iso'd installer ISO (conf iso= → proxmox-auto.iso) lists
+// the automated entry as the default highlight — a bare Enter
+// selects it. Arrow keys would land on a later interactive entry
+// instead, so detection keys off the conf path, not serial text.
 func TestProxmoxDriveInstallSelectsAutomatedEntry(t *testing.T) {
 	dir := t.TempDir()
+	conf := filepath.Join(dir, "vm.conf")
+	if err := os.WriteFile(conf,
+		[]byte("iso=\""+filepath.Join(dir, "proxmox-auto.iso")+"\"\n"),
+		0o644); err != nil {
+		t.Fatal(err)
+	}
 	menu := "GRUB version 2.12\nPress enter to boot the selected OS\n" +
 		"*Automated Installation\n Install Proxmox VE (Graphical)\n" +
 		" Install Proxmox VE (Terminal UI)\n" +
@@ -474,7 +481,7 @@ func TestProxmoxDriveInstallSelectsAutomatedEntry(t *testing.T) {
 	tap := &serialTap{}
 	tap.set(c1)
 	prov := &proxmoxAutoInstall{}
-	r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm",
+	r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm", confPath: conf,
 		e: newEmitter("r", "vm", dir, dir, true), p: &p, ser: tap,
 		kp: kp, prov: prov}
 	errCh := make(chan error, 1)

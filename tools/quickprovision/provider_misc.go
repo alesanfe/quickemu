@@ -64,26 +64,16 @@ func (p *proxmoxAutoInstall) driveInstall(ctx context.Context, r *runCtx) error 
 		return fmt.Errorf("proxmox boot menu: %w", err)
 	}
 	// Let the menu finish drawing before sending keys — a partial
-	// frame can swallow the first escape. The tail of serial.log tells
-	// which menu we are looking at: a prepared ISO lists "Automated
-	// Installation" (first entry → bare Enter); the stock menu does
-	// not (Down×2 → "Terminal UI, Serial Console"). A tail with
-	// neither signature means the frame is still arriving — re-read
-	// once before committing to the stock fallback.
+	// frame can swallow the first escape. Which menu we face is
+	// decided by the conf, not serial text: prepare() points iso=
+	// at proxmox-auto.iso (the prepare-iso rewrite), whose automated
+	// entry is the default highlight — a bare Enter selects it (and
+	// its 10s timeout would anyway). Anything else is stock media:
+	// Down×2 reaches "Terminal UI, Serial Console".
+	time.Sleep(1500 * time.Millisecond)
 	keys := "\x1b[B\x1b[B\r"
-	for i := 0; i < 3; i++ {
-		time.Sleep(1500 * time.Millisecond)
-		tail, err := serialTail(r, 16<<10)
-		if err != nil {
-			break
-		}
-		switch {
-		case strings.Contains(tail, "Automated Installation"):
-			keys = "\r"
-			i = 3
-		case strings.Contains(tail, "Terminal UI"):
-			i = 3 // stock menu confirmed — keep Down×2
-		}
+	if strings.HasSuffix(confGet(r.confPath, "iso"), "proxmox-auto.iso") {
+		keys = "\r"
 	}
 	if err := r.ser.write(keys); err != nil {
 		return fmt.Errorf("proxmox menu select: %w", err)
@@ -154,30 +144,6 @@ func (p *proxmoxAutoInstall) prepare(r *runCtx) error {
 	// there is no second answer volume anymore.
 	edits["iso"] = prepISO
 	return confSet(r.confPath, edits)
-}
-
-// serialTail returns the last n bytes of the run's serial.log — the
-// freshly drawn menu/console frame, immune to scrollback a resumed
-// run leaves earlier in the same file.
-func serialTail(r *runCtx, n int64) (string, error) {
-	f, err := os.Open(filepath.Join(r.artDir, "serial.log"))
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return "", err
-	}
-	off := st.Size() - n
-	if off < 0 {
-		off = 0
-	}
-	buf := make([]byte, st.Size()-off)
-	if _, err := f.ReadAt(buf, off); err != nil {
-		return "", err
-	}
-	return string(buf), nil
 }
 
 // --- OpenBSD native autoinstall ----------------------------------------
