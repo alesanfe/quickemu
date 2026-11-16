@@ -616,3 +616,34 @@ func TestRunCancelAtBoundary(t *testing.T) {
 		t.Fatalf("cancelled run rc=%d", rc)
 	}
 }
+
+// An anaconda abort powers off exactly like a finished install — the
+// completion wait returns nil and only the serial failure banner
+// distinguishes them. serialFailLine is the post-completion rescans
+// that turns that false success into a real error.
+func TestSerialFailLine(t *testing.T) {
+	dir := t.TempDir()
+	pat := `mandatory spokes are not completed` +
+		`|installation was stopped due to an error`
+
+	// Missing log → clean (nothing to condemn).
+	if got := serialFailLine(dir, pat); got != "" {
+		t.Fatalf("missing serial.log matched %q", got)
+	}
+	// Clean log → clean.
+	os.WriteFile(filepath.Join(dir, "serial.log"),
+		[]byte("anaconda progress 100%\nreboot: Power down\n"), 0o644)
+	if got := serialFailLine(dir, pat); got != "" {
+		t.Fatalf("clean serial matched %q", got)
+	}
+	// Abort banner → first matching line returned.
+	os.WriteFile(filepath.Join(dir, "serial.log"), []byte(
+		"dracut: switching root\n"+
+			"The installation was stopped due to an error which "+
+			"occurred while running in non-interactive cmdline mode.\n"+
+			"Power down\n"), 0o644)
+	got := serialFailLine(dir, pat)
+	if !strings.Contains(got, "installation was stopped") {
+		t.Fatalf("fail banner not found, got %q", got)
+	}
+}

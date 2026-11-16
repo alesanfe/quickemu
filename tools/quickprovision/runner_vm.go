@@ -158,6 +158,18 @@ func (r *runCtx) awaitInstall(ctx context.Context) error {
 			err = r.awaitPoweroff(ctx, timeout)
 		}
 	}
+	// Some installers power off on failure exactly like on success
+	// (anaconda's non-interactive abort). The provider's failRegex
+	// rescans serial.log so that false completion becomes a real
+	// error while the serial tail is still fresh evidence.
+	if err == nil {
+		if c := r.prov.completion(); c.failRegex != "" {
+			if line := serialFailLine(r.artDir, c.failRegex); line != "" {
+				err = fmt.Errorf("installer aborted — serial reports: %s",
+					line)
+			}
+		}
+	}
 	// QP-OBS-007: a bare "timed out" is undebuggable — attach the last
 	// guest-visible activity (serial tail + seed requests) so the
 	// failure report shows where the install actually stalled.
@@ -313,6 +325,26 @@ func (r *runCtx) awaitPoweroff(ctx context.Context, timeout time.Duration) error
 // instant crashes, not to race legitimate fast installs. A var (not
 // const) so tests can shrink it.
 var minPoweroffDwell = 30 * time.Second
+
+// serialFailLine returns the first serial.log line matching pattern
+// (provider-declared installer-abort markers), or "" when the log is
+// absent, unreadable, or clean.
+func serialFailLine(artDir, pattern string) string {
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return ""
+	}
+	raw, err := os.ReadFile(filepath.Join(artDir, "serial.log"))
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if re.MatchString(line) {
+			return strings.TrimSpace(line)
+		}
+	}
+	return ""
+}
 
 // serialExpect pairs a serial-output pattern with the keystrokes that
 // answer it — one row of the expect table an interactive installer

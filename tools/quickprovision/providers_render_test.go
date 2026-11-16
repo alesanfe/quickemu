@@ -197,11 +197,84 @@ func TestRenderKickstart(t *testing.T) {
 	}
 	// Netinst editions carry no packages — the source command must be
 	// omitted so anaconda uses the product's default mirror instead.
-	for _, ed := range []string{"boot", "netinst", "Everything"} {
+	// "minimal" is NOT here: minimal ISOs carry a small local repo
+	// and get cdrom + mirror supplements instead.
+	for _, ed := range []string{"boot", "netinst", "Everything",
+		"netinstall"} {
 		p.System.Edition = ed
 		if strings.Contains(renderKickstart(&p, "$6$salt$hash", nil), "cdrom") {
 			t.Fatalf("%s kickstart must not source packages from cdrom", ed)
 		}
+	}
+	p.System.Edition = ""
+}
+
+// Profiles without an edition still ship netinst media — the ISO
+// basename is the ground truth (springdale's catalog ISO hardcodes
+// "netinst" in the URL; openeuler names its netinst media in the
+// filename). DVD and minimal media keep cdrom — minimal ISOs carry
+// a small local repo and get mirror repo supplements instead.
+func TestRenderKickstartISOMedia(t *testing.T) {
+	var p Profile
+	p.Identity.Username = "dev"
+
+	for _, iso := range []string{
+		"Springdale Linux-9.2-x86_64-netinst.iso",
+		"AlmaLinux-10-x86_64-netinstall.iso",
+		"openEuler-22.03-LTS-SP4-netinst-x86_64.iso",
+	} {
+		ks := renderKickstartISO(&p, "$6$salt$hash", nil, iso)
+		if strings.Contains(ks, "cdrom") {
+			t.Fatalf("%s kickstart must not source packages from cdrom:\n%s",
+				iso, ks)
+		}
+	}
+	// Minimal media keeps cdrom (it has a local repo) — and for
+	// products whose minimal repo misses AppStream packages, mirror
+	// repo supplements are appended.
+	p.System.OS = "rockylinux"
+	ks := renderKickstartISO(&p, "$6$salt$hash", nil,
+		"Rocky-10.1-x86_64-minimal.iso")
+	if !strings.Contains(ks, "cdrom") {
+		t.Fatalf("minimal kickstart lost the cdrom source:\n%s", ks)
+	}
+	for _, want := range []string{
+		"repo --name=rocky-baseos --baseurl=https://dl.rockylinux.org/pub/rocky/10/BaseOS/x86_64/os/",
+		"repo --name=rocky-appstream --baseurl=https://dl.rockylinux.org/pub/rocky/10/AppStream/x86_64/os/",
+	} {
+		if !strings.Contains(ks, want) {
+			t.Fatalf("minimal kickstart missing %q:\n%s", want, ks)
+		}
+	}
+	// TencentOS minimal: version "4.4" comes from the ISO name, not
+	// the later build-date token.
+	p.System.OS = "tencentos"
+	ks = renderKickstartISO(&p, "$6$salt$hash", nil,
+		"TencentOS-Server-4.4-20260625.4-x86_64-minimal.iso")
+	if !strings.Contains(ks,
+		"repo --name=tencentos-appstream --baseurl=https://mirrors.cloud.tencent.com/tencentos/4.4/AppStream/x86_64/os/") {
+		t.Fatalf("tencentos minimal kickstart missing appstream repo:\n%s", ks)
+	}
+	// OS-name fallback for springdale even without basename hints —
+	// and its netinst ISO has no .treeinfo, so the kickstart must
+	// carry an explicit url= source at the public repo tree.
+	p.System.OS = "springdale"
+	ks = renderKickstartISO(&p, "$6$salt$hash", nil,
+		"Springdale Linux-9.2-x86_64-netinst.iso")
+	if strings.Contains(ks, "cdrom") {
+		t.Fatal("springdale kickstart must not source packages from cdrom")
+	}
+	if !strings.Contains(ks,
+		"url --url=http://springdale.princeton.edu/data/springdale/9.2/x86_64/os/") {
+		t.Fatalf("springdale kickstart missing repo url:\n%s", ks)
+	}
+	// Full DVD media keeps the cdrom source.
+	p.System.OS = "rocky"
+	p.System.Edition = "dvd"
+	ks = renderKickstartISO(&p, "$6$salt$hash", nil,
+		"Rocky-10.1-x86_64-dvd.iso")
+	if !strings.Contains(ks, "cdrom") {
+		t.Fatalf("DVD kickstart lost the cdrom source:\n%s", ks)
 	}
 }
 

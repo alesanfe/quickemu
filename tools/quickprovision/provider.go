@@ -76,10 +76,15 @@ const (
 
 // completion is the provider's install-completion plan: kind selects
 // the await mechanism, serialRegex the marker pattern when kind is
-// completeSerial.
+// completeSerial. failRegex, when set, is scanned in serial.log once
+// the completion wait returns — a match means the installer aborted
+// and its poweroff must not count as success (anaconda's
+// non-interactive failure path powers off exactly like a finished
+// install does).
 type completion struct {
 	kind        completionKind
 	serialRegex string
+	failRegex   string
 }
 
 // providerCtors maps the automation.provider token to its

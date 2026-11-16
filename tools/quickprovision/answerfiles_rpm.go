@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -196,7 +197,141 @@ func renderCombustion(p *Profile, hash string, keys []string) string {
 	return sb.String()
 }
 
+// kickstartNetinst decides whether the installer ISO lacks an
+// on-media package repo, in which case the kickstart must omit the
+// source command and let anaconda pick the product's remote mirror.
+// Three signals, strongest evidence wins:
+//
+//  1. OS name — products whose only installer ISO is repo-less
+//     (ovirt-node's el8/el9 spin, ultramarine's live squashfs,
+//     springdale's single netinst media).
+//  2. Edition name — explicit media-type editions the catalog
+//     declares (boot/netinst/netboot/network/everything/netinstall).
+//     "minimal" is deliberately absent: minimal ISOs DO carry a
+//     local repo (BaseOS+Minimal variants) — they are handled by
+//     kickstartMirrorRepos supplements instead.
+//  3. ISO basename — the ground truth when the profile carries no
+//     edition (springdale editions=[] hardcodes "netinst" into the
+//     URL; openeuler's netinst media names itself in the filename).
+func kickstartNetinst(p *Profile, isoBase string) bool {
+	switch p.System.OS {
+	case "ovirt-node", "ultramarine", "springdale":
+		return true
+	}
+	switch strings.ToLower(p.System.Edition) {
+	case "boot", "netinst", "netboot", "network", "everything",
+		"netinstall":
+		return true
+	}
+	base := strings.ToLower(isoBase)
+	// "everything"/"minimal" are deliberately absent: Fedora
+	// Everything is a full ~20GB media and minimal ISOs carry a
+	// local repo — treating either as netinst would break them.
+	// Declared editions still cover "everything" via the check above.
+	for _, tok := range []string{
+		"netinst", "netboot", "netinstall",
+	} {
+		if strings.Contains(base, tok) {
+			return true
+		}
+	}
+	return false
+}
+
+// kickstartMinimalMedia reports whether the installer ISO is a
+// "minimal" media — small local repo (BaseOS+Minimal variants) that
+// lacks parts of AppStream such as qemu-guest-agent. Detected by
+// edition name or ISO basename token.
+func kickstartMinimalMedia(p *Profile, isoBase string) bool {
+	if strings.EqualFold(p.System.Edition, "minimal") {
+		return true
+	}
+	return strings.Contains(strings.ToLower(isoBase), "minimal")
+}
+
+// mirrorRepo is one `repo --name/--baseurl` supplement line.
+type mirrorRepo struct {
+	name string
+	url  string
+}
+
+// kickstartMirrorRepos returns the public mirror repos that supplement
+// a minimal installer's incomplete local repo. Only products whose
+// minimal media is known to miss AppStream packages get entries —
+// the lines are additive fallback sources (anaconda resolves missing
+// packages from them while preferring on-media content), so distros
+// with complete minimal media are unaffected by their absence.
+func kickstartMirrorRepos(p *Profile, isoBase string) []mirrorRepo {
+	if !kickstartMinimalMedia(p, isoBase) {
+		return nil
+	}
+	rel := isoVersion(isoBase)
+	switch p.System.OS {
+	case "rockylinux":
+		// Rocky repo trees are keyed by major version only.
+		major := strings.SplitN(rel, ".", 2)[0]
+		if major == "" {
+			return nil
+		}
+		base := "https://dl.rockylinux.org/pub/rocky/" + major + "/"
+		return []mirrorRepo{
+			{"rocky-baseos", base + "BaseOS/x86_64/os/"},
+			{"rocky-appstream", base + "AppStream/x86_64/os/"},
+		}
+	case "tencentos":
+		if rel == "" {
+			return nil
+		}
+		base := "https://mirrors.cloud.tencent.com/tencentos/" + rel + "/"
+		return []mirrorRepo{
+			{"tencentos-baseos", base + "BaseOS/x86_64/os/"},
+			{"tencentos-appstream", base + "AppStream/x86_64/os/"},
+		}
+	case "opencloudos":
+		if rel == "" {
+			return nil
+		}
+		base := "https://mirrors.tencent.com/opencloudos/" + rel + "/"
+		return []mirrorRepo{
+			{"opencloudos-baseos", base + "BaseOS/x86_64/os/"},
+			{"opencloudos-appstream", base + "AppStream/x86_64/os/"},
+		}
+	}
+	return nil
+}
+
+// isoVersion extracts the first X.Y version token from an installer
+// ISO basename ("Rocky-10.1-x86_64-minimal.iso" → "10.1",
+// "TencentOS-Server-4.4-20260625.4-x86_64-minimal.iso" → "4.4").
+func isoVersion(isoBase string) string {
+	return regexp.MustCompile(`(\d+\.\d+)`).FindString(isoBase)
+}
+
+// springdaleInstallURL builds the anaconda `url` source for
+// Springdale's netinst media. The ISO carries no .treeinfo, so the
+// product's public repo tree — which does carry one with the
+// AppStream+BaseOS+Updates_* variants — is the only discovery path.
+// The release version is parsed from the ISO basename
+// ("Springdale Linux-9.2-x86_64-netinst.iso" → 9.2); "" when absent.
+func springdaleInstallURL(isoBase string) string {
+	rel := isoVersion(isoBase)
+	if rel == "" {
+		return ""
+	}
+	return "http://springdale.princeton.edu/data/springdale/" +
+		rel + "/x86_64/os/"
+}
+
 func renderKickstart(p *Profile, hash string, keys []string) string {
+	return renderKickstartISO(p, hash, keys, "")
+}
+
+// renderKickstartISO is renderKickstart with the installer ISO's
+// basename — the ground truth for the cdrom-vs-mirror decision when
+// the profile's edition is empty or generic (springdale ships a
+// single netinst ISO; rocky/alma/anolis "minimal" ISOs are netinst
+// too, and the filename carries the token the edition name lacks).
+func renderKickstartISO(p *Profile, hash string, keys []string, isoBase string) string {
 	user := p.Identity.Username
 	host := p.Identity.Hostname
 	lang := p.Locale.Lang
@@ -215,20 +350,33 @@ func renderKickstart(p *Profile, hash string, keys []string) string {
 	sb.WriteString("text\n")
 	fmt.Fprintf(&sb, "lang %s\nkeyboard %s\ntimezone %s --utc\n", lang, kbd, tz)
 	fmt.Fprintf(&sb, "network --bootproto=dhcp --device=link --activate --hostname=%s\n", host)
-	// `cdrom` sources packages from the media — only DVDs carry them.
-	// Netinst editions (boot/netinst/everything ISOs) omit the source
-	// command so anaconda falls back to the product's default remote
-	// mirror. ovirt-node names its editions el8/el9 but ships a
-	// repo-less installer ISO, and ultramarine's live-anaconda image
-	// carries its product repos inside the squashfs — both get the
-	// same no-source treatment, keyed by OS name.
-	netinst := p.System.OS == "ovirt-node" || p.System.OS == "ultramarine"
-	switch strings.ToLower(p.System.Edition) {
-	case "boot", "netinst", "netboot", "network", "everything":
-		netinst = true
-	}
-	if !netinst {
+	// `cdrom` sources packages from the media — full DVDs and
+	// minimal ISOs (which carry a small local repo) use it. Repo-less
+	// netinst media and products like ovirt-node/ultramarine/
+	// springdale omit the source command so anaconda falls back to
+	// the product's default remote mirror — or, for springdale whose
+	// ISO lacks .treeinfo entirely, an explicit url= source.
+	// kickstartNetinst weighs OS name, edition and ISO basename.
+	netinst := kickstartNetinst(p, isoBase)
+	switch {
+	case !netinst:
 		sb.WriteString("cdrom\n")
+		// Minimal ISOs carry a local repo but an incomplete one —
+		// AppStream packages like qemu-guest-agent are absent and
+		// anaconda aborts on the missing package. Mirror repos fill
+		// the gap; they serve the same product's repos, so version
+		// skew against on-media content is a non-issue.
+		for _, r := range kickstartMirrorRepos(p, isoBase) {
+			fmt.Fprintf(&sb, "repo --name=%s --baseurl=%s\n",
+				r.name, r.url)
+		}
+	case p.System.OS == "springdale":
+		// Springdale's netinst ISO ships no .treeinfo, so anaconda
+		// cannot discover the mirror itself — point url= at the
+		// public repo tree (variants AppStream+BaseOS+Updates_*).
+		if u := springdaleInstallURL(isoBase); u != "" {
+			fmt.Fprintf(&sb, "url --url=%s\n", u)
+		}
 	}
 	sb.WriteString("zerombr\nclearpart --all --initlabel\nautopart --type=plain\n")
 	sb.WriteString("bootloader --location=mbr\n")

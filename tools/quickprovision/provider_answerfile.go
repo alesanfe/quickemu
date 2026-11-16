@@ -157,10 +157,23 @@ func (d *debianPreseed) prepare(r *runCtx) error {
 // openssh-server exist everywhere).
 type anacondaKickstart struct{}
 
-func (a *anacondaKickstart) id() string                 { return "anaconda-kickstart" }
-func (a *anacondaKickstart) needsSecondBoot() bool      { return true }
-func (a *anacondaKickstart) interactive() bool          { return false }
-func (a *anacondaKickstart) completion() completion     { return completion{kind: completePoweroff} }
+func (a *anacondaKickstart) id() string            { return "anaconda-kickstart" }
+func (a *anacondaKickstart) needsSecondBoot() bool { return true }
+func (a *anacondaKickstart) interactive() bool     { return false }
+func (a *anacondaKickstart) completion() completion {
+	return completion{
+		kind: completePoweroff,
+		// Anaconda's non-interactive abort ends with these banners
+		// and then powers off — indistinguishable from a finished
+		// install by exit status alone. Springdale hit exactly
+		// this: failed source spoke → poweroff → false success →
+		// launch-installed on an empty disk 30min later.
+		failRegex: `mandatory spokes are not completed` +
+			`|installation was stopped due to an error` +
+			`|Non interactive installation failed` +
+			`|The installer will now terminate`,
+	}
+}
 func (a *anacondaKickstart) postInstallFiles() []string { return nil }
 func (a *anacondaKickstart) dropConfKeys() []string {
 	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}
@@ -168,6 +181,12 @@ func (a *anacondaKickstart) dropConfKeys() []string {
 func (a *anacondaKickstart) sshUser(p *Profile) string { return p.Identity.Username }
 
 func (a *anacondaKickstart) prepare(r *runCtx) error {
+	// The ISO basename decides netinst vs full-media for profiles
+	// that carry no edition (springdale's catalog ISO hardcodes
+	// "netinst"; rocky/alma "minimal" media lack some packages).
+	// prepareSeedBoot resolves the same conf keys the same way.
+	isoBase := filepath.Base(resolveConfPath(r.confPath,
+		confGet(r.confPath, "iso")))
 	return prepareSeedBoot(r, seedBootSpec{
 		noISO:  "is this a DVD/netinst ISO VM?",
 		isoDir: "images/pxeboot",
@@ -181,7 +200,9 @@ func (a *anacondaKickstart) prepare(r *runCtx) error {
 		bootErr: "anaconda boot files",
 		answer:  "ks.cfg",
 		label:   "kickstart",
-		render:  renderKickstart,
+		render: func(p *Profile, hash string, keys []string) string {
+			return renderKickstartISO(p, hash, keys, isoBase)
+		},
 		// inst.stage2=cdrom: the DVD carries LiveOS/squashfs so anaconda
 		// finds it on the install media itself; `cdrom` in the ks file
 		// then makes the same media the package source. inst.cmdline
