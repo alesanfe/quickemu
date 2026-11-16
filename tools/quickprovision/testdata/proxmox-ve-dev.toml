@@ -1,7 +1,9 @@
-# Proxmox VE via answer.toml on a PROXMOX_ANSWER-labelled second ISO —
-# the installer's own bootloader finds it, no kernel override. The
-# post-installation-webhook POSTs to the embedded server (/done) as
-# the completion signal; first-boot.sh plants the run key for root.
+# Proxmox VE via the official autoinstall path: prepare() rewrites the
+# installer ISO with proxmox-auto-install-assistant prepare-iso
+# (auto-installer-mode.toml + embedded answer.toml + Automated
+# Installation boot entry). The post-installation-webhook POSTs to the
+# embedded server (/done) as the completion signal; the embedded
+# first-boot script plants the run key for root.
 [profile]
 name = "proxmox-ve-dev"
 description = "Proxmox VE unattended install provisioned into a dev VM"
