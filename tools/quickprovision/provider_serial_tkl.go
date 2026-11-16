@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"time"
 )
 
@@ -79,20 +80,43 @@ func (t *turnkeyLive) driveInstall(ctx context.Context, r *runCtx) error {
 	enc := base64.StdEncoding.EncodeToString(toml)
 	// PID-1 /bin/sh leaves /proc and /sys unmounted — tkl-installer
 	// inspects mounts, so bring the pseudo-filesystems up first.
+	// Unattended mode requires an explicit squashfs path (auto-detect
+	// only runs interactively); live-boot keeps the ISO mounted at
+	// /run/live/medium, where TurnKey ships live/10root.squashfs.
+	// tkl-installer's warn/error/fatal all route through a blocking
+	// dialog msgbox with no unattended bypass — neuter the underlying
+	// call in the live guest only (the target system is unpacked from
+	// the pristine squashfs on the ISO, so the patch never persists).
+	// ok()/step() are log-only, so "Installation complete" never
+	// reaches serial — bracket the run with an exit-code marker.
 	cmd := "mount -t proc proc /proc 2>/dev/null; " +
 		"mount -t sysfs sys /sys 2>/dev/null; " +
 		"mount -t devtmpfs dev /dev 2>/dev/null\n" +
 		"echo " + enc + " | base64 -d > /tmp/install.toml\n" +
+		"SQ=\"\"; for d in /run/live/medium /run/initramfs/live/medium " +
+		"/lib/live/mount/medium /live/medium /cdrom; do " +
+		"SQ=$(ls $d/live/*.squashfs 2>/dev/null | head -1); " +
+		"[ -n \"$SQ\" ] && break; done\n" +
+		"for f in /usr/lib/python3*/dist-packages/tkl_installer/" +
+		"ui_wrapper.py /usr/lib/python3*/site-packages/tkl_installer/" +
+		"ui_wrapper.py /usr/local/lib/python3*/dist-packages/" +
+		"tkl_installer/ui_wrapper.py; do " +
+		"[ -f \"$f\" ] && sed -i 's/self\\._d\\.msgbox(/" +
+		"(lambda *a,**k: None)(/' \"$f\" && break; done\n" +
 		"tkl-installer --unattended -c /tmp/install.toml " +
-		"--disk /dev/vda --scheme guided --force-wipe -y\n"
+		"--disk /dev/vda --scheme guided --force-wipe " +
+		"--squashfs \"$SQ\" -y; echo \"TKL_RC=$?\"\n"
 	if err := r.ser.write(cmd); err != nil {
 		return fmt.Errorf("serial send: %w", err)
 	}
 	r.e.progress("await-install", "tkl-installer --unattended running")
-	if err := r.waitSerialPattern(ctx,
-		`Installation complete|Installation failed|Unexpected error`,
-		timeout); err != nil {
+	line, err := r.waitSerialMatch(ctx, `TKL_RC=[0-9]+`, timeout)
+	if err != nil {
 		return err
+	}
+	m := regexp.MustCompile(`TKL_RC=(\d+)`).FindStringSubmatch(line)
+	if len(m) < 2 || m[1] != "0" {
+		return fmt.Errorf("tkl-installer failed: %s", line)
 	}
 	// The installer unmounted + synced already; power the guest off
 	// from the PID-1 shell (no systemd — sysrq then a QEMU exit).

@@ -538,7 +538,10 @@ unattended = true
 		"mount -t devtmpfs dev /dev",
 		"base64 -d > /tmp/install.toml",
 		"tkl-installer --unattended -c /tmp/install.toml",
-		"--disk /dev/vda --scheme guided --force-wipe -y",
+		"--disk /dev/vda --scheme guided --force-wipe",
+		"--squashfs \"$SQ\" -y",
+		"echo \"TKL_RC=$?\"",
+		"ui_wrapper.py",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("turnkey cmd missing %q:\n%s", want, got)
@@ -548,7 +551,7 @@ unattended = true
 	if !strings.Contains(got, "echo "+enc+" | base64 -d") {
 		t.Fatal("toml not embedded as base64")
 	}
-	appendSerial(t, r, "Installation complete")
+	appendSerial(t, r, "TKL_RC=0")
 	if got := readSerial(t, c2); !strings.Contains(got, "sysrq-trigger") {
 		t.Fatalf("poweroff cmd %q", got)
 	}
@@ -559,5 +562,24 @@ unattended = true
 	r.qemuPID = dead.ProcessState.Pid()
 	if err := <-errCh; err != nil {
 		t.Fatalf("driveInstall: %v", err)
+	}
+}
+
+// QP-TUR-001 cont.: a non-zero installer exit surfaces as an error —
+// the TKL_RC marker carries the status since ok()/step() never reach
+// the serial console.
+func TestTurnkeyDriveInstallFails(t *testing.T) {
+	r, c2, ctx := newSerialRun(t, "can't access tty; job control turned off\n# ")
+	if err := os.WriteFile(filepath.Join(r.artDir, "install.toml"),
+		[]byte("unattended = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	errCh := make(chan error, 1)
+	go func() { errCh <- (&turnkeyLive{}).driveInstall(ctx, r) }()
+	readSerial(t, c2)
+	appendSerial(t, r, "TKL_RC=1")
+	if err := <-errCh; err == nil ||
+		!strings.Contains(err.Error(), "tkl-installer failed") {
+		t.Fatalf("want installer failure, got %v", err)
 	}
 }
