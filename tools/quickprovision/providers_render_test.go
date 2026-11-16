@@ -606,7 +606,8 @@ func TestProxmoxKeyboardMapping(t *testing.T) {
 		"pt":                    "pt",
 		"br":                    "pt-br",
 		"pt-br":                 "pt-br",
-		"ca":                    "fr-ca",
+		"ca":                    "es", // catalán → español, no fr-ca
+		"ch":                    "de-ch",
 		"sv":                    "se",
 		"se":                    "se",
 		"jp":                    "jp",

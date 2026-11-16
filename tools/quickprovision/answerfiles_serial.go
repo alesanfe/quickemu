@@ -194,8 +194,12 @@ func proxmoxKeyboard(kbd string) string {
 		return "pt-br"
 	case "sv":
 		return "se"
+	case "ch":
+		return "de-ch"
 	case "ca":
-		return "fr-ca"
+		// Catalan: closest enum member is Spanish — fr-ca would be
+		// Canadian French, a different layout entirely.
+		return "es"
 	}
 	return "en-us"
 }

@@ -137,7 +137,7 @@ func (p *proxmoxAutoInstall) prepare(r *runCtx) error {
 				"proxmox serial-console patch skipped: %v", err)})
 	}
 	r.e.progress("prepare",
-		fmt.Sprintf("prepared ISO + firstboot at http://10.0.2.2:%d", port))
+		fmt.Sprintf("prepared ISO embedded; webhook on http://10.0.2.2:%d", port))
 	edits := commonConfEdits(r)
 	delete(edits, "seed")
 	// iso= now boots the rewritten media; fixed_iso stays dropped —
