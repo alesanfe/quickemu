@@ -52,6 +52,12 @@ keep_media=""     # 1: keep img=/iso= attached even when disk_img=
                   # already exists (macOS Recovery setup needs the
                   # installer media alongside the installed disk)
 macaddr=""        # applied to the NIC in every mode except network="none"
+macos_cpu=""      # full -cpu model+flags override for guest_os="macos"
+                  # (e.g. the Skylake-Client recipe macOS guests need);
+                  # empty = the launcher's per-OS default
+macos_net=""      # NIC model override for guest_os="macos" (e.g.
+                  # "e1000" for the OSX-KVM OpenCore path, "virtio-net-pci"
+                  # for the cocoon golden image); empty = per-release default
 macos_release=""
 max_outputs=""    # multi-head outputs for virtio/qxl displays
 network=""        # '' (user), 'none', 'restrict', 'passt', 'qenet:NAME' (managed

@@ -356,6 +356,8 @@ func customPipeline(osName, release, edition, dir, arch string) (rc int, hit boo
 	switch {
 	case osName == "macos":
 		return getMacos(release, dir, arch), true
+	case osName == "macos-golden":
+		return getMacosGolden(release, dir, arch), true
 	case osName == "ubuntu-server":
 		return getUbuntu(osName, release, dir, arch), true
 	case strings.Contains(osName, "ubuntu") && osName != "ubuntu-cloud":

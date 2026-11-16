@@ -157,6 +157,23 @@ func TestDownloadEveryOSThenDelete(t *testing.T) {
 				rc = getOS("windows", rel, "", vmDir, "amd64")
 			}
 			fetch = realFetch
+		case e.OS == "macos-golden":
+			// Pre-imaged pipeline: seed the artifacts a completed
+			// fetch leaves behind so the ~12 GiB ghcr blob, the
+			// OpenCore ISO bake and the host OVMF pair stay out of
+			// the offline matrix. disk.qcow2 existing skips the
+			// golden download+overlay; OpenCore.qcow2 and the OVMF
+			// files are stat-only checks. mkconf still runs for real.
+			os.MkdirAll(vmDir, 0o755)
+			for _, f := range []string{
+				"disk.qcow2", "OpenCore.qcow2",
+				"OVMF_CODE.fd", "OVMF_VARS-1920x1080.fd",
+			} {
+				if err := os.WriteFile(filepath.Join(vmDir, f), payload, 0o644); err != nil {
+					return 1, nil
+				}
+			}
+			rc = getOS(e.OS, rel, ed, vmDir, "amd64")
 		default:
 			rc = getOS(e.OS, rel, ed, vmDir, "amd64")
 		}

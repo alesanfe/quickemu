@@ -98,7 +98,7 @@ func quirkGuestTweaks(osName, arch string, t *OsTuning) {
 		t.ExtraArgs = append(t.ExtraArgs, "-global", "ICH9-LPC.disable_s3=1")
 	}
 	if osName == "macos" {
-		t.ExtraArgs = append(t.ExtraArgs, "-global", "ICH9-LPC.disable_s3=1", "-global", "ICH9-LPC.acpi-pci-hotplug-with-bridge-support=off", "-device", "isa-applesmc,osk="+rot13("bheuneqjbexolgurfrjbeqfthneqrqcyrnfrqbagfgrny(p)NccyrPbzchgreVap"))
+		t.ExtraArgs = append(t.ExtraArgs, "-global", "ICH9-LPC.disable_s3=1", "-global", "ICH9-LPC.acpi-pci-hotplug-with-bridge-support=off", "-device", "isa-applesmc,osk="+rot13("bheuneqjbexolgurfrjbeqfthneqrqcyrnfrqbagfgrny(p)NccyrPbzchgreVap"), "-no-reboot")
 	}
 	if arch == "x86_64" && (osName == "macos" || osName == "windows" || osName == "windows-server") {
 		if v := qemuVersionShort(arch); v < 0 || v >= 70 {
@@ -175,6 +175,15 @@ func quirkMacosDevices(c Conf, t *OsTuning) {
 		t.NetDevice = "vmxnet3"
 		t.UsbPassthrough = "usb-ehci"
 	}
+	// macos_net="model" pins the NIC frontend. The two macOS paths boot
+	// different OpenCore images whose injected drivers differ: the
+	// cocoon golden image carries VirtioNet (wants virtio-net-pci)
+	// while OSX-KVM's OpenCore injects IntelMausi (wants e1000).
+	// macos_release alone can't tell them apart, so the provider
+	// emits this key.
+	if n := c.get("macos_net", ""); n != "" {
+		t.NetDevice = n
+	}
 }
 
 // quirkCPU: the OS branches of configure_cpu's CPU model/flags —
@@ -229,6 +238,15 @@ func quirkWindowsCPU(c Conf, arch string, t *OsTuning) {
 // with an Intel vendor string so macOS accepts the CPU.
 func quirkMacosCPU(c Conf, arch string, t *OsTuning) {
 	if arch != "x86_64" {
+		return
+	}
+	// macos_cpu="model,flags…" pins the whole -cpu string (@-prefix →
+	// model replaces "host"+flags). The golden-image path sets this to
+	// the cocoon-macos Skylake-Client recipe: the pre-imaged guests were
+	// built and verified under that exact model, and a stripped or
+	// host-passthrough CPU makes a fresh boot spin forever.
+	if m := c.get("macos_cpu", ""); m != "" {
+		t.CPUFlags = "@" + m
 		return
 	}
 	intel := hostCPUVendor() == "GenuineIntel"

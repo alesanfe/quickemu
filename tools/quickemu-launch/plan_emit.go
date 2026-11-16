@@ -186,7 +186,17 @@ func (p *launchPlan) directBootArgs(args []string) []string {
 	if s := conf.get("seed", ""); s != "" {
 		sp := joinConf(dir, s)
 		if _, err := os.Stat(sp); err == nil {
-			args = append(args, "-drive", "file="+qemuOptEsc(sp)+",media=cdrom,if=virtio,format=raw")
+			if p.osName == "macos" {
+				// macOS has no virtio-scsi/cdrom driver in these
+				// OpenCore images — attach the seed as a SATA CD-ROM
+				// on the ich9-ahci controller (bus ahci.3 is free:
+				// 0=BootLoader, 1=RecoveryImage, 2=SystemDisk).
+				args = append(args,
+					"-drive", "if=none,id=seedcd,file="+qemuOptEsc(sp)+",media=cdrom,format=raw,readonly=on",
+					"-device", "ide-cd,drive=seedcd,bus=ahci.3")
+			} else {
+				args = append(args, "-drive", "file="+qemuOptEsc(sp)+",media=cdrom,if=virtio,format=raw")
+			}
 		} else {
 			fmt.Printf(" - WARNING! seed '%s' not found, skipping.\n", s)
 		}
