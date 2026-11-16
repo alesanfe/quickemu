@@ -54,9 +54,85 @@ func TestSerialPatchGrubCfgNoAutoEntry(t *testing.T) {
 	}
 }
 
+// fitGrubCfg must return exactly size bytes: padding with an
+// ignorable comment when the patch shrank the file, stripping
+// cosmetic --class args when it overflowed, and refusing when even
+// that cannot fit.
+func TestFitGrubCfg(t *testing.T) {
+	base := "menuentry 'x' {\n    linux /b ro proxauto console=ttyS0,115200\n}\n"
+	// Exact fit: returned unchanged.
+	if out, err := fitGrubCfg([]byte(base), len(base)); err != nil ||
+		string(out) != base {
+		t.Fatalf("exact fit: %v", err)
+	}
+	// Short content: padded to size with a comment tail.
+	short := []byte("a\n")
+	out, err := fitGrubCfg(short, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 10 {
+		t.Fatalf("padded size %d != 10", len(out))
+	}
+	if !strings.HasPrefix(string(out), "a\n#") {
+		t.Fatalf("padding must be a comment line: %q", out)
+	}
+	// Overflow with --class args to strip: fits after compaction.
+	filler := strings.Repeat(" --class debian --class gnu-linux --class gnu --class os", 3)
+	big := []byte(base[:len(base)-2] + filler + "\n}\n")
+	out, err = fitGrubCfg(big, len(base)+40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != len(base)+40 {
+		t.Fatalf("stripped+padded size %d", len(out))
+	}
+	if strings.Contains(string(out), "--class") {
+		t.Fatal("--class args must be stripped on overflow")
+	}
+	// Overflow that cannot fit even stripped: error.
+	huge := []byte(strings.Repeat("x", 5000) + "\n")
+	if _, err := fitGrubCfg(huge, 100); err == nil {
+		t.Fatal("expected fit error for oversized content")
+	}
+}
+
+// stripGrubClassArgs removes every ` --class <word>` token.
+func TestStripGrubClassArgs(t *testing.T) {
+	in := "menuentry 'x' --class debian --class gnu-linux --class os {\n linux /b ro\n}\n"
+	out := stripGrubClassArgs(in)
+	if strings.Contains(out, "--class") {
+		t.Fatalf("class args remain: %q", out)
+	}
+	if !strings.Contains(out, "menuentry 'x' {") {
+		t.Fatalf("unexpected strip result: %q", out)
+	}
+	// Idempotent on clean input.
+	if stripGrubClassArgs(out) != out {
+		t.Fatal("strip must be idempotent")
+	}
+}
+
+// parseReportLBA reads lba+size out of the xorriso report_lba line
+// and rejects foreign paths / non-matching lines.
+func TestParseReportLBA(t *testing.T) {
+	line := "File data lba:  0 ,     5839 ,        4 ,     6479 , '/boot/grub/grub.cfg'"
+	lba, sz, ok := parseReportLBA(line, "/boot/grub/grub.cfg")
+	if !ok || lba != 5839 || sz != 6479 {
+		t.Fatalf("parse: %d %d %v", lba, sz, ok)
+	}
+	// Directory or other path must not match.
+	if _, _, ok := parseReportLBA(line, "/efi/boot/grub.cfg"); ok {
+		t.Fatal("wrong basename must not match")
+	}
+	if _, _, ok := parseReportLBA("Directory lba:  0 , 1 , 2 , 3 , '/x'", "x"); ok {
+		t.Fatal("non-file line must not match")
+	}
+}
+
 // Live check (QP_PATCH_LIVE=1, needs xorriso): build a real ISO9660
 // carrying an automated-entry grub.cfg, run the full patch path and
-// read the file back — proves the iso9660 walk + xorriso -map
+// read the file back — proves the report_lba + extent-overwrite
 // round-trip on actual media, not just string surgery.
 func TestPatchProxmoxSerialConsoleLive(t *testing.T) {
 	if os.Getenv("QP_PATCH_LIVE") == "" {
@@ -66,10 +142,18 @@ func TestPatchProxmoxSerialConsoleLive(t *testing.T) {
 		t.Skip("xorriso not installed")
 	}
 	dir := t.TempDir()
-	cfg := `set default=0
-menuentry 'Automated Installation' {
-    echo 'Loading ...'
-    linux /boot/linux26 ro proxmox-start-auto-installer
+	// Realistic grub.cfg: --class args give fitGrubCfg room to
+	// compact when the serial flag grows the file past its extent.
+	cfg := `# GRUB configuration
+set default=0
+menuentry 'Automated Installation' --class proxmox --class installer {
+    echo 'Loading Proxmox VE Automatic Installer ...'
+    linux /boot/linux26 ro ramdisk_size=16777216 rw quiet splash=silent proxmox-start-auto-installer
+    initrd /boot/initrd.img
+}
+menuentry 'Terminal UI' --class proxmox {
+    echo 'Loading terminal UI ...'
+    linux /boot/linux26 ro proxtui
     initrd /boot/initrd.img
 }
 `
