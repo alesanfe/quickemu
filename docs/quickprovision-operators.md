@@ -76,6 +76,19 @@ La mayoría de providers sigue el mismo patrón:
   `/var/tmp/dnf.package.cache` y rutas alternativas. El marcador de
   fallo va partido (`__UM_INSTALL_F''AIL__`) para que `set -x` no lo
   auto-falsifique (QP-REG-003).
+- La fuente de paquetes la decide `kickstartNetinst` con tres señales
+  (nombre de OS, edición y basename del ISO): medios repo-less
+  (netinst/boot/netinstall, ovirt-node, ultramarine, springdale)
+  omiten `cdrom` para que anaconda use el mirror por defecto —
+  springdale además recibe `url --url=` explícito porque su ISO no
+  trae `.treeinfo`. Los ISO `minimal` (rocky/tencentos/opencloudos)
+  sí tienen repo local pero incompleto: conservan `cdrom` y ganan
+  líneas `repo --baseurl=` a mirrors públicos verificados que cubren
+  AppStream (donde vive `qemu-guest-agent`). Un aborto de anaconda
+  también hace poweroff — `completion.failRegex` re-escanea
+  `serial.log` tras el completion wait y convierte ese falso éxito
+  en `run.failed` en `await-install` en vez de fallar en
+  `launch-installed` sobre un disco vacío.
 
 ### Drivers seriales propios (`provider_serial_*.go`)
 
