@@ -33,7 +33,7 @@ QESPEC_PROVISION_E2E=1 go test ./tools/qespec/ -run Provision  # real installs
 | Op journal lifecycle (new/set/done/fail/status/watch/cancel) | `quickemu-ops/*_test.go` | unit | offline |
 | TOML ⇄ conf round-trip | `quickemu-toml/*_test.go` (hostile corpus) | unit/adversarial | offline |
 | Process identity (comm checks, no foreign kills) | `quickemu-proc/*_test.go`; qespec teardown = pidfiles + /proc verify, never `pkill -f` | unit + resilience | offline |
-| Provisioning plan matrix (102 cases — steps, timeouts, media, families; inventory pinned by `TestProvisionMatrixInventory`) | `qespec/e2e_provision_test.go` plan section; `qe_provision_helpers_test.go` | provisioning (plan) | offline |
+| Provisioning plan matrix (103 cases — steps, timeouts, media, families; inventory pinned by `TestProvisionMatrixInventory`) | `qespec/e2e_provision_test.go` plan section; `qe_provision_helpers_test.go` | provisioning (plan) | offline |
 | Provisioning helpers (artifact stash, ISO cleanup, shard/only, WAN probe, pidfiles, events) | `qespec/qe_provision_helpers_test.go` | unit | offline |
 | Real unattended installs per family | `QESPEC_PROVISION_E2E=1` gated cases | provisioning (real) | KVM + WAN + disk + hours |
 | Host diagnostics redaction (secrets never reach stdout) | `qespec/functional_quickreport_test.go` | functional/security | offline |

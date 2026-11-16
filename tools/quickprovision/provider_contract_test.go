@@ -127,8 +127,8 @@ func TestCompletionPoweroffJustification(t *testing.T) {
 			poweroffProviders[f.id] = true
 		}
 	}
-	if len(poweroffProviders) != 30 {
-		t.Fatalf("poweroff providers = %d, want 30", len(poweroffProviders))
+	if len(poweroffProviders) != 31 {
+		t.Fatalf("poweroff providers = %d, want 31", len(poweroffProviders))
 	}
 	// The non-poweroff completions are pinned by name.
 	for _, f := range inventoryProviders(t) {

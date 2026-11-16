@@ -5,8 +5,10 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,6 +46,18 @@ type provider interface {
 	interactive() bool
 	// sshUser is the login the seed arranges.
 	sshUser(p *Profile) string
+}
+
+// sshBootstrapper is implemented by providers whose guest image ships a
+// fixed bootstrap account instead of a cloud-init seed — the run key is
+// not authorized until a first SSH login installs it. The runner calls
+// bootstrapSSH after launch and before wait-ssh; implementations must
+// leave the guest reachable with r.kp authorized for sshUser(p).
+type sshBootstrapper interface {
+	// bootstrapSSH bridges the guest's built-in credentials to the
+	// run's ephemeral key + requested identity. It runs once per launch
+	// and must be idempotent (resume replays the step).
+	bootstrapSSH(ctx context.Context, r *runCtx) error
 }
 
 // completionKind enumerates the install-completion signals.
@@ -106,6 +120,7 @@ var providerCtors = map[string]func() provider{
 	"ultramarine-live":           func() provider { return &ultramarineLive{} },
 	"routeros-chr":               func() provider { return &routerosChr{} },
 	"macos-recovery":             func() provider { return &macosRecovery{} },
+	"macos-golden":               func() provider { return &macosGolden{} },
 	"visual":                     func() provider { return &visualProvider{} },
 }
 
@@ -190,9 +205,11 @@ func commonConfEdits(r *runCtx) map[string]string {
 		// VNC surface instead of bare -display none: QMP screendump
 		// then yields real frames for failure diagnostics and
 		// interactive installs (QP-INF-008). Loopback-only, display
-		// 0 → TCP 5900, no GL cost.
+		// 0 → TCP 5900, no GL cost. A free display is probed so two
+		// concurrent runs (or a user VM already on :0) don't collide —
+		// screendump goes over QMP, never this TCP port.
 		"display":       "vnc",
-		"vnc_listen":    "127.0.0.1:0",
+		"vnc_listen":    freeVNCDisplay(),
 		"monitor":       "socket",
 		"serial":        "socket",
 		"ram":           r.p.Machine.RAM,
@@ -207,6 +224,25 @@ func commonConfEdits(r *runCtx) map[string]string {
 		m["boot"] = r.p.Machine.Boot
 	}
 	return m
+}
+
+// freeVNCDisplay returns "host:display" for the lowest VNC display
+// whose TCP port (5900+display) is bindable on loopback — i.e. free
+// for QEMU to claim. A bind probe is authoritative where a dial is
+// not: a listening server with a full accept backlog still refuses
+// new connects, which a dial would misread as "port free". Falls back
+// to :0 when every probed display is taken, preserving the historical
+// single-VM behaviour.
+func freeVNCDisplay() string {
+	for d := 0; d < 32; d++ {
+		addr := fmt.Sprintf("127.0.0.1:%d", 5900+d)
+		ln, err := net.Listen("tcp", addr)
+		if err == nil {
+			ln.Close()
+			return fmt.Sprintf("127.0.0.1:%d", d)
+		}
+	}
+	return "127.0.0.1:0"
 }
 
 // seedBootSpec describes a DVD-boot answer-file provider: the loader

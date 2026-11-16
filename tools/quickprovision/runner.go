@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 )
 
 const version = "0.1.0"
@@ -22,19 +24,24 @@ const version = "0.1.0"
 // runCtx is everything a step needs — resolved conf, artifacts dir,
 // the ephemeral key and the chosen SSH forward.
 type runCtx struct {
-	p              *Profile
-	prov           provider
-	workdir        string // where quickget places the VM dir
-	profileDir     string // profile-relative file sources resolve here
-	confPath       string
-	vmDir          string
-	vmName         string
-	artDir         string
-	runID          string
-	opID           string
-	sshPort        int
-	qemuPID        int // spawned by this run's launch — 0 until then
-	kp             *keypair
+	p          *Profile
+	prov       provider
+	workdir    string // where quickget places the VM dir
+	profileDir string // profile-relative file sources resolve here
+	confPath   string
+	vmDir      string
+	vmName     string
+	artDir     string
+	runID      string
+	opID       string
+	sshPort    int
+	qemuPID    int // spawned by this run's launch — 0 until then
+	kp         *keypair
+	// auth overrides the default key-only dial — `reconfigure` runs
+	// authenticate with the profile's own credentials (ssh_key_file
+	// private key and/or password) because seal() deletes the
+	// ephemeral run key (AUT-MID-002). Empty on normal runs.
+	auth           []ssh.AuthMethod
 	e              *emitter
 	seedSrv        *http.Server      // preseed answer-file server, if any
 	artPort        int               // seedSrv's guest-reachable port (slirp)
@@ -43,6 +50,7 @@ type runCtx struct {
 	startedAt      time.Time         // run start — duration lands in manifest/summary
 	createdAt      time.Time         // original run start — survives resume (AUT-RUN-003)
 	curStep        string            // step currently dispatching — lands in run.failed.phase
+	lastErr        string            // last step failure — persisted for `list` (AUT-STA-003)
 	diagDone       bool              // run.diagnostics already emitted this failure
 	origin         string            // QUICKPROVISION_ORIGIN — gui|cli|batch|…
 	profileHash    string            // sha256 of the loaded profile file
@@ -91,6 +99,12 @@ type runState struct {
 	ProfileHash    string `json:"profileHash,omitempty"`
 	CompletedIndex int    `json:"completedIndex"` // steps[0:CompletedIndex] done
 	Status         string `json:"status"`         // running|failed|completed
+	// AUT-STA-003: what the run was doing when state was last saved —
+	// the in-flight step id (empty between steps) and the error that
+	// failed it, so `list`/inspect can answer "where and why" without
+	// replaying events.jsonl.
+	CurrentStep string `json:"currentStep,omitempty"`
+	LastError   string `json:"lastError,omitempty"`
 	// AUT-RUN-003: lifecycle timestamps — CreatedAt survives resume
 	// (the run keeps its original start), UpdatedAt tracks the last
 	// state save. Both RFC3339; empty on pre-timestamp state files.
@@ -129,6 +143,7 @@ func (r *runCtx) saveState(completed int, status string) {
 		Workdir: r.workdir, SSHPort: r.sshPort, OpID: r.opID,
 		Origin: r.origin, ProfileHash: r.profileHash,
 		CompletedIndex: completed, Status: status,
+		CurrentStep: r.curStep, LastError: r.lastErr,
 		CreatedAt: r.createdAt.Format(time.RFC3339),
 		UpdatedAt: time.Now().Format(time.RFC3339),
 	}
@@ -255,6 +270,7 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 		id := steps[i]
 		if opCancelled(r.vmDir, r.opID) {
 			r.shutdownVM()
+			r.lastErr = "run cancelled"
 			r.saveState(i, "failed")
 			return r.failRun("CANCELLED", fmt.Errorf("run cancelled"))
 		}
@@ -273,10 +289,16 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 				i--
 				continue
 			}
+			// AUT-STA-003: persist where/wby it failed — `list` shows
+			// currentStep+lastError without replaying events.jsonl.
+			r.lastErr = err.Error()
 			r.saveState(i, "failed")
 			r.shutdownVM()
 			return r.failRun("STEP_FAILED", fmt.Errorf("%s: %w", id, err))
 		}
+		// Step done — curStep must not point at a finished step in the
+		// next "running" snapshot.
+		r.curStep = ""
 		r.saveState(i+1, "running")
 	}
 	opDone(r.vmDir, r.opID)
@@ -350,6 +372,13 @@ func (r *runCtx) dispatch(ctx context.Context, id string) error {
 		}
 		return nil
 	case "wait-ssh":
+		// reconfigure runs carry profile credentials, not the
+		// ephemeral run key (AUT-MID-002).
+		if len(r.auth) > 0 {
+			return waitSSHAuth(ctx, r.e, r.sshPort, r.prov.sshUser(r.p),
+				time.Duration(r.p.Automation.SSHTimeoutMin)*time.Minute,
+				r.auth...)
+		}
 		return waitSSH(ctx, r.e, r.sshPort, r.prov.sshUser(r.p), r.kp,
 			time.Duration(r.p.Automation.SSHTimeoutMin)*time.Minute)
 	case "provision":

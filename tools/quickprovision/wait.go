@@ -14,6 +14,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 )
 
 // waitSSH polls the forwarded port until an SSH handshake with the
@@ -21,6 +23,13 @@ import (
 // never runs sshd, so the first successful login implies the target
 // system is up.
 func waitSSH(ctx context.Context, e *emitter, port int, user string, k *keypair, timeout time.Duration) error {
+	return waitSSHAuth(ctx, e, port, user, timeout, ssh.PublicKeys(k.signer))
+}
+
+// waitSSHAuth is waitSSH with an explicit auth-method list — the
+// reconfigure pipeline has no ephemeral key and polls with the
+// profile's own credentials instead (AUT-MID-002).
+func waitSSHAuth(ctx context.Context, e *emitter, port int, user string, timeout time.Duration, methods ...ssh.AuthMethod) error {
 	deadline := time.Now().Add(timeout)
 	var last string
 	for time.Now().Before(deadline) {
@@ -29,7 +38,7 @@ func waitSSH(ctx context.Context, e *emitter, port int, user string, k *keypair,
 			return ctx.Err()
 		default:
 		}
-		c, err := sshDial(port, user, k.signer)
+		c, err := sshDialAuth(port, user, methods...)
 		if err == nil {
 			c.Close()
 			return nil

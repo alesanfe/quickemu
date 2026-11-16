@@ -43,7 +43,7 @@ The first record of every stream:
 | event                | when                              | key `data` fields |
 |----------------------|-----------------------------------|-------------------|
 | `protocol`           | stream open                       | `name`, `version`, `producerVersion` |
-| `run.started`        | fresh run begins                  | `profile`, `os`, `release`, `provider`, `steps[]`, `reuse`, `profileHash`, `origin` |
+| `run.started`        | fresh run begins                  | `profile`, `os`, `release`, `provider`, `steps[]`, `reuse`, `profileHash`, `origin`; `mode:"reconfigure"` + `targetRun` on reconfigure streams |
 | `run.resumed`        | resume begins                     | `profile`, `fromStep`, `steps[]`, `profileHash`, `origin` |
 | `plan.resolved`      | VM conf resolved                  | `conf`, `sshPort`, `steps[]`, `vmDir`, `opId` (empty for fresh downloads until `acquire-image`) |
 | `run.identity`       | ops-journal identity known        | `vmDir`, `opId` — emitted by `acquire-image` for fresh downloads and by `run.resumed` flows; consumers may poll `quickprovision status --vmdir <vmDir> --id <opId>` from this point on |
@@ -52,7 +52,7 @@ The first record of every stream:
 | `step.completed`     | step ok                           | `step`, `index`, `total`, `progress` (0–1) |
 | `step.failed`        | step error                        | `step`, `index`, `total`, `error` |
 | `provision.file`     | per `[[provision.files]]` transfer | `destination`, `index`, `total`, `status` (`started`/`completed`/`failed`), `bytes`, `sha256`, `mode`, `owner`, `error` |
-| `provision.command`  | per `[[provision.commands]]`      | `name`, `rc`, `as`, `index`, `total`, `durationMs`, `output` (tail), `truncated` |
+| `provision.command`  | per `[[provision.commands]]`, lifecycle | `name`, `status` (`started`/`completed`/`failed`), `index`, `total`, `as`, `rc`, `durationMs`, `output` (tail), `truncated`, `error` |
 | `verify.result`      | per `[[verify]]` check            | `name`, `pass`, `rc`, `expected`, `matched`, `index`, `total`, `output` (tail) |
 | `run.diagnostics`    | before `run.failed` on install errors | `reason`, `phase`, `serial{path,tail,truncated}`, `seed{path,tail,truncated}`, `screenshots[]{path,capturedAt}`, `errors[]` |
 | `artifacts`          | after seal (complete) or on failure (partial, `sealed:false`) | `directory`, `sealed`, `files[]{path,type,size,sha256?}` |
@@ -67,9 +67,12 @@ Artifact `type` vocabulary (AUT-EVI-002): `event-log`, `serial-log`,
 `verify.result`: `pass` is `rc==0 && matched`; `matched` is false only
 when `expect` was set and the output lacked it — consumers can tell
 "command failed" from "output didn't contain the expectation" without
-parsing `output`. `provision.file` emits one `started` record followed
-by exactly one `completed` or `failed` per file; `provision.command`
-is a single record per command (rc + output tail).
+parsing `output`. `provision.file` and `provision.command` each emit
+one `started` record followed by exactly one `completed` or `failed`
+per entry, keyed by `destination`/`name` — consumers fold lifecycle
+records onto the same row (AUT-CMD-004). Legacy producers that emit a
+single rc-only `provision.command` record remain valid: absence of
+`status` means a one-shot completion.
 
 `warning` codes include `SOURCE_CHANGED` (AUT-FILE-004): every
 `provision.files[]` source is fingerprinted (`size:sha256`) when the
@@ -86,7 +89,8 @@ when `captureScreen` succeeds during `await-install`.
 
 `KEYPAIR`, `PORTS`, `CANCELLED`, `STEP_FAILED`, `INSTALL_TIMEOUT`,
 `RESUME`, `NO_PROVIDER`, `BAD_ARGS`, `BAD_PROFILE`, `OP_LOOKUP`,
-`OP_CANCEL`, `EXIT_<rc>` (stream died without a terminal event).
+`OP_CANCEL`, `RECONFIGURE`, `RECONFIGURE_LIVE`, `NO_CREDENTIALS`,
+`EXIT_<rc>` (stream died without a terminal event).
 
 `phase` names the step that was dispatching; `resumable` is true only
 for `STEP_FAILED` (state.json holds a valid `completedIndex`).
@@ -99,7 +103,11 @@ call while a run is live:
 - `quickprovision list --vmdir <vmDir>` → JSON array of
   `runSummary{runId, profile, workdir, vmDir, artifactsDir, opId?,
   origin?, profileHash?, sshPort, completedIndex, status, resumable,
-  external}`. `opId` is present once the runner registered its
+  external, currentStep?, lastError?, createdAt?, updatedAt?}`.
+  `currentStep`/`lastError` carry the in-flight step id and the error
+  that failed the run (AUT-STA-003); `createdAt`/`updatedAt` are the
+  RFC3339 lifecycle timestamps (AUT-RUN-003). `opId` is present once
+  the runner registered its
   ops-journal entry (empty for pre-journal state files and for runs
   that died before `launch`). `origin` is the launcher's declared
   `QUICKPROVISION_ORIGIN` (`gui`, `cli`, `batch`, … — empty when the
@@ -121,9 +129,35 @@ call while a run is live:
   point the checker outside the artifact dir (AUT-SEC-003).
 
 `state.json` (inside each run's artifacts dir) persists `runId`,
-`profile`, `workdir`, `sshPort`, `opId?`, `completedIndex` and
-`status` (`running|failed|completed`) — rewritten after every step,
-so it is the resume checkpoint AND the discovery record.
+`profile`, `workdir`, `sshPort`, `opId?`, `completedIndex`,
+`currentStep?`, `lastError?`, `status` (`running|failed|completed`)
+and the `createdAt`/`updatedAt` timestamps — rewritten after every
+step, so it is the resume checkpoint AND the discovery record.
+
+## `reconfigure` — re-apply provisioning to an installed guest
+
+`quickprovision reconfigure --profile <file.toml> --vmdir <dir>
+[--run <runId>]` re-runs only the `provision` + `verify` steps over
+SSH against the guest described by the VM dir's newest **completed**
+run state (AUT-MID-002/003). It is an action on an existing install,
+not a pipeline run: no `state.json`, no ops-journal entry, so
+`list`/`resume` never surface it; evidence lands in
+`.quickprovision/reconf-<runId>/` (`events.jsonl`, `SHA256SUMS`,
+`artifacts` manifest with `sealed:true`).
+
+- Guest power state is probed once up front: reachable →
+  `[provision, verify]`; powered off → `[launch, wait-ssh, provision,
+  verify]` (the conf's `port_forwards` still map the run's sshPort);
+  mid-boot → `[wait-ssh, provision, verify]`. The VM is left running.
+- Auth comes from the profile (`identity.ssh_key_file` and/or
+  `password`/`password_env`) — the ephemeral run key is deleted at
+  `seal` and never reused. No credentials ⇒ `NO_CREDENTIALS`.
+- `--run` pins an exact runId; without it the newest completed state
+  wins. Unfinished targets and live sibling runs refuse with
+  `RECONFIGURE`/`RECONFIGURE_LIVE`.
+- `run.started` carries `mode:"reconfigure"` and `targetRun` so
+  consumers can badge the stream; `steps[]` reflects the boot
+  decision above.
 
 ## Compatibility matrix
 

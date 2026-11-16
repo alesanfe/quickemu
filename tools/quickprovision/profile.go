@@ -431,6 +431,10 @@ var staticProviders = map[string]string{
 	// the install reboots and a second recovery pass that writes the
 	// user/SSH/.AppleSetupDone payload before first boot.
 	"macos": "macos-recovery",
+	// Pre-imaged SSH-ready golden qcow2 (cocoon-macos) — no install at
+	// all; a password bootstrap bridges the run key, then the normal
+	// provision/verify/seal pipeline runs.
+	"macos-golden": "macos-golden",
 	// CHR ships serial console — the first-login dialog is fixed;
 	// ssh key + dhcp + identity land via a fetched .rsc.
 	"mikrotik-chr": "routeros-chr",

@@ -294,10 +294,20 @@ var provisionMatrix = []provisionCase{
 	{
 		name: "macos", os: "macos", release: "sonoma",
 		wantProvide: "macos-recovery",
-		wantSteps: []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin: 150, sshMin: 30, minRAM: "8G", minDisk: "64G",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  150, sshMin: 30, minRAM: "8G", minDisk: "64G",
 		notes: "HMP-driven recoveryOS install — eraseDisk+startosinstall, " +
 			"recovery detach, Setup Assistant skip via second recovery pass",
+	},
+	{
+		name: "macos-golden", os: "macos-golden", release: "sequoia",
+		username:    "cocoon",
+		wantProvide: "macos-golden",
+		wantSteps:   []string{"bootstrap-ssh", "wait-ssh", "verify", "seal"},
+		installMin:  20, sshMin: 30, minRAM: "4G", minDisk: "32G",
+		notes: "pre-imaged SSH-ready golden qcow2 (cocoon-macos) — " +
+			"cocoon/cocoon password bootstrap installs the run key, " +
+			"then normal key-auth provision/verify/seal",
 	},
 
 	// --- remaining cloud-init images (nocloud-image) -------------------
@@ -898,6 +908,12 @@ func pipelineShapeViolation(ids []string, interactive bool) string {
 			ids[len(ids)-len(tail):], tail)
 	}
 	mid := ids[len(base) : len(ids)-len(tail)]
+	// bootstrap-ssh is the optional credential-bridge step a
+	// sshBootstrapper provider (macos-golden) inserts between launch and
+	// wait-ssh — it may trail either the one-boot or second-boot middle.
+	if n := len(mid); n > 0 && mid[n-1] == "bootstrap-ssh" {
+		mid = mid[:n-1]
+	}
 	oneBoot := []string{"launch"}
 	secondBoot := []string{
 		"launch-install", "await-install", "reconfigure", "launch-installed",
@@ -1662,13 +1678,13 @@ func stdoutTail(out string, n int) string {
 
 // provisionFamilyTotals is the reconciled case inventory (QEM-040):
 // every matrix case resolves to exactly one primary provider, and
-// these per-provider totals are the auditable sum — 102 cases. The
+// these per-provider totals are the auditable sum — 103 cases. The
 // evaluation's "~75" was a stale approximation; this table is the
 // canonical count. Adding or removing a case fails here until the
 // totals are consciously re-pinned.
 var provisionFamilyTotals = map[string]int{
 	"alpine-unattended":          1,
-	"anaconda-kickstart":         24,
+	"anaconda-kickstart":         23,
 	"arch-pacstrap":              2,
 	"artix-basestrap":            1,
 	"calculate-clinstall":        1,
@@ -1681,6 +1697,8 @@ var provisionFamilyTotals = map[string]int{
 	"hardenedbsd-shell":          1,
 	"harvester-configurl":        1,
 	"kairos-configurl":           1,
+	"macos-golden":               1,
+	"macos-recovery":             1,
 	"mageia-autoinst":            1,
 	"netbsd-sets":                1,
 	"nixos-serial":               1,
@@ -1696,8 +1714,7 @@ var provisionFamilyTotals = map[string]int{
 	"ubuntu-autoinstall":         1,
 	"ubuntu-desktop-autoinstall": 7,
 	"ubiquity-preseed":           14,
-	"ultramarine-live":           1,
-	"visual":                     1,
+	"ultramarine-live":           2,
 	"void-xbps":                  1,
 	"vyos-live":                  1,
 	"windows-autounattend":       2,

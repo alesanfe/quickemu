@@ -47,6 +47,8 @@ func dispatch(args []string) int {
 		return cmdCancel(args[2:])
 	case "resume":
 		return cmdResume(args[2:])
+	case "reconfigure":
+		return cmdReconfigure(args[2:])
 	case "--version", "version":
 		fmt.Println("quickprovision " + version)
 		return 0
@@ -70,6 +72,9 @@ Usage:
   quickprovision status --vmdir <dir> --id <op>  Journal entry for a run
   quickprovision cancel --vmdir <dir> --id <op>  Request cancellation (checked per-step)
   quickprovision resume --vmdir <dir>            Resume the newest unfinished run
+  quickprovision reconfigure --profile <file.toml> --vmdir <dir>
+                   [--run <runId>]              Re-apply provisioning+verify to
+                                                 an installed guest (completed runs)
   quickprovision --version | --help`)
 }
 
@@ -315,6 +320,10 @@ type runSummary struct {
 	Status         string `json:"status"`
 	Resumable      bool   `json:"resumable"`
 	External       bool   `json:"external"`
+	// AUT-STA-003: in-flight step id and the error that failed the
+	// run — empty on pre-field state files and healthy runs.
+	CurrentStep string `json:"currentStep,omitempty"`
+	LastError   string `json:"lastError,omitempty"`
 	// AUT-RUN-003: lifecycle timestamps — empty only when neither the
 	// state file nor the runId/mtime fallbacks can date the run.
 	CreatedAt string `json:"createdAt,omitempty"`
@@ -377,7 +386,11 @@ func listRunSummaries(vmdir string) []runSummary {
 			Status:    st.Status,
 			Resumable: st.Status != "completed",
 			External:  true, // discovered, not launched by this process
-			CreatedAt: created, UpdatedAt: updated,
+			// AUT-STA-003: surface where/why — bounded so a hostile
+			// state.json can't flood the list payload.
+			CurrentStep: boundField(st.CurrentStep, 128),
+			LastError:   boundField(st.LastError, 512),
+			CreatedAt:   created, UpdatedAt: updated,
 		})
 	}
 	return runs
@@ -396,6 +409,16 @@ func cmdList(args []string) int {
 	out, _ := json.Marshal(runs)
 	fmt.Println(string(out))
 	return 0
+}
+
+// boundField caps a state.json string before it enters the `list`
+// payload — state files are user-writable, so an unbounded field is a
+// memory/JSON-bomb vector (AUT-TST-006).
+func boundField(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
 }
 
 // artifactCheck is one SHA256SUMS row verdict.

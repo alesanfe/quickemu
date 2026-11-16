@@ -40,7 +40,7 @@ Environment knobs:
   servers, catalog/URL fixtures via `httptest`, download resilience
   (`.part`, resume, checksum, retries, write failures), lock
   lifecycle, adversarial downloads, smoke contract, provisioning
-  *plan* matrix (102 cases pinned by `TestProvisionMatrixInventory`,
+  *plan* matrix (103 cases pinned by `TestProvisionMatrixInventory`,
   no VMs launched).
 - **Self-skipping:** tests needing `qemu-system-*`/`qemu-img`,
   `/dev/kvm`, WAN, or a bootable conf skip with a printed reason —

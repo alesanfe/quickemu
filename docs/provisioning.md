@@ -68,7 +68,7 @@ serial.log, o webhook `.install-done`.
 7. **autounattend / visual** — windows-autounattend (XML, poweroff) y
    visual (interactivo por diseño).
 
-## 2. Inventario canónico (36 providers)
+## 2. Inventario canónico (37 providers)
 
 Generado por `TestProviderInventoryDump`; cualquier cambio exige
 actualizar este documento y el test.
@@ -91,6 +91,7 @@ actualizar este documento y el test.
 | harvester-configurl | seedBootSpec | no | poweroff | sí | no |
 | kairos-configurl | seedBootSpec | no | poweroff | sí | no |
 | mageia-autoinst | seedBootSpec | no | poweroff | sí | no |
+| macos-golden | ssh bootstrap (pw→key) | no | poweroff | no | no |
 | macos-recovery | HMP screen (screendump+sendkey) | sí | poweroff | sí | no |
 | netbsd-sets | serial propio | sí | poweroff | sí | no |
 | nixos-serial | serial (shared) | sí | poweroff | sí | no |
@@ -114,20 +115,20 @@ actualizar este documento y el test.
 
 **Recuentos reconciliados** (corrigen el análisis inicial):
 
-- **36 providers** en `providerCtors` (el análisis decía 34 — el mapa
+- **37 providers** en `providerCtors` (el análisis decía 34 — el mapa
   siempre tuvo 35; `TestProviderInventoryCount` lo pinea, y
-  macos-recovery lo subió a 36).
+  macos-recovery lo subió a 36; macos-golden a 37).
 - **20 serialDriver** (driveInstall propio o delegado — incluye
   macos-recovery, que conduce recoveryOS por el monitor HMP en vez
   de por puerto serie).
 - **9** comparten `driveSerialScript` — flatcar-ignition vive en
   `provider_misc.go` y el censo original de "ocho" lo omitió.
-- **102 casos** de matriz `qespec` sobre los 36 providers.
-- Completion: **poweroff 30**, serial-regex 5 (alpine, flatcar,
+- **103 casos** de matriz `qespec` sobre 35 providers.
+- Completion: **poweroff 31**, serial-regex 5 (alpine, flatcar,
   openbsd, slackware, ubuntu-desktop), webhook 1 (proxmox).
-- Concentración de casos (denominador = 102 casos): anaconda 24 (23,5 %),
-  ubiquity 14 (13,7 %), nocloud 12 (11,8 %), debian 9 (8,8 %),
-  ubuntu-desktop 8 (7,8 %) → top-5 = **64 casos (62,7 %)**. El "44 %"
+- Concentración de casos (denominador = 103 casos): anaconda 23 (22,3 %),
+  ubiquity 14 (13,6 %), nocloud 12 (11,7 %), debian 9 (8,7 %),
+  ubuntu-desktop 7 (6,8 %) → top-5 = **65 casos (63,1 %)**. El "44 %"
   del informe mezclaba providers con casos; el denominador correcto
   es casos.
 

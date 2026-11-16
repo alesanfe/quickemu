@@ -91,9 +91,30 @@ func loadKeypair(artDir string) (*keypair, error) {
 // deliberate: the guest was created seconds ago and has no prior
 // identity to pin against.
 func sshDial(port int, user string, signer ssh.Signer) (*ssh.Client, error) {
+	return sshDialAuth(port, user, ssh.PublicKeys(signer))
+}
+
+// sshDialPassword connects with password auth — used only by providers
+// whose golden/pre-imaged guest ships a fixed bootstrap account
+// (cocoon/cocoon on the cocoon-macos images) before the run key is
+// authorized. It is never the steady-state credential: the bootstrap
+// installs the ephemeral key and the rest of the run stays key-only.
+func sshDialPassword(port int, user, password string) (*ssh.Client, error) {
+	return sshDialAuth(port, user, ssh.Password(password),
+		ssh.KeyboardInteractive(func(user, instruction string, questions []string, echos []bool) ([]string, error) {
+			answers := make([]string, len(questions))
+			for i := range answers {
+				answers[i] = password
+			}
+			return answers, nil
+		}))
+}
+
+// sshDialAuth is the shared dial with an explicit auth-method list.
+func sshDialAuth(port int, user string, methods ...ssh.AuthMethod) (*ssh.Client, error) {
 	cfg := &ssh.ClientConfig{
 		User:            user,
-		Auth:            []ssh.AuthMethod{ssh.PublicKeys(signer)},
+		Auth:            methods,
 		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
 		Timeout:         5 * time.Second,
 	}
@@ -159,6 +180,29 @@ func sshExecDeadline(c *ssh.Client, cmd string, d time.Duration) (string, int, e
 		s.Close()
 		return "", -1, errSSHDeadline
 	}
+}
+
+// sshRunStdin runs cmd with content on the session's stdin and returns
+// combined output + exit status — the unprivileged counterpart of
+// sshWrite for guests where the target path is already writable (e.g.
+// staging a script into /tmp before sudo-executing it).
+func sshRunStdin(c *ssh.Client, cmd string, content []byte) (string, int, error) {
+	s, err := c.NewSession()
+	if err != nil {
+		return "", -1, err
+	}
+	defer s.Close()
+	s.Stdin = NewBytesReader(content)
+	out, err := s.CombinedOutput(cmd)
+	rc := 0
+	if err != nil {
+		if ee, ok := err.(*ssh.ExitError); ok {
+			rc = ee.ExitStatus()
+		} else {
+			return string(out), -1, err
+		}
+	}
+	return string(out), rc, nil
 }
 
 // sshWrite drops content at a remote path via stdin (no scp/sftp

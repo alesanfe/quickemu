@@ -501,7 +501,10 @@ func TestAuthKeysYAML(t *testing.T) {
 func TestCommonConfEdits(t *testing.T) {
 	r, dir := testRunCtx(t)
 	m := commonConfEdits(r)
-	if m["display"] != "vnc" || m["vnc_listen"] != "127.0.0.1:0" ||
+	// vnc_listen is a probed free display now (127.0.0.1:N), not a
+	// pinned :0 — assert the host:display shape, not a fixed port.
+	if m["display"] != "vnc" ||
+		!strings.HasPrefix(m["vnc_listen"], "127.0.0.1:") ||
 		m["monitor"] != "socket" ||
 		m["serial"] != "socket" || m["ram"] != "4G" ||
 		m["cpu_cores"] != "2" || m["port_forwards"] != "2222:22" ||
@@ -514,6 +517,31 @@ func TestCommonConfEdits(t *testing.T) {
 	r.p.Machine.Boot = "efi"
 	if commonConfEdits(r)["boot"] != "efi" {
 		t.Fatal("boot override")
+	}
+}
+
+func TestFreeVNCDisplay(t *testing.T) {
+	// Squat on the port of the display the probe would pick, then it
+	// must skip to a different (higher) display. Works whatever the
+	// host's baseline occupancy is — e.g. another VM already on :0.
+	first := freeVNCDisplay()
+	var disp int
+	if _, err := fmt.Sscanf(first, "127.0.0.1:%d", &disp); err != nil {
+		t.Fatalf("bad vnc_listen %q: %v", first, err)
+	}
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", 5900+disp))
+	if err != nil {
+		t.Skipf("cannot bind probe port: %v", err)
+	}
+	defer ln.Close()
+	second := freeVNCDisplay()
+	var disp2 int
+	if _, err := fmt.Sscanf(second, "127.0.0.1:%d", &disp2); err != nil {
+		t.Fatalf("bad vnc_listen %q: %v", second, err)
+	}
+	if disp2 <= disp {
+		t.Fatalf("probe returned %q after squatting %q — did not skip busy port",
+			second, first)
 	}
 }
 
@@ -1526,7 +1554,7 @@ func TestNoCloudPrepare(t *testing.T) {
 	b, _ := os.ReadFile(r.confPath)
 	s := string(b)
 	for _, want := range []string{
-		`display="vnc"`, `vnc_listen="127.0.0.1:0"`, `seed="`, `port_forwards="2222:22"`, `ram="4G"`} {
+		`display="vnc"`, `vnc_listen="127.0.0.1:`, `seed="`, `port_forwards="2222:22"`, `ram="4G"`} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("conf missing %s:\n%s", want, s)
 		}

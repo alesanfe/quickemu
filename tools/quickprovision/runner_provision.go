@@ -37,11 +37,24 @@ var (
 	cloudInitWaitMax = 10 * time.Minute
 )
 
+// dialSSH connects to the guest with the run's auth — the ephemeral
+// run key by default, or the profile's own credentials when `auth` is
+// set (reconfigure runs, AUT-MID-002).
+func (r *runCtx) dialSSH() (*ssh.Client, error) {
+	if len(r.auth) > 0 {
+		return sshDialAuth(r.sshPort, r.prov.sshUser(r.p), r.auth...)
+	}
+	if r.kp == nil || r.kp.signer == nil {
+		return nil, fmt.Errorf("no SSH credentials configured")
+	}
+	return sshDial(r.sshPort, r.prov.sshUser(r.p), r.kp.signer)
+}
+
 // provision applies packages/services/files/commands over SSH. The
 // package manager is detected on the guest — a guest without one
 // gets a warning, not a failure (CirrOS has no apt).
 func (r *runCtx) provision(ctx context.Context) error {
-	c, err := sshDial(r.sshPort, r.prov.sshUser(r.p), r.kp.signer)
+	c, err := r.dialSSH()
 	if err != nil {
 		return err
 	}
@@ -220,8 +233,10 @@ func (r *runCtx) provisionFiles(c *ssh.Client, priv string) error {
 
 // provisionCommands runs the profile's commands, honouring `as:` —
 // each failure aborts the run after emitting its event. AUT-CMD-004:
-// index/total/as/durationMs make the single provision.command record
-// self-describing (started/completed collapse into rc+output).
+// commands emit the same lifecycle shape as provision.file — a
+// started record before exec, then completed|failed carrying
+// rc/output/durationMs. Consumers keyed by `name` fold the pair into
+// one row; the legacy single-shot record (rc, no status) still parses.
 func (r *runCtx) provisionCommands(c *ssh.Client) error {
 	for i, cmd := range r.p.Provision.Commands {
 		run := cmd.Run
@@ -232,15 +247,22 @@ func (r *runCtx) provisionCommands(c *ssh.Client) error {
 			effAs = cmd.As
 			run = "sudo -u " + shellQ(cmd.As) + " sh -c " + shellQ(cmd.Run)
 		}
+		r.e.emit("provision.command", map[string]any{
+			"name": cmd.Name, "as": effAs, "status": "started",
+			"index": i + 1, "total": len(r.p.Provision.Commands)})
 		t0 := time.Now()
 		out, rc, err := sshExec(c, run)
+		st := "completed"
+		if err != nil || rc != 0 {
+			st = "failed"
+		}
 		r.e.emit("provision.command", map[string]any{
-			"name": cmd.Name, "rc": rc, "as": effAs,
+			"name": cmd.Name, "rc": rc, "as": effAs, "status": st,
 			"index": i + 1, "total": len(r.p.Provision.Commands),
 			"durationMs": time.Since(t0).Milliseconds(),
 			"output":     r.redact(tailLines(out, 10)),
 			"truncated":  len(out) > len(tailLines(out, 10))})
-		if err != nil || rc != 0 {
+		if st == "failed" {
 			return fmt.Errorf("command %s failed (rc=%d)", cmd.Name, rc)
 		}
 	}
@@ -254,7 +276,7 @@ func (r *runCtx) verify(ctx context.Context) error {
 		r.e.progress("verify", "no checks declared")
 		return nil
 	}
-	c, err := sshDial(r.sshPort, r.prov.sshUser(r.p), r.kp.signer)
+	c, err := r.dialSSH()
 	if err != nil {
 		return err
 	}
@@ -291,7 +313,7 @@ func (r *runCtx) shutdown(ctx context.Context) error {
 // shutdownVM is the synchronous best-effort poweroff used by both the
 // shutdown step and cancel/fail cleanup.
 func (r *runCtx) shutdownVM() {
-	if c, err := sshDial(r.sshPort, r.prov.sshUser(r.p), r.kp.signer); err == nil {
+	if c, err := r.dialSSH(); err == nil {
 		// Windows OpenSSH lands on PowerShell 5.1, which has no ||
 		// operator — the whole line would fail to parse and nothing
 		// would run. `;` tolerates the bogus commands on both shells:
@@ -658,15 +680,22 @@ func (r *runCtx) provisionWindows(ctx context.Context, c *ssh.Client) error {
 		if cmd.As != "" && cmd.As != "root" {
 			r.e.progress("provision", cmd.Name+": 'as' ignored on Windows (session is already the install user)")
 		}
+		r.e.emit("provision.command", map[string]any{
+			"name": cmd.Name, "as": cmd.As, "status": "started",
+			"index": i + 1, "total": len(r.p.Provision.Commands)})
 		t0 := time.Now()
 		out, rc, err := sshExec(c, cmd.Run)
+		st := "completed"
+		if err != nil || rc != 0 {
+			st = "failed"
+		}
 		r.e.emit("provision.command", map[string]any{
-			"name": cmd.Name, "rc": rc, "as": cmd.As,
+			"name": cmd.Name, "rc": rc, "as": cmd.As, "status": st,
 			"index": i + 1, "total": len(r.p.Provision.Commands),
 			"durationMs": time.Since(t0).Milliseconds(),
 			"output":     r.redact(tailLines(out, 10)),
 			"truncated":  len(out) > len(tailLines(out, 10))})
-		if err != nil || rc != 0 {
+		if st == "failed" {
 			return fmt.Errorf("command %s failed (rc=%d)", cmd.Name, rc)
 		}
 	}
