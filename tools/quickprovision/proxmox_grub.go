@@ -139,10 +139,12 @@ func replaceISOFile(isoPath, isoName string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	// xorriso paths inside the image are absolute-from-root.
+	// xorriso paths inside the image are absolute-from-root. -map to
+	// an existing path replaces the file — no -rm needed (and -rm is
+	// variadic: it would swallow the following commands as paths).
 	inISO := "/" + strings.TrimPrefix(isoName, "/")
 	cmd := exec.Command("xorriso", "-dev", isoPath,
-		"-rm", inISO, "-map", tmp.Name(), inISO,
+		"-map", tmp.Name(), inISO,
 		"-commit", "-end")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
