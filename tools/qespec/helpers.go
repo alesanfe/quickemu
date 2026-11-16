@@ -244,7 +244,15 @@ func prepareTestBinDir() (string, error) {
 	if len(targets) == 0 {
 		return "", fmt.Errorf("no product binaries discovered under tools/")
 	}
-	dir, err := os.MkdirTemp("", "qespec-bin-")
+	// The bin dir holds ~200M of tool binaries; on hosts where /tmp is
+	// a small tmpfs this hits EDQUOT mid-build (the prov-e2e batch saw
+	// exactly that). GOTMPDIR is already pointed at a disk-backed
+	// scratch by the batch runner — prefer it over the tmpfs default.
+	tmpRoot := os.Getenv("TMPDIR")
+	if tmpRoot == "" {
+		tmpRoot = os.Getenv("GOTMPDIR")
+	}
+	dir, err := os.MkdirTemp(tmpRoot, "qespec-bin-")
 	if err != nil {
 		return "", fmt.Errorf("create build dir: %w", err)
 	}
