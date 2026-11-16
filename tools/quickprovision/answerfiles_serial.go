@@ -112,15 +112,16 @@ func joinKeys(keys []string) string {
 // --- Proxmox unattended (VE, PBS, PMG, PDM) ---------------------------
 
 // renderProxmoxAnswer writes the answer.toml the proxmox installer
-// scans for on a PROXMOX_ANSWER-labelled volume — no kernel override
-// needed, the ISO's own bootloader finds it. Completion is the
-// post-installation-webhook POST to /done; reboot-mode=poweroff is
+// fetches in auto-installer mode. The schema is the one
+// proxmox-auto-install-assistant validate-answer enforces: [global]
+// requires fqdn; keyboard/reboot-mode/first-boot.ordering take enum
+// values that differ from the X11 keymap / shell-verb spellings a
+// profile naturally carries ("us"→"en-us", "poweroff"→"power-off",
+// "after-network"→"network-online"). Completion is the
+// post-installation-webhook POST to /done; reboot-mode=power-off is
 // the fallback for versions that honour it.
 func renderProxmoxAnswer(p *Profile, hash string, keys []string, port int) string {
-	kbd := p.Locale.Keyboard
-	if kbd == "" {
-		kbd = "us"
-	}
+	kbd := proxmoxKeyboard(p.Locale.Keyboard)
 	tz := p.Locale.Timezone
 	if tz == "" {
 		tz = "UTC"
@@ -130,8 +131,19 @@ func renderProxmoxAnswer(p *Profile, hash string, keys []string, port int) strin
 	if parts := strings.SplitN(p.Locale.Lang, "_", 2); len(parts) == 2 {
 		country = strings.ToLower(strings.SplitN(parts[1], ".", 2)[0])
 	}
+	// fqdn is required; a single-label hostname gets the .local
+	// suffix, an already-qualified one passes through. Profiles
+	// default the hostname, but a hand-built Profile may not.
+	fqdn := p.Identity.Hostname
+	if fqdn == "" {
+		fqdn = "quickprovision"
+	}
+	if !strings.Contains(fqdn, ".") {
+		fqdn += ".local"
+	}
 	var sb strings.Builder
 	sb.WriteString("[global]\n")
+	fmt.Fprintf(&sb, "fqdn = %q\n", fqdn)
 	fmt.Fprintf(&sb, "keyboard = %q\ncountry = %q\ntimezone = %q\n", kbd, country, tz)
 	sb.WriteString("mailto = \"root@localhost\"\n")
 	fmt.Fprintf(&sb, "root-password-hashed = %q\n", hash)
@@ -140,15 +152,60 @@ func renderProxmoxAnswer(p *Profile, hash string, keys []string, port int) strin
 		fmt.Fprintf(&sb, "  %q,\n", strings.TrimSpace(k))
 	}
 	sb.WriteString("]\n")
-	sb.WriteString("reboot-mode = \"poweroff\"\n")
+	sb.WriteString("reboot-mode = \"power-off\"\n")
 	sb.WriteString("\n[network]\nsource = \"from-dhcp\"\n")
 	sb.WriteString("\n[disk-setup]\nfilesystem = \"ext4\"\ndisk-list = [\"vda\"]\n")
 	sb.WriteString("\n[first-boot]\n")
-	sb.WriteString("source = \"from-url\"\nordering = \"after-network\"\n")
+	sb.WriteString("source = \"from-url\"\nordering = \"network-online\"\n")
 	fmt.Fprintf(&sb, "url = \"http://10.0.2.2:%d/firstboot.sh\"\n", port)
 	sb.WriteString("\n[post-installation-webhook]\n")
 	fmt.Fprintf(&sb, "url = \"http://10.0.2.2:%d/done\"\n", port)
 	return sb.String()
+}
+
+// proxmoxKeyboard maps a profile keymap (X11/console spelling, e.g.
+// "us", "de-latin1-nodeadkeys") onto the proxmox answer-file keyboard
+// enum. Console-layout decorations ("-latin1", "-nodeadkeys") are
+// peeled off the tail until an enum member remains; common aliases
+// cover names outside the enum. Anything unmapped falls back to
+// en-us — the installer rejects unknown variants outright, so a
+// wrong guess must never reach the file.
+func proxmoxKeyboard(kbd string) string {
+	k := strings.ToLower(strings.TrimSpace(kbd))
+	for k != "" {
+		if proxmoxKeyboards[k] {
+			return k
+		}
+		i := strings.LastIndexByte(k, '-')
+		if i < 0 {
+			break
+		}
+		k = k[:i]
+	}
+	switch k {
+	case "us":
+		return "en-us"
+	case "gb", "uk":
+		return "en-gb"
+	case "br":
+		return "pt-br"
+	case "sv":
+		return "se"
+	case "ca":
+		return "fr-ca"
+	}
+	return "en-us"
+}
+
+// proxmoxKeyboards is the keyboard enum proxmox-auto-install-assistant
+// validate-answer accepts (proxmox-installer-common ≥ 8.x).
+var proxmoxKeyboards = map[string]bool{
+	"de": true, "de-ch": true, "dk": true, "en-gb": true,
+	"en-us": true, "es": true, "fi": true, "fr": true,
+	"fr-be": true, "fr-ca": true, "fr-ch": true, "hu": true,
+	"is": true, "it": true, "jp": true, "lt": true, "mk": true,
+	"nl": true, "no": true, "pl": true, "pt": true,
+	"pt-br": true, "se": true, "si": true, "tr": true,
 }
 
 // renderProxmoxFirstboot is the script fetched by the [first-boot]

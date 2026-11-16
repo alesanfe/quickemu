@@ -62,9 +62,12 @@ serial.log, o webhook `.install-done`.
    el poweroff (visto en ejecución KVM real: LILO murió con
    "experimental device 0xfd00" y el run anterior lo reportó como
    install completado).
-6. **ISO remaster + webhook** — proxmox-autoinstall: answer.toml +
-   firstboot.sh → ISO `PROXMOX_ANSWER` reconstruido; el instalador
-   POSTea `.install-done` al seed server (`completeWebhook`, único).
+6. **ISO remaster + webhook** — proxmox-autoinstall: el ISO
+   instalador se reescribe con `proxmox-auto-install-assistant
+   prepare-iso --fetch-from iso` (auto-installer-mode.toml +
+   answer.toml embebido + entrada "Automated Installation" en el
+   menú); el guest POSTea `.install-done` al seed server
+   (`completeWebhook`, único).
 7. **autounattend / visual** — windows-autounattend (XML, poweroff) y
    visual (interactivo por diseño).
 

@@ -94,18 +94,35 @@ VyOS/OpenWrt/RouterOS (consolas de appliances), OpenBSD (autoinstall).
 
 ### Proxmox (`proxmox-autoinstall`)
 
-- Genera `PROXMOX_ANSWER` (ISO answer) y un firstboot que instala
-  authorized_keys, hostname y SSH. El menú GRUB del ISO no tiene
-  timeout y sale por ttyS0: el driver espera `Press enter to boot`,
-  envía Down×2+Enter para entrar en "Terminal UI, Serial Console" y
-  luego funciona como expect-loop durante la espera del webhook —
-  el TUI del instalador sigue pidiendo el EULA de forma interactiva
-  incluso en modo autoinstall, así que `<I agree>` (preseleccionado)
-  se acepta con Enter cuando aparece en el serial. Completion =
-  `completeWebhook`: el guest hace `POST /done` al seed server, que
-  escribe `.install-done`; el runner espera el marcador y apaga la
-  VM, con fallback a poweroff si el guest se apaga solo. El body del
-  webhook debe ser JSON no vacío y acotado.
+- El protocolo real de Proxmox NO escanea volúmenes `PROXMOX_ANSWER`:
+  `unconfigured.sh` solo entra en modo automático cuando existe
+  `/cdrom/auto-installer-mode.toml` **dentro del propio ISO
+  instalador**, y ese archivo selecciona el answer source (iso /
+  partition / http). Por eso `prepare()` reescribe el ISO con la
+  herramienta oficial `proxmox-auto-install-assistant prepare-iso
+  --fetch-from iso --answer-file answer.toml`: queda
+  `proxmox-auto.iso` (~1.7GB, borrado post-install) con el modo
+  file, el answer embebido y una entrada "Automated Installation"
+  en el menú GRUB. La herramienta se resuelve PATH → caché de
+  usuario (`~/.cache/quickprovision/…`, descarga el .deb de
+  download.proxmox.com la primera vez) y requiere `xorriso` en
+  PATH — sin ambos el prepare falla con error claro.
+- `answer.toml` sigue el schema que valida `validate-answer`:
+  `[global]` exige `fqdn`; `keyboard`/`reboot-mode`/`ordering` usan
+  los enums del instalador (`en-us`, `power-off`, `network-online`)
+  — `renderProxmoxAnswer` traduce los keymaps X11 del perfil.
+- El menú GRUB del ISO no tiene timeout y sale por ttyS0: el driver
+  espera `Press enter to boot`, lee la cola del serial y envía Enter
+  solo si el menú lista "Automated Installation" (primer entry del
+  ISO preparado), o Down×2+Enter a "Terminal UI, Serial Console"
+  en un ISO sin preparar. Luego funciona como expect-loop durante
+  la espera del webhook — algunas builds siguen pidiendo el EULA de
+  forma interactiva incluso en modo autoinstall, así que `<I
+  agree>` (preseleccionado) se acepta con Enter cuando aparece.
+  Completion = `completeWebhook`: el guest hace `POST /done` al
+  seed server, que escribe `.install-done`; el runner espera el
+  marcador y apaga la VM, con fallback a poweroff si el guest se
+  apaga solo. El body del webhook debe ser JSON no vacío y acotado.
 
 ### Windows (`windows-autounattend`)
 

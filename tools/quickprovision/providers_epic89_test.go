@@ -444,3 +444,56 @@ func TestProxmoxDriveInstallSelectsSerialEntry(t *testing.T) {
 		t.Fatal("driveInstall did not return after webhook marker")
 	}
 }
+
+// A prepare-iso'd installer ISO lists "Automated Installation" as the
+// first menu entry — the default highlight — so a bare Enter selects
+// it. Arrow keys would land on a later interactive entry instead.
+func TestProxmoxDriveInstallSelectsAutomatedEntry(t *testing.T) {
+	dir := t.TempDir()
+	menu := "GRUB version 2.12\nPress enter to boot the selected OS\n" +
+		"*Automated Installation\n Install Proxmox VE (Graphical)\n" +
+		" Install Proxmox VE (Terminal UI)\n" +
+		" Install Proxmox VE (Terminal UI, Serial Console)\n"
+	if err := os.WriteFile(filepath.Join(dir, "serial.log"),
+		[]byte(menu), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".install-done"),
+		[]byte{}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var p Profile
+	p.Automation.InstallTimeoutMin = 1
+	kp, err := genKeypair(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c1, c2 := net.Pipe()
+	defer c1.Close()
+	defer c2.Close()
+	tap := &serialTap{}
+	tap.set(c1)
+	prov := &proxmoxAutoInstall{}
+	r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm",
+		e: newEmitter("r", "vm", dir, dir, true), p: &p, ser: tap,
+		kp: kp, prov: prov}
+	errCh := make(chan error, 1)
+	go func() { errCh <- prov.driveInstall(context.Background(), r) }()
+	c2.SetReadDeadline(time.Now().Add(5 * time.Second))
+	buf := make([]byte, 16)
+	n, err := c2.Read(buf)
+	if err != nil {
+		t.Fatalf("menu keys never sent: %v", err)
+	}
+	if got := string(buf[:n]); got != "\r" {
+		t.Fatalf("menu keys = %q, want bare Enter for automated entry", got)
+	}
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Fatalf("driveInstall: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("driveInstall did not return after webhook marker")
+	}
+}

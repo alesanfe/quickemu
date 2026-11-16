@@ -11,12 +11,17 @@ import (
 
 // --- Proxmox unattended (VE, PBS, PMG, PDM) ---------------------------
 //
-// proxmoxAutoInstall is the one provider that needs no kernel
-// override: the installer itself scans attached media for a
-// PROXMOX_ANSWER-labelled volume holding answer.toml. Completion is
-// the post-installation-webhook POST to /done (or a guest poweroff
-// when reboot-mode is honoured) — the "webhook" completion mode.
-// sshUser is root: the answer file has no user section.
+// proxmoxAutoInstall rides Proxmox's own automated-installation
+// protocol: prepare() rewrites the installer ISO with
+// proxmox-auto-install-assistant (auto-installer-mode.toml selecting
+// ISO mode + the answer.toml embedded at /answer.toml + an
+// "Automated Installation" boot entry). A stock ISO cannot self-
+// configure — unconfigured.sh only enters auto mode when
+// /cdrom/auto-installer-mode.toml exists inside the installer media
+// itself, and no second volume is scanned for it. Completion is the
+// post-installation-webhook POST to /done (or a guest poweroff when
+// reboot-mode is honoured) — the "webhook" completion mode. sshUser
+// is root: the answer file has no user section.
 type proxmoxAutoInstall struct{}
 
 func (p *proxmoxAutoInstall) id() string             { return "proxmox-autoinstall" }
@@ -24,20 +29,26 @@ func (p *proxmoxAutoInstall) needsSecondBoot() bool  { return true }
 func (p *proxmoxAutoInstall) interactive() bool      { return false }
 func (p *proxmoxAutoInstall) completion() completion { return completion{kind: completeWebhook} }
 func (p *proxmoxAutoInstall) postInstallFiles() []string {
-	return []string{"proxmox-answer.iso"}
+	// proxmox-auto.iso is a full ~1.7GB rewritten installer image —
+	// dead weight once the install finishes, same as the old
+	// proxmox-answer.iso it replaces.
+	return []string{"proxmox-auto.iso", "proxmox-answer.iso"}
 }
 func (p *proxmoxAutoInstall) dropConfKeys() []string {
 	return []string{"iso", "fixed_iso"}
 }
 func (p *proxmoxAutoInstall) sshUser(pr *Profile) string { return "root" }
 
-// driveInstall dismisses the installer GRUB menu — it has no timeout
-// and waits forever (real KVM: PBS/PDM/PMG sat at the menu for the
-// whole install window). The menu renders on ttyS0, so Down×2+Enter
-// selects "Terminal UI, Serial Console" — index 2 in every
-// proxmox-family menu (Graphical, Console/Terminal UI, Serial,
-// Advanced). The answer media then drives the unattended install and
-// completion stays the webhook/poweroff wait.
+// driveInstall dismisses the installer GRUB menu — the stock menu
+// has no timeout and waits forever (real KVM: PBS/PDM/PMG sat at the
+// menu for the whole install window). The menu renders on ttyS0.
+// The prepared ISO adds "Automated Installation" as its first entry,
+// so a bare Enter selects it; an unprepared ISO (prepare-iso failed
+// open elsewhere is impossible — prepare errors out — but an older
+// cached conf may still carry the stock media) keeps the historical
+// Down×2 to "Terminal UI, Serial Console". Completion stays the
+// webhook/poweroff wait, with an expect loop for the EULA dialog
+// some installer builds still show even in auto mode.
 func (p *proxmoxAutoInstall) driveInstall(ctx context.Context, r *runCtx) error {
 	timeout := time.Duration(r.p.Automation.InstallTimeoutMin) * time.Minute
 	// A resumed run reaches await-install with the installer VM already
@@ -53,19 +64,37 @@ func (p *proxmoxAutoInstall) driveInstall(ctx context.Context, r *runCtx) error 
 		return fmt.Errorf("proxmox boot menu: %w", err)
 	}
 	// Let the menu finish drawing before sending keys — a partial
-	// frame can swallow the first escape.
-	time.Sleep(1500 * time.Millisecond)
-	if err := r.ser.write("\x1b[B\x1b[B\r"); err != nil {
+	// frame can swallow the first escape. The tail of serial.log tells
+	// which menu we are looking at: a prepared ISO lists "Automated
+	// Installation" (first entry → bare Enter); the stock menu does
+	// not (Down×2 → "Terminal UI, Serial Console"). A tail with
+	// neither signature means the frame is still arriving — re-read
+	// once before committing to the stock fallback.
+	keys := "\x1b[B\x1b[B\r"
+	for i := 0; i < 3; i++ {
+		time.Sleep(1500 * time.Millisecond)
+		tail, err := serialTail(r, 16<<10)
+		if err != nil {
+			break
+		}
+		switch {
+		case strings.Contains(tail, "Automated Installation"):
+			keys = "\r"
+			i = 3
+		case strings.Contains(tail, "Terminal UI"):
+			i = 3 // stock menu confirmed — keep Down×2
+		}
+	}
+	if err := r.ser.write(keys); err != nil {
 		return fmt.Errorf("proxmox menu select: %w", err)
 	}
 	r.e.progress("await-install",
-		"selected Terminal UI Serial Console — waiting for autoinstall")
-	// The answer file still gates on the EULA dialog — the TUI asks
-	// interactively even in autoinstall mode, so the webhook wait
-	// doubles as an expect loop that answers known prompts. "<I
-	// agree>" ships pre-selected in every proxmox-family installer,
-	// so Enter accepts; versions that auto-accept simply never show
-	// the pattern and the wait proceeds untouched.
+		"boot menu answered — waiting for autoinstall")
+	// Some installer builds still gate on the EULA dialog even in
+	// auto mode — the webhook wait doubles as an expect loop that
+	// answers known prompts. "<I agree>" ships pre-selected in every
+	// proxmox-family installer, so Enter accepts; versions that
+	// auto-accept simply never show the pattern.
 	return r.awaitWebhookPrompts(ctx, timeout, []serialExpect{
 		{pattern: `I agree`, keys: "\r",
 			settle: 1200 * time.Millisecond},
@@ -73,9 +102,11 @@ func (p *proxmoxAutoInstall) driveInstall(ctx context.Context, r *runCtx) error 
 }
 
 func (p *proxmoxAutoInstall) prepare(r *runCtx) error {
-	if confGet(r.confPath, "iso") == "" {
+	iso := confGet(r.confPath, "iso")
+	if iso == "" {
 		return fmt.Errorf("conf %s has no iso= — is this a Proxmox ISO VM?", r.confPath)
 	}
+	srcISO := resolveConfPath(r.confPath, iso)
 	hash, err := pwHash(r.p)
 	if err != nil {
 		return fmt.Errorf("password hash: %w", err)
@@ -97,19 +128,56 @@ func (p *proxmoxAutoInstall) prepare(r *runCtx) error {
 		[]byte(renderProxmoxFirstboot(r.p, keys)), 0o644); err != nil {
 		return err
 	}
-	// PROXMOX_ANSWER label is what the installer scans for.
-	ansISO := filepath.Join(r.vmDir, "proxmox-answer.iso")
-	if err := writeFilesISO(ansISO, "PROXMOX_ANSWER", map[string]string{
-		"/answer.toml": ans,
-	}); err != nil {
-		return err
+	// The installer only enters auto mode when the prepared ISO
+	// carries auto-installer-mode.toml + answer.toml inside itself —
+	// rewrite a copy so the downloaded source stays pristine.
+	prepISO := filepath.Join(r.vmDir, "proxmox-auto.iso")
+	r.e.progress("prepare", "rebuilding installer ISO for autoinstall (prepare-iso)")
+	if err := prepareProxmoxISO(srcISO, ans, prepISO, r.vmDir); err != nil {
+		return fmt.Errorf("proxmox prepare-iso: %w", err)
+	}
+	// The automated entry ships without console=ttyS0 — patch it so
+	// install progress lands in serial.log. Diagnostics-only: the
+	// webhook completes the run either way, so a patch failure warns
+	// instead of failing the whole prepare.
+	if err := patchProxmoxSerialConsole(prepISO); err != nil {
+		r.e.emit("warning", map[string]any{
+			"code": "PROXMOX_SERIAL_PATCH",
+			"message": fmt.Sprintf(
+				"proxmox serial-console patch skipped: %v", err)})
 	}
 	r.e.progress("prepare",
-		fmt.Sprintf("answer media + firstboot at http://10.0.2.2:%d", port))
+		fmt.Sprintf("prepared ISO + firstboot at http://10.0.2.2:%d", port))
 	edits := commonConfEdits(r)
 	delete(edits, "seed")
-	edits["fixed_iso"] = ansISO
+	// iso= now boots the rewritten media; fixed_iso stays dropped —
+	// there is no second answer volume anymore.
+	edits["iso"] = prepISO
 	return confSet(r.confPath, edits)
+}
+
+// serialTail returns the last n bytes of the run's serial.log — the
+// freshly drawn menu/console frame, immune to scrollback a resumed
+// run leaves earlier in the same file.
+func serialTail(r *runCtx, n int64) (string, error) {
+	f, err := os.Open(filepath.Join(r.artDir, "serial.log"))
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	off := st.Size() - n
+	if off < 0 {
+		off = 0
+	}
+	buf := make([]byte, st.Size()-off)
+	if _, err := f.ReadAt(buf, off); err != nil {
+		return "", err
+	}
+	return string(buf), nil
 }
 
 // --- OpenBSD native autoinstall ----------------------------------------

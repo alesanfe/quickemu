@@ -555,16 +555,18 @@ func TestRenderProxmoxFiles(t *testing.T) {
 	keys := []string{"ssh-ed25519 AAAA", "ssh-ed25519 BBBB"}
 	ans := renderProxmoxAnswer(&p, "$6$salt$hash", keys, 8080)
 	for _, want := range []string{
+		`fqdn = "pve1.local"`,
 		`root-password-hashed = "$6$salt$hash"`,
 		`ssh-ed25519 AAAA`,
 		`ssh-ed25519 BBBB`,
-		`reboot-mode = "poweroff"`,
+		`reboot-mode = "power-off"`,
 		`keyboard = "es"`,
 		`country = "es"`, // derived from locale
 		`Europe/Madrid`,
 		`source = "from-dhcp"`,
 		`filesystem = "ext4"`,
 		`disk-list = ["vda"]`,
+		`ordering = "network-online"`,
 		`http://10.0.2.2:8080/firstboot.sh`,
 		`http://10.0.2.2:8080/done`,
 	} {
@@ -580,6 +582,41 @@ func TestRenderProxmoxFiles(t *testing.T) {
 	} {
 		if !strings.Contains(fb, want) {
 			t.Fatalf("firstboot.sh missing %q:\n%s", want, fb)
+		}
+	}
+}
+
+// proxmoxKeyboard must only ever emit enum members — the installer
+// rejects unknown variants, so every profile spelling (X11 keymap,
+// console layout with decorations, aliases) maps or falls back.
+func TestProxmoxKeyboardMapping(t *testing.T) {
+	cases := map[string]string{
+		"us":                    "en-us",
+		"en-us":                 "en-us",
+		"gb":                    "en-gb",
+		"uk":                    "en-gb",
+		"es":                    "es",
+		"es-es":                 "es",
+		"de":                    "de",
+		"de-latin1-nodeadkeys":  "de",
+		"de-ch":                 "de-ch",
+		"fr":                    "fr",
+		"fr-be":                 "fr-be",
+		"fr-ca":                 "fr-ca",
+		"pt":                    "pt",
+		"br":                    "pt-br",
+		"pt-br":                 "pt-br",
+		"ca":                    "fr-ca",
+		"sv":                    "se",
+		"se":                    "se",
+		"jp":                    "jp",
+		"ru":                    "en-us", // not in the enum → fallback
+		"":                      "en-us",
+		"not-a-keyboard': DROP": "en-us",
+	}
+	for in, want := range cases {
+		if got := proxmoxKeyboard(in); got != want {
+			t.Errorf("proxmoxKeyboard(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

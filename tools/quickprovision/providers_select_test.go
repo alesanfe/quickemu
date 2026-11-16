@@ -365,9 +365,9 @@ func TestProviderMetaNew(t *testing.T) {
 		px.completion().kind != completeWebhook || len(px.dropConfKeys()) != 2 {
 		t.Fatal("proxmox meta")
 	}
-	if got := px.postInstallFiles(); len(got) != 1 ||
-		got[0] != "proxmox-answer.iso" {
-		t.Fatalf("answer iso must be removed post-install: %v", got)
+	if got := px.postInstallFiles(); len(got) != 2 ||
+		got[0] != "proxmox-auto.iso" {
+		t.Fatalf("prepared installer ISO must be removed post-install: %v", got)
 	}
 	ob := &openbsdAutoinstall{}
 	if !ob.needsSecondBoot() || ob.interactive() ||

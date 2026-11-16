@@ -305,14 +305,16 @@ func TestProxmoxAnswerTOML(t *testing.T) {
 		[]string{"ssh-ed25519 AAAA", "ssh-ed25519 BBBB"}, 4321)
 	script := `import sys, tomllib
 d = tomllib.loads(sys.stdin.read())
+assert d["global"]["fqdn"] == "quickprovision.local"
 assert d["global"]["keyboard"] == "es"
 assert d["global"]["country"] == "es"
 assert d["global"]["timezone"] == "Europe/Madrid"
 assert d["global"]["root-password-hashed"] == "$6$salt$hash"
 assert d["global"]["root-ssh-keys"] == ["ssh-ed25519 AAAA", "ssh-ed25519 BBBB"]
-assert d["global"]["reboot-mode"] == "poweroff"
+assert d["global"]["reboot-mode"] == "power-off"
 assert d["network"]["source"] == "from-dhcp"
 assert d["disk-setup"]["filesystem"] == "ext4"
+assert d["first-boot"]["ordering"] == "network-online"
 assert d["first-boot"]["url"] == "http://10.0.2.2:4321/firstboot.sh"
 assert d["post-installation-webhook"]["url"] == "http://10.0.2.2:4321/done"
 `
