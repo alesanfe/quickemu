@@ -31,6 +31,30 @@ func (p *proxmoxAutoInstall) dropConfKeys() []string {
 }
 func (p *proxmoxAutoInstall) sshUser(pr *Profile) string { return "root" }
 
+// driveInstall dismisses the installer GRUB menu — it has no timeout
+// and waits forever (real KVM: PBS/PDM/PMG sat at the menu for the
+// whole install window). The menu renders on ttyS0, so Down×2+Enter
+// selects "Terminal UI, Serial Console" — index 2 in every
+// proxmox-family menu (Graphical, Console/Terminal UI, Serial,
+// Advanced). The answer media then drives the unattended install and
+// completion stays the webhook/poweroff wait.
+func (p *proxmoxAutoInstall) driveInstall(ctx context.Context, r *runCtx) error {
+	timeout := time.Duration(r.p.Automation.InstallTimeoutMin) * time.Minute
+	if _, err := r.waitSerialMatch(ctx,
+		`Press enter to boot`, 10*time.Minute); err != nil {
+		return fmt.Errorf("proxmox boot menu: %w", err)
+	}
+	// Let the menu finish drawing before sending keys — a partial
+	// frame can swallow the first escape.
+	time.Sleep(1500 * time.Millisecond)
+	if err := r.ser.write("\x1b[B\x1b[B\r"); err != nil {
+		return fmt.Errorf("proxmox menu select: %w", err)
+	}
+	r.e.progress("await-install",
+		"selected Terminal UI Serial Console — waiting for autoinstall")
+	return r.awaitWebhook(ctx, timeout)
+}
+
 func (p *proxmoxAutoInstall) prepare(r *runCtx) error {
 	if confGet(r.confPath, "iso") == "" {
 		return fmt.Errorf("conf %s has no iso= — is this a Proxmox ISO VM?", r.confPath)
