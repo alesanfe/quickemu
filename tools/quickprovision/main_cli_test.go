@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -164,6 +165,60 @@ func TestListRunSummariesHostileIDs(t *testing.T) {
 	}
 	if st.RunID == "../../escape" || (st.OpID != "" && st.OpID == "../../ops-x") {
 		t.Fatalf("latestUnfinishedRun leaked hostile id: %+v", st)
+	}
+}
+
+// AUT-RUN-003: list surfaces createdAt/updatedAt — explicit state
+// fields win; pre-timestamp files fall back to the runId-embedded
+// start and the state.json mtime.
+func TestListRunSummariesTimestamps(t *testing.T) {
+	vmdir := t.TempDir()
+	mk := func(dirName string, st runState) {
+		dir := filepath.Join(vmdir, ".quickprovision", dirName)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(st)
+		if err := os.WriteFile(filepath.Join(dir, "state.json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk("run-new", runState{
+		RunID: "run-new", Status: "running",
+		CreatedAt: "2026-11-15T20:00:00+01:00",
+		UpdatedAt: "2026-11-16T01:00:00+01:00",
+	})
+	mk("run-old", runState{
+		RunID: "20261115-231546-716d5b5c", Status: "running",
+	})
+
+	runs := listRunSummaries(vmdir)
+	if len(runs) != 2 {
+		t.Fatalf("got %d runs, want 2", len(runs))
+	}
+	byID := map[string]runSummary{}
+	for _, r := range runs {
+		byID[r.RunID] = r
+	}
+	if got := byID["run-new"].CreatedAt; got != "2026-11-15T20:00:00+01:00" {
+		t.Fatalf("explicit createdAt lost: %q", got)
+	}
+	if got := byID["run-new"].UpdatedAt; got != "2026-11-16T01:00:00+01:00" {
+		t.Fatalf("explicit updatedAt lost: %q", got)
+	}
+	old := byID["20261115-231546-716d5b5c"]
+	if old.CreatedAt == "" || !strings.HasPrefix(old.CreatedAt, "2026-11-15T23:15") {
+		t.Fatalf("runId fallback failed: createdAt=%q", old.CreatedAt)
+	}
+	if old.UpdatedAt == "" {
+		t.Fatal("mtime fallback produced empty updatedAt")
+	}
+	// runIDStart rejects short/garbage ids.
+	if _, ok := runIDStart("run-1"); ok {
+		t.Fatal("short runId parsed as timestamp")
+	}
+	if _, ok := runIDStart("20261115-231546-716d5b5c"); !ok {
+		t.Fatal("valid runId rejected")
 	}
 }
 

@@ -315,6 +315,21 @@ type runSummary struct {
 	Status         string `json:"status"`
 	Resumable      bool   `json:"resumable"`
 	External       bool   `json:"external"`
+	// AUT-RUN-003: lifecycle timestamps — empty only when neither the
+	// state file nor the runId/mtime fallbacks can date the run.
+	CreatedAt string `json:"createdAt,omitempty"`
+	UpdatedAt string `json:"updatedAt,omitempty"`
+}
+
+// runIDStart parses the timestamp embedded in a run id
+// ("20261115-231546-<rand>") — the pre-timestamp-field fallback for
+// runs created before state.json carried createdAt.
+func runIDStart(runID string) (time.Time, bool) {
+	if len(runID) < 15 {
+		return time.Time{}, false
+	}
+	t, err := time.ParseInLocation("20060102-150405", runID[:15], time.Local)
+	return t, err == nil
 }
 
 // listRunSummaries discovers provision runs under
@@ -327,7 +342,8 @@ func listRunSummaries(vmdir string) []runSummary {
 	for _, m := range matches {
 		// AUT-TST-006: state.json is small by contract — cap the read
 		// so a hostile multi-GB file cannot exhaust memory.
-		if fi, err := os.Stat(m); err != nil || fi.Size() > 1<<20 {
+		fi, err := os.Stat(m)
+		if err != nil || fi.Size() > 1<<20 {
 			continue
 		}
 		b, err := os.ReadFile(m)
@@ -342,6 +358,17 @@ func listRunSummaries(vmdir string) []runSummary {
 		if !safeJournalID(st.OpID) {
 			st.OpID = ""
 		}
+		// AUT-RUN-003: prefer the state's own timestamps; older files
+		// fall back to the runId-embedded start and the file mtime.
+		created, updated := st.CreatedAt, st.UpdatedAt
+		if created == "" {
+			if t, ok := runIDStart(st.RunID); ok {
+				created = t.Format(time.RFC3339)
+			}
+		}
+		if updated == "" {
+			updated = fi.ModTime().Format(time.RFC3339)
+		}
 		runs = append(runs, runSummary{
 			RunID: st.RunID, Profile: st.Profile, Workdir: st.Workdir,
 			VMDir: vmdir, ArtifactsDir: filepath.Dir(m), OpID: st.OpID,
@@ -350,6 +377,7 @@ func listRunSummaries(vmdir string) []runSummary {
 			Status:    st.Status,
 			Resumable: st.Status != "completed",
 			External:  true, // discovered, not launched by this process
+			CreatedAt: created, UpdatedAt: updated,
 		})
 	}
 	return runs

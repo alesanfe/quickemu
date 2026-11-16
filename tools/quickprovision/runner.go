@@ -41,6 +41,7 @@ type runCtx struct {
 	ser         *serialTap        // live serial conn for guest input
 	serMark     int64             // serial.log offset consumed by pattern waits
 	startedAt   time.Time         // run start — duration lands in manifest/summary
+	createdAt   time.Time         // original run start — survives resume (AUT-RUN-003)
 	curStep     string            // step currently dispatching — lands in run.failed.phase
 	diagDone    bool              // run.diagnostics already emitted this failure
 	origin      string            // QUICKPROVISION_ORIGIN — gui|cli|batch|…
@@ -83,6 +84,11 @@ type runState struct {
 	ProfileHash    string `json:"profileHash,omitempty"`
 	CompletedIndex int    `json:"completedIndex"` // steps[0:CompletedIndex] done
 	Status         string `json:"status"`         // running|failed|completed
+	// AUT-RUN-003: lifecycle timestamps — CreatedAt survives resume
+	// (the run keeps its original start), UpdatedAt tracks the last
+	// state save. Both RFC3339; empty on pre-timestamp state files.
+	CreatedAt string `json:"createdAt,omitempty"`
+	UpdatedAt string `json:"updatedAt,omitempty"`
 }
 
 // profileHashOf returns the sha256 of the profile file — empty when
@@ -116,6 +122,8 @@ func (r *runCtx) saveState(completed int, status string) {
 		Workdir: r.workdir, SSHPort: r.sshPort, OpID: r.opID,
 		Origin: r.origin, ProfileHash: r.profileHash,
 		CompletedIndex: completed, Status: status,
+		CreatedAt: r.createdAt.Format(time.RFC3339),
+		UpdatedAt: time.Now().Format(time.RFC3339),
 	}
 	if b, err := json.MarshalIndent(st, "", "  "); err == nil {
 		_ = os.WriteFile(filepath.Join(r.artDir, "state.json"), b, 0o600)
@@ -134,7 +142,8 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 	steps := planSteps(prov)
 	r := &runCtx{p: p, prov: prov, workdir: workdir,
 		profileDir: profileDir, runID: newRunID(), startedAt: time.Now(),
-		origin: os.Getenv("QUICKPROVISION_ORIGIN")}
+		createdAt: time.Now(),
+		origin:    os.Getenv("QUICKPROVISION_ORIGIN")}
 	// AUT-TOML-001: the profile's content hash travels with the run —
 	// evidence can prove which exact TOML produced it.
 	r.profileHash = profileHashOf(p.sourcePath)
@@ -168,6 +177,11 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 		r.runID = prior.RunID
 		r.artDir = filepath.Join(vmDir, ".quickprovision", r.runID)
 		start = prior.CompletedIndex
+		// AUT-RUN-003: keep the ORIGINAL creation time across resume —
+		// a resumed run is still the same run, not a new one.
+		if t, err := time.Parse(time.RFC3339, prior.CreatedAt); err == nil {
+			r.createdAt = t
+		}
 		// AUT-STA-005: keep the SAME journal entry — the ops store is
 		// the recovery source, a resumed run must not orphan it.
 		r.opID = prior.OpID
