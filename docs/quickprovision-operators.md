@@ -95,11 +95,17 @@ VyOS/OpenWrt/RouterOS (consolas de appliances), OpenBSD (autoinstall).
 ### Proxmox (`proxmox-autoinstall`)
 
 - Genera `PROXMOX_ANSWER` (ISO answer) y un firstboot que instala
-  authorized_keys, hostname y SSH. Completion = `completeWebhook`:
-  el guest hace `POST /done` al seed server, que escribe
-  `.install-done`; el runner espera el marcador y apaga la VM, con
-  fallback a poweroff si el guest se apaga solo. El body del webhook
-  debe ser JSON no vacío y acotado.
+  authorized_keys, hostname y SSH. El menú GRUB del ISO no tiene
+  timeout y sale por ttyS0: el driver espera `Press enter to boot`,
+  envía Down×2+Enter para entrar en "Terminal UI, Serial Console" y
+  luego funciona como expect-loop durante la espera del webhook —
+  el TUI del instalador sigue pidiendo el EULA de forma interactiva
+  incluso en modo autoinstall, así que `<I agree>` (preseleccionado)
+  se acepta con Enter cuando aparece en el serial. Completion =
+  `completeWebhook`: el guest hace `POST /done` al seed server, que
+  escribe `.install-done`; el runner espera el marcador y apaga la
+  VM, con fallback a poweroff si el guest se apaga solo. El body del
+  webhook debe ser JSON no vacío y acotado.
 
 ### Windows (`windows-autounattend`)
 

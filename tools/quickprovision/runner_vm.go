@@ -314,13 +314,34 @@ func (r *runCtx) awaitPoweroff(ctx context.Context, timeout time.Duration) error
 // const) so tests can shrink it.
 var minPoweroffDwell = 30 * time.Second
 
+// serialExpect pairs a serial-output pattern with the keystrokes that
+// answer it — one row of the expect table an interactive installer
+// needs while the completion watch runs.
+type serialExpect struct {
+	pattern string
+	keys    string
+	settle  time.Duration
+}
+
 // awaitWebhook watches for the .install-done marker an installer
 // webhook POSTs to the seed server, or a guest poweroff — whichever
 // lands first. On the marker the run kills the guest itself (the
 // installer would otherwise reboot and re-enter, wiping its work).
 func (r *runCtx) awaitWebhook(ctx context.Context, timeout time.Duration) error {
+	return r.awaitWebhookPrompts(ctx, timeout, nil)
+}
+
+// awaitWebhookPrompts is awaitWebhook plus an expect loop: while the
+// completion watch polls, new serial output is scanned for known
+// interactive prompts and answered with their keystrokes. Providers
+// whose installer still gates on a dialog (the proxmox EULA) drive
+// those replies here instead of a blind serial wait — a prompt that
+// never appears simply never fires, so auto-accepting versions are
+// unaffected.
+func (r *runCtx) awaitWebhookPrompts(ctx context.Context, timeout time.Duration, prompts []serialExpect) error {
 	marker := filepath.Join(r.artDir, ".install-done")
 	pidFile := filepath.Join(r.vmDir, r.vmName+".pid")
+	log := filepath.Join(r.artDir, "serial.log")
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		if _, err := os.Stat(marker); err == nil {
@@ -334,13 +355,64 @@ func (r *runCtx) awaitWebhook(ctx context.Context, timeout time.Duration) error 
 		if _, err := os.Stat(pidFile); os.IsNotExist(err) {
 			return nil
 		}
+		r.answerSerialPrompts(log, prompts)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(5 * time.Second):
+		case <-time.After(3 * time.Second):
 		}
 	}
 	return fmt.Errorf("no install-done webhook within %v", timeout)
+}
+
+// answerSerialPrompts scans serial output past serMark for the
+// earliest pending prompt and replies with its keystrokes. Matching
+// consumes through the end of the matched line — the same ordering
+// rule as waitSerialMatch — so a dialog can never fire on stale
+// scrollback. Best-effort: a write failure is reported but does not
+// abort the install wait.
+func (r *runCtx) answerSerialPrompts(log string, prompts []serialExpect) {
+	if len(prompts) == 0 || r.ser == nil {
+		return
+	}
+	b, err := os.ReadFile(log)
+	if err != nil || int64(len(b)) <= r.serMark {
+		return
+	}
+	chunk := b[r.serMark:]
+	best := -1
+	var bestLoc []int
+	for i, p := range prompts {
+		re, err := regexp.Compile(p.pattern)
+		if err != nil {
+			continue
+		}
+		if loc := re.FindIndex(chunk); loc != nil &&
+			(bestLoc == nil || loc[0] < bestLoc[0]) {
+			best, bestLoc = i, loc
+		}
+	}
+	if best < 0 {
+		return
+	}
+	// Consume through the end of the matched line so the same prompt
+	// cannot fire twice on redraws of the same frame.
+	lineEnd := bestLoc[1]
+	for lineEnd < len(chunk) && chunk[lineEnd] != '\n' {
+		lineEnd++
+	}
+	r.serMark += int64(lineEnd)
+	p := prompts[best]
+	if p.settle > 0 {
+		time.Sleep(p.settle)
+	}
+	if err := r.ser.write(p.keys); err != nil {
+		r.e.progress("await-install",
+			"serial prompt reply failed: "+err.Error())
+		return
+	}
+	r.e.progress("await-install",
+		"answered installer prompt: "+p.pattern)
 }
 
 // waitSerialPattern polls the serial capture until the pattern

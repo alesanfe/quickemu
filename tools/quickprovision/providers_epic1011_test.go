@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/xml"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -112,6 +113,132 @@ func TestAwaitWebhookDeadline(t *testing.T) {
 	err := r.awaitWebhook(context.Background(), 5200*time.Millisecond)
 	if err == nil || !strings.Contains(err.Error(), "no install-done webhook") {
 		t.Fatalf("err=%v want webhook deadline", err)
+	}
+}
+
+// --- proxmox interactive prompts (EULA) ---------------------------------
+
+// answerSerialPrompts must answer only NEW serial output: bytes before
+// serMark are stale scrollback and must never fire a keystroke.
+func TestAnswerSerialPrompts(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "serial.log")
+	stale := "old boot <I agree> scrollback\n"
+	if err := os.WriteFile(log, []byte(stale), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var p Profile
+	r := &runCtx{artDir: dir, serMark: int64(len(stale)),
+		e: newEmitter("r", "vm", dir, dir, true), p: &p}
+	c1, c2 := net.Pipe()
+	defer c1.Close()
+	defer c2.Close()
+	r.ser = &serialTap{}
+	r.ser.set(c1)
+	// Fresh chunk: an ANSI frame carrying the EULA button.
+	f, err := os.OpenFile(log, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("\x1b[?1049h frame <Abort> <I agree>\x1b[24;1H\n"); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	got := make(chan string, 1)
+	go func() {
+		buf := make([]byte, 16)
+		n, _ := c2.Read(buf)
+		got <- string(buf[:n])
+	}()
+	r.answerSerialPrompts(log, []serialExpect{
+		{pattern: `I agree`, keys: "\r", settle: 0}})
+	select {
+	case s := <-got:
+		if s != "\r" {
+			t.Fatalf("keystrokes %q want CR", s)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("prompt matched but no keystrokes written")
+	}
+	if r.serMark <= int64(len(stale)) {
+		t.Fatal("serMark did not advance past the match")
+	}
+	// A second pass over the same frame must not re-fire — the match
+	// was consumed through its line.
+	_ = c2.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	r.answerSerialPrompts(log, []serialExpect{
+		{pattern: `I agree`, keys: "\r", settle: 0}})
+	buf := make([]byte, 16)
+	if n, err := c2.Read(buf); err == nil && n > 0 {
+		t.Fatalf("prompt re-fired on consumed output: %q", buf[:n])
+	}
+}
+
+// awaitWebhookPrompts answers a pending EULA while the completion
+// watch runs — here ctx cancel ends the wait after the reply lands.
+func TestAwaitWebhookPromptsAnswersEULA(t *testing.T) {
+	dir := t.TempDir()
+	var p Profile
+	p.Automation.InstallTimeoutMin = 5
+	sleeper := exec.Command("sleep", "30")
+	if err := sleeper.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer sleeper.Process.Kill()
+	r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm",
+		e: newEmitter("r", "vm", dir, dir, true), p: &p, prov: &proxmoxAutoInstall{}}
+	if err := os.WriteFile(filepath.Join(dir, "serial.log"),
+		[]byte("TUI frame <Abort> <I agree>\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "vm.pid"),
+		[]byte(fmt.Sprint(sleeper.Process.Pid)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c1, c2 := net.Pipe()
+	defer c1.Close()
+	defer c2.Close()
+	r.ser = &serialTap{}
+	r.ser.set(c1)
+	got := make(chan string, 1)
+	go func() {
+		buf := make([]byte, 16)
+		n, _ := c2.Read(buf)
+		got <- string(buf[:n])
+	}()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		time.Sleep(500 * time.Millisecond)
+		cancel()
+	}()
+	err := r.awaitWebhookPrompts(ctx, time.Hour, []serialExpect{
+		{pattern: `I agree`, keys: "\r", settle: 0}})
+	if err == nil {
+		t.Fatal("cancelled ctx must error")
+	}
+	select {
+	case s := <-got:
+		if s != "\r" {
+			t.Fatalf("EULA keystrokes %q want CR", s)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("EULA prompt never answered during webhook wait")
+	}
+}
+
+// A resumed await-install has no live serial console (r.ser nil —
+// launch was skipped): driveInstall must not touch the tap, just take
+// the completion watch which reads the missing pidfile as done.
+func TestProxmoxDriveInstallNoSerial(t *testing.T) {
+	dir := t.TempDir()
+	var p Profile
+	p.Automation.InstallTimeoutMin = 5
+	r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm",
+		e: newEmitter("r", "vm", dir, dir, true), p: &p, prov: &proxmoxAutoInstall{}}
+	if err := (&proxmoxAutoInstall{}).driveInstall(
+		context.Background(), r); err != nil {
+		t.Fatalf("nil serial tap must take the webhook path: %v", err)
 	}
 }
 

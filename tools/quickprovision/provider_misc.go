@@ -40,6 +40,14 @@ func (p *proxmoxAutoInstall) sshUser(pr *Profile) string { return "root" }
 // completion stays the webhook/poweroff wait.
 func (p *proxmoxAutoInstall) driveInstall(ctx context.Context, r *runCtx) error {
 	timeout := time.Duration(r.p.Automation.InstallTimeoutMin) * time.Minute
+	// A resumed run reaches await-install with the installer VM already
+	// shut down and launch skipped — there is no serial console to
+	// drive (r.ser is nil until launch runs). Skip to the completion
+	// watch: it reads the missing pidfile as powered-off, and the run
+	// then fails cleanly downstream instead of panicking on a nil tap.
+	if r.ser == nil {
+		return r.awaitWebhookPrompts(ctx, timeout, nil)
+	}
 	if _, err := r.waitSerialMatch(ctx,
 		`Press enter to boot`, 10*time.Minute); err != nil {
 		return fmt.Errorf("proxmox boot menu: %w", err)
@@ -52,7 +60,16 @@ func (p *proxmoxAutoInstall) driveInstall(ctx context.Context, r *runCtx) error 
 	}
 	r.e.progress("await-install",
 		"selected Terminal UI Serial Console — waiting for autoinstall")
-	return r.awaitWebhook(ctx, timeout)
+	// The answer file still gates on the EULA dialog — the TUI asks
+	// interactively even in autoinstall mode, so the webhook wait
+	// doubles as an expect loop that answers known prompts. "<I
+	// agree>" ships pre-selected in every proxmox-family installer,
+	// so Enter accepts; versions that auto-accept simply never show
+	// the pattern and the wait proceeds untouched.
+	return r.awaitWebhookPrompts(ctx, timeout, []serialExpect{
+		{pattern: `I agree`, keys: "\r",
+			settle: 1200 * time.Millisecond},
+	})
 }
 
 func (p *proxmoxAutoInstall) prepare(r *runCtx) error {
