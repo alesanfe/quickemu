@@ -156,8 +156,11 @@ func renderProxmoxAnswer(p *Profile, hash string, keys []string, port int) strin
 	sb.WriteString("\n[network]\nsource = \"from-dhcp\"\n")
 	sb.WriteString("\n[disk-setup]\nfilesystem = \"ext4\"\ndisk-list = [\"vda\"]\n")
 	sb.WriteString("\n[first-boot]\n")
-	sb.WriteString("source = \"from-url\"\nordering = \"network-online\"\n")
-	fmt.Fprintf(&sb, "url = \"http://10.0.2.2:%d/firstboot.sh\"\n", port)
+	// from-iso: prepare-iso embeds firstboot.sh into the media itself
+	// (--on-first-boot), so the hook needs no HTTP fetch — the seed
+	// server is already closed by the time the installed system
+	// reaches its first boot (reconfigure runs before launch-installed).
+	sb.WriteString("source = \"from-iso\"\nordering = \"network-online\"\n")
 	sb.WriteString("\n[post-installation-webhook]\n")
 	fmt.Fprintf(&sb, "url = \"http://10.0.2.2:%d/done\"\n", port)
 	return sb.String()

@@ -133,7 +133,7 @@ func (p *proxmoxAutoInstall) prepare(r *runCtx) error {
 	// rewrite a copy so the downloaded source stays pristine.
 	prepISO := filepath.Join(r.vmDir, "proxmox-auto.iso")
 	r.e.progress("prepare", "rebuilding installer ISO for autoinstall (prepare-iso)")
-	if err := prepareProxmoxISO(srcISO, ans, prepISO, r.vmDir); err != nil {
+	if err := prepareProxmoxISO(srcISO, ans, fb, prepISO, r.vmDir); err != nil {
 		return fmt.Errorf("proxmox prepare-iso: %w", err)
 	}
 	// The automated entry ships without console=ttyS0 — patch it so

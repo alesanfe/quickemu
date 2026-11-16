@@ -219,11 +219,11 @@ func decompressTar(b []byte) ([]byte, error) {
 
 // prepareProxmoxISO rewrites the installer ISO for automated
 // installation: auto-installer-mode.toml selecting ISO mode, the
-// answer.toml embedded at /answer.toml, and an "Automated
-// Installation" boot entry — all via the official tool, which owns
-// the El Torito/bootloader details a hand-rolled ISO edit would
-// get wrong.
-func prepareProxmoxISO(srcISO, answerFile, outISO, tmpDir string) error {
+// answer.toml embedded at /answer.toml, the first-boot script via
+// --on-first-boot, and an "Automated Installation" boot entry — all
+// via the official tool, which owns the El Torito/bootloader details
+// a hand-rolled ISO edit would get wrong.
+func prepareProxmoxISO(srcISO, answerFile, firstBootFile, outISO, tmpDir string) error {
 	bin, err := proxmoxAutoInstallAssistant()
 	if err != nil {
 		return err
@@ -236,6 +236,7 @@ func prepareProxmoxISO(srcISO, answerFile, outISO, tmpDir string) error {
 		"prepare-iso", srcISO,
 		"--fetch-from", "iso",
 		"--answer-file", answerFile,
+		"--on-first-boot", firstBootFile,
 		"--output", outISO,
 		"--tmp", tmpDir,
 	}

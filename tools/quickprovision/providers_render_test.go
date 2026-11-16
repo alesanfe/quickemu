@@ -567,7 +567,7 @@ func TestRenderProxmoxFiles(t *testing.T) {
 		`filesystem = "ext4"`,
 		`disk-list = ["vda"]`,
 		`ordering = "network-online"`,
-		`http://10.0.2.2:8080/firstboot.sh`,
+		`source = "from-iso"`,
 		`http://10.0.2.2:8080/done`,
 	} {
 		if !strings.Contains(ans, want) {

@@ -100,13 +100,16 @@ VyOS/OpenWrt/RouterOS (consolas de appliances), OpenBSD (autoinstall).
   instalador**, y ese archivo selecciona el answer source (iso /
   partition / http). Por eso `prepare()` reescribe el ISO con la
   herramienta oficial `proxmox-auto-install-assistant prepare-iso
-  --fetch-from iso --answer-file answer.toml`: queda
-  `proxmox-auto.iso` (~1.7GB, borrado post-install) con el modo
-  file, el answer embebido y una entrada "Automated Installation"
-  en el menú GRUB. La herramienta se resuelve PATH → caché de
-  usuario (`~/.cache/quickprovision/…`, descarga el .deb de
-  download.proxmox.com la primera vez) y requiere `xorriso` en
-  PATH — sin ambos el prepare falla con error claro.
+  --fetch-from iso --answer-file answer.toml --on-first-boot
+  firstboot.sh`: queda `proxmox-auto.iso` (~1.7GB, borrado
+  post-install) con el modo file, el answer embebido, el script de
+  primer arranque (source `from-iso` — no depende del seed server,
+  que ya está cerrado cuando el guest instalado bootea) y una
+  entrada "Automated Installation" en el menú GRUB. La herramienta
+  se resuelve PATH → caché de usuario (`~/.cache/quickprovision/…`,
+  descarga el .deb de download.proxmox.com la primera vez) y
+  requiere `xorriso` en PATH — sin ambos el prepare falla con error
+  claro.
 - `answer.toml` sigue el schema que valida `validate-answer`:
   `[global]` exige `fqdn`; `keyboard`/`reboot-mode`/`ordering` usan
   los enums del instalador (`en-us`, `power-off`, `network-online`)

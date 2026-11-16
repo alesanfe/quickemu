@@ -315,7 +315,8 @@ assert d["global"]["reboot-mode"] == "power-off"
 assert d["network"]["source"] == "from-dhcp"
 assert d["disk-setup"]["filesystem"] == "ext4"
 assert d["first-boot"]["ordering"] == "network-online"
-assert d["first-boot"]["url"] == "http://10.0.2.2:4321/firstboot.sh"
+assert d["first-boot"]["source"] == "from-iso"
+assert "url" not in d["first-boot"]
 assert d["post-installation-webhook"]["url"] == "http://10.0.2.2:4321/done"
 `
 	cmd := exec.Command(py, "-c", script)
