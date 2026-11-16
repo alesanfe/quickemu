@@ -22,31 +22,32 @@ const version = "0.1.0"
 // runCtx is everything a step needs — resolved conf, artifacts dir,
 // the ephemeral key and the chosen SSH forward.
 type runCtx struct {
-	p           *Profile
-	prov        provider
-	workdir     string // where quickget places the VM dir
-	profileDir  string // profile-relative file sources resolve here
-	confPath    string
-	vmDir       string
-	vmName      string
-	artDir      string
-	runID       string
-	opID        string
-	sshPort     int
-	qemuPID     int // spawned by this run's launch — 0 until then
-	kp          *keypair
-	e           *emitter
-	seedSrv     *http.Server      // preseed answer-file server, if any
-	artPort     int               // seedSrv's guest-reachable port (slirp)
-	ser         *serialTap        // live serial conn for guest input
-	serMark     int64             // serial.log offset consumed by pattern waits
-	startedAt   time.Time         // run start — duration lands in manifest/summary
-	createdAt   time.Time         // original run start — survives resume (AUT-RUN-003)
-	curStep     string            // step currently dispatching — lands in run.failed.phase
-	diagDone    bool              // run.diagnostics already emitted this failure
-	origin      string            // QUICKPROVISION_ORIGIN — gui|cli|batch|…
-	profileHash string            // sha256 of the loaded profile file
-	srcHash     map[string]string // AUT-FILE-004: dest → "size:sha256" at run start
+	p              *Profile
+	prov           provider
+	workdir        string // where quickget places the VM dir
+	profileDir     string // profile-relative file sources resolve here
+	confPath       string
+	vmDir          string
+	vmName         string
+	artDir         string
+	runID          string
+	opID           string
+	sshPort        int
+	qemuPID        int // spawned by this run's launch — 0 until then
+	kp             *keypair
+	e              *emitter
+	seedSrv        *http.Server      // preseed answer-file server, if any
+	artPort        int               // seedSrv's guest-reachable port (slirp)
+	ser            *serialTap        // live serial conn for guest input
+	serMark        int64             // serial.log offset consumed by pattern waits
+	startedAt      time.Time         // run start — duration lands in manifest/summary
+	createdAt      time.Time         // original run start — survives resume (AUT-RUN-003)
+	curStep        string            // step currently dispatching — lands in run.failed.phase
+	diagDone       bool              // run.diagnostics already emitted this failure
+	origin         string            // QUICKPROVISION_ORIGIN — gui|cli|batch|…
+	profileHash    string            // sha256 of the loaded profile file
+	profileChanged bool              // resume detected a drifted profile (AUT-MID-001)
+	srcHash        map[string]string // AUT-FILE-004: dest → "size:sha256" at run start
 }
 
 // planSteps is the step list a run will execute — surfaced by `plan`
@@ -61,6 +62,12 @@ func planSteps(prov provider) []string {
 		steps = append(steps, "launch-install", "await-install", "reconfigure", "launch-installed")
 	} else {
 		steps = append(steps, "launch")
+	}
+	// Golden/pre-imaged guests that ship a fixed bootstrap account get a
+	// credential bridge before the key-auth wait — the run key is not in
+	// authorized_keys until bootstrapSSH installs it.
+	if _, ok := prov.(sshBootstrapper); ok {
+		steps = append(steps, "bootstrap-ssh")
 	}
 	return append(steps, "wait-ssh", "provision", "verify", "shutdown", "seal")
 }
@@ -182,6 +189,11 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 		if t, err := time.Parse(time.RFC3339, prior.CreatedAt); err == nil {
 			r.createdAt = t
 		}
+		// AUT-MID-001: resume re-reads the profile from disk — remember
+		// whether it drifted so the warning lands once the emitter
+		// exists (the check itself needs no I/O).
+		r.profileChanged = prior.ProfileHash != "" &&
+			prior.ProfileHash != r.profileHash
 		// AUT-STA-005: keep the SAME journal entry — the ops store is
 		// the recovery source, a resumed run must not orphan it.
 		r.opID = prior.OpID
@@ -204,6 +216,12 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 			"profile": p.Profile.Name, "fromStep": start,
 			"steps": steps, "profileHash": r.profileHash,
 			"origin": r.origin})
+		if r.profileChanged {
+			r.e.emit("warning", map[string]any{
+				"message": "profile TOML changed since the original " +
+					"launch — resumed steps run the edited file; " +
+					"verify the diff before trusting the result"})
+		}
 		r.emitIdentity()
 		if r.kp, err = loadKeypair(r.artDir); err != nil {
 			return r.failRun("KEYPAIR", err)
@@ -326,6 +344,11 @@ func (r *runCtx) dispatch(ctx context.Context, id string) error {
 		return r.reconfigure()
 	case "launch-installed":
 		return r.launch(ctx)
+	case "bootstrap-ssh":
+		if b, ok := r.prov.(sshBootstrapper); ok {
+			return b.bootstrapSSH(ctx, r)
+		}
+		return nil
 	case "wait-ssh":
 		return waitSSH(ctx, r.e, r.sshPort, r.prov.sshUser(r.p), r.kp,
 			time.Duration(r.p.Automation.SSHTimeoutMin)*time.Minute)
