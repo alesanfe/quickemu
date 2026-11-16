@@ -365,6 +365,9 @@ func (r *runCtx) dispatch(ctx context.Context, id string) error {
 	case "reconfigure":
 		return r.reconfigure()
 	case "launch-installed":
+		if err := r.checkInstalledDisk(); err != nil {
+			return err
+		}
 		return r.launch(ctx)
 	case "bootstrap-ssh":
 		if b, ok := r.prov.(sshBootstrapper); ok {
@@ -391,6 +394,36 @@ func (r *runCtx) dispatch(ctx context.Context, id string) error {
 		return r.seal()
 	}
 	return fmt.Errorf("unknown step %s", id)
+}
+
+// installedDiskUnusedMax mirrors quickemu-launch's unused-disk
+// heuristic: a disk image at or under ~1.5MiB never received writes.
+const installedDiskUnusedMax = 197632 * 8
+
+// checkInstalledDisk guards launch-installed: an installer that
+// aborted but powered off anyway (anaconda's non-interactive failure
+// path) leaves a pristine disk, and quickemu then fails with a
+// cryptic "no .iso or .img" rejection. Fail here instead, while the
+// run context still knows the install "succeeded".
+func (r *runCtx) checkInstalledDisk() error {
+	for _, k := range []string{"disk_img", "img"} {
+		d := confGet(r.confPath, k)
+		if d == "" {
+			continue
+		}
+		p := resolveConfPath(r.confPath, d)
+		fi, err := os.Stat(p)
+		if err != nil {
+			continue // missing media is the launcher's own error
+		}
+		if fi.Size() <= installedDiskUnusedMax {
+			return fmt.Errorf("installed disk %s is only %.1fKiB — "+
+				"the installer left it empty (aborted install?)",
+				filepath.Base(p), float64(fi.Size())/1024)
+		}
+		return nil
+	}
+	return nil
 }
 
 // resolve opens the ops journal entry once the VM dir is known (or

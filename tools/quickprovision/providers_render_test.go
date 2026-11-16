@@ -239,8 +239,8 @@ func TestRenderKickstartISOMedia(t *testing.T) {
 		t.Fatalf("minimal kickstart lost the cdrom source:\n%s", ks)
 	}
 	for _, want := range []string{
-		"repo --name=rocky-baseos --baseurl=https://dl.rockylinux.org/pub/rocky/10/BaseOS/x86_64/os/",
-		"repo --name=rocky-appstream --baseurl=https://dl.rockylinux.org/pub/rocky/10/AppStream/x86_64/os/",
+		"repo --name=rockylinux-baseos --baseurl=https://dl.rockylinux.org/pub/rocky/10/BaseOS/x86_64/os/",
+		"repo --name=rockylinux-appstream --baseurl=https://dl.rockylinux.org/pub/rocky/10/AppStream/x86_64/os/",
 	} {
 		if !strings.Contains(ks, want) {
 			t.Fatalf("minimal kickstart missing %q:\n%s", want, ks)
@@ -267,6 +267,18 @@ func TestRenderKickstartISOMedia(t *testing.T) {
 	if !strings.Contains(ks,
 		"url --url=http://springdale.princeton.edu/data/springdale/9.2/x86_64/os/") {
 		t.Fatalf("springdale kickstart missing repo url:\n%s", ks)
+	}
+	// openEuler netinst: same no-treeinfo trap — url= at the public
+	// install tree, release token "24.03-LTS-SP2" from the ISO name.
+	p.System.OS = "openeuler"
+	ks = renderKickstartISO(&p, "$6$salt$hash", nil,
+		"openEuler-24.03-LTS-SP2-netinst-x86_64-dvd.iso")
+	if strings.Contains(ks, "cdrom") {
+		t.Fatal("openeuler netinst must not source packages from cdrom")
+	}
+	if !strings.Contains(ks,
+		"url --url=https://repo.openeuler.org/openEuler-24.03-LTS-SP2/OS/x86_64/") {
+		t.Fatalf("openeuler kickstart missing repo url:\n%s", ks)
 	}
 	// Full DVD media keeps the cdrom source.
 	p.System.OS = "rocky"

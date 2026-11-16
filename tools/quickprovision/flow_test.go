@@ -647,3 +647,42 @@ func TestSerialFailLine(t *testing.T) {
 		t.Fatalf("fail banner not found, got %q", got)
 	}
 }
+
+// launch-installed must not hand quickemu a pristine disk: an
+// installer that aborted but powered off anyway leaves ~1.5MiB, and
+// the launcher rejects it with a cryptic no-media error. The guard
+// fails the run at the step boundary with the real cause.
+func TestCheckInstalledDisk(t *testing.T) {
+	dir := t.TempDir()
+	conf := filepath.Join(dir, "vm.conf")
+	disk := filepath.Join(dir, "vm", "disk.qcow2")
+	os.MkdirAll(filepath.Dir(disk), 0o755)
+
+	write := func(size int64) {
+		os.WriteFile(conf, []byte("disk_img=\"vm/disk.qcow2\"\n"), 0o644)
+		f, err := os.Create(disk)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Truncate(size)
+		f.Close()
+	}
+
+	// Empty-ish disk → error naming the real cause.
+	write(1024)
+	r := &runCtx{confPath: conf}
+	if err := r.checkInstalledDisk(); err == nil ||
+		!strings.Contains(err.Error(), "empty") {
+		t.Fatalf("tiny disk must fail, got %v", err)
+	}
+	// Written disk → pass.
+	write(installedDiskUnusedMax + 1)
+	if err := r.checkInstalledDisk(); err != nil {
+		t.Fatalf("written disk must pass, got %v", err)
+	}
+	// Missing disk file → pass (launcher's own error path).
+	os.Remove(disk)
+	if err := r.checkInstalledDisk(); err != nil {
+		t.Fatalf("missing disk must defer to launcher, got %v", err)
+	}
+}

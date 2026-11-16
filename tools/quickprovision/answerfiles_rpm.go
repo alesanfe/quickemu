@@ -266,17 +266,25 @@ func kickstartMirrorRepos(p *Profile, isoBase string) []mirrorRepo {
 		return nil
 	}
 	rel := isoVersion(isoBase)
+	if rel == "" {
+		rel = isoMajor(isoBase)
+	}
 	switch p.System.OS {
-	case "rockylinux":
-		// Rocky repo trees are keyed by major version only.
+	case "rockylinux", "alma":
+		// Rocky/Alma repo trees are keyed by major version only.
 		major := strings.SplitN(rel, ".", 2)[0]
 		if major == "" {
 			return nil
 		}
-		base := "https://dl.rockylinux.org/pub/rocky/" + major + "/"
+		var base string
+		if p.System.OS == "alma" {
+			base = "https://repo.almalinux.org/almalinux/" + major + "/"
+		} else {
+			base = "https://dl.rockylinux.org/pub/rocky/" + major + "/"
+		}
 		return []mirrorRepo{
-			{"rocky-baseos", base + "BaseOS/x86_64/os/"},
-			{"rocky-appstream", base + "AppStream/x86_64/os/"},
+			{p.System.OS + "-baseos", base + "BaseOS/x86_64/os/"},
+			{p.System.OS + "-appstream", base + "AppStream/x86_64/os/"},
 		}
 	case "tencentos":
 		if rel == "" {
@@ -307,19 +315,41 @@ func isoVersion(isoBase string) string {
 	return regexp.MustCompile(`(\d+\.\d+)`).FindString(isoBase)
 }
 
-// springdaleInstallURL builds the anaconda `url` source for
-// Springdale's netinst media. The ISO carries no .treeinfo, so the
-// product's public repo tree — which does carry one with the
-// AppStream+BaseOS+Updates_* variants — is the only discovery path.
-// The release version is parsed from the ISO basename
-// ("Springdale Linux-9.2-x86_64-netinst.iso" → 9.2); "" when absent.
-func springdaleInstallURL(isoBase string) string {
-	rel := isoVersion(isoBase)
-	if rel == "" {
-		return ""
+// isoMajor extracts a bare major version when the basename carries
+// no minor ("AlmaLinux-10-x86_64-minimal.iso" → "10").
+func isoMajor(isoBase string) string {
+	return regexp.MustCompile(`(\d+)`).FindString(isoBase)
+}
+
+// netinstSourceURL builds the anaconda `url` source for netinst
+// products whose ISO carries no usable .treeinfo mirrorlist —
+// anaconda then has no discovery path and needs the install tree
+// spelled out. "" when the ISO basename yields no version.
+func netinstSourceURL(os, isoBase string) string {
+	switch os {
+	case "springdale":
+		// Public repo tree with .treeinfo covering the
+		// AppStream+BaseOS+Updates_* variants.
+		if rel := isoVersion(isoBase); rel != "" {
+			return "http://springdale.princeton.edu/data/springdale/" +
+				rel + "/x86_64/os/"
+		}
+	case "openeuler":
+		// repo.openeuler.org mirrors the full install tree under
+		// OS/<arch>/; the release token ("24.03-LTS-SP2") is parsed
+		// from the ISO name, falling back to the bare LTS dir.
+		rel := regexp.MustCompile(`(\d{2}\.\d{2}-LTS-SP\d+)`).
+			FindString(isoBase)
+		if rel == "" {
+			rel = regexp.MustCompile(`(\d{2}\.\d{2}-LTS)`).
+				FindString(isoBase)
+		}
+		if rel != "" {
+			return "https://repo.openeuler.org/openEuler-" + rel +
+				"/OS/x86_64/"
+		}
 	}
-	return "http://springdale.princeton.edu/data/springdale/" +
-		rel + "/x86_64/os/"
+	return ""
 }
 
 func renderKickstart(p *Profile, hash string, keys []string) string {
@@ -370,11 +400,11 @@ func renderKickstartISO(p *Profile, hash string, keys []string, isoBase string) 
 			fmt.Fprintf(&sb, "repo --name=%s --baseurl=%s\n",
 				r.name, r.url)
 		}
-	case p.System.OS == "springdale":
-		// Springdale's netinst ISO ships no .treeinfo, so anaconda
-		// cannot discover the mirror itself — point url= at the
-		// public repo tree (variants AppStream+BaseOS+Updates_*).
-		if u := springdaleInstallURL(isoBase); u != "" {
+	case p.System.OS == "springdale" || p.System.OS == "openeuler":
+		// These netinst ISOs ship no usable .treeinfo mirrorlist,
+		// so anaconda cannot discover the mirror itself — point
+		// url= at the product's public install tree.
+		if u := netinstSourceURL(p.System.OS, isoBase); u != "" {
 			fmt.Fprintf(&sb, "url --url=%s\n", u)
 		}
 	}
