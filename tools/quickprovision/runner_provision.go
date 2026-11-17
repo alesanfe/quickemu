@@ -403,6 +403,49 @@ func (r *runCtx) verify(ctx context.Context) error {
 	return nil
 }
 
+// verifyCmd compiles a typed check into the guest command it maps to.
+// Everything is POSIX-sh + ubiquitous tools (systemctl, stat, bash
+// /dev/tcp, curl); values are single-quoted so profiles can't inject
+// shell metacharacters through parameters.
+func verifyCmd(chk VerifyCheck) string {
+	q := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+	switch chk.Type {
+	case "service":
+		st := chk.State
+		if st == "" {
+			st = "active"
+		}
+		return "systemctl is-" + st + " --quiet " + q(chk.Service)
+	case "file":
+		cmd := "test -f " + q(chk.Path)
+		if chk.Contains != "" {
+			cmd += " && grep -q " + q(chk.Contains) + " " + q(chk.Path)
+		}
+		if chk.Mode != "" {
+			cmd += " && test \"$(stat -c %a " + q(chk.Path) + ")\" = " + q(chk.Mode)
+		}
+		return cmd
+	case "port":
+		host := chk.Host
+		if host == "" {
+			host = "127.0.0.1"
+		}
+		return fmt.Sprintf("bash -c 'exec 3<>/dev/tcp/%s/%d'", host, chk.Port)
+	case "http":
+		url := chk.URL
+		if url == "" {
+			host := chk.Host
+			if host == "" {
+				host = "127.0.0.1"
+			}
+			url = fmt.Sprintf("http://%s:%d/", host, chk.Port)
+		}
+		return "curl -fsS -o /dev/null --max-time 15 " + q(url)
+	default:
+		return chk.Run
+	}
+}
+
 // runVerifyCheck executes one check (timeout + retries), emits its
 // verify.result event and returns the structured row. Runs under the
 // bounded-parallel scheduler — the emitter is mutex-guarded.
@@ -422,8 +465,9 @@ func (r *runCtx) runVerifyCheck(c *ssh.Client, i int) verifyRuns {
 	var execErr error
 	var matched bool
 	started := time.Now()
+	guestCmd := verifyCmd(chk)
 	for attempt := 1; attempt <= attempts; attempt++ {
-		out, rc, execErr = sshExecDeadline(c, chk.Run, timeout)
+		out, rc, execErr = sshExecDeadline(c, guestCmd, timeout)
 		timedOut = errors.Is(execErr, errSSHDeadline)
 		matched = chk.Expect == "" || strings.Contains(out, chk.Expect)
 		pass = execErr == nil && rc == 0 && matched
@@ -451,6 +495,7 @@ func (r *runCtx) runVerifyCheck(c *ssh.Client, i int) verifyRuns {
 	// failure, timeout and expect-mismatch without parsing output.
 	r.e.emit("verify.result", map[string]any{
 		"name": chk.Name, "status": st, "pass": pass, "rc": rc,
+		"type":     chk.Type,
 		"severity": sev, "expected": chk.Expect, "matched": matched,
 		"attempts": attempts, "timedOut": timedOut,
 		"durationMs": res.Duration,

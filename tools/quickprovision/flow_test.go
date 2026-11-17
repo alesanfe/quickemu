@@ -753,3 +753,38 @@ func TestVerifyDependenciesSeverityRetries(t *testing.T) {
 		t.Fatalf("unexpected evidence row: %+v", rows[0])
 	}
 }
+
+// TestVerifyCmdTypes: typed checks compile to the right guest
+// commands — service state, file exists/contains/mode, TCP port,
+// HTTP reachability. Command type passes run= through untouched.
+func TestVerifyCmdTypes(t *testing.T) {
+	cases := []struct {
+		chk  VerifyCheck
+		want string
+	}{
+		{VerifyCheck{Name: "c", Run: "true"}, "true"},
+		{VerifyCheck{Type: "service", Service: "ssh"},
+			"systemctl is-active --quiet 'ssh'"},
+		{VerifyCheck{Type: "service", Service: "cron", State: "enabled"},
+			"systemctl is-enabled --quiet 'cron'"},
+		{VerifyCheck{Type: "file", Path: "/etc/machine-id"},
+			"test -f '/etc/machine-id'"},
+		{VerifyCheck{Type: "file", Path: "/etc/ssh/sshd_config", Contains: "PermitRootLogin no"},
+			"test -f '/etc/ssh/sshd_config' && grep -q 'PermitRootLogin no' '/etc/ssh/sshd_config'"},
+		{VerifyCheck{Type: "port", Port: 22},
+			"bash -c 'exec 3<>/dev/tcp/127.0.0.1/22'"},
+		{VerifyCheck{Type: "http", URL: "https://example.com/health"},
+			"curl -fsS -o /dev/null --max-time 15 'https://example.com/health'"},
+	}
+	for _, c := range cases {
+		if got := verifyCmd(c.chk); got != c.want {
+			t.Errorf("%s:\n got  %s\n want %s", c.chk.Type, got, c.want)
+		}
+	}
+	// Injection: a crafted value can't escape its quoting.
+	evil := VerifyCheck{Type: "file", Path: "'; rm -rf /;#"}
+	got := verifyCmd(evil)
+	if !strings.Contains(got, `'\''`) {
+		t.Errorf("quote escaping missing in %q", got)
+	}
+}

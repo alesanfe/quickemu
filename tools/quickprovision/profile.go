@@ -73,7 +73,7 @@ type Profile struct {
 			As   string `toml:"as"`
 		} `toml:"commands"`
 	} `toml:"provision"`
-	Verify []VerifyCheck `toml:"verify"`
+	Verify   []VerifyCheck `toml:"verify"`
 	Finalize struct {
 		Shutdown bool   `toml:"shutdown"`
 		Snapshot string `toml:"snapshot"`
@@ -85,9 +85,22 @@ type Profile struct {
 // (severity, timeout, retry, dependencies) the UI check catalogue
 // consumes.
 type VerifyCheck struct {
-	Name   string `toml:"name"`
+	Name string `toml:"name"`
+	// Type is "command" (default — run/expect) or a typed check the
+	// engine compiles to a guest command: "service" (systemd state),
+	// "file" (exists/contains/mode), "port" (TCP probe), "http" (curl).
+	Type   string `toml:"type"`
 	Run    string `toml:"run"`
 	Expect string `toml:"expect"`
+	// Typed parameters — only meaningful for their type.
+	Service  string `toml:"service"`
+	State    string `toml:"state"`    // active|enabled (service)
+	Path     string `toml:"path"`     // file
+	Contains string `toml:"contains"` // file content grep
+	Mode     string `toml:"mode"`     // file octal mode, e.g. "600"
+	Host     string `toml:"host"`     // port/http (default 127.0.0.1)
+	Port     int    `toml:"port"`
+	URL      string `toml:"url"`
 	// severity drives run outcome: "required" (default) fails the
 	// run, "warning" and "info" are reported but never fail it.
 	Severity string `toml:"severity"`
@@ -286,8 +299,30 @@ func validateProfile(p *Profile) error {
 			return fmt.Errorf("verify[%d].name %q is declared twice", i, v.Name)
 		}
 		seenChk[v.Name] = true
-		if strings.TrimSpace(v.Run) == "" {
-			return fmt.Errorf("verify[%d] (%s) has an empty run", i, v.Name)
+		switch v.Type {
+		case "", "command":
+			if strings.TrimSpace(v.Run) == "" {
+				return fmt.Errorf("verify[%d] (%s) has an empty run", i, v.Name)
+			}
+		case "service":
+			if v.Service == "" || (v.State != "" && v.State != "active" && v.State != "enabled") {
+				return fmt.Errorf("verify[%d] (%s) type service needs service= and state active|enabled", i, v.Name)
+			}
+		case "file":
+			if v.Path == "" {
+				return fmt.Errorf("verify[%d] (%s) type file needs path=", i, v.Name)
+			}
+		case "port":
+			if v.Port <= 0 || v.Port > 65535 {
+				return fmt.Errorf("verify[%d] (%s) type port needs port= 1-65535", i, v.Name)
+			}
+		case "http":
+			if v.URL == "" && v.Port <= 0 {
+				return fmt.Errorf("verify[%d] (%s) type http needs url= or port=", i, v.Name)
+			}
+		default:
+			return fmt.Errorf("verify[%d] (%s) unknown type %q — command|service|file|port|http",
+				i, v.Name, v.Type)
 		}
 		switch v.Severity {
 		case "", "required", "warning", "info":
