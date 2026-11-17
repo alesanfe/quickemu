@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -735,5 +736,20 @@ func TestVerifyDependenciesSeverityRetries(t *testing.T) {
 	}
 	if err := r.verify(context.Background()); err != nil {
 		t.Fatalf("warning severity must not fail the run: %v", err)
+	}
+	// verify-results.json exports the structured evidence rows.
+	b, err := os.ReadFile(filepath.Join(r.artDir, "verify-results.json"))
+	if err != nil {
+		t.Fatalf("evidence export missing: %v", err)
+	}
+	var rows []struct {
+		Name, Status, Severity string
+	}
+	if err := json.Unmarshal(b, &rows); err != nil || len(rows) == 0 {
+		t.Fatalf("verify-results.json: %v rows=%d", err, len(rows))
+	}
+	if rows[0].Name != "disk-space" || rows[0].Status != "failed" ||
+		rows[0].Severity != "warning" {
+		t.Fatalf("unexpected evidence row: %+v", rows[0])
 	}
 }

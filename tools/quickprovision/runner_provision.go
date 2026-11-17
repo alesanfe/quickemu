@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -270,13 +271,29 @@ func (r *runCtx) provisionCommands(c *ssh.Client) error {
 	return nil
 }
 
-// verify runs the profile's checks in declared order (dependencies
-// must name earlier checks, so the order is already topological). A
+// verifyRuns is the structured outcome of one check — also the row
+// written to verify-results.json, the exported evidence artifact.
+type verifyRuns struct {
+	Name      string `json:"name"`
+	Status    string `json:"status"` // passed|failed|timedOut|blocked
+	Severity  string `json:"severity"`
+	RC        int    `json:"rc"`
+	TimedOut  bool   `json:"timedOut,omitempty"`
+	BlockedBy string `json:"blockedBy,omitempty"`
+	Attempts  int    `json:"attempts"`
+	Duration  int64  `json:"durationMs"`
+	Matched   bool   `json:"matched"`
+	Expected  string `json:"expected,omitempty"`
+	Output    string `json:"output,omitempty"`
+}
+
+// verify runs the profile's checks with a bounded-parallel scheduler
+// (max 4 in flight over the multiplexed SSH connection). Dependencies
+// must name earlier checks, so readiness resolves without a sort: a
 // check whose needs didn't pass is "blocked", not failed — the run
-// reports one root cause instead of ten phantom errors. Per-check
-// timeout, retries and severity are honoured; only failed/timed-out
-// "required" checks fail the run. Failures are collected so one bad
-// check doesn't hide the rest.
+// reports one root cause instead of ten phantom errors. Only
+// failed/timed-out "required" checks fail the run; results are
+// exported to verify-results.json as evidence.
 func (r *runCtx) verify(ctx context.Context) error {
 	if len(r.p.Verify) == 0 {
 		r.e.progress("verify", "no checks declared")
@@ -287,78 +304,92 @@ func (r *runCtx) verify(ctx context.Context) error {
 		return err
 	}
 	defer c.Close()
-	status := map[string]string{}
-	var failed, warned []string
-	for i, chk := range r.p.Verify {
-		// Dependency gate: anything needing a non-passed check is
-		// reported blocked — it was never attempted.
-		blockedBy := ""
-		for _, dep := range chk.Needs {
-			if status[dep] != "passed" {
-				blockedBy = dep
-				break
+	var (
+		status  = map[string]string{}
+		results []verifyRuns
+		mu      sync.Mutex
+		failed  []string
+		warned  []string
+	)
+	remaining := len(r.p.Verify)
+	for remaining > 0 {
+		// Ready = all needs have a terminal status. Resolve blocked
+		// checks inline; run the rest concurrently, capped at 4.
+		var batch []int
+		for i, chk := range r.p.Verify {
+			if _, done := status[chk.Name]; done {
+				continue
 			}
-		}
-		sev := chk.Severity
-		if sev == "" {
-			sev = "required"
-		}
-		if blockedBy != "" {
-			status[chk.Name] = "blocked"
-			r.e.emit("verify.result", map[string]any{
-				"name": chk.Name, "status": "blocked", "pass": false,
-				"severity": sev, "blockedBy": blockedBy,
-				"index": i + 1, "total": len(r.p.Verify)})
-			continue
-		}
-		timeout := time.Duration(chk.TimeoutSec) * time.Second
-		if timeout <= 0 {
-			timeout = time.Minute
-		}
-		attempts, pass, timedOut := 1+chk.Retries, false, false
-		var out string
-		var rc int
-		var execErr error
-		var matched bool
-		started := time.Now()
-		for attempt := 1; attempt <= attempts; attempt++ {
-			out, rc, execErr = sshExecDeadline(c, chk.Run, timeout)
-			timedOut = errors.Is(execErr, errSSHDeadline)
-			matched = chk.Expect == "" || strings.Contains(out, chk.Expect)
-			pass = execErr == nil && rc == 0 && matched
-			if pass {
-				break
+			ready, blockedBy := true, ""
+			for _, dep := range chk.Needs {
+				st, done := status[dep]
+				if !done {
+					ready = false
+					break
+				}
+				if st != "passed" {
+					blockedBy = dep
+				}
 			}
-			if attempt < attempts {
-				time.Sleep(time.Second)
+			if !ready {
+				continue
 			}
+			sev := chk.Severity
+			if sev == "" {
+				sev = "required"
+			}
+			if blockedBy != "" {
+				status[chk.Name] = "blocked"
+				res := verifyRuns{
+					Name: chk.Name, Status: "blocked", Severity: sev,
+					BlockedBy: blockedBy, Attempts: 0, RC: -1, Matched: false,
+				}
+				results = append(results, res)
+				r.e.emit("verify.result", map[string]any{
+					"name": chk.Name, "status": "blocked", "pass": false,
+					"severity": sev, "blockedBy": blockedBy,
+					"index": i + 1, "total": len(r.p.Verify)})
+				// Blocked never joins the failure list — the
+				// dependency's own verdict already decides the run;
+				// reporting the dep cascade as failures would hide
+				// the root cause again.
+				remaining--
+				continue
+			}
+			batch = append(batch, i)
 		}
-		st := "passed"
-		if timedOut {
-			st = "timedOut"
-		} else if !pass {
-			st = "failed"
+		if len(batch) > 4 {
+			batch = batch[:4]
 		}
-		status[chk.Name] = st
-		// AUT-VER-003: structured verdict — consumers distinguish
-		// exec failure, timeout and expect-mismatch without parsing
-		// output. attempt/duration let the UI show flaky checks.
-		r.e.emit("verify.result", map[string]any{
-			"name": chk.Name, "status": st, "pass": pass, "rc": rc,
-			"severity": sev, "expected": chk.Expect, "matched": matched,
-			"attempts": attempts, "timedOut": timedOut,
-			"durationMs": time.Since(started).Milliseconds(),
-			"index": i + 1, "total": len(r.p.Verify),
-			"output": r.redact(tailLines(out, 5))})
-		switch {
-		case st == "passed":
-		case sev == "required":
-			failed = append(failed, chk.Name)
-		default:
-			warned = append(warned, chk.Name)
+		var wg sync.WaitGroup
+		for _, i := range batch {
+			i := i
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				res := r.runVerifyCheck(c, i)
+				mu.Lock()
+				status[res.Name] = res.Status
+				results = append(results, res)
+				if res.Status == "failed" || res.Status == "timedOut" {
+					if res.Severity == "required" {
+						failed = append(failed, res.Name)
+					} else {
+						warned = append(warned, res.Name)
+					}
+				}
+				mu.Unlock()
+			}()
 		}
+		wg.Wait()
+		remaining -= len(batch)
 	}
-	// Summary: counts by status for dashboards and the manifest.
+	// Export evidence: one JSON row per check for diagnostics and the
+	// run manifest — written even when checks failed (that's when the
+	// evidence matters most).
+	if b, err := json.MarshalIndent(results, "", "  "); err == nil {
+		_ = os.WriteFile(filepath.Join(r.artDir, "verify-results.json"), b, 0o644)
+	}
 	counts := map[string]int{}
 	for _, s := range status {
 		counts[s]++
@@ -370,6 +401,62 @@ func (r *runCtx) verify(ctx context.Context) error {
 		return fmt.Errorf("checks failed: %s", strings.Join(failed, ", "))
 	}
 	return nil
+}
+
+// runVerifyCheck executes one check (timeout + retries), emits its
+// verify.result event and returns the structured row. Runs under the
+// bounded-parallel scheduler — the emitter is mutex-guarded.
+func (r *runCtx) runVerifyCheck(c *ssh.Client, i int) verifyRuns {
+	chk := r.p.Verify[i]
+	sev := chk.Severity
+	if sev == "" {
+		sev = "required"
+	}
+	timeout := time.Duration(chk.TimeoutSec) * time.Second
+	if timeout <= 0 {
+		timeout = time.Minute
+	}
+	attempts, pass, timedOut := 1+chk.Retries, false, false
+	var out string
+	var rc int
+	var execErr error
+	var matched bool
+	started := time.Now()
+	for attempt := 1; attempt <= attempts; attempt++ {
+		out, rc, execErr = sshExecDeadline(c, chk.Run, timeout)
+		timedOut = errors.Is(execErr, errSSHDeadline)
+		matched = chk.Expect == "" || strings.Contains(out, chk.Expect)
+		pass = execErr == nil && rc == 0 && matched
+		if pass {
+			break
+		}
+		if attempt < attempts {
+			time.Sleep(time.Second)
+		}
+	}
+	st := "passed"
+	if timedOut {
+		st = "timedOut"
+	} else if !pass {
+		st = "failed"
+	}
+	res := verifyRuns{
+		Name: chk.Name, Status: st, Severity: sev, RC: rc,
+		TimedOut: timedOut, Attempts: attempts,
+		Duration: time.Since(started).Milliseconds(),
+		Matched:  matched, Expected: chk.Expect,
+		Output: r.redact(tailLines(out, 5)),
+	}
+	// AUT-VER-003: structured verdict — consumers distinguish exec
+	// failure, timeout and expect-mismatch without parsing output.
+	r.e.emit("verify.result", map[string]any{
+		"name": chk.Name, "status": st, "pass": pass, "rc": rc,
+		"severity": sev, "expected": chk.Expect, "matched": matched,
+		"attempts": attempts, "timedOut": timedOut,
+		"durationMs": res.Duration,
+		"index":      i + 1, "total": len(r.p.Verify),
+		"output": res.Output})
+	return res
 }
 
 // shutdown asks the guest to power off over SSH, then escalates to a
