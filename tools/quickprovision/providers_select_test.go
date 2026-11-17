@@ -566,3 +566,78 @@ func TestPreflightWarnings(t *testing.T) {
 		t.Fatalf("normArch(arm64) = %q", got)
 	}
 }
+
+// The resolution chain after static/gated: derivative aliases inherit
+// the base family's installer verbatim, then catalog image_type sends
+// pre-imaged appliances to appliance-image, then the nocloud
+// whitelist, then visual.
+func TestInferProviderChain(t *testing.T) {
+	// catalogImageType resolves via QUICKEMU_DATA_DIR — point it at
+	// the dev-tree root so raw/qcow2 entries resolve appliance-image.
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("QUICKEMU_DATA_DIR", root)
+	// Derivative aliases — each shares the parent's installer.
+	derivs := map[string]string{
+		"kdeneon":  "ubiquity-preseed", // Ubuntu LTS + ubiquity
+		"lxle":     "ubiquity-preseed", // Lubuntu respin, ubiquity era
+		"ubuntuce": "ubiquity-preseed", // CE stays on ubiquity stack
+		"funtoo":   "gentoo-stage3",    // Gentoo twin, same stage3 flow
+		"xcp-ng":   "anaconda-kickstart",
+	}
+	for osName, want := range derivs {
+		var p Profile
+		p.System.OS = osName
+		if got := inferProvider(&p); got != want {
+			t.Fatalf("%s → %q, want %q", osName, got, want)
+		}
+	}
+	// Pre-imaged appliances — the image IS the system; resolves via
+	// catalog image_type, not the OS name.
+	for _, osName := range []string{
+		"batocera", "dietpi", "haos", "mobian", "libreelec",
+		"postmarketos", "zimaos", "openfyde",
+	} {
+		var p Profile
+		p.System.OS = osName
+		if got := inferProvider(&p); got != "appliance-image" {
+			t.Fatalf("%s → %q, want appliance-image", osName, got)
+		}
+	}
+	// nocloud wins over appliance for cloud images that also ship a
+	// qcow2/raw image_type — cloud-init takes the full pipeline.
+	for _, osName := range []string{"amazonlinux", "cirros"} {
+		var p Profile
+		p.System.OS = osName
+		if got := inferProvider(&p); got != "nocloud-image" {
+			t.Fatalf("%s → %q, want nocloud-image", osName, got)
+		}
+	}
+	// ISO live distros with no provider still end at visual.
+	var v Profile
+	v.System.OS = "endeavouros"
+	if got := inferProvider(&v); got != "visual" {
+		t.Fatalf("endeavouros → %q, want visual", got)
+	}
+}
+
+// appliance-image plans report non-interactive (selfCompletes): the
+// run ending at launch is a finished state for a pre-imaged disk.
+func TestAppliancePlanNotInteractive(t *testing.T) {
+	prov := &applianceImage{}
+	// QP-CORE-006: only visual is interactive — appliance reports
+	// false; the launch-ends-the-run shape comes from selfCompleter.
+	if prov.interactive() {
+		t.Fatal("appliance must not report interactive")
+	}
+	s, ok := any(prov).(selfCompleter)
+	if !ok || !s.selfCompletes() {
+		t.Fatal("appliance must mark itself self-completing")
+	}
+	steps := planSteps(prov)
+	if steps[len(steps)-1] != "launch" {
+		t.Fatalf("appliance steps must end at launch, got %v", steps)
+	}
+}

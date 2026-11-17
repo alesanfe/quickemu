@@ -66,6 +66,11 @@ func planSteps(prov provider) []string {
 	if prov.interactive() {
 		return append(steps, "launch")
 	}
+	// A self-completing provider ends at launch by design — the
+	// pre-imaged guest needs no installer and takes no SSH session.
+	if s, ok := prov.(selfCompleter); ok && s.selfCompletes() {
+		return append(steps, "launch")
+	}
 	if prov.needsSecondBoot() {
 		steps = append(steps, "launch-install", "await-install", "reconfigure", "launch-installed")
 	} else {

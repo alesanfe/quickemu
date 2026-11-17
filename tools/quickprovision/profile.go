@@ -289,6 +289,9 @@ func inferProvider(p *Profile) string {
 	if provider, ok := staticProviders[p.System.OS]; ok {
 		return provider
 	}
+	if provider, ok := derivativeProviders[p.System.OS]; ok {
+		return provider
+	}
 	// Pre-imaged disks only get nocloud when they actually boot
 	// cloud-init: the *-cloud entries plus a small whitelist. Other
 	// raw/qcow2 images (fedora-coreos Ignition, dietpi, openwrt,
@@ -297,11 +300,40 @@ func inferProvider(p *Profile) string {
 	if strings.HasSuffix(os, "-cloud") || os == "amazonlinux" || os == "cirros" {
 		return "nocloud-image"
 	}
+	// Pre-imaged appliances: the download IS the installed system —
+	// the run acquires, builds the conf and launches; it completes at
+	// first boot, no installer to drive.
+	switch catalogImageType(os) {
+	case "raw", "qcow2", "ova":
+		return "appliance-image"
+	}
 	// Everything else in the catalog is still useful: obtain the
 	// image, build the conf and launch it for a visual install —
 	// honest automation for calamares/live distros and self-booting
 	// appliances alike. "manual" stays selectable for a hard stop.
 	return "visual"
+}
+
+// derivativeProviders maps distros that ship a base family's installer
+// unchanged to that family's provider — the same mechanism applies
+// verbatim, only the branding differs. An entry is only safe when the
+// distro literally runs the parent installer: calamares/own-installer
+// derivatives must NOT inherit (a wrong preseed/kickstart is worse
+// than an honest visual launch).
+var derivativeProviders = map[string]string{
+	// KDE neon is Ubuntu LTS + packages and still ships ubiquity —
+	// the same installer the ubiquity-preseed provider drives.
+	"kdeneon": "ubiquity-preseed",
+	// LXLE respins Lubuntu 18.04 LTS — ubiquity era.
+	"lxle": "ubiquity-preseed",
+	// Ubuntu CE stays on the ubiquity-based 22.04 flavour stack.
+	"ubuntuce": "ubiquity-preseed",
+	// Funtoo is Gentoo by another name — the install is the same
+	// stage3 tarball + chroot workflow the gentoo provider drives.
+	"funtoo": "gentoo-stage3",
+	// XCP-ng documents anaconda answerfile installs (the XenServer
+	// kickstart format) — same mechanism as the RHEL family.
+	"xcp-ng": "anaconda-kickstart",
 }
 
 // staticProviders maps OSes whose install strategy is unconditional

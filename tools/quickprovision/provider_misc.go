@@ -358,3 +358,43 @@ func (v *visualProvider) prepare(r *runCtx) error {
 			"the run finishes once the VM is launched")
 	return confSet(r.confPath, edits)
 }
+
+// selfCompleter marks providers whose run "completes" by launching a
+// pre-imaged guest: there is no installer to drive, so the run ending
+// at launch is the finished state — not a hand-over.
+type selfCompleter interface{ selfCompletes() bool }
+
+// applianceImage provisions a pre-imaged disk (raw/qcow2/ova): the
+// downloaded image is the installed system. Same launch mechanics as
+// visual — conf + launch — but the run completes at first boot, so
+// the plan reports non-interactive, not "finish the installer".
+type applianceImage struct{}
+
+func (a *applianceImage) id() string            { return "appliance-image" }
+func (a *applianceImage) needsSecondBoot() bool { return false }
+
+// QP-CORE-006: only visual may be interactive — the appliance's
+// launch-ends-the-run shape comes from selfCompleter, not this flag.
+func (a *applianceImage) interactive() bool          { return false }
+func (a *applianceImage) selfCompletes() bool        { return true }
+func (a *applianceImage) completion() completion     { return completion{kind: completePoweroff} }
+func (a *applianceImage) postInstallFiles() []string { return nil }
+func (a *applianceImage) dropConfKeys() []string     { return nil }
+func (a *applianceImage) sshUser(p *Profile) string  { return p.Identity.Username }
+
+func (a *applianceImage) prepare(r *runCtx) error {
+	edits := map[string]string{
+		"monitor":       "socket",
+		"serial":        "socket",
+		"ram":           r.p.Machine.RAM,
+		"cpu_cores":     fmt.Sprint(r.p.Machine.CPUs),
+		"port_forwards": fmt.Sprintf("%d:22", r.sshPort),
+	}
+	if r.p.Machine.Boot != "" {
+		edits["boot"] = r.p.Machine.Boot
+	}
+	r.e.progress("prepare",
+		"pre-imaged appliance — the downloaded image is the installed "+
+			"system; the run completes at first boot")
+	return confSet(r.confPath, edits)
+}

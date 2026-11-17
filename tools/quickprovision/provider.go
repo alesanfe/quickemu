@@ -127,6 +127,7 @@ var providerCtors = map[string]func() provider{
 	"routeros-chr":               func() provider { return &routerosChr{} },
 	"macos-recovery":             func() provider { return &macosRecovery{} },
 	"macos-golden":               func() provider { return &macosGolden{} },
+	"appliance-image":            func() provider { return &applianceImage{} },
 	"visual":                     func() provider { return &visualProvider{} },
 }
 

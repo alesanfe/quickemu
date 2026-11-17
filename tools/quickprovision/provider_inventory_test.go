@@ -64,8 +64,8 @@ func inventoryProviders(t *testing.T) []providerFacts {
 // analysis said 34; the map actually holds 37 — reconciled here.
 func TestProviderInventoryCount(t *testing.T) {
 	inv := inventoryProviders(t)
-	if len(inv) != 38 {
-		t.Fatalf("providerCtors holds %d providers, expected 38", len(inv))
+	if len(inv) != 39 {
+		t.Fatalf("providerCtors holds %d providers, expected 39", len(inv))
 	}
 	seen := map[string]bool{}
 	for _, f := range inv {

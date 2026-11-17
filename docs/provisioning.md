@@ -81,6 +81,7 @@ actualizar este documento y el test.
 |---|---|---|---|---|---|
 | alpine-unattended | apkovl ISO inject | no | serial `__ALPINE_SETUP_DONE__` | sí | no |
 | anaconda-kickstart | seedBootSpec | no | poweroff | sí | no |
+| appliance-image | pre-imaged disk (selfCompletes: el run acaba en launch) | no | poweroff | no | no |
 | arch-pacstrap | serial (shared) | sí | poweroff | sí | no |
 | artix-basestrap | serial (shared) | sí | poweroff | sí | no |
 | calculate-clinstall | serial (shared) | sí | poweroff | sí | no |

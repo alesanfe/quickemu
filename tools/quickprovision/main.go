@@ -174,7 +174,13 @@ func cmdPlan(args []string) int {
 		warnings = append(warnings, err.Error())
 	} else {
 		steps = planSteps(prov)
+		// A self-completing provider ends at launch by design (the
+		// pre-imaged guest boots ready) — that is a finished run, not
+		// a hand-over to a graphical installer.
 		interactive = prov.interactive()
+		if s, ok := prov.(selfCompleter); ok && s.selfCompletes() {
+			interactive = false
+		}
 	}
 	warnings = append(warnings, preflightWarnings(p)...)
 	// AUT-FRM-002: surface the fallback contract in the plan — the
