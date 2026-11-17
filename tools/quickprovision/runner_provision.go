@@ -379,6 +379,12 @@ func qemuProc(pid int) bool {
 // seal snapshots the disk and writes the run manifest — the
 // reproducibility record: profile, checks, artifacts, image names.
 func (r *runCtx) seal() error {
+	// The sealed VM must launch like a normal quickemu one: drop the
+	// automation launch surface — a headless VNC display pinned to a
+	// probed port — so the caller's display choice applies instead of
+	// a black screen that has to be fixed in settings. monitor/serial
+	// sockets stay: the GUI's console plumbing speaks them too.
+	_ = confDrop(r.confPath, "display", "vnc_listen")
 	disk := confGet(r.confPath, "disk_img")
 	if disk == "" {
 		disk = confGet(r.confPath, "img")

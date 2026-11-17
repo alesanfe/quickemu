@@ -174,6 +174,43 @@ func TestSealRemovesKeyAndHashes(t *testing.T) {
 	}
 }
 
+// seal() must hand back a launchable VM, not the headless automation
+// launch: display/vnc_listen are dropped so the sealed conf falls
+// through to the caller's display choice, while monitor/serial
+// sockets stay for console plumbing.
+func TestSealRestoresDisplay(t *testing.T) {
+	r, dir := testRunCtx(t)
+	r.artDir = dir
+	r.e = newEmitter("r", "vm", dir, dir, true)
+	conf := `guest_os="linux"
+display="vnc"
+vnc_listen="localhost:3"
+monitor="socket"
+serial="socket"
+`
+	if err := os.WriteFile(r.confPath, []byte(conf), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.seal(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(r.confPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(b)
+	for _, gone := range []string{`display=`, `vnc_listen`} {
+		if strings.Contains(got, gone) {
+			t.Fatalf("sealed conf must not keep %s:\n%s", gone, got)
+		}
+	}
+	for _, keep := range []string{`monitor="socket"`, `serial="socket"`} {
+		if !strings.Contains(got, keep) {
+			t.Fatalf("sealed conf must keep %s:\n%s", keep, got)
+		}
+	}
+}
+
 func sha256Of(b []byte) [32]byte {
 	return sha256.Sum256(b)
 }
