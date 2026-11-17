@@ -284,3 +284,51 @@ jobs:
           echo "release assets: ${ASSETS}"
           [ "${ASSETS}" -gt 0 ]
           gh release edit "${GITHUB_REF_NAME}" --draft=false --latest
+
+  # REL-1504: verify what users will actually download — checksums are
+  # well-formed, every signed artifact has a bundle, and a spot-check
+  # binary hashes to the published SHA256SUMS entry.
+  verify-release:
+    needs: [finalize-release]
+    name: Verify published release
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - name: Download checksums + signatures
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/rel && cd /tmp/rel
+          gh release download "${GITHUB_REF_NAME}" --pattern 'SHA256SUMS*' --pattern '*.sigstore.json' --clobber
+          echo "downloaded: $(ls | wc -l) files"
+          ls
+      - name: Validate checksum manifests
+        run: |
+          cd /tmp/rel
+          fail=0
+          for s in SHA256SUMS*; do
+            [ -f "$s" ] || continue
+            # every line must be "<64-hex>  <name>"
+            grep -vqE '^[0-9a-f]{64}  \S+$' "$s" && { echo "BAD LINE in $s"; fail=1; }
+            [ -s "$s" ] || { echo "EMPTY $s"; fail=1; }
+          done
+          # every artifact name in a SUMS file should have a sibling sigstore bundle
+          for s in SHA256SUMS*; do
+            while read -r _ name; do
+              [ -f "${name}.sigstore.json" ] || { echo "MISSING sigstore for $name"; fail=1; }
+            done < "$s"
+          done
+          [ "$fail" = 0 ] && echo "checksum manifests + signature coverage OK"
+      - name: Spot-check a real binary hash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd /tmp/rel
+          # pick the first linux-amd64 tarball named in any SUMS file
+          name=$(cat SHA256SUMS* | awk '{print $2}' | grep 'linux-amd64.tar.gz' | head -1)
+          [ -n "$name" ] || { echo "no linux-amd64 tarball in release"; exit 1; }
+          gh release download "${GITHUB_REF_NAME}" --pattern "$name" --clobber
+          sum=$(grep "  ${name}\$" SHA256SUMS* | head -1 | awk '{print $1}')
+          echo "$name -> $sum"
+          echo "$sum  $name" | sha256sum -c -
