@@ -338,6 +338,23 @@ func (r *runCtx) verify(ctx context.Context) error {
 			if sev == "" {
 				sev = "required"
 			}
+			// Manual checks are human review points — never executed,
+			// never counted as failure; the event carries the
+			// instructions so the UI can surface them.
+			if chk.Type == "manual" {
+				status[chk.Name] = "needsManualReview"
+				results = append(results, verifyRuns{
+					Name: chk.Name, Status: "needsManualReview",
+					Severity: sev, RC: -1, Output: r.redact(chk.Run)})
+				r.e.emit("verify.result", map[string]any{
+					"name": chk.Name, "status": "needsManualReview",
+					"pass": false, "type": "manual", "severity": sev,
+					"instructions": r.redact(chk.Run),
+					"output":       r.redact(chk.Run),
+					"index":        i + 1, "total": len(r.p.Verify)})
+				remaining--
+				continue
+			}
 			if blockedBy != "" {
 				status[chk.Name] = "blocked"
 				res := verifyRuns{

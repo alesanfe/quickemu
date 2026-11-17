@@ -304,6 +304,9 @@ func validateProfile(p *Profile) error {
 			if strings.TrimSpace(v.Run) == "" {
 				return fmt.Errorf("verify[%d] (%s) has an empty run", i, v.Name)
 			}
+		case "manual":
+			// Human review point — never executed, never fails; run
+			// may carry instructions for the operator.
 		case "service":
 			if v.Service == "" || (v.State != "" && v.State != "active" && v.State != "enabled") {
 				return fmt.Errorf("verify[%d] (%s) type service needs service= and state active|enabled", i, v.Name)
@@ -321,7 +324,7 @@ func validateProfile(p *Profile) error {
 				return fmt.Errorf("verify[%d] (%s) type http needs url= or port=", i, v.Name)
 			}
 		default:
-			return fmt.Errorf("verify[%d] (%s) unknown type %q — command|service|file|port|http",
+			return fmt.Errorf("verify[%d] (%s) unknown type %q — command|service|file|port|http|manual",
 				i, v.Name, v.Type)
 		}
 		switch v.Severity {

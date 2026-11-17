@@ -754,6 +754,59 @@ func TestVerifyDependenciesSeverityRetries(t *testing.T) {
 	}
 }
 
+// TestVerifyManualChecks: a manual check is a human review point —
+// its command never runs over SSH, it reports needsManualReview,
+// it never fails the run, and dependents stay blocked (human review
+// can't "pass" inside an automated run).
+func TestVerifyManualChecks(t *testing.T) {
+	var ran []string
+	srv := startSSHServer(t, func(cmd string) (string, int) {
+		ran = append(ran, cmd)
+		return "ok\n", 0
+	})
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	r.sshPort = srv.port()
+	r.p.Verify = []VerifyCheck{
+		{Name: "review-grub", Type: "manual", Run: "Check GRUB shows the right entries"},
+		{Name: "ssh-alive", Run: "true"},
+		{Name: "after-review", Run: "true", Needs: []string{"review-grub"}},
+	}
+	if err := r.verify(context.Background()); err != nil {
+		t.Fatalf("manual checks must not fail the run: %v", err)
+	}
+	joined := strings.Join(ran, "|")
+	if strings.Contains(joined, "GRUB") {
+		t.Fatalf("manual check command must never execute: %s", joined)
+	}
+	b, err := os.ReadFile(filepath.Join(r.artDir, "verify-results.json"))
+	if err != nil {
+		t.Fatalf("evidence export missing: %v", err)
+	}
+	var rows []struct {
+		Name, Status string
+	}
+	if err := json.Unmarshal(b, &rows); err != nil || len(rows) != 3 {
+		t.Fatalf("verify-results.json: %v rows=%d", err, len(rows))
+	}
+	got := map[string]string{}
+	for _, row := range rows {
+		got[row.Name] = row.Status
+	}
+	if got["review-grub"] != "needsManualReview" {
+		t.Fatalf("manual row must be needsManualReview: %+v", got)
+	}
+	if got["after-review"] != "blocked" {
+		t.Fatalf("dependent of a manual check must stay blocked: %+v", got)
+	}
+	if got["ssh-alive"] != "passed" {
+		t.Fatalf("ssh-alive must still pass: %+v", got)
+	}
+}
+
 // TestVerifyCmdTypes: typed checks compile to the right guest
 // commands — service state, file exists/contains/mode, TCP port,
 // HTTP reachability. Command type passes run= through untouched.

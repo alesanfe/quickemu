@@ -53,7 +53,8 @@ The first record of every stream:
 | `step.failed`        | step error                        | `step`, `index`, `total`, `error` |
 | `provision.file`     | per `[[provision.files]]` transfer | `destination`, `index`, `total`, `status` (`started`/`completed`/`failed`), `bytes`, `sha256`, `mode`, `owner`, `error` |
 | `provision.command`  | per `[[provision.commands]]`, lifecycle | `name`, `status` (`started`/`completed`/`failed`), `index`, `total`, `as`, `rc`, `durationMs`, `output` (tail), `truncated`, `error` |
-| `verify.result`      | per `[[verify]]` check            | `name`, `pass`, `rc`, `expected`, `matched`, `index`, `total`, `output` (tail) |
+| `verify.result`      | per `[[verify]]` check            | `name`, `status`, `pass`, `rc`, `expected`, `matched`, `severity`, `type`, `blockedBy`, `attempts`, `durationMs`, `index`, `total`, `output` (tail); manual checks also carry `instructions` |
+| `verify.summary`     | after all checks resolve          | `total`, `counts` (per status), `failed[]`, `warned[]` |
 | `run.diagnostics`    | before `run.failed` on install errors | `reason`, `phase`, `serial{path,tail,truncated}`, `seed{path,tail,truncated}`, `screenshots[]{path,capturedAt}`, `errors[]` |
 | `artifacts`          | after seal (complete) or on failure (partial, `sealed:false`) | `directory`, `sealed`, `files[]{path,type,size,sha256?}` |
 | `run.completed`      | run sealed successfully           | `vm`, `dir`, `artifacts` |
@@ -67,7 +68,17 @@ Artifact `type` vocabulary (AUT-EVI-002): `event-log`, `serial-log`,
 `verify.result`: `pass` is `rc==0 && matched`; `matched` is false only
 when `expect` was set and the output lacked it — consumers can tell
 "command failed" from "output didn't contain the expectation" without
-parsing `output`. `provision.file` and `provision.command` each emit
+parsing `output`. `status` is the structured verdict: `passed`,
+`failed`, `timedOut` (deadline hit after all retries), `blocked`
+(a `needs` dependency did not pass — never executed), or
+`needsManualReview` (`type = "manual"` — a human review point; its
+`run` text is carried as `instructions`, it never executes and never
+fails the run, though dependents of it stay `blocked`). `severity`
+is `required` (failure fails the run), `warning`, or `info` (reported
+only). `type` is `command` (default), `service`, `file`, `port`,
+`http`, or `manual`. Checks run in dependency order with at most four
+concurrent SSH sessions; `verify-results.json` in the artifacts dir
+persists one evidence row per check for post-run review. `provision.file` and `provision.command` each emit
 one `started` record followed by exactly one `completed` or `failed`
 per entry, keyed by `destination`/`name` — consumers fold lifecycle
 records onto the same row (AUT-CMD-004). Legacy producers that emit a
