@@ -46,7 +46,7 @@ func TestMacEraseInstallCommand(t *testing.T) {
 	cmd := macEraseInstallCommand("137.4")
 	for _, want := range []string{
 		"diskutil list",
-		"137\\.4 GB",
+		"t='137.4'",
 		"diskutil eraseDisk APFS MACOS",
 		"startosinstall",
 		"--nointeraction",
@@ -56,6 +56,14 @@ func TestMacEraseInstallCommand(t *testing.T) {
 		if !strings.Contains(cmd, want) {
 			t.Errorf("erase command missing %q:\n%s", want, cmd)
 		}
+	}
+	// The generated one-liner must parse under bash 3.2 (recoveryOS).
+	f := filepath.Join(t.TempDir(), "erase.sh")
+	if err := os.WriteFile(f, []byte("#!/bin/bash\n"+cmd+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("bash", "-n", f).CombinedOutput(); err != nil {
+		t.Fatalf("erase command fails bash -n: %v\n%s", err, out)
 	}
 	if strings.Contains(cmd, "disk0") {
 		t.Errorf("erase command hardcodes disk0:\n%s", cmd)
@@ -111,6 +119,101 @@ func TestRamGiB(t *testing.T) {
 		if got := ramGiB(in); got != want {
 			t.Errorf("ramGiB(%q) = %d, want %d", in, got, want)
 		}
+	}
+}
+
+func TestMacosModernRecoveryNav(t *testing.T) {
+	for _, rel := range []string{"ventura", "sonoma", "sequoia", "tahoe",
+		"Ventura", "SONOMA"} {
+		if !macosModernRecoveryNav(rel) {
+			t.Errorf("macosModernRecoveryNav(%q) = false, want true", rel)
+		}
+	}
+	for _, rel := range []string{"high-sierra", "mojave", "catalina",
+		"big-sur", "monterey", "sierra", "elcapitan", "yosemite",
+		"mavericks", "mountainlion", "lion", ""} {
+		if macosModernRecoveryNav(rel) {
+			t.Errorf("macosModernRecoveryNav(%q) = true, want false", rel)
+		}
+	}
+}
+
+func TestTerminalNavCandidates(t *testing.T) {
+	// Modern releases reuse the proven fixed path verbatim.
+	modern := terminalNavCandidates("sonoma")
+	if len(modern) != 1 {
+		t.Fatalf("modern candidates = %d, want 1", len(modern))
+	}
+	if strings.Join(modern[0], ",") != strings.Join(terminalNav, ",") {
+		t.Fatalf("modern candidate != terminalNav: %v", modern[0])
+	}
+
+	// Legacy releases lead with a type-ahead candidate on the most
+	// likely Utilities position (right x4) that spells out "terminal".
+	legacy := terminalNavCandidates("high-sierra")
+	if len(legacy) < 2 {
+		t.Fatalf("legacy candidates = %d, want >=2", len(legacy))
+	}
+	first := legacy[0]
+	wantHead := []string{"ctrl-f2", "right", "right", "right", "right",
+		"down", "t", "e", "r", "m", "i", "n", "a", "l", "ret"}
+	if strings.Join(first, ",") != strings.Join(wantHead, ",") {
+		t.Fatalf("first legacy candidate = %v, want %v", first, wantHead)
+	}
+	// Every type-ahead candidate must select with "ret" and contain the
+	// full "terminal" type-ahead; blind down-counts follow as fallback.
+	ta, blind := 0, 0
+	for _, c := range legacy {
+		joined := strings.Join(c, ",")
+		if strings.Contains(joined, ",t,e,r,m,i,n,a,l,") {
+			ta++
+		} else {
+			blind++
+		}
+		if c[len(c)-1] != "ret" {
+			t.Errorf("candidate does not end in ret: %v", c)
+		}
+	}
+	if ta == 0 || blind == 0 {
+		t.Fatalf("legacy candidates lack type-ahead (%d) or blind (%d)", ta, blind)
+	}
+}
+
+func TestPPMTextEdges(t *testing.T) {
+	w, h := 200, 100
+	mk := func(textRows map[int]bool) []byte {
+		b := []byte("P6\n200 100\n255\n")
+		pix := make([]byte, w*h*3)
+		// Default solid mid-grey.
+		for i := range pix {
+			pix[i] = 128
+		}
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				o := (y*w + x) * 3
+				if textRows[y] {
+					// Alternating black/white → many luminance edges.
+					v := byte(0)
+					if x%2 == 0 {
+						v = 255
+					}
+					pix[o], pix[o+1], pix[o+2] = v, v, v
+				}
+			}
+		}
+		return append(b, pix...)
+	}
+	solid := mk(map[int]bool{})
+	if n := ppmTextEdges(solid); n != 0 {
+		t.Fatalf("ppmTextEdges(solid) = %d, want 0", n)
+	}
+	// Text band y=10..29 step2 → rows 10,12,...,28 = 10 counted rows.
+	band := map[int]bool{}
+	for y := 10; y < 30; y++ {
+		band[y] = true
+	}
+	if n := ppmTextEdges(mk(band)); n < 8 {
+		t.Fatalf("ppmTextEdges(text band) = %d, want >=8", n)
 	}
 }
 

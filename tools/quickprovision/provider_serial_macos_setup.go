@@ -84,9 +84,17 @@ mount_target() {
 mount_target
 
 if [ ! -d "$DATA" ]; then
-  log "FATAL: Data volume not found under /Volumes"
-  diskutil list >&2
-  exit 1
+  # HFS+ single-volume installs (high-sierra and older, JHFS+ wizard
+  # targets): /var and /Users live on the system volume itself —
+  # private/var == var via symlink, so DATA=TARGET is equivalent.
+  if [ -d "$TARGET/private/var/db" ] || [ -d "$TARGET/var/db" ]; then
+    log "HFS+ target — DATA=$TARGET"
+    DATA="$TARGET"
+  else
+    log "FATAL: Data volume not found under /Volumes"
+    diskutil list >&2
+    exit 1
+  fi
 fi
 if [ ! -d "$TARGET" ]; then
   log "WARN: system volume not mounted — binaries may be missing"

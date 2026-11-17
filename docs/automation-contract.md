@@ -73,10 +73,15 @@ parsing `output`. `status` is the structured verdict: `passed`,
 (a `needs` dependency did not pass — never executed), or
 `needsManualReview` (`type = "manual"` — a human review point; its
 `run` text is carried as `instructions`, it never executes and never
-fails the run, though dependents of it stay `blocked`). `severity`
-is `required` (failure fails the run), `warning`, or `info` (reported
-only). `type` is `command` (default), `service`, `file`, `port`,
-`http`, or `manual`. Checks run in dependency order with at most four
+fails the run, though dependents of it stay `blocked`), or
+`notApplicable` (`platforms` didn't match the guest — never
+executed, dependents stay `blocked`). `severity` is `required`
+(failure fails the run), `warning`, or `info` (reported only).
+`type` is `command` (default), `service`, `file`, `port`, `http`,
+`manual`, or `metric` — metric checks read one number from the guest
+(`metric`: cpu-count, mem-total-mb, mem-avail-mb, disk-free-pct,
+inode-free-pct, load1) and compare it with `op`/`value`; `expected`
+carries the `"op value"` threshold. Checks run in dependency order with at most four
 concurrent SSH sessions; `verify-results.json` in the artifacts dir
 persists one evidence row per check for post-run review. `provision.file` and `provision.command` each emit
 one `started` record followed by exactly one `completed` or `failed`

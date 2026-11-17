@@ -841,3 +841,60 @@ func TestVerifyCmdTypes(t *testing.T) {
 		t.Errorf("quote escaping missing in %q", got)
 	}
 }
+
+// TestVerifyMetricAndPlatforms: metric checks parse a numeric guest
+// reading and compare it with op/value; platforms[] restricts a check
+// to a guest family — a mismatch resolves to notApplicable without
+// executing.
+func TestVerifyMetricAndPlatforms(t *testing.T) {
+	var ran []string
+	srv := startSSHServer(t, func(cmd string) (string, int) {
+		ran = append(ran, cmd)
+		switch {
+		case strings.Contains(cmd, "nproc"):
+			return "4\n", 0
+		case strings.Contains(cmd, "free -m"):
+			return "4096\n", 0
+		}
+		return "ok\n", 0
+	})
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	r.sshPort = srv.port()
+	r.p.System.OS = "ubuntu"
+	r.p.Verify = []VerifyCheck{
+		{Name: "cpus", Type: "metric", Metric: "cpu-count", Op: ">=", Value: 4},
+		{Name: "mem", Type: "metric", Metric: "mem-total-mb", Op: ">", Value: 8192, Severity: "warning"},
+		{Name: "win-only", Run: "checkme", Platforms: []string{"windows"}},
+		{Name: "posix", Run: "true", Platforms: []string{"linux"}},
+	}
+	if err := r.verify(context.Background()); err != nil {
+		t.Fatalf("warning metrics and notApplicable must not fail: %v", err)
+	}
+	if strings.Contains(strings.Join(ran, "|"), "checkme") {
+		t.Fatalf("platform-mismatched check must not execute: %v", ran)
+	}
+	b, _ := os.ReadFile(filepath.Join(r.artDir, "verify-results.json"))
+	var rows []struct {
+		Name, Status, Expected string
+	}
+	json.Unmarshal(b, &rows)
+	got := map[string]string{}
+	exp := map[string]string{}
+	for _, row := range rows {
+		got[row.Name] = row.Status
+		exp[row.Name] = row.Expected
+	}
+	if got["cpus"] != "passed" || got["mem"] != "failed" {
+		t.Fatalf("metric comparisons: %+v", got)
+	}
+	if exp["cpus"] != ">= 4" {
+		t.Fatalf("metric expected should carry op+value: %q", exp["cpus"])
+	}
+	if got["win-only"] != "notApplicable" || got["posix"] != "passed" {
+		t.Fatalf("platforms gate: %+v", got)
+	}
+}

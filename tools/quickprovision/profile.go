@@ -101,6 +101,17 @@ type VerifyCheck struct {
 	Host     string `toml:"host"`     // port/http (default 127.0.0.1)
 	Port     int    `toml:"port"`
 	URL      string `toml:"url"`
+	// Metric checks compare a numeric guest reading against a
+	// threshold — metric names the reading (cpu-count, mem-total-mb,
+	// mem-avail-mb, disk-free-pct, inode-free-pct, load1), op the
+	// comparison (< <= > >= == !=) and value the threshold.
+	Metric string  `toml:"metric"`
+	Op     string  `toml:"op"`
+	Value  float64 `toml:"value"`
+	// platforms restricts the check to guest OS families
+	// (linux|windows|macos); a check that doesn't match resolves to
+	// "notApplicable" without executing.
+	Platforms []string `toml:"platforms"`
 	// severity drives run outcome: "required" (default) fails the
 	// run, "warning" and "info" are reported but never fail it.
 	Severity string `toml:"severity"`
@@ -307,6 +318,19 @@ func validateProfile(p *Profile) error {
 		case "manual":
 			// Human review point — never executed, never fails; run
 			// may carry instructions for the operator.
+		case "metric":
+			if metricCmd(v.Metric) == "" {
+				return fmt.Errorf("verify[%d] (%s) unknown metric %q — cpu-count|mem-total-mb|mem-avail-mb|disk-free-pct|inode-free-pct|load1",
+					i, v.Name, v.Metric)
+			}
+			switch v.Op {
+			case "<", "<=", ">", ">=", "==", "!=":
+			default:
+				return fmt.Errorf("verify[%d] (%s) metric needs op < <= > >= == !=", i, v.Name)
+			}
+			if v.Value == 0 && v.Op != "!=" {
+				return fmt.Errorf("verify[%d] (%s) metric needs a nonzero value= threshold", i, v.Name)
+			}
 		case "service":
 			if v.Service == "" || (v.State != "" && v.State != "active" && v.State != "enabled") {
 				return fmt.Errorf("verify[%d] (%s) type service needs service= and state active|enabled", i, v.Name)
@@ -324,8 +348,16 @@ func validateProfile(p *Profile) error {
 				return fmt.Errorf("verify[%d] (%s) type http needs url= or port=", i, v.Name)
 			}
 		default:
-			return fmt.Errorf("verify[%d] (%s) unknown type %q — command|service|file|port|http|manual",
+			return fmt.Errorf("verify[%d] (%s) unknown type %q — command|service|file|port|http|manual|metric",
 				i, v.Name, v.Type)
+		}
+		for _, pl := range v.Platforms {
+			switch pl {
+			case "linux", "windows", "macos":
+			default:
+				return fmt.Errorf("verify[%d] (%s) unknown platform %q — linux|windows|macos",
+					i, v.Name, pl)
+			}
 		}
 		switch v.Severity {
 		case "", "required", "warning", "info":

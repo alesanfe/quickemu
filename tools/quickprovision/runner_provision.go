@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -338,6 +340,25 @@ func (r *runCtx) verify(ctx context.Context) error {
 			if sev == "" {
 				sev = "required"
 			}
+			// Platform gate — a check restricted to another guest
+			// family resolves to notApplicable without executing.
+			if len(chk.Platforms) > 0 &&
+				!slices.Contains(chk.Platforms, guestPlatform(r.p.System.OS)) {
+				status[chk.Name] = "notApplicable"
+				results = append(results, verifyRuns{
+					Name: chk.Name, Status: "notApplicable",
+					Severity: sev, RC: -1,
+					Output: "platform " + guestPlatform(r.p.System.OS) +
+						" not in " + strings.Join(chk.Platforms, ",")})
+				r.e.emit("verify.result", map[string]any{
+					"name": chk.Name, "status": "notApplicable",
+					"pass": true, "type": chk.Type, "severity": sev,
+					"platform":  guestPlatform(r.p.System.OS),
+					"platforms": chk.Platforms,
+					"index":     i + 1, "total": len(r.p.Verify)})
+				remaining--
+				continue
+			}
 			// Manual checks are human review points — never executed,
 			// never counted as failure; the event carries the
 			// instructions so the UI can surface them.
@@ -420,6 +441,61 @@ func (r *runCtx) verify(ctx context.Context) error {
 	return nil
 }
 
+// guestPlatform maps the profile's OS code to the platforms[]
+// vocabulary — windows and macos are explicit, every other guest is
+// POSIX-side and counts as linux.
+func guestPlatform(osCode string) string {
+	low := strings.ToLower(osCode)
+	switch {
+	case strings.Contains(low, "windows"):
+		return "windows"
+	case strings.Contains(low, "macos"):
+		return "macos"
+	default:
+		return "linux"
+	}
+}
+
+// metricCmd returns the guest command printing one number for a
+// metric name, or "" for an unknown metric (validation rejects those).
+func metricCmd(name string) string {
+	switch name {
+	case "cpu-count":
+		return "nproc"
+	case "mem-total-mb":
+		return `free -m | awk '/^Mem:/ {print $2}'`
+	case "mem-avail-mb":
+		return `free -m | awk '/^Mem:/ {print $7}'`
+	case "disk-free-pct":
+		return `df -P / | awk 'NR==2 {gsub("%","",$5); print 100-$5}'`
+	case "inode-free-pct":
+		return `df -Pi / | awk 'NR==2 {gsub("%","",$5); print 100-$5}'`
+	case "load1":
+		return `cut -d' ' -f1 /proc/loadavg`
+	}
+	return ""
+}
+
+// cmpOp applies a metric comparison — op is validated to one of the
+// six operators by the profile loader.
+func cmpOp(v float64, op string, want float64) bool {
+	switch op {
+	case "<":
+		return v < want
+	case "<=":
+		return v <= want
+	case ">":
+		return v > want
+	case ">=":
+		return v >= want
+	case "==":
+		return v == want
+	case "!=":
+		return v != want
+	}
+	return false
+}
+
 // verifyCmd compiles a typed check into the guest command it maps to.
 // Everything is POSIX-sh + ubiquitous tools (systemctl, stat, bash
 // /dev/tcp, curl); values are single-quoted so profiles can't inject
@@ -458,6 +534,8 @@ func verifyCmd(chk VerifyCheck) string {
 			url = fmt.Sprintf("http://%s:%d/", host, chk.Port)
 		}
 		return "curl -fsS -o /dev/null --max-time 15 " + q(url)
+	case "metric":
+		return metricCmd(chk.Metric)
 	default:
 		return chk.Run
 	}
@@ -483,10 +561,20 @@ func (r *runCtx) runVerifyCheck(c *ssh.Client, i int) verifyRuns {
 	var matched bool
 	started := time.Now()
 	guestCmd := verifyCmd(chk)
+	expected := chk.Expect
+	if chk.Type == "metric" {
+		expected = chk.Op + " " + strconv.FormatFloat(chk.Value, 'f', -1, 64)
+	}
 	for attempt := 1; attempt <= attempts; attempt++ {
 		out, rc, execErr = sshExecDeadline(c, guestCmd, timeout)
 		timedOut = errors.Is(execErr, errSSHDeadline)
-		matched = chk.Expect == "" || strings.Contains(out, chk.Expect)
+		if chk.Type == "metric" {
+			v, perr := strconv.ParseFloat(
+				strings.Fields(strings.TrimSpace(out))[0], 64)
+			matched = perr == nil && cmpOp(v, chk.Op, chk.Value)
+		} else {
+			matched = chk.Expect == "" || strings.Contains(out, chk.Expect)
+		}
 		pass = execErr == nil && rc == 0 && matched
 		if pass {
 			break
@@ -505,7 +593,7 @@ func (r *runCtx) runVerifyCheck(c *ssh.Client, i int) verifyRuns {
 		Name: chk.Name, Status: st, Severity: sev, RC: rc,
 		TimedOut: timedOut, Attempts: attempts,
 		Duration: time.Since(started).Milliseconds(),
-		Matched:  matched, Expected: chk.Expect,
+		Matched:  matched, Expected: expected,
 		Output: r.redact(tailLines(out, 5)),
 	}
 	// AUT-VER-003: structured verdict — consumers distinguish exec
@@ -513,7 +601,7 @@ func (r *runCtx) runVerifyCheck(c *ssh.Client, i int) verifyRuns {
 	r.e.emit("verify.result", map[string]any{
 		"name": chk.Name, "status": st, "pass": pass, "rc": rc,
 		"type":     chk.Type,
-		"severity": sev, "expected": chk.Expect, "matched": matched,
+		"severity": sev, "expected": expected, "matched": matched,
 		"attempts": attempts, "timedOut": timedOut,
 		"durationMs": res.Duration,
 		"index":      i + 1, "total": len(r.p.Verify),

@@ -92,10 +92,28 @@ func (m *macosRecovery) prepare(r *runCtx) error {
 		}
 	}
 	edits["keep_media"] = "1"
-	// macOS guests below 8G RAM stall or panic mid-install — the
-	// launcher only warns, so the provider enforces the floor.
-	if g := ramGiB(r.p.Machine.RAM); g < 8 {
-		edits["ram"] = "8G"
+	// Any release without an OpenCore VirtioNet injection defaults to
+	// vmxnet3, which stock macOS has no driver for — the guest comes
+	// up without a NIC and SSH can never connect. e1000-82545em
+	// (8086:100f) is the NIC real Macs shipped and the only QEMU e1000
+	// model Apple's kext claims natively — on every release from Lion
+	// through Catalina. Verified: with plain e1000 (8086:100e) High
+	// Sierra boots NIC-less.
+	if !macosVirtioNet(r.p.System.Release) {
+		edits["macos_net"] = "e1000-82545em"
+	}
+	// RAM floor is release-aware: modern macOS (Big Sur+) stalls or
+	// panics mid-install under 8G, but the legacy installer userlands
+	// run in far less — High Sierra's install+SSH was verified
+	// end-to-end at 6G, and recoveryOS-era code predates the
+	// multi-GB WindowServer. The launcher only warns, so the provider
+	// enforces the floor.
+	floor := 6
+	if macosVirtioNet(r.p.System.Release) {
+		floor = 8
+	}
+	if g := ramGiB(r.p.Machine.RAM); g < floor {
+		edits["ram"] = fmt.Sprintf("%dG", floor)
 	}
 	return confSet(r.confPath, edits)
 }
@@ -435,10 +453,64 @@ const (
 	macFirstRebootWait  = 30 * time.Minute
 )
 
-// terminalNav is the recovery Utilities-menu path to Terminal:
-// focus menu bar, walk right to Utilities, third item down.
+// terminalNav is the recovery Utilities-menu path to Terminal proven on
+// Ventura-and-later recoveryOS: focus menu bar, walk right to Utilities,
+// third item down. Older recoveryOS (Monterey and earlier, incl. 10.13)
+// lays the Utilities menu out differently — separators and a different
+// item order — so those releases sweep candidates and confirm with a
+// shell probe rather than trusting a fixed index.
 var terminalNav = []string{"ctrl-f2", "right", "right", "right", "right",
 	"down", "down", "down", "ret"}
+
+// macosModernRecoveryNav reports whether a release uses the modern
+// (Ventura+) recoveryOS Utilities menu that terminalNav was proven on.
+// Everything older gets the legacy candidate sweep.
+func macosModernRecoveryNav(release string) bool {
+	switch strings.ToLower(release) {
+	case "ventura", "sonoma", "sequoia", "tahoe":
+		return true
+	}
+	return false
+}
+
+// terminalNavCandidates returns ordered Utilities-menu sequences that
+// may reach Terminal on a legacy recoveryOS. On 10.13 the Utilities
+// menu is [Startup Security Utility, Network Utility, (RAID Utility),
+// Terminal] — Terminal is always last and the only item starting with
+// "t", so menu type-ahead "terminal" selects it regardless of item
+// count or separators. Because the exact menubar index of Utilities
+// varies across releases, each candidate pairs a right-walk count with
+// the type-ahead select; non-Utilities menus have no "terminal" item so
+// a miss is harmless. Blind down-counts follow as a fallback for
+// recoveryOS builds where type-ahead is unreliable.
+func terminalNavCandidates(release string) [][]string {
+	if macosModernRecoveryNav(release) {
+		return [][]string{terminalNav}
+	}
+	var out [][]string
+	for _, rights := range []int{4, 3, 5, 2, 6, 1} {
+		seq := []string{"ctrl-f2"}
+		for i := 0; i < rights; i++ {
+			seq = append(seq, "right")
+		}
+		seq = append(seq, "down")
+		for _, ch := range "terminal" {
+			seq = append(seq, string(ch))
+		}
+		out = append(out, append(seq, "ret"))
+	}
+	// Fallback: blind item-index sweep on the most likely Utilities
+	// position (right x4). Terminal is the last item — index 2 when RAID
+	// Utility is hidden, index 3 when it shows — so those come first.
+	for _, downs := range []int{2, 3, 4, 1, 5, 0, 6, 7} {
+		seq := []string{"ctrl-f2", "right", "right", "right", "right", "down"}
+		for i := 0; i < downs; i++ {
+			seq = append(seq, "down")
+		}
+		out = append(out, append(seq, "ret"))
+	}
+	return out
+}
 
 // ---------- driveInstall ----------
 
@@ -461,6 +533,24 @@ func (m *macosRecovery) driveInstall(ctx context.Context, r *runCtx) error {
 		return err
 	}
 
+	// Pre-Big-Sur installers have no startosinstall — the install is
+	// the InstallAssistant GUI wizard. Share the same Terminal entry
+	// then hand off to the wizard driver, which still converges on the
+	// shared first-reboot/detach/setup tail.
+	if macosWizardInstall(r.p.System.Release) {
+		return m.driveWizardInstall(ctx, r, scr, deadline, picker)
+	}
+
+	// Stage the phase-2 payload watcher first — on legacy full
+	// installers the staged "macOS Install Data" references
+	// InstallESDDmg.pkg with a relative URL but never carries the
+	// payload itself, and phase 2 then dies with "error loading
+	// installer resources". The watcher copies the pkg in as soon as
+	// the directory appears. Verified end-to-end on high-sierra.
+	scr.typeText(macPayloadWatcher(false), macTypeDelay)
+	time.Sleep(time.Second)
+	scr.sendkey("ret")
+
 	diskGB := confDiskSizeGB(r.confPath)
 	cmd := macEraseInstallCommand(diskGB)
 	r.e.progress("await-install",
@@ -476,6 +566,14 @@ func (m *macosRecovery) driveInstall(ctx context.Context, r *runCtx) error {
 		return err
 	}
 	img := confGet(r.confPath, "img")
+	// A picker frame means the guest really rebooted — but if the
+	// install target was never written the "install" did not run and
+	// detaching recovery would only move the failure to an unbootable
+	// disk. Surface the screen and fail here instead.
+	if !r.systemDiskWritten() {
+		scr.saveFrame(filepath.Join(r.artDir, "install-empty-disk.ppm"))
+		return fmt.Errorf("macOS: installer rebooted but target disk is empty — install did not run")
+	}
 	r.e.progress("await-install",
 		"macOS: first reboot — detaching recovery media")
 	if err := m.detachRecovery(ctx, r); err != nil {
@@ -604,6 +702,9 @@ func (m *macosRecovery) bootToTerminal(ctx context.Context, r *runCtx,
 	}
 
 	r.e.progress("await-install", "macOS: opening Terminal via Utilities")
+	if !macosModernRecoveryNav(r.p.System.Release) {
+		return m.bootToTerminalLegacy(ctx, r, scr, deadline)
+	}
 	baseline := scr.grab()
 	for attempt := 0; attempt < 3; attempt++ {
 		wait := time.Duration([]int{10, 30, 60}[attempt]) * time.Second
@@ -632,6 +733,98 @@ func (m *macosRecovery) bootToTerminal(ctx context.Context, r *runCtx,
 		}
 	}
 	return fmt.Errorf("macOS: Terminal never opened from Utilities menu")
+}
+
+// bootToTerminalLegacy sweeps Utilities-menu candidates on pre-Ventura
+// recoveryOS, confirming each with a shell probe (typing `ls /` must
+// print rows) instead of the fixed-index + screen-region heuristic the
+// modern menu needs. Wrong picks that open a GUI app fail the probe and
+// the next candidate runs after an esc pair closes the stray window.
+func (m *macosRecovery) bootToTerminalLegacy(ctx context.Context, r *runCtx,
+	scr *hmpScreen, deadline time.Time) error {
+	cands := terminalNavCandidates(r.p.System.Release)
+	for i, nav := range cands {
+		if !time.Now().Before(deadline) {
+			return fmt.Errorf("macOS: Terminal never opened from Utilities menu")
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+		r.e.progress("await-install", fmt.Sprintf(
+			"macOS: trying Utilities Terminal nav %d/%d", i+1, len(cands)))
+		scr.seq(nav, macKeyDelay)
+		opened := false
+		for probe := 0; probe < 3 && !opened; probe++ {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(5 * time.Second):
+			}
+			opened = scr.shellProbe()
+		}
+		if opened {
+			return nil
+		}
+		scr.seq([]string{"esc", "esc"}, macKeyDelay)
+		time.Sleep(2 * time.Second)
+	}
+	return fmt.Errorf("macOS: Terminal never opened from Utilities menu")
+}
+
+// shellProbe types `ls /` into the focused window and reports whether
+// the screen gained a shell-like number of text rows. A real Terminal
+// prints ~15-20 directory entries; a GUI app ignores the keystrokes and
+// leaves the row count flat. This is the confirmation the narrow
+// regionChanged region cannot give on recoveryOS versions whose
+// Terminal window opens outside x∈[5%,30%].
+func (s *hmpScreen) shellProbe() bool {
+	before := ppmTextEdges(s.grab())
+	s.typeText("ls /", macTypeDelay)
+	s.sendkey("ret")
+	time.Sleep(1800 * time.Millisecond)
+	after := ppmTextEdges(s.grab())
+	return after-before >= 15
+}
+
+// ppmTextEdges counts PPM rows that look like a line of text: rows with
+// enough horizontal luminance edges (character strokes) to be a glyph
+// row rather than a solid background band. Theme-agnostic — works for
+// light-on-dark and dark-on-light text.
+func ppmTextEdges(b []byte) int {
+	w, h, off, ok := ppmInfo(b)
+	if !ok || w <= 1 {
+		return 0
+	}
+	rows := 0
+	for y := 0; y < h; y += 2 {
+		edges := 0
+		for x := 1; x < w; x += 2 {
+			i := off + (y*w+x)*3
+			j := off + (y*w+x-1)*3
+			if i+2 >= len(b) || j+2 >= len(b) {
+				continue
+			}
+			d := abs3(int(b[i])-int(b[j])) +
+				abs3(int(b[i+1])-int(b[j+1])) +
+				abs3(int(b[i+2])-int(b[j+2]))
+			if d > 120 {
+				edges++
+			}
+		}
+		if edges >= 8 {
+			rows++
+		}
+	}
+	return rows
+}
+
+func abs3(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
 
 // isPickerProbe is isPicker without mutating lastHash — used inside
@@ -675,6 +868,30 @@ func (m *macosRecovery) waitStill(ctx context.Context, r *runCtx,
 		"macOS: recovery screen still moving — navigating anyway")
 }
 
+// systemDiskWritten reports whether the install-target disk has grown
+// well past a fresh qcow2 — proof the installer actually wrote to it.
+// The recovery flow drops installer media before the second boot, so
+// an empty target means the install never ran and detaching recovery
+// would strand the guest on an unbootable disk. A never-written qcow2
+// is ~197 KB (header + a few metadata clusters) and a bare eraseDisk
+// APFS container stays in the low tens of MB; a real install writes
+// GBs, so 256 MiB cleanly separates "only partitioned" from "install
+// ran".
+func (r *runCtx) systemDiskWritten() bool {
+	d := confGet(r.confPath, "disk_img")
+	if d == "" {
+		return false
+	}
+	if !filepath.IsAbs(d) {
+		d = filepath.Join(r.vmDir, d)
+	}
+	fi, err := os.Stat(d)
+	if err != nil {
+		return false
+	}
+	return fi.Size() > 256<<20
+}
+
 // waitFirstReboot holds until the installer reboots the guest: a
 // picker-dims frame, or a long-still screen (wedged EFI restart).
 func (m *macosRecovery) waitFirstReboot(ctx context.Context, r *runCtx,
@@ -688,6 +905,7 @@ func (m *macosRecovery) waitFirstReboot(ctx context.Context, r *runCtx,
 	}
 	seen := ""
 	lastChange := time.Now()
+	stalledShot := false
 	for time.Now().Before(inner) {
 		select {
 		case <-ctx.Done():
@@ -701,6 +919,24 @@ func (m *macosRecovery) waitFirstReboot(ctx context.Context, r *runCtx,
 		if h != "" && h != seen {
 			seen, lastChange = h, time.Now()
 		} else if h != "" && time.Since(lastChange) > macHungStill {
+			// A still screen only means "rebooted" once the installer
+			// has actually written the target disk — a static Terminal
+			// (a stalled download, or an eraseDisk/startosinstall line
+			// that failed) looks identical but leaves SystemDisk.qcow2
+			// at its fresh ~197 KB size. Detaching recovery then would
+			// strand the guest on an empty disk, so keep waiting and
+			// grab a frame as evidence of what Terminal showed.
+			if !r.systemDiskWritten() {
+				if !stalledShot {
+					stalledShot = true
+					scr.saveFrame(filepath.Join(r.artDir, "install-stalled.ppm"))
+					r.e.progress("await-install",
+						"macOS: install screen still — target disk not written, waiting")
+				}
+				lastChange = time.Now()
+				time.Sleep(macPollInterval)
+				continue
+			}
 			r.e.progress("await-install",
 				"macOS: guest froze restarting — power-cycling")
 			return nil
@@ -920,18 +1156,65 @@ func confDiskSizeGB(confPath string) string {
 	return strconv.FormatFloat(float64(g)*1.073741824, 'f', 1, 64)
 }
 
+// macPayloadWatcher is a self-contained background watcher typed into
+// the recovery Terminal before the install command: it waits for the
+// staged "macOS Install Data" directory to appear on the target volume
+// and copies the installer's own payload into it. Phase 2 resolves the
+// payload through a relative URL inside that directory, so the pkg must
+// live there — startosinstall only stages the boot environment.
+// Verified live on high-sierra: copying InstallESDDmg.pkg into
+// "macOS Install Data" turned "error loading installer resources" into
+// a completed install.
+func macPayloadWatcher(includeDMG bool) string {
+	// Bounded (~50 min) so a never-staged install doesn't leak a sleep
+	// loop for the life of the boot. .chunklist travels with the pkg:
+	// InstallInfo.plist references both, and a missing chunklist makes
+	// phase 2 reject the payload on some releases.
+	// includeDMG is for the wizard-era path: lion..el-capitan carry a
+	// bare InstallESD.dmg payload (no .pkg wrapper). Modern releases
+	// stage InstallESD.dmg themselves via startosinstall — copying a
+	// second ~12G copy into "macOS Install Data" would waste disk, so
+	// the startosinstall path passes includeDMG=false.
+	globs := `"$a/Contents/SharedSupport/"InstallESD*.pkg ` +
+		`"$a/Contents/SharedSupport/"InstallESD*.chunklist`
+	if includeDMG {
+		globs += ` "$a/Contents/SharedSupport/"InstallESD*.dmg`
+	}
+	return `( a=$(ls -d "/Install macOS "*.app 2>/dev/null | head -1); ` +
+		`n=0; while [ ! -d "/Volumes/MACOS/macOS Install Data" ] && ` +
+		`[ $n -lt 300 ]; do sleep 10; n=$((n+1)); done; sleep 5; ` +
+		`for f in ` + globs + `; do ` +
+		`[ -f "$f" ] || continue; ` +
+		`cp "$f" "/Volumes/MACOS/macOS Install Data/" && ` +
+		`echo "QSPKG staged $(basename "$f")"; ` +
+		`done ) >/tmp/qpstage.log 2>&1 &`
+}
+
 // macEraseInstallCommand is one Terminal line: pick the target disk
-// by its exact diskutil size (never a hardcoded device), erase it as
-// APFS "MACOS", then run the non-interactive installer from the
-// recovery-bundled Install macOS.app.
+// by its diskutil size (never a hardcoded device), erase it as APFS
+// "MACOS", then run the non-interactive installer from the
+// recovery-bundled Install macOS.app. The awk compares the size
+// field numerically (substring regexes misfire on "1137.4"-style
+// neighbours) and falls back to the largest GB disk — in these VMs
+// the only big disk is the install target (recovery ~2 GB, OpenCore
+// ESP ~240 MB).
 func macEraseInstallCommand(sizeGB string) string {
-	size := strings.ReplaceAll(sizeGB, ".", "\\.")
 	return fmt.Sprintf(
 		`a="/Install macOS "*.app; [ -d "$a" ] || `+
 			`a=$(ls -d "/Install macOS "*.app 2>/dev/null | head -1); `+
-			`d=$(diskutil list | awk '/%s GB/{print $NF; exit}') && `+
+			`echo "QSCMD app=$a"; `+
+			`d=$(diskutil list | awk -v t='%s' `+
+			`'$1 ~ /^[0-9]+:$/ {for(i=3;i<=NF;i++) if($i=="GB"){s=$(i-1); `+
+			`gsub(/\*/,"",s); if(s+0>=t-0.05 && s+0<=t+0.05){print $NF; exit}}}'); `+
+			`[ -n "$d" ] || `+
+			`d=$(diskutil list | awk `+
+			`'$1 ~ /^[0-9]+:$/ {for(i=3;i<=NF;i++) if($i=="GB"){s=$(i-1); `+
+			`gsub(/\*/,"",s); if(s+0>m){m=s+0; id=$NF}}} END{print id}'); `+
+			`echo "QSCMD disk=$d"; `+
+			`[ -n "$d" ] && `+
 			`diskutil eraseDisk APFS MACOS "$d" && `+
+			`echo "QSCMD erased" && `+
 			`"$a/Contents/Resources/startosinstall" --agreetolicense `+
 			`--volume /Volumes/MACOS --nointeraction`,
-		size)
+		sizeGB)
 }
