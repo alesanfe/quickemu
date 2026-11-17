@@ -73,15 +73,33 @@ type Profile struct {
 			As   string `toml:"as"`
 		} `toml:"commands"`
 	} `toml:"provision"`
-	Verify []struct {
-		Name   string `toml:"name"`
-		Run    string `toml:"run"`
-		Expect string `toml:"expect"`
-	} `toml:"verify"`
+	Verify []VerifyCheck `toml:"verify"`
 	Finalize struct {
 		Shutdown bool   `toml:"shutdown"`
 		Snapshot string `toml:"snapshot"`
 	} `toml:"finalize"`
+}
+
+// VerifyCheck is one post-installation check run over SSH. Type is
+// "command" today — the fields below already express the typed model
+// (severity, timeout, retry, dependencies) the UI check catalogue
+// consumes.
+type VerifyCheck struct {
+	Name   string `toml:"name"`
+	Run    string `toml:"run"`
+	Expect string `toml:"expect"`
+	// severity drives run outcome: "required" (default) fails the
+	// run, "warning" and "info" are reported but never fail it.
+	Severity string `toml:"severity"`
+	// timeout_sec bounds the remote command (default 60 — an
+	// unbounded check could wedge the run); retries re-attempts a
+	// failed check before it's declared failed/timedOut.
+	TimeoutSec int `toml:"timeout_sec"`
+	Retries    int `toml:"retries"`
+	// needs names earlier checks that must pass before this one
+	// runs — a failed/blocked dependency marks it "blocked", so a
+	// dead ssh-alive doesn't report ten phantom failures.
+	Needs []string `toml:"needs"`
 }
 
 // loadProfile reads + validates a TOML profile, applying defaults for
@@ -270,6 +288,27 @@ func validateProfile(p *Profile) error {
 		seenChk[v.Name] = true
 		if strings.TrimSpace(v.Run) == "" {
 			return fmt.Errorf("verify[%d] (%s) has an empty run", i, v.Name)
+		}
+		switch v.Severity {
+		case "", "required", "warning", "info":
+		default:
+			return fmt.Errorf("verify[%d] (%s) severity %q is not required|warning|info",
+				i, v.Name, v.Severity)
+		}
+		if v.TimeoutSec < 0 {
+			return fmt.Errorf("verify[%d] (%s) timeout_sec %d is negative", i, v.Name, v.TimeoutSec)
+		}
+		if v.Retries < 0 {
+			return fmt.Errorf("verify[%d] (%s) retries %d is negative", i, v.Name, v.Retries)
+		}
+		// Deps must name an EARLIER check — that makes the profile
+		// order already topological, so verify() can walk it linearly
+		// and cycles are impossible by construction.
+		for _, dep := range v.Needs {
+			if !seenChk[dep] {
+				return fmt.Errorf("verify[%d] (%s) needs %q — must name an earlier check",
+					i, v.Name, dep)
+			}
 		}
 	}
 	return nil

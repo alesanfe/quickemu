@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"golang.org/x/crypto/ssh"
 	"io"
@@ -269,8 +270,13 @@ func (r *runCtx) provisionCommands(c *ssh.Client) error {
 	return nil
 }
 
-// verify runs the profile's checks; failures are collected so one
-// bad check doesn't hide the rest — the run still fails at the end.
+// verify runs the profile's checks in declared order (dependencies
+// must name earlier checks, so the order is already topological). A
+// check whose needs didn't pass is "blocked", not failed — the run
+// reports one root cause instead of ten phantom errors. Per-check
+// timeout, retries and severity are honoured; only failed/timed-out
+// "required" checks fail the run. Failures are collected so one bad
+// check doesn't hide the rest.
 func (r *runCtx) verify(ctx context.Context) error {
 	if len(r.p.Verify) == 0 {
 		r.e.progress("verify", "no checks declared")
@@ -281,22 +287,85 @@ func (r *runCtx) verify(ctx context.Context) error {
 		return err
 	}
 	defer c.Close()
-	var failed []string
+	status := map[string]string{}
+	var failed, warned []string
 	for i, chk := range r.p.Verify {
-		out, rc, err := sshExec(c, chk.Run)
-		matched := chk.Expect == "" || strings.Contains(out, chk.Expect)
-		pass := err == nil && rc == 0 && matched
+		// Dependency gate: anything needing a non-passed check is
+		// reported blocked — it was never attempted.
+		blockedBy := ""
+		for _, dep := range chk.Needs {
+			if status[dep] != "passed" {
+				blockedBy = dep
+				break
+			}
+		}
+		sev := chk.Severity
+		if sev == "" {
+			sev = "required"
+		}
+		if blockedBy != "" {
+			status[chk.Name] = "blocked"
+			r.e.emit("verify.result", map[string]any{
+				"name": chk.Name, "status": "blocked", "pass": false,
+				"severity": sev, "blockedBy": blockedBy,
+				"index": i + 1, "total": len(r.p.Verify)})
+			continue
+		}
+		timeout := time.Duration(chk.TimeoutSec) * time.Second
+		if timeout <= 0 {
+			timeout = time.Minute
+		}
+		attempts, pass, timedOut := 1+chk.Retries, false, false
+		var out string
+		var rc int
+		var execErr error
+		var matched bool
+		started := time.Now()
+		for attempt := 1; attempt <= attempts; attempt++ {
+			out, rc, execErr = sshExecDeadline(c, chk.Run, timeout)
+			timedOut = errors.Is(execErr, errSSHDeadline)
+			matched = chk.Expect == "" || strings.Contains(out, chk.Expect)
+			pass = execErr == nil && rc == 0 && matched
+			if pass {
+				break
+			}
+			if attempt < attempts {
+				time.Sleep(time.Second)
+			}
+		}
+		st := "passed"
+		if timedOut {
+			st = "timedOut"
+		} else if !pass {
+			st = "failed"
+		}
+		status[chk.Name] = st
 		// AUT-VER-003: structured verdict — consumers distinguish
-		// exec failure from expect-mismatch without parsing output.
+		// exec failure, timeout and expect-mismatch without parsing
+		// output. attempt/duration let the UI show flaky checks.
 		r.e.emit("verify.result", map[string]any{
-			"name": chk.Name, "pass": pass, "rc": rc,
-			"expected": chk.Expect, "matched": matched,
+			"name": chk.Name, "status": st, "pass": pass, "rc": rc,
+			"severity": sev, "expected": chk.Expect, "matched": matched,
+			"attempts": attempts, "timedOut": timedOut,
+			"durationMs": time.Since(started).Milliseconds(),
 			"index": i + 1, "total": len(r.p.Verify),
 			"output": r.redact(tailLines(out, 5))})
-		if !pass {
+		switch {
+		case st == "passed":
+		case sev == "required":
 			failed = append(failed, chk.Name)
+		default:
+			warned = append(warned, chk.Name)
 		}
 	}
+	// Summary: counts by status for dashboards and the manifest.
+	counts := map[string]int{}
+	for _, s := range status {
+		counts[s]++
+	}
+	r.e.emit("verify.summary", map[string]any{
+		"total": len(r.p.Verify), "counts": counts,
+		"failed": failed, "warned": warned})
 	if len(failed) > 0 {
 		return fmt.Errorf("checks failed: %s", strings.Join(failed, ", "))
 	}

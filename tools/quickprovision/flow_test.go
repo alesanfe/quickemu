@@ -153,11 +153,7 @@ func TestDispatchSteps(t *testing.T) {
 		t.Fatal("wait-ssh must fail on cancelled ctx")
 	}
 	// verify with declared checks → sshDial fails without a guest.
-	r.p.Verify = append(r.p.Verify, struct {
-		Name   string `toml:"name"`
-		Run    string `toml:"run"`
-		Expect string `toml:"expect"`
-	}{Name: "v", Run: "true"})
+	r.p.Verify = append(r.p.Verify, VerifyCheck{Name: "v", Run: "true"})
 	if err := r.dispatch(ctx, "verify"); err == nil {
 		t.Fatal("verify must fail without ssh")
 	}
@@ -456,16 +452,9 @@ func TestProvisionVerifyShutdown(t *testing.T) {
 	r2.e = newEmitter("r2", r2.vmName, r2.vmDir, r2.artDir, true)
 	defer r2.e.close()
 	r2.sshPort = srv.port()
-	r2.p.Verify = append(r2.p.Verify, struct {
-		Name   string `toml:"name"`
-		Run    string `toml:"run"`
-		Expect string `toml:"expect"`
-	}{Name: "ok", Run: "checkme", Expect: "expected"},
-		struct {
-			Name   string `toml:"name"`
-			Run    string `toml:"run"`
-			Expect string `toml:"expect"`
-		}{Name: "bad", Run: "it fails"})
+	r2.p.Verify = append(r2.p.Verify,
+		VerifyCheck{Name: "ok", Run: "checkme", Expect: "expected"},
+		VerifyCheck{Name: "bad", Run: "it fails"})
 	if err := r2.verify(context.Background()); err == nil ||
 		!strings.Contains(err.Error(), "bad") {
 		t.Fatalf("verify %v", err)
@@ -684,5 +673,67 @@ func TestCheckInstalledDisk(t *testing.T) {
 	os.Remove(disk)
 	if err := r.checkInstalledDisk(); err != nil {
 		t.Fatalf("missing disk must defer to launcher, got %v", err)
+	}
+}
+
+// TestVerifyDependenciesSeverityRetries: the typed check model —
+// needs→blocked (a dead ssh-alive must not phantom-fail the rest),
+// warning severity never fails the run, retries re-attempt a flaky
+// command before declaring it failed.
+func TestVerifyDependenciesSeverityRetries(t *testing.T) {
+	var ran []string
+	srv := startSSHServer(t, func(cmd string) (string, int) {
+		ran = append(ran, cmd)
+		switch {
+		case strings.Contains(cmd, "it fails"):
+			return "bad\n", 4
+		case strings.Contains(cmd, "flaky"):
+			// fail the first flaky call, pass on the retry — `ran`
+			// already includes this call when the switch runs.
+			if strings.Count(strings.Join(ran, "|"), "flaky") <= 1 {
+				return "", 1
+			}
+			return "ok\n", 0
+		case strings.Contains(cmd, "checkme"):
+			return "expected-output\n", 0
+		}
+		return "", 1
+	})
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	r.sshPort = srv.port()
+	r.p.Verify = []VerifyCheck{
+		{Name: "ssh-alive", Run: "it fails"},
+		{Name: "hostname", Run: "checkme", Needs: []string{"ssh-alive"}},
+		{Name: "tools", Run: "checkme", Needs: []string{"hostname"}},
+		{Name: "disk-space", Run: "it fails", Severity: "warning"},
+		{Name: "flaky", Run: "flaky", Retries: 2},
+	}
+	err := r.verify(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "ssh-alive") {
+		t.Fatalf("required ssh-alive failure must fail the run: %v", err)
+	}
+	if strings.Contains(err.Error(), "hostname") ||
+		strings.Contains(err.Error(), "disk-space") {
+		t.Fatalf("blocked/warning checks must not join the failure: %v", err)
+	}
+	// hostname/tools were blocked — their commands never executed.
+	joined := strings.Join(ran, "|")
+	if strings.Count(joined, "checkme") != 0 {
+		t.Fatalf("blocked checks must not execute: %s", joined)
+	}
+	// flaky: first attempt failed, retry (second exec) passed.
+	if got := strings.Count(joined, "flaky"); got != 2 {
+		t.Fatalf("retries=2 must re-attempt — ran flaky %d times", got)
+	}
+	// warning-only failures leave the run alive.
+	r.p.Verify = []VerifyCheck{
+		{Name: "disk-space", Run: "it fails", Severity: "warning"},
+	}
+	if err := r.verify(context.Background()); err != nil {
+		t.Fatalf("warning severity must not fail the run: %v", err)
 	}
 }
