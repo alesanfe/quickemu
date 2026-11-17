@@ -16,17 +16,18 @@ Package: quickemu
 # below is only legal in architecture-specific binary packages.
 Architecture: any
 Depends:
- coreutils,
+ coreutils (>= 8.30),
  mesa-utils,
  pciutils,
  procps,
  qemu-system-arm (>= 6.0) [arm64],
  qemu-system-x86 (>= 6.0),
  base-files (<< 13~) | qemu-system-modules-spice,
+ sensible-utils,
  spice-client-gtk,
  swtpm,
  usbutils,
- util-linux,
+ util-linux (>= 2.36),
  x11-xserver-utils,
  xdg-user-dirs,
  zsync,
@@ -34,7 +35,7 @@ Depends:
  ${shlibs:Depends},
 Suggests:
  virt-viewer,
-Description: Quickemu creates and runs optimised virtual machines.
+Description: Creates and runs optimised QEMU virtual machines.
  Simple script to "manage" Qemu virtual machines. Each virtual machine
  configuration is a few lines long requiring minimal setup. The main objective
  of the project is to enable quick testing of desktop Linux distributions where

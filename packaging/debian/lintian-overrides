@@ -1,0 +1,11 @@
+# All shipped binaries are pure-Go, built with CGO_ENABLED=0, so they are
+# statically linked by design. Debian's statically-linked-binary check is
+# aimed at C binaries that should be dynamic; it does not apply here.
+quickemu: statically-linked-binary
+
+# Man pages ship for the primary commands (quickemu.1, quickget.1,
+# quickemu_conf.5). The auxiliary public entrypoints (quickemu-env,
+# quickemu-launch, quickemu-net, quickemu-vm, quickget-vm, quickgetc,
+# quickprovision, quickreport) are internal plumbing documented via
+# `--help` and the project wiki; they are not user-facing commands.
+quickemu: no-manual-page

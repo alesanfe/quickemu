@@ -92,5 +92,24 @@
           default = pkgs.callPackage ./devshell.nix ovmfArgs;
         }
       );
+
+      # `nix flake check` builds these; they point at the SAME
+      # derivations as packages.<system>.quickemu so nothing compiles
+      # twice — the check just proves the package evaluates + builds.
+      checks = nixpkgs.lib.genAttrs supportedSystems (
+        system: {
+          quickemu = self.packages.${system}.quickemu;
+        }
+      );
+
+      # `nix run` entrypoint — the public quickemu CLI.
+      apps = nixpkgs.lib.genAttrs supportedSystems (
+        system: {
+          quickemu = {
+            type = "app";
+            program = "${self.packages.${system}.quickemu}/bin/quickemu";
+          };
+        }
+      );
     };
 }

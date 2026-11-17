@@ -10,7 +10,6 @@
   procps,
   qemu_full,
   samba,
-  socat,
   spice-gtk,
   swtpm,
   usbutils,

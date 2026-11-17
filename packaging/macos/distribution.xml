@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- productbuild distribution for quickemu .pkg (QEMU-MAC-302).
+     One payload component installs the staged toolset under /usr/local. -->
+<installer-gui-script minSpecVersion="2">
+    <title>Quickemu</title>
+    <organization>com.quickemu.project</organization>
+    <domains enable_anywhere="false" enable_currentUserHome="false"
+             enable_localSystem="true"/>
+    <options customize="never" require-scripts="false"/>
+    <choices-outline>
+        <line choice="default">
+            <line choice="com.quickemu.project.quickemu"/>
+        </line>
+    </choices-outline>
+    <choice id="default"/>
+    <choice id="com.quickemu.project.quickemu" visible="false">
+        <pkg-ref id="com.quickemu.project.quickemu"/>
+    </choice>
+    <pkg-ref id="com.quickemu.project.quickemu"
+             version="__VERSION__"
+             onConclusion="none">quickemu-component.pkg</pkg-ref>
+</installer-gui-script>

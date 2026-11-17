@@ -19,6 +19,8 @@
 *.qcow2
 *.sock
 *.xml
+# pkgbuild distribution manifest is source, not generated output.
+!packaging/macos/distribution.xml
 *.zs-old
 .direnv/
 __pycache__/

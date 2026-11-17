@@ -1,0 +1,13 @@
+#!/bin/bash
+# quickemu preinstall — refuse to clobber a running toolset.
+# Installer runs this before payload lands; exiting non-zero aborts
+# the install cleanly.
+set -u
+
+# If a quickemu process is mid-flight, installing under it could swap
+# binaries out from under a running VM launcher. Cheap guard.
+if /usr/bin/pgrep -f 'quickemu|quickget|quickprovision' >/dev/null 2>&1; then
+  /bin/echo "quickemu: a quickemu/quickget/quickprovision process is running — stop it and retry." >&2
+  exit 1
+fi
+exit 0

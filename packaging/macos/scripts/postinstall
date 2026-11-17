@@ -1,0 +1,80 @@
+#!/bin/bash
+# quickemu postinstall — dependency probe.
+#
+# ADR-0016: this script NEVER installs anything. It detects what the
+# toolset needs at runtime and prints the exact commands for the user
+# to run consciously. Silent Homebrew/system mutation in an installer
+# is unauditable — we inform, we don't act.
+#
+# Runs as root during `installer`/`pkg install`. Output lands in the
+# install log and (on double-click installs) the Installer transcript.
+
+set -u
+
+PREFIX="${QUICKEMU_PREFIX:-/usr/local}"
+VER="$(/usr/libexec/PlistBuddy -c 'Print :pkg-version' /dev/null 2>/dev/null || true)"
+
+# --- locate Homebrew (Intel /usr/local, ARM /opt/homebrew, or PATH) ---
+BREW=""
+for cand in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+  [ -x "$cand" ] && BREW="$cand" && break
+done
+if [ -z "$BREW" ]; then
+  BREW="$(/usr/bin/which brew 2>/dev/null || true)"
+fi
+
+say()  { /bin/echo "quickemu: $*"; }
+warn() { /bin/echo "quickemu: WARNING: $*" >&2; }
+
+say "installed under ${PREFIX}"
+
+# --- collect missing runtime deps -------------------------------------
+# quickemu execs these at runtime; all are expected from Homebrew.
+missing=()
+
+# brew itself is the dep channel on macOS.
+if [ -z "$BREW" ]; then
+  warn "Homebrew not found — quickemu needs QEMU, Samba, swtpm and zsync."
+  warn "Install Homebrew (https://brew.sh) then run:"
+  warn "  brew install qemu samba swtpm zsync"
+  exit 0
+fi
+
+# Map brew formula -> binaries quickemu actually execs.
+check_brew() {
+  local formula="$1"; shift
+  local bin
+  for bin in "$@"; do
+    if ! "$BREW" list --versions "$formula" >/dev/null 2>&1; then
+      missing+=("$formula")
+      return 0
+    fi
+  done
+  return 0
+}
+
+check_brew qemu        qemu-system-x86_64 qemu-img
+check_brew samba       smbd
+check_brew swtpm       swtpm
+check_brew zsync       zsync
+
+if [ "${#missing[@]}" -eq 0 ]; then
+  say "all runtime dependencies present (qemu, samba, swtpm, zsync)."
+else
+  # de-duplicate while preserving order
+  uniq_missing=$(printf '%s\n' "${missing[@]}" | /usr/bin/awk '!seen[$0]++')
+  warn "missing Homebrew dependencies: $(echo "$uniq_missing" | /usr/bin/tr '\n' ' ')"
+  warn "install them with:"
+  warn "  ${BREW} install $(echo "$uniq_missing" | /usr/bin/tr '\n' ' ')"
+fi
+
+# --- sanity: the toolset resolves its own siblings ---------------------
+if [ -x "${PREFIX}/bin/quickemu" ] && [ -x "${PREFIX}/libexec/quickemu/quickemu-cli" ]; then
+  say "toolset self-check OK (${PREFIX}/bin/quickemu -> libexec present)"
+else
+  warn "expected ${PREFIX}/bin/quickemu and ${PREFIX}/libexec/quickemu/* — check the install prefix"
+fi
+
+# macOS guests run under TCG (no KVM) — set expectations, not an error.
+say "note: macOS guests use TCG emulation (no KVM on macOS) — expect slower installs."
+exit 0
