@@ -370,6 +370,13 @@ var staticProviders = map[string]string{
 	"bosslinux":      "debian-preseed",
 	"openmediavault": "debian-preseed",
 	"yunohost":       "debian-preseed",
+	// Calamares flavours on casper live media — no unattended mode, so
+	// the provider clones the live squashfs over serial instead. The
+	// same mechanism turnkey-clone/parrot-live proved on Debian-live.
+	"lubuntu":        "casper-clone",
+	"ubuntu-unity":   "casper-clone",
+	"ubuntudde":      "casper-clone",
+	"ubuntusway":     "casper-clone",
 	"turnkey":        "turnkey-live",
 	"turnkeylinux":   "turnkey-live",
 	"windows":        "windows-autounattend",
@@ -553,14 +560,15 @@ func ubuntuFlavourProvider(os, release string) (provider string, ok bool) {
 			return "ubuntu-desktop-autoinstall", true
 		}
 		if releaseAtLeast(release, 20, 10) {
-			return "visual", true
+			// Calamares window — casper live media, clone the squashfs.
+			return "casper-clone", true
 		}
 		return "ubiquity-preseed", true
 	case "kubuntu":
 		// Ubiquity through 23.10, Calamares from 24.04 — never the
 		// flutter installer.
 		if releaseAtLeast(release, 24, 4) {
-			return "visual", true
+			return "casper-clone", true
 		}
 		return "ubiquity-preseed", true
 	}

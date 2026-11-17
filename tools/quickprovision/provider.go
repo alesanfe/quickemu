@@ -122,6 +122,7 @@ var providerCtors = map[string]func() provider{
 	"turnkey-live":               func() provider { return &turnkeyLive{} },
 	"turnkey-clone":              func() provider { return &turnkeyClone{} },
 	"parrot-live":                func() provider { return &parrotLive{} },
+	"casper-clone":               func() provider { return &casperClone{} },
 	"hardenedbsd-shell":          func() provider { return &hardenedBSDShell{} },
 	"ultramarine-live":           func() provider { return &ultramarineLive{} },
 	"routeros-chr":               func() provider { return &routerosChr{} },

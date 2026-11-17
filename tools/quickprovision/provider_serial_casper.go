@@ -1,0 +1,276 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// provider_serial_casper.go — *buntu calamares flavours -> installed
+// system, driven over the serial console like parrot-live.
+//
+// lubuntu, kubuntu ≥24.04, ubuntu-unity, ubuntudde, ubuntusway and
+// ubuntustudio's 20.10–23.04 window all ship a casper-layout live ISO
+// whose installer is Calamares — no unattended mode. The live
+// squashfs IS the installed system though, so the provider clones it:
+// init=/bin/sh gives a PID-1 root shell, the script partitions the
+// disk, unsquashfs's the pristine rootfs, purges the live/calamares
+// packages, creates the run user and grafts the EFI bootloader.
+// Unlike parrot (Debian-live + sshd in the squashfs), desktop
+// squashfs lacks openssh-server — the script brings the QEMU user
+// net up statically and apt-installs it inside the chroot.
+type casperClone struct{}
+
+func (p *casperClone) id() string            { return "casper-clone" }
+func (p *casperClone) needsSecondBoot() bool { return true }
+func (p *casperClone) interactive() bool     { return false }
+func (p *casperClone) completion() completion {
+	return completion{kind: completePoweroff}
+}
+func (p *casperClone) postInstallFiles() []string { return nil }
+func (p *casperClone) dropConfKeys() []string {
+	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}
+}
+func (p *casperClone) sshUser(pf *Profile) string { return pf.Identity.Username }
+
+func (p *casperClone) prepare(r *runCtx) error {
+	iso := confGet(r.confPath, "iso")
+	if iso == "" {
+		return fmt.Errorf("conf %s has no iso= — is this a casper ISO VM?", r.confPath)
+	}
+	iso = resolveConfPath(r.confPath, iso)
+	got, err := extractBootfiles(iso, "casper", r.vmDir,
+		[]string{"vmlinuz", "initrd"})
+	if err != nil {
+		return fmt.Errorf("casper boot files: %w", err)
+	}
+	hash, err := pwHash(r.p)
+	if err != nil {
+		return fmt.Errorf("password hash: %w", err)
+	}
+	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	if err := os.WriteFile(filepath.Join(r.artDir, "install.sh"),
+		[]byte(renderCasperInstall(r.p, hash, keys)), 0o644); err != nil {
+		return err
+	}
+	edits := commonConfEdits(r)
+	delete(edits, "seed")
+	edits["kernel"] = got["vmlinuz"]
+	edits["initrd"] = got["initrd"]
+	// boot=casper runs the casper initramfs scripts, which mount the
+	// ISO medium and assemble the overlay; init=/bin/sh then replaces
+	// the session init with a serial root shell inside it.
+	edits["boot_args"] = "boot=casper hostname=" +
+		r.p.Identity.Hostname + " console=ttyS0 net.ifnames=0 init=/bin/sh"
+	return confSet(r.confPath, edits)
+}
+
+// driveInstall mirrors parrotLive: wait for the PID-1 shell, push the
+// script in tty-safe base64 chunks, run it, sysrq-poweroff on done.
+func (p *casperClone) driveInstall(ctx context.Context, r *runCtx) error {
+	timeout := time.Duration(r.p.Automation.InstallTimeoutMin) * time.Minute
+	if err := r.waitSerialPattern(ctx,
+		`can't access tty|/bin/sh|# `, 15*time.Minute); err != nil {
+		return err
+	}
+	time.Sleep(2 * time.Second)
+	script, err := os.ReadFile(filepath.Join(r.artDir, "install.sh"))
+	if err != nil {
+		return fmt.Errorf("install.sh: %w", err)
+	}
+	enc := base64.StdEncoding.EncodeToString(script)
+	if err := r.ser.write("rm -f /tmp/install.b64 /tmp/install.sh\n"); err != nil {
+		return fmt.Errorf("serial send: %w", err)
+	}
+	for i := 0; i < len(enc); i += 3000 {
+		op := ">"
+		if i > 0 {
+			op = ">>"
+		}
+		if err := r.ser.write("echo '" + enc[i:min(i+3000, len(enc))] + "' " + op + " /tmp/install.b64\n"); err != nil {
+			return fmt.Errorf("serial send: %w", err)
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	if err := r.ser.write("base64 -d /tmp/install.b64 > /tmp/install.sh\n"); err != nil {
+		return fmt.Errorf("serial send: %w", err)
+	}
+	if err := r.ser.write("sh /tmp/install.sh\n"); err != nil {
+		return fmt.Errorf("serial send: %w", err)
+	}
+	r.e.progress("await-install", "casper squashfs-clone install running")
+	line, err := r.waitSerialMatch(ctx,
+		`__CASPER_INSTALL_DONE__|__CASPER_INSTALL_FAIL__`, timeout)
+	if err != nil {
+		return err
+	}
+	if strings.Contains(line, "__CASPER_INSTALL_FAIL__") {
+		return fmt.Errorf("casper install failed: %s", strings.TrimSpace(line))
+	}
+	if err := r.ser.write("sync; echo 1 > /proc/sys/kernel/sysrq; " +
+		"echo o > /proc/sysrq-trigger\n"); err != nil {
+		return fmt.Errorf("serial poweroff: %w", err)
+	}
+	return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, 3*time.Minute)
+}
+
+// renderCasperInstall emits the guest install script. Differences from
+// parrot's: casper squashfs paths, static QEMU user-net for the apt
+// fetch of openssh-server (desktop squashfs doesn't ship it), purge of
+// the casper/calamares live packages before initramfs rebuild, and
+// removal of the uid-999 live-session user.
+func renderCasperInstall(p *Profile, hash string, keys []string) string {
+	u := p.Identity.Username
+	var b strings.Builder
+	b.WriteString(`#!/bin/sh
+# casper live -> installed system clone (see provider_serial_casper.go).
+set -ex
+mount -t proc proc /proc 2>/dev/null || true
+mount -t sysfs sysfs /sys 2>/dev/null || true
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+mount -t devpts devpts /dev/pts 2>/dev/null || true
+
+# --- QEMU user-net, static — desktop squashfs has no sshd, we must
+# apt-fetch openssh-server inside the chroot below.
+ip addr add 10.0.2.15/24 dev eth0 2>/dev/null || true
+ip link set eth0 up 2>/dev/null || true
+ip route add default via 10.0.2.2 2>/dev/null || true
+echo "nameserver 10.0.2.3" > /etc/resolv.conf
+
+# --- squashfs + ISO medium ------------------------------------------
+SQ=""
+for c in /cdrom/casper/filesystem.squashfs \
+         /run/casper/medium/casper/filesystem.squashfs \
+         /run/live/medium/casper/filesystem.squashfs \
+         /lib/live/mount/medium/casper/filesystem.squashfs; do
+  [ -f "$c" ] && SQ="$c" && break
+done
+if [ -z "$SQ" ]; then
+  mkdir -p /mnt/iso
+  mount -o ro /dev/sr0 /mnt/iso 2>/dev/null || mount -o ro /dev/cdrom /mnt/iso
+  SQ=/mnt/iso/casper/filesystem.squashfs
+fi
+echo "SQ=$SQ"
+[ -f "$SQ" ] || { echo "__CASPER_INSTALL_FAIL__ nosquashfs"; exit 1; }
+ISO=$(dirname "$(dirname "$SQ")")
+echo "ISO=$ISO"
+
+# --- disk: GPT, ESP + root -------------------------------------------
+DISK=/dev/vda
+[ -b "$DISK" ] || DISK=/dev/sda
+wipefs -a "$DISK" 2>/dev/null || true
+parted -s "$DISK" mklabel gpt \
+  mkpart ESP fat32 1MiB 513MiB set 1 esp on \
+  mkpart root ext4 513MiB 100%
+partprobe "$DISK" 2>/dev/null || blockdev --rereadpt "$DISK"
+sleep 2
+mkfs.vfat -F32 -n ESP "${DISK}1"
+mkfs.ext4 -F -L casperroot "${DISK}2"
+
+mkdir -p /mnt/dst
+mount "${DISK}2" /mnt/dst
+unsquashfs -d /mnt/dst -processors "$(nproc 2>/dev/null || echo 4)" "$SQ" \
+  || { echo "__CASPER_INSTALL_FAIL__ unsquashfs"; exit 1; }
+echo "unsquashfs done $(date +%s)"
+sync
+
+mkdir -p /mnt/dst/boot/efi /mnt/dst/proc /mnt/dst/sys /mnt/dst/dev/pts
+mount "${DISK}1" /mnt/dst/boot/efi
+mount --bind /dev /mnt/dst/dev
+mount -t proc proc /mnt/dst/proc
+mount -t sysfs sysfs /mnt/dst/sys
+mount -t devpts devpts /mnt/dst/dev/pts
+# resolv.conf is a live-session symlink — replace with a real file so
+# the chroot's apt can resolve.
+rm -f /mnt/dst/etc/resolv.conf
+cp /etc/resolv.conf /mnt/dst/etc/resolv.conf
+
+ROOTUUID=$(blkid -s UUID -o value "${DISK}2")
+ESPUUID=$(blkid -s UUID -o value "${DISK}1")
+cat > /mnt/dst/etc/fstab <<EOF
+UUID=$ROOTUUID / ext4 defaults 0 1
+UUID=$ESPUUID /boot/efi vfat umask=0077 0 2
+EOF
+
+echo ` + p.Identity.Hostname + ` > /mnt/dst/etc/hostname
+HOST=` + p.Identity.Hostname + `
+grep -q "$HOST" /mnt/dst/etc/hosts || echo "127.0.1.1 $HOST" >> /mnt/dst/etc/hosts
+cat /proc/sys/kernel/random/uuid > /mnt/dst/etc/machine-id
+
+mkdir -p /mnt/dst/etc/default
+cat > /mnt/dst/etc/default/grub <<'EOF'
+GRUB_DEFAULT=0
+GRUB_TIMEOUT=3
+GRUB_CMDLINE_LINUX_DEFAULT="quiet splash console=ttyS0"
+GRUB_CMDLINE_LINUX=""
+EOF
+
+mkdir -p /mnt/dst/etc/NetworkManager/system-connections
+cat > /mnt/dst/etc/NetworkManager/system-connections/quickprovision.nmconnection <<'EOF'
+[connection]
+id=quickprovision
+uuid=1b6f8a2c-9d4e-4f7a-b2c1-3e5f7a9b0d2c
+type=ethernet
+autoconnect=true
+autoconnect-priority=10
+
+[ethernet]
+
+[ipv4]
+method=auto
+
+[ipv6]
+method=auto
+EOF
+chmod 600 /mnt/dst/etc/NetworkManager/system-connections/quickprovision.nmconnection
+
+chroot /mnt/dst /bin/bash -s <<'CHROOT'
+set -ex
+# Live-session plumbing out of the cloned system BEFORE the initramfs
+# rebuild — the casper hook must be gone so the real boot doesn't go
+# hunting for install media. dpkg --purge works offline; apt is only
+# used afterwards for the networked package install.
+for pkg in $(dpkg -l | awk '/^ii/ && $2 ~ /^(casper|ubiquity|calamares|oem-config)/ {print $2}'); do
+  dpkg --purge --force-depends "$pkg" || true
+done
+# uid-999 live-session user (named 'ubuntu' on every flavour).
+LIVEUSER=$(awk -F: '$3==999{print $1; exit}' /etc/passwd)
+[ -n "$LIVEUSER" ] && userdel -r "$LIVEUSER" 2>/dev/null || true
+`)
+	fmt.Fprintf(&b, "useradd -m -s /bin/bash %s 2>/dev/null || true\n", u)
+	fmt.Fprintf(&b, "usermod -p '%s' %s\n", hash, u)
+	fmt.Fprintf(&b, "mkdir -p /home/%s/.ssh\n", u)
+	fmt.Fprintf(&b, "cat > /home/%s/.ssh/authorized_keys <<'KEYS'\n%s\nKEYS\n", u, strings.Join(keys, "\n"))
+	fmt.Fprintf(&b, "chmod 700 /home/%s/.ssh\nchmod 600 /home/%s/.ssh/authorized_keys\n", u, u)
+	fmt.Fprintf(&b, "chown -R %s:%s /home/%s/.ssh\n", u, u, u)
+	b.WriteString(`getent group sudo >/dev/null && usermod -aG sudo ` + u + ` || true
+echo '` + u + ` ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/` + u + `
+chmod 440 /etc/sudoers.d/` + u + `
+
+# openssh-server + guest agent are NOT in the desktop squashfs — the
+# provision stage needs sshd, so fetch it now while the run still owns
+# the guest. The static 10.0.2.x config above reaches the QEMU nat.
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -o Acquire::Retries=3
+apt-get install -y --no-install-recommends openssh-server qemu-guest-agent
+systemctl enable ssh.service ssh.socket NetworkManager qemu-guest-agent 2>/dev/null || true
+
+grub-install --target=x86_64-efi --efi-directory=/boot/efi \
+  --removable --bootloader-id=ubuntu --no-nvram 2>&1 | tail -8 || true
+[ -f /boot/efi/EFI/BOOT/BOOTX64.EFI ] || { echo "__CASPER_INSTALL_FAIL__ nobootloader"; exit 1; }
+update-grub 2>&1 | tail -5 || grub-mkconfig -o /boot/grub/grub.cfg 2>&1 | tail -3 || true
+[ -s /boot/grub/grub.cfg ] || { echo "__CASPER_INSTALL_FAIL__ nogrubcfg"; exit 1; }
+update-initramfs -u -k all 2>&1 | tail -5 || true
+sync
+CHROOT
+
+echo "__CASPER_INSTALL_DONE__"
+sync
+umount /mnt/dst/dev/pts /mnt/dst/dev /mnt/dst/proc /mnt/dst/sys /mnt/dst/boot/efi /mnt/dst 2>/dev/null || true
+`)
+	return b.String()
+}

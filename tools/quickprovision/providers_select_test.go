@@ -17,9 +17,9 @@ func TestInferProviderMainstream(t *testing.T) {
 	cases := map[string]string{
 		"ubuntu-server":              "ubuntu-autoinstall",
 		"ubuntu":                     "ubuntu-desktop-autoinstall",
-		"ubuntu-unity":               "visual",
+		"ubuntu-unity":               "casper-clone",
 		"ubuntucinnamon":             "ubiquity-preseed",
-		"ubuntudde":                  "visual",
+		"ubuntudde":                  "casper-clone",
 		"debian":                     "debian-preseed",
 		"kali":                       "debian-preseed",
 		"devuan":                     "visual",
@@ -230,21 +230,21 @@ func TestInferProviderMainstream(t *testing.T) {
 	if inferProvider(&stNew) != "ubuntu-desktop-autoinstall" {
 		t.Fatal("ubuntustudio 24.04 → flutter autoinstall")
 	}
-	// Studio's KDE era (20.10–23.04) ran Calamares — not automatable;
-	// Xfce-era releases predate it and ran Ubiquity. Kubuntu kept
-	// Ubiquity through 23.10 and went Calamares at 24.04.
+	// Studio's KDE era (20.10–23.04) ran Calamares — casper-clone
+	// installs it now; Xfce-era releases predate it and ran Ubiquity.
+	// Kubuntu kept Ubiquity through 23.10 and went Calamares at 24.04.
 	var stOld, kuOld, kuNew Profile
 	stOld.System.OS, stOld.System.Release = "ubuntustudio", "22.04.5"
 	kuOld.System.OS, kuOld.System.Release = "kubuntu", "22.04.5"
 	kuNew.System.OS, kuNew.System.Release = "kubuntu", "24.04.5"
-	if inferProvider(&stOld) != "visual" {
-		t.Fatal("ubuntustudio 22.04 → visual (calamares era)")
+	if inferProvider(&stOld) != "casper-clone" {
+		t.Fatal("ubuntustudio 22.04 → casper-clone (calamares era)")
 	}
 	if inferProvider(&kuOld) != "ubiquity-preseed" {
 		t.Fatal("kubuntu 22.04 → ubiquity")
 	}
-	if inferProvider(&kuNew) != "visual" {
-		t.Fatal("kubuntu 24.04 → visual (calamares)")
+	if inferProvider(&kuNew) != "casper-clone" {
+		t.Fatal("kubuntu 24.04 → casper-clone (calamares)")
 	}
 	// ubuntukylin migrated with the same wave: ubiquity ≤23.04,
 	// flutter ≥23.10 (empty release defaults to the new installer).
