@@ -9,6 +9,8 @@ _quickemu() {
         '--shutdown[ACPI shutdown]' '--powerdown[ACPI powerdown]' \
         '--wol[Wake-on-LAN magic packet]' \
         '--suspend[suspend VM state to disk]' '--reset[hard reset]' '--kill[kill VM]' \
+        '--migrate[live-migrate to an -incoming peer QEMU]' '--migrate-blk[copy disk during migration]' \
+        '--migrate-status[show live-migration progress]' '--incoming[listen for an incoming migration URI]' \
         '--list[alias of list-vms]' '--list-vms[list VMs in directory]' '--inventory[list all VM dirs]' \
         '--delete[alias of delete-disk]' '--delete-vm[delete VM]' '--delete-disk[delete disk image]' \
         '--delete-plan[show delete plan]' '--plan-id[plan id]:id:' \

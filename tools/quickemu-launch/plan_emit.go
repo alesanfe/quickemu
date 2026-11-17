@@ -94,9 +94,14 @@ func (p *launchPlan) emit() []string {
 	// QE-020: -incoming for resume-from-suspend — emitted before the
 	// extra_args escape hatch so a user override can still win.
 	args = append(args, resumeArgs(conf)...)
-	// QE-021: -loadvm <tag> cold-boots into a memory snapshot —
-	// mutually exclusive with -incoming (resume_from wins the gate).
+	// -incoming <uri> for an incoming live migration — mutually
+	// exclusive with resume_from's exec: channel (resume wins).
 	if conf.get("resume_from", "") == "" {
+		args = append(args, incomingArgs(conf)...)
+	}
+	// QE-021: -loadvm <tag> cold-boots into a memory snapshot —
+	// mutually exclusive with either -incoming path.
+	if conf.get("resume_from", "") == "" && conf.get("incoming", "") == "" {
 		args = append(args, loadvmArgs(conf)...)
 	}
 	// QE-100: seccomp sandbox — before the escape hatch so

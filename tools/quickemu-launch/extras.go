@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -275,6 +276,25 @@ func resumeArgs(c Conf) []string {
 		return nil
 	}
 	return []string{"-incoming", "exec:gzip -dc " + shellQuote(f)}
+}
+
+// incomingURIRe: conf opt incoming= (/--incoming) — the URI QEMU
+// listens on for an incoming LIVE migration (tcp:0.0.0.0:4444,
+// unix:/path, ...). Scheme- and charset-gated like the CLI's
+// migrate URI; exec:/fd: are refused here — resume_from covers the
+// exec: suspend-restore case and an arbitrary conf must not smuggle
+// a shell pipeline into argv.
+var incomingURIRe = regexp.MustCompile(`^(tcp|unix|rdma):[A-Za-z0-9._~:,/=@%+\-]+$`)
+
+// incomingArgs: -incoming <uri> launches QEMU already waiting for a
+// migration stream. Mutually exclusive with resume_from, which emits
+// its own -incoming exec: — resume wins (caller gates on it).
+func incomingArgs(c Conf) []string {
+	u := strings.TrimSpace(c.get("incoming", ""))
+	if u == "" || !incomingURIRe.MatchString(u) {
+		return nil
+	}
+	return []string{"-incoming", u}
 }
 
 // shellQuote: single-quote for the -incoming exec: command — QEMU

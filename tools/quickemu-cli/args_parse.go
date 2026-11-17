@@ -432,6 +432,13 @@ func parseLifecycleFlags(p *argParser, a string) bool {
 		cli.actions = append(cli.actions, "kill_vm")
 	case "--restart":
 		cli.actions = append(cli.actions, "stop_vm", "start")
+	case "--migrate":
+		cli.extra["migrate"] = p.val()
+		cli.actions = append(cli.actions, "migrate_vm")
+	case "--migrate-status":
+		cli.actions = append(cli.actions, "migrate_status")
+	case "--migrate-blk":
+		cli.confOpts["migrate_blk"] = "true"
 	case "--start":
 		cli.actions = append(cli.actions, "start")
 	default:
@@ -509,6 +516,9 @@ func parseConfFlags(p *argParser, a string) bool {
 	case "--monitor":
 		p.scOptVal()
 		cli.confOpts["monitor"] = p.args[p.i]
+	case "--incoming":
+		p.scOptVal()
+		cli.confOpts["incoming"] = p.args[p.i]
 	case "--serial":
 		p.scOptVal()
 		cli.confOpts["serial"] = p.args[p.i]

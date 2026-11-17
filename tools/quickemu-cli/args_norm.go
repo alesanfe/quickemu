@@ -75,6 +75,7 @@ var subcommandAliases = map[string]bool{
 	"snapshot-policy": true,
 	"backup-incr":     true, "backup-incr-list": true,
 	"monitor-cmd": true, "send-keys": true, "type": true, "screenshot": true,
+	"migrate": true, "migrate-status": true,
 	"viewer": true, "fullscreen": true, "status-quo": true, "vnc": true,
 	"spice-console": true, "publicdir": true, "serial-console": true,
 	"monitor-console": true, "reconnect-disks": true, "ignore-msrs": true,
@@ -115,6 +116,7 @@ var knownFlags = func() map[string]bool {
 --shortcut --shutdown --snapshot --snapshot-apply --snapshot-create
 --snapshot-delete --snapshot-list --snapshot-tree --snapshot-verify
 --memory --quiesce --snapshot-desc --snapshot-policy
+--incoming --migrate --migrate-blk --migrate-status
 --sound-card --sound-duplex --spice-console --spice-port --ssh-access --suspend
 --ssh-port --start --stats --status --status-quo --stop --trash
 --trash-empty --trash-list --trash-restore --type --usb-controller

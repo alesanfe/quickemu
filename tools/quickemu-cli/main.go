@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/alesanfe/quickemu/tools/qelib"
@@ -17,6 +18,14 @@ import (
 func main() {
 	if len(os.Args) < 2 {
 		usage()
+		os.Exit(2)
+	}
+	if runtime.GOOS == "windows" {
+		// Honest unsupported-platform gate — the inventory of what a
+		// port needs lives in docs/windows-port-inventory.md. Failing
+		// here beats cryptic unix-socket errors deep in the launch.
+		fmt.Println("ERROR! quickemu does not support Windows hosts " +
+			"(supported: Linux, macOS) — see docs/windows-port-inventory.md.")
 		os.Exit(2)
 	}
 	parseArgs(os.Args[1:])
@@ -209,6 +218,7 @@ func runAllActions() int {
 			"shutdown_vm": true, "reset_vm": true, "stop_vm": true,
 			"send_keys": true, "type_text": true, "screenshot_vm": true,
 			"vm_suspend":  true, // migrate mutates machine state
+			"migrate_vm":  true, // live migration owns the guest lifecycle
 			"monitor_cmd": true, // HMP socket is single-client like QMP
 			"backup_incr": true, // drive-backup block job mutates the live image
 		}

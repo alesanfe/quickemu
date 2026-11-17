@@ -11,6 +11,7 @@ Usage: quickemu --vm <conf> [action flags]
 
 Actions: --start --dry-run|--echo --status --status-quo --pause --resume
   --shutdown --powerdown --wol --reset --stop --kill --restart --suspend
+  --migrate <uri> [--migrate-blk] --migrate-status --incoming <uri>
   --list-vms|--list --delete-vm --delete-disk|--delete --clone <n>
   --linked-clone <d> --into <d> [--full] --rename <n> --move <dir>
   --export [f] --import <f> --ova-export <f> --ova-import <f>

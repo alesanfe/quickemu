@@ -116,6 +116,22 @@ You can also pass optional parameters
 **--resume**
 :   Resume a paused VM (QEMU monitor cont)
 
+**--migrate \\<uri\\>** [**--migrate-blk**]
+:   Live-migrate the running guest to a peer QEMU listening with
+    '--incoming <uri>' (e.g. 'tcp:host:4444'). The disk image must be
+    reachable from both sides (shared storage or a pre-copied image at
+    the same path) unless '--migrate-blk' requests a full block copy.
+    On completion the source QEMU exits and the destination owns the
+    guest. Timeout: 'QE_MIGRATE_TIMEOUT_SEC' (default 30 min).
+
+**--migrate-status**
+:   Show the live-migration status and progress percentage.
+
+**--incoming \\<uri\\>**
+:   Launch QEMU already listening for an incoming live migration on
+    'tcp:host:port', 'unix:path' or 'rdma:host:port'. Mutually
+    exclusive with 'resume_from='/'loadvm='.
+
 **--screenshot \\<file.ppm|file.png\\>**
 :   Save a screenshot via the QEMU monitor. PNG requires ImageMagick or netpbm.
 

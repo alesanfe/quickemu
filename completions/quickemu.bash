@@ -30,6 +30,7 @@ _quickemu() {
 --snapshot-policy --snapshot-tree --snapshot-verify --sound-card \
 --sound-duplex --spice-console --spice-port --ssh-access --ssh-port \
 --start --stats --status --status-quo --stop --suspend --trash \
+--incoming --migrate --migrate-blk --migrate-status \
 --trash-empty --trash-list --trash-restore --type --usb-controller \
 --usb-passthrough --version --vfio-scan --viewer --vm --vnc --width --wol"
 

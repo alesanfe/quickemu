@@ -43,6 +43,10 @@ func dispatchLifecycle(act string) func() int {
 		return actResume
 	case "vm_suspend":
 		return actSuspend
+	case "migrate_vm":
+		return actMigrate
+	case "migrate_status":
+		return actMigrateStatus
 	case "shutdown_vm":
 		return actShutdown
 	case "powerdown_vm":

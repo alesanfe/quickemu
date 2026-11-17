@@ -123,6 +123,7 @@ pxe=""            # on: network boot before the disk (-boot order=nc)
 snapshot=""       # on: discard disk writes for this run (temp overlay)
 loadvm=""         # boot straight into an in-disk memory snapshot tag
 resume_from=""    # resume from a suspend-to-disk file (gzip -dc source)
+incoming=""       # incoming live-migration URI: tcp:host:port|unix:path|rdma:host:port
 sandbox=""        # QEMU seccomp sandbox: on|strict|relaxed
 
 # --- disk ---
