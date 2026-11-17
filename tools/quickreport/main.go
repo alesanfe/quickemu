@@ -242,6 +242,57 @@ func cutAfter(s, sep string) string {
 	return s
 }
 
+// doctorReport is the `--doctor`/`--deps` preflight: it checks the
+// runtime tools quickemu shells out to and exits 1 when a required one
+// is missing (optional ones only warn). Required = needed to launch or
+// manage a VM at all; optional = feature-level (TPM, shared folders,
+// resumable fetch).
+func doctorReport() int {
+	qarch := probeQemuArch()
+	type dep struct {
+		name     string
+		required bool
+	}
+	deps := []dep{
+		{"quickemu", true},
+		{"qemu-system-" + qarch, true},
+		{"qemu-img", true},
+		{"swtpm", false},
+		{"zsync", false},
+		{"virtiofsd", false},
+		{"curl", false},
+	}
+	missingReq, missingOpt := 0, 0
+	fmt.Println("Quickemu dependency check")
+	fmt.Println("---------------------------")
+	for _, d := range deps {
+		_, err := exec.LookPath(d.name)
+		switch {
+		case err == nil:
+			fmt.Printf("  [ok]      %s\n", d.name)
+		case d.required:
+			fmt.Printf("  [MISSING] %s  (required)\n", d.name)
+			missingReq++
+		default:
+			fmt.Printf("  [missing] %s  (optional)\n", d.name)
+			missingOpt++
+		}
+	}
+	fmt.Println("---------------------------")
+	switch {
+	case missingReq > 0:
+		fmt.Printf("NOT READY: %d required dependency(ies) missing.\n", missingReq)
+		fmt.Println("Install QEMU, qemu-img and the quickemu package for your distro.")
+		return 1
+	case missingOpt > 0:
+		fmt.Printf("READY with warnings: %d optional tool(s) missing.\n", missingOpt)
+		return 0
+	default:
+		fmt.Println("READY: all dependencies present.")
+		return 0
+	}
+}
+
 func quickReportJSON() int {
 	qver := ""
 	qarch := probeQemuArch()
@@ -275,13 +326,19 @@ func main() { os.Exit(run()) }
 func run() int {
 	args := os.Args[1:]
 	if len(args) >= 1 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Fprintln(os.Stderr, "usage: quickreport [--format json]")
+		fmt.Fprintln(os.Stderr, "usage: quickreport [--doctor|--deps] [--format json]")
 		return 0
 	}
 	if len(args) >= 1 && (args[0] == "--version" || args[0] == "-V" ||
 		args[0] == "-v") {
 		fmt.Printf("Quickemu %s\n", qelib.QEVersion)
 		return 0
+	}
+	if len(args) >= 1 && (args[0] == "--doctor" || args[0] == "--deps") {
+		// Dependency preflight for installers/scripts: report each
+		// runtime dep as OK/MISSING and exit non-zero when a *required*
+		// one is absent, so callers can gate on the result.
+		return doctorReport()
 	}
 	if len(args) >= 1 && (args[0] == "--format=json" ||
 		(len(args) >= 2 && args[0] == "--format" && args[1] == "json")) {
@@ -292,7 +349,7 @@ func run() int {
 		// Every sibling tool rejects unknown arguments — silently
 		// running a full host report on a typo'd flag hides the error.
 		fmt.Fprintf(os.Stderr,
-			"ERROR! unsupported argument %q (usage: quickreport [--format json])\n",
+			"ERROR! unsupported argument %q (usage: quickreport [--doctor|--deps] [--format json])\n",
 			args[0])
 		return 2
 	}

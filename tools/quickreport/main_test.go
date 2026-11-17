@@ -67,9 +67,13 @@ func TestHelpers(t *testing.T) {
 	if firstLine("x\ny") != "x" || firstLine("x") != "x" {
 		t.Error("firstLine")
 	}
-	// qrRedact must mask IPv4 and home paths.
-	r := qrRedact("ip 192.168.1.7 home /home/alesanfe/x")
-	if strings.Contains(r, "192.168.1.7") || strings.Contains(r, "alesanfe") {
+	// qrRedact must mask IPv4 and home paths. Pin HOME/USER so the
+	// assertion is hermetic — the real env differs per host/CI and the
+	// previous hard-coded /home/alesanfe only redacted on the dev box.
+	t.Setenv("HOME", "/home/tester")
+	t.Setenv("USER", "tester")
+	r := qrRedact("ip 192.168.1.7 home /home/tester/x user tester")
+	if strings.Contains(r, "192.168.1.7") || strings.Contains(r, "tester") {
 		t.Fatalf("redaction leaked: %q", r)
 	}
 }
