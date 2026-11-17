@@ -289,13 +289,13 @@ var provisionMatrix = []provisionCase{
 		wantProvide: "proxmox-autoinstall",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "32G",
-		notes: "answer.toml on the fetched ISO via qemu-img embedding; webhook completion",
+		notes: "prepare-iso embeds answer.toml + auto-installer-mode.toml; webhook completion",
 	},
 	{
 		name: "macos", os: "macos", release: "sonoma",
 		wantProvide: "macos-recovery",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  150, sshMin: 30, minRAM: "8G", minDisk: "64G",
+		installMin:  150, sshMin: 30, minRAM: "8G", minDisk: "64G", minFreeGB: 40,
 		notes: "HMP-driven recoveryOS install — eraseDisk+startosinstall, " +
 			"recovery detach, Setup Assistant skip via second recovery pass",
 	},
@@ -308,6 +308,24 @@ var provisionMatrix = []provisionCase{
 		notes: "pre-imaged SSH-ready golden qcow2 (cocoon-macos) — " +
 			"cocoon/cocoon password bootstrap installs the run key, " +
 			"then normal key-auth provision/verify/seal",
+	},
+	{
+		name: "macos-golden-tahoe", os: "macos-golden", release: "tahoe",
+		username:    "cocoon",
+		wantProvide: "macos-golden",
+		wantSteps:   []string{"bootstrap-ssh", "wait-ssh", "verify", "seal"},
+		installMin:  20, sshMin: 30, minRAM: "4G", minDisk: "32G",
+		notes: "cocoon-macos tahoe:26 golden — same lifecycle as sequoia; " +
+			"first run downloads the ~15.5 GiB base into QE_BASE_CACHE",
+	},
+	{
+		name: "macos-high-sierra", os: "macos", release: "high-sierra",
+		wantProvide: "macos-recovery",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  180, sshMin: 30, minRAM: "8G", minDisk: "64G", minFreeGB: 40,
+		notes: "first pre-Mojave vertical slice — Apple RecoveryImage 10.13 " +
+			"via iMacPro1,1 OpenCore (OSX-KVM pinned fw), HMP-driven " +
+			"recoveryOS install; verified media: CNKL chunklist + HFS+ catalog",
 	},
 
 	// --- remaining cloud-init images (nocloud-image) -------------------
@@ -735,6 +753,14 @@ var provisionMatrix = []provisionCase{
 		notes: "Calamares live ISO — squashfs-clone over serial (no unattended installer)",
 	},
 	{
+		name: "lubuntu-2404", os: "lubuntu", release: "24.04",
+		wantProvide: "casper-clone",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "16G",
+		notes: "casper+Calamares live — squashfs clone over serial; " +
+			"desktop squashfs lacks sshd, provider installs it via user-net",
+	},
+	{
 		name: "canaima", os: "canaima", release: "9.0", edition: "gnome",
 		wantProvide: "debian-preseed",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
@@ -765,10 +791,10 @@ var provisionMatrix = []provisionCase{
 	},
 	{
 		name: "turnkeylinux", os: "turnkeylinux", release: "18.1", edition: "core",
-		wantProvide: "turnkey-live",
+		wantProvide: "turnkey-clone",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  60, sshMin: 30,
-		notes: "tkl-installer --unattended + TOML extra_commands",
+		notes: "di-live has no unattended mode — squashfs clone + grub-pc",
 	},
 	{
 		name: "turnkey", os: "turnkey", release: "latest", edition: "core",
@@ -1343,6 +1369,14 @@ func TestProvisionRunE2E(t *testing.T) {
 			})
 			Run(t, "quickemu", nil, "--vm", conf, "--snapshot-list").
 				Contains(t, "prepared")
+
+			// A sealed macOS run is E2E proof — persist it as support
+			// evidence so `macos-support` promotes the row to verified
+			// (and expires it again when the validity window lapses).
+			if tc.wantProvide == "macos-golden" || tc.wantProvide == "macos-recovery" {
+				Run(t, "quickget-vm", nil, "macos-support", "--record",
+					tc.wantProvide+"/"+tc.release)
+			}
 		})
 	}
 }
@@ -1697,8 +1731,8 @@ var provisionFamilyTotals = map[string]int{
 	"hardenedbsd-shell":          1,
 	"harvester-configurl":        1,
 	"kairos-configurl":           1,
-	"macos-golden":               1,
-	"macos-recovery":             1,
+	"macos-golden":               2,
+	"macos-recovery":             2,
 	"mageia-autoinst":            1,
 	"netbsd-sets":                1,
 	"nixos-serial":               1,
@@ -1710,7 +1744,8 @@ var provisionFamilyTotals = map[string]int{
 	"proxmox-autoinstall":        4,
 	"routeros-chr":               1,
 	"slackware-live":             1,
-	"turnkey-live":               2,
+	"turnkey-clone":              1,
+	"turnkey-live":               1,
 	"ubuntu-autoinstall":         1,
 	"ubuntu-desktop-autoinstall": 7,
 	"ubiquity-preseed":           14,

@@ -452,7 +452,7 @@ var staticProviders = map[string]string{
 	"ubuntu-server": "ubuntu-autoinstall",
 	// Flavours on the shared flutter/subiquity installer take the
 	// same autoinstall path; calamares flavours (kubuntu ≥24.04,
-	// lubuntu, ubuntudde, unity) do not and stay visual.
+	// lubuntu, ubuntudde, unity) take casper-clone instead.
 	"ubuntu":   "ubuntu-desktop-autoinstall",
 	"edubuntu": "ubuntu-desktop-autoinstall",
 	// Still on ubiquity — Cinnamon held back from the flutter
