@@ -36,6 +36,8 @@ func dispatch(args []string) int {
 	switch args[1] {
 	case "plan":
 		return cmdPlan(args[2:])
+	case "validate":
+		return cmdValidate(args[2:])
 	case "run":
 		return cmdRun(args[2:])
 	case "status":
@@ -67,11 +69,15 @@ func usage() {
 
 Usage:
   quickprovision plan   --profile <file.toml>   Resolve a profile into a step plan (v1 envelope)
+                   [--attach <vm|dir|conf>]   preview the attach pipeline instead
+  quickprovision validate --profile <file.toml> Validate a profile; coded issues (v1 envelope, exit 1 when invalid)
   quickprovision run    --profile <file.toml>   Execute a run; JSONL events on stdout
                    [--dir <workdir>]         where quickget places the VM (default: .)
                    [--keep]                  leave the VM running on failure
                    [--repair-approve <lvls>] auto-run gated repairs — csv of
                                               safe-confirm|privileged-confirm|all
+                   [--attach <vm|dir|conf>]   provision+verify an already-installed
+                                              VM — no install, no seal, VM stays on
   quickprovision status --vmdir <dir> --id <op>  Journal entry for a run
   quickprovision cancel --vmdir <dir> --id <op>  Request cancellation (checked per-step)
   quickprovision resume --vmdir <dir>            Resume the newest unfinished run
@@ -181,6 +187,69 @@ func emitErr(code, msg string) {
 	qelib.Fail(qelib.CmdName("quickprovision"), "quickprovision/"+version, code, msg)
 }
 
+// cmdValidate is the machine-readable pre-flight: parse + expand the
+// profile, then report EVERY issue — coded per-check problems from
+// ValidateCheckCompatibility plus the fail-fast semantic pass as a
+// single PROFILE_INVALID entry. The GUI renders codes, never parses
+// prose; exit status is 1 when any error-severity issue exists.
+func cmdValidate(args []string) int {
+	pf := flag(args, "--profile", "")
+	if pf == "" {
+		emitErr("BAD_ARGS", "--profile required")
+		return 1
+	}
+	issues, valid := validateProfileIssues(pf)
+	qelib.EmitOK("quickprovision.validate", "quickprovision/"+version,
+		map[string]any{
+			"profile": pf,
+			"valid":   valid,
+			"issues":  issues,
+		})
+	if !valid {
+		return 1
+	}
+	return 0
+}
+
+// validateProfileIssues parses + expands the profile and returns every
+// issue — coded per-check problems from ValidateCheckCompatibility plus
+// the fail-fast semantic pass as PROFILE_INVALID entries. Split from
+// cmdValidate so tests can assert on the issue list without stdout.
+func validateProfileIssues(pf string) ([]ValidationIssue, bool) {
+	var issues []ValidationIssue
+	p, err := parseProfile(pf)
+	if err != nil {
+		issues = append(issues, ValidationIssue{
+			Code: CodeProfileInvalid, Severity: "error",
+			Message: err.Error(),
+		})
+	} else {
+		// Coded per-check issues first — stable codes the GUI maps
+		// to localized strings; the semantic pass below adds whatever
+		// non-check rules it catches as profile-level issues.
+		for i, v := range p.Verify {
+			issues = append(issues, ValidateCheckCompatibility(v, i)...)
+		}
+		if err := validateProfile(p); err != nil {
+			issues = append(issues, ValidationIssue{
+				Code: CodeProfileInvalid, Severity: "error",
+				Message: err.Error(),
+			})
+		}
+	}
+	valid := true
+	for _, is := range issues {
+		if is.Severity == "error" {
+			valid = false
+			break
+		}
+	}
+	if issues == nil {
+		issues = []ValidationIssue{}
+	}
+	return issues, valid
+}
+
 func cmdPlan(args []string) int {
 	pf := flag(args, "--profile", "")
 	if pf == "" {
@@ -196,6 +265,18 @@ func cmdPlan(args []string) int {
 	prov, err := pickProvider(p)
 	steps := []string{"resolve", "acquire-image", "prepare"}
 	interactive := false
+	if attachArg := flag(args, "--attach", ""); attachArg != "" {
+		// --attach previews the same steps the run would take —
+		// resolving the target validates it exists.
+		dir := flag(args, "--dir", ".")
+		confPath, aerr := resolveAttachTarget(attachArg, dir)
+		if aerr != nil {
+			warnings = append(warnings, aerr.Error())
+		} else {
+			prov = &attachProvider{confPath: confPath}
+			err = nil
+		}
+	}
 	if err != nil {
 		warnings = append(warnings, err.Error())
 	} else {
@@ -207,6 +288,10 @@ func cmdPlan(args []string) int {
 		if s, ok := prov.(selfCompleter); ok && s.selfCompletes() {
 			interactive = false
 		}
+	}
+	providerID := p.Automation.Provider
+	if _, isAttach := prov.(*attachProvider); isAttach {
+		providerID = "attach"
 	}
 	warnings = append(warnings, preflightWarnings(p)...)
 	// AUT-FRM-002: surface the fallback contract in the plan — the
@@ -223,7 +308,7 @@ func cmdPlan(args []string) int {
 		"release":     p.System.Release,
 		"edition":     p.System.Edition,
 		"arch":        p.System.Arch,
-		"provider":    p.Automation.Provider,
+		"provider":    providerID,
 		"steps":       steps,
 		"interactive": interactive,
 		"resources": map[string]any{
@@ -287,15 +372,20 @@ func cmdRun(args []string) int {
 		emitErr("BAD_PROFILE", err.Error())
 		return 1
 	}
-	if _, err := pickProvider(p); err != nil {
-		emitErr("NO_PROVIDER", err.Error())
-		return 1
-	}
 	if err := mergeRepairApprove(p, flag(args, "--repair-approve", "")); err != nil {
 		emitErr("BAD_ARGS", err.Error())
 		return 1
 	}
 	abs, _ := filepath.Abs(pf)
+	// --attach <vm|dir|conf> provisions/verifies an already-installed
+	// VM — no provider inference, no install, no seal.
+	if attachArg := flag(args, "--attach", ""); attachArg != "" {
+		return runAttach(p, filepath.Dir(abs), dir, attachArg, hasFlag(args, "--keep"))
+	}
+	if _, err := pickProvider(p); err != nil {
+		emitErr("NO_PROVIDER", err.Error())
+		return 1
+	}
 	return run(p, filepath.Dir(abs), dir, hasFlag(args, "--keep"))
 }
 
@@ -343,14 +433,17 @@ func cmdCancel(args []string) int {
 // runSummary is the `list` payload row — enough for a GUI to decide
 // inspect/resume/cancel without launching anything (AUT-RUN-002/003).
 type runSummary struct {
-	RunID          string `json:"runId"`
-	Profile        string `json:"profile"`
-	Workdir        string `json:"workdir"`
-	VMDir          string `json:"vmDir"`
-	ArtifactsDir   string `json:"artifactsDir"`
-	OpID           string `json:"opId,omitempty"`
-	Origin         string `json:"origin,omitempty"`
-	ProfileHash    string `json:"profileHash,omitempty"`
+	RunID        string `json:"runId"`
+	Profile      string `json:"profile"`
+	Workdir      string `json:"workdir"`
+	VMDir        string `json:"vmDir"`
+	ArtifactsDir string `json:"artifactsDir"`
+	OpID         string `json:"opId,omitempty"`
+	Origin       string `json:"origin,omitempty"`
+	ProfileHash  string `json:"profileHash,omitempty"`
+	// Provider is the run's provider id — "attach" marks a
+	// --attach provisioning of an already-installed VM.
+	Provider       string `json:"provider,omitempty"`
 	SSHPort        int    `json:"sshPort"`
 	CompletedIndex int    `json:"completedIndex"`
 	Status         string `json:"status"`
@@ -418,7 +511,8 @@ func listRunSummaries(vmdir string) []runSummary {
 			RunID: st.RunID, Profile: st.Profile, Workdir: st.Workdir,
 			VMDir: vmdir, ArtifactsDir: filepath.Dir(m), OpID: st.OpID,
 			Origin: st.Origin, ProfileHash: st.ProfileHash,
-			SSHPort: st.SSHPort, CompletedIndex: st.CompletedIndex,
+			Provider: st.Provider,
+			SSHPort:  st.SSHPort, CompletedIndex: st.CompletedIndex,
 			Status:    st.Status,
 			Resumable: st.Status != "completed",
 			External:  true, // discovered, not launched by this process
@@ -567,7 +661,13 @@ func cmdResume(args []string) int {
 		emitErr("RESUME", "profile: "+err.Error())
 		return 1
 	}
-	if _, err := pickProvider(p); err != nil {
+	var provOverride provider
+	if st.Provider == "attach" {
+		// state.json carries the exact conf the run pinned — re-pin
+		// it so resume can't land on a different conf in the dir.
+		provOverride = &attachProvider{confPath: st.ConfPath}
+	}
+	if _, err := pickProvider(p); provOverride == nil && err != nil {
 		emitErr("NO_PROVIDER", err.Error())
 		return 1
 	}
@@ -576,7 +676,7 @@ func cmdResume(args []string) int {
 		return 1
 	}
 	return runSteps(p, filepath.Dir(st.Profile), st.Workdir,
-		hasFlag(args, "--keep"), st)
+		hasFlag(args, "--keep"), st, provOverride)
 }
 
 // latestUnfinishedRun scans <vmdir>/.quickprovision/*/state.json and picks

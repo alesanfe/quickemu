@@ -130,6 +130,9 @@ var providerCtors = map[string]func() provider{
 	"macos-golden":               func() provider { return &macosGolden{} },
 	"appliance-image":            func() provider { return &applianceImage{} },
 	"visual":                     func() provider { return &visualProvider{} },
+	// attach has no conf to pin via TOML — findVMConf(--dir) resolves
+	// it; --attach <target> pins instead.
+	"attach": func() provider { return &attachProvider{} },
 }
 
 func pickProvider(p *Profile) (provider, error) {

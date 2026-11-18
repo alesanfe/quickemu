@@ -152,6 +152,28 @@ VyOS/OpenWrt/RouterOS (consolas de appliances), OpenBSD (autoinstall).
   no hay instalación automatizada. Los tests verifican que el plan se
 detiene ahí y no finge pasos posteriores.
 
+### Attach (`run --attach`)
+
+`quickprovision run --profile p.toml --attach <vm|dir|conf>` provisiona
+una VM **ya instalada** — cubre justo el hueco de `visual` y
+`appliance-image`: instalación manual completada, disco pre-imaginado
+o cualquier VM creada fuera de quickprovision.
+
+- Pasos: `attach → wait-ssh → provision → verify`. Nunca `resolve`,
+  `acquire-image`, `shutdown` ni `seal` — y `shutdownVM` es no-op en
+  cualquier fallo/cancel: la VM del usuario nunca se apaga.
+- `attach` reutiliza el `port_forwards *:22` existente; si no existe y
+  la VM está parada lo escribe en el conf antes de lanzar; si la VM ya
+  corre pide `hostfwd_add tcp::P-:22` al socket monitor (HMP vía
+  `quickemu-qmp`). Una VM corriendo sin red user-mode rechaza con
+  error accionable.
+- Auth: `identity.ssh_key_file` y/o `identity.password*` — la cadena
+  de `reconfigureAuth`. Sin credenciales el paso falla nombrando ambos.
+- El gating de plataforma sigue `system.os` del perfil — el perfil
+  debe declarar el OS real del guest.
+- `reconfigure` sigue siendo la vía para re-aplicar a un run QP
+  completado (journal + guards); `--attach` no exige historial.
+
 ## 3. Los tres mecanismos de completion
 
 | Kind | Espera | Apagado |

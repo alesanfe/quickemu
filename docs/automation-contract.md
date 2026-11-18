@@ -53,6 +53,7 @@ The first record of every stream:
 | `step.failed`        | step error                        | `step`, `index`, `total`, `error` |
 | `provision.file`     | per `[[provision.files]]` transfer | `destination`, `index`, `total`, `status` (`started`/`completed`/`failed`), `bytes`, `sha256`, `mode`, `owner`, `error` |
 | `provision.command`  | per `[[provision.commands]]`, lifecycle | `name`, `status` (`started`/`completed`/`failed`/`rebooting`/`notApplicable`), `index`, `total`, `as`, `rc`, `durationMs`, `output` (tail), `truncated`, `error` |
+| `provision.skip`     | provision item the dialect cannot apply | `section` (`packages`/`sysctl`/`files`/`commands`/`env`/`identity`/`locale`), `item`, `detail` (`mode`/`owner`/`as`/`env`), `reason`, `items`, `dialect` — mirrored into `provision-results.json` |
 | `provision.scrub`    | per `finalize.scrub` guest-wipe item  | `item`, `status` (`done`/`partial`), `output` (tail) |
 | `verify.result`      | per `[[verify]]` check            | `name`, `status`, `pass`, `rc`, `expected`, `matched`, `severity`, `type`, `blockedBy`, `attempts`, `durationMs`, `index`, `total`, `output` (tail), `repaired`, `repairPending`, `repairLevel`, `rebootRequired`, `postRepairOf`; manual checks also carry `instructions` |
 | `verify.repair`      | per repair action or gated repair | `name`, `status` (`running`/`ok`/`failed`/`skipped`/`pending-approval`/`manual-required`), `action` (`package-install`/`command`), `package`, `rc`, `output`, plus the declared `level`, `repairId`, `risk`, `flags`, `command`, `packages`, `rollback`, `postRepairChecks` when gated |
@@ -102,6 +103,14 @@ severity (default `err`) in the last `value` seconds (default 600),
 optionally restricted to unit `service` (vacuous pass without
 journalctl); `sysctl` — does `sysctl -n <path>` report a value
 (`expect` pins the value substring).
+
+`expect` is an output-substring match — it is only legal where the
+compiler emits output. On POSIX/Windows the silent (rc-only) types
+`service`, `file`, `port`, `http`, `binary`, `mount`, `listener`,
+`dns`, `process` produce no stdout, so `expect` on them is a
+guaranteed-failure footgun the loader rejects at validation —
+UNLESS `platforms` gates the check to `["routeros"]` alone, whose
+compilers emit `:put` verdicts for those same types.
 
 `type = "derive"` is a parametrized marker, not a check: `derive`
 selects an archetype and `name` is the target. The loader expands it
@@ -268,7 +277,11 @@ reason in evidence rather than parsing garbage.
 
 Checks run in dependency order with at most four
 concurrent SSH sessions; `verify-results.json` in the artifacts dir
-persists one evidence row per check for post-run review. `provision.file`, `provision.command`, `provision.user` and
+persists one evidence row per check for post-run review.
+`provision-results.json` exports the same evidence for the provision
+stage — a `skips` array holding every `provision.skip` row (section,
+item, ignored detail, reason, dialect), so a VM that came up thinner
+than the profile promised is provable, not anecdotal. `provision.file`, `provision.command`, `provision.user` and
 `provision.sysctl` each emit
 one `started` record followed by exactly one `completed` or `failed`
 per entry, keyed by `destination`/`name` — consumers fold lifecycle
@@ -503,6 +516,33 @@ not a pipeline run: no `state.json`, no ops-journal entry, so
 - `run.started` carries `mode:"reconfigure"` and `targetRun` so
   consumers can badge the stream; `steps[]` reflects the boot
   decision above.
+
+## `run --attach` — provision any existing VM
+
+`quickprovision run --profile <file.toml> --attach <vm|dir|conf>
+[--dir <workdir>]` binds a normal pipeline run to an
+**already-installed** VM — visual installs, pre-imaged appliances and
+VMs created outside quickprovision all become provisionable. Unlike
+`reconfigure` (which targets a completed run's journal), attach needs
+only the conf and guest credentials.
+
+- Steps: `attach → wait-ssh → provision → verify`. No `resolve`,
+  `acquire-image`, `shutdown` or `seal` — the VM is never powered
+  off, not even on failure or cancel.
+- `attach` resolves the target (`.conf` path, VM directory, or bare
+  VM name under `--dir`), then guarantees an SSH forward: reuses a
+  `port_forwards` `*:22` entry when present; writes one into the conf
+  and launches the guest when stopped; or asks the monitor socket for
+  a live `hostfwd_add` when the guest is already running. A running
+  VM without user-mode networking refuses with an actionable error.
+- Auth comes from the profile (`identity.ssh_key_file` and/or
+  `password`/`password_env`) — same credential chain as
+  `reconfigure`. Neither present ⇒ the `attach` step fails naming
+  both fields.
+- `run.started` carries `provider:"attach"`; `state.json` persists it
+  so `resume`/`list` rebuild the same provider.
+- Platform gating still follows `system.os` — declare the guest's
+  real OS in the profile or checks gate wrongly.
 
 ## Compatibility matrix
 

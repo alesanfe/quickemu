@@ -1,0 +1,272 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// resolveAttachTarget accepts a .conf path, a VM directory (flat or
+// nested), and a bare VM name resolved under --dir.
+func TestResolveAttachTarget(t *testing.T) {
+	work := t.TempDir()
+	// Flat layout: <work>/<name>.conf + <work>/<name>/ runtime dir.
+	flat := filepath.Join(work, "alpha.conf")
+	os.WriteFile(flat, []byte("guest_os=\"linux\"\n"), 0o600)
+	// Nested layout: <work>/<name>/<name>.conf.
+	nestedDir := filepath.Join(work, "beta")
+	os.MkdirAll(nestedDir, 0o755)
+	nested := filepath.Join(nestedDir, "beta.conf")
+	os.WriteFile(nested, []byte("guest_os=\"linux\"\n"), 0o600)
+
+	for arg, want := range map[string]string{
+		flat:                        flat,
+		"alpha.conf":                flat,
+		"alpha":                     flat,
+		nestedDir:                   nested,
+		"beta":                      nested,
+		filepath.Join(work, "beta"): nested,
+	} {
+		got, err := resolveAttachTarget(arg, work)
+		if err != nil || got != want {
+			t.Fatalf("attach %q → %q, %v (want %q)", arg, got, err, want)
+		}
+	}
+	if _, err := resolveAttachTarget("missing", work); err == nil {
+		t.Fatal("unknown name must error, not silently pick a conf")
+	}
+	if _, err := resolveAttachTarget("", work); err == nil {
+		t.Fatal("empty --attach must error")
+	}
+}
+
+func TestConfSSHForward(t *testing.T) {
+	dir := t.TempDir()
+	conf := filepath.Join(dir, "vm.conf")
+	os.WriteFile(conf, []byte("port_forwards=\"2222:22 8080:80\"\n"), 0o600)
+	if got := confSSHForward(conf); got != 2222 {
+		t.Fatalf("forward → %d, want 2222", got)
+	}
+	os.WriteFile(conf, []byte("port_forwards=\"8080:80\"\n"), 0o600)
+	if got := confSSHForward(conf); got != 0 {
+		t.Fatalf("no :22 forward → %d, want 0", got)
+	}
+}
+
+func TestQmpMonitorCmd(t *testing.T) {
+	got := qmpMonitorCmd(`hostfwd_add tcp::2222-:22`)
+	var parsed struct {
+		Execute   string `json:"execute"`
+		Arguments struct {
+			CommandLine string `json:"command-line"`
+		} `json:"arguments"`
+	}
+	if err := json.Unmarshal([]byte(got), &parsed); err != nil {
+		t.Fatalf("envelope not valid JSON: %v\n%s", err, got)
+	}
+	if parsed.Arguments.CommandLine != "hostfwd_add tcp::2222-:22" {
+		t.Fatalf("command-line: %q", parsed.Arguments.CommandLine)
+	}
+}
+
+// The attach provider's plan is reachability + provision + verify —
+// never install or seal steps.
+func TestPlanStepsAttach(t *testing.T) {
+	got := planSteps(&attachProvider{}, &Profile{})
+	want := []string{"attach", "wait-ssh", "provision", "verify"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("attach steps %v, want %v", got, want)
+	}
+	for _, banned := range []string{"resolve", "acquire-image", "seal", "shutdown", "scrub"} {
+		for _, s := range got {
+			if s == banned {
+				t.Fatalf("attach plan must not contain %s", banned)
+			}
+		}
+	}
+}
+
+// attachVM refuses to touch the VM when the profile carries no
+// credentials — there is no run key on an installed guest.
+func TestAttachVMNoCredentials(t *testing.T) {
+	r, dir := testRunCtx(t)
+	r.prov = &attachProvider{}
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	if err := r.attachVM(context.Background()); err == nil ||
+		!strings.Contains(err.Error(), "credentials") {
+		t.Fatalf("attachVM without credentials: %v", err)
+	}
+}
+
+// Stopped VM without a forward: the step writes the conf forward
+// before attempting launch (which fails on the fake quickemu).
+func TestAttachVMStoppedWritesForward(t *testing.T) {
+	fakeTool(t, "quickemu", "exit 1")
+	r, dir := testRunCtx(t)
+	r.prov = &attachProvider{confPath: r.confPath}
+	r.p.Identity.Password = "pw123"
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+
+	err := r.attachVM(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "quickemu") {
+		t.Fatalf("launch failure expected, got %v", err)
+	}
+	if got := confSSHForward(r.confPath); got != r.sshPort {
+		t.Fatalf("conf forward = %d, want %d", got, r.sshPort)
+	}
+}
+
+// Running VM WITH an existing forward: reuses it, never launches.
+func TestAttachVMRunningReusesForward(t *testing.T) {
+	fakeTool(t, "quickemu", "exit 1") // must never be called
+	r, dir := testRunCtx(t)
+	r.prov = &attachProvider{confPath: r.confPath}
+	r.p.Identity.Password = "pw123"
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	// Pre-existing forward + a live pidfile → attach is a no-op.
+	os.WriteFile(r.confPath, []byte(
+		"guest_os=\"linux\"\nport_forwards=\"2222:22\"\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "vm.pid"),
+		[]byte(fmt.Sprint(os.Getpid())), 0o600)
+
+	if err := r.attachVM(context.Background()); err != nil {
+		t.Fatalf("attachVM on running VM: %v", err)
+	}
+	if r.sshPort != 2222 {
+		t.Fatalf("sshPort = %d, want reused 2222", r.sshPort)
+	}
+}
+
+// Running VM WITHOUT a forward: asks the monitor for a live hostfwd;
+// a failing qmp tool surfaces as an actionable error.
+func TestAttachVMRunningHostfwd(t *testing.T) {
+	fakeTool(t, "quickemu", "exit 1")
+	r, dir := testRunCtx(t)
+	r.prov = &attachProvider{confPath: r.confPath}
+	r.p.Identity.Password = "pw123"
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	os.WriteFile(filepath.Join(dir, "vm.pid"),
+		[]byte(fmt.Sprint(os.Getpid())), 0o600)
+
+	fakeTool(t, "quickemu-qmp", "exit 1")
+	err := r.attachVM(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "hostfwd") {
+		t.Fatalf("expected hostfwd failure, got %v", err)
+	}
+}
+
+// recordSkip lands in the event stream AND provision-results.json.
+func TestProvisionSkipEvidence(t *testing.T) {
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+
+	r.recordSkip(provisionSkip{Section: "sysctl", Items: 2,
+		Dialect: "windows", Reason: "no equivalent"})
+	r.writeProvisionSkips()
+
+	b, err := os.ReadFile(filepath.Join(r.artDir, "provision-results.json"))
+	if err != nil {
+		t.Fatalf("provision-results.json: %v", err)
+	}
+	var doc struct {
+		Skips []provisionSkip `json:"skips"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil || len(doc.Skips) != 1 {
+		t.Fatalf("skips doc: %v rows=%d", err, len(doc.Skips))
+	}
+	if doc.Skips[0].Section != "sysctl" || doc.Skips[0].Dialect != "windows" {
+		t.Fatalf("skip row: %+v", doc.Skips[0])
+	}
+	ev, err := os.ReadFile(filepath.Join(r.artDir, "events.jsonl"))
+	if err != nil || !strings.Contains(string(ev), "provision.skip") {
+		t.Fatalf("provision.skip event missing: %v", err)
+	}
+}
+
+// purposesInapplicable names the roles whose platform floor leaves
+// the declared guest with an empty expansion.
+func TestPurposesInapplicable(t *testing.T) {
+	var p Profile
+	p.System.OS = "windows"
+	p.Provision.Purposes = []string{"docker", "python"}
+	got := purposesInapplicable(&p)
+	if len(got) != 2 {
+		t.Fatalf("windows guest: inapplicable %v, want both linux-floored roles", got)
+	}
+	p.System.OS = "ubuntu-server"
+	if got := purposesInapplicable(&p); len(got) != 0 {
+		t.Fatalf("linux guest: %v, want none", got)
+	}
+}
+
+// expectForbidden and validateProfile share the silent-type rule —
+// sysctl emits its key's value, so it must NOT be classified silent
+// (a drift between the two validators rejects a valid profile).
+func TestExpectForbiddenDrift(t *testing.T) {
+	// sysctl emits output — expect on it is meaningful.
+	if expectForbidden(VerifyCheck{Type: "sysctl", Expect: "0", Path: "vm.swappiness"}) {
+		t.Fatal("sysctl is output-emitting — expect must stay allowed")
+	}
+	// silent POSIX type + expect → forbidden.
+	if !expectForbidden(VerifyCheck{Type: "service", Expect: "active", Service: "x"}) {
+		t.Fatal("silent service check + expect must be forbidden")
+	}
+	// routeros-only gate keeps expect legal (ROS emits verdicts).
+	if expectForbidden(VerifyCheck{
+		Type: "service", Expect: "enabled", Service: "x",
+		Platforms: []string{"routeros"},
+	}) {
+		t.Fatal("routeros-only service + expect must stay allowed")
+	}
+	// mixed platforms → forbidden.
+	if !expectForbidden(VerifyCheck{
+		Type: "service", Expect: "x", Service: "x",
+		Platforms: []string{"routeros", "linux"},
+	}) {
+		t.Fatal("mixed routeros+linux gate must be forbidden")
+	}
+	// The map's silent set is exactly the POSIX/Windows silent types —
+	// drift against the live compiler output is a real bug.
+	for _, typ := range []string{
+		"service", "file", "port", "http", "binary",
+		"mount", "listener", "dns", "process",
+	} {
+		if !silentCheckTypes[typ] {
+			t.Fatalf("silentCheckTypes missing %s", typ)
+		}
+	}
+	if silentCheckTypes["sysctl"] || silentCheckTypes["command"] ||
+		silentCheckTypes["metric"] || silentCheckTypes["log"] {
+		t.Fatal("output-emitting type classified silent")
+	}
+}
+
+// Attach runs must never power off the user's VM.
+func TestShutdownVMAttachNoop(t *testing.T) {
+	r, _ := testRunCtx(t)
+	r.prov = &attachProvider{}
+	// A live pidfile pointing at the TEST process would make a real
+	// shutdownVM try to kill us — the guard must return first.
+	os.WriteFile(filepath.Join(r.vmDir, r.vmName+".pid"),
+		[]byte(fmt.Sprint(os.Getpid())), 0o600)
+	r.shutdownVM() // returns silently — no ssh, no signal
+}

@@ -1504,6 +1504,28 @@ func pkgTranslate(pm, name string) []string {
 	return []string{name}
 }
 
+// purposesInapplicable lists the declared purposes whose platform
+// floor excludes the profile's guest family — every command and check
+// they carry will gate out at run time, so the run warns up front.
+func purposesInapplicable(p *Profile) []string {
+	plat := guestPlatform(p.System.OS)
+	var off []string
+	for _, name := range p.Provision.Purposes {
+		pu, ok := purposes[name]
+		if !ok {
+			continue
+		}
+		floor := pu.platforms
+		if floor == nil {
+			floor = []string{"linux"}
+		}
+		if !slices.Contains(floor, plat) {
+			off = append(off, name)
+		}
+	}
+	return off
+}
+
 // expandPurposes splices each named role into the profile: packages
 // and services dedup against declared ones, commands prepend before
 // the user's own (toolchain deps land first), checks suffix their

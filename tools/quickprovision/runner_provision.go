@@ -64,6 +64,44 @@ func (r *runCtx) dialSSH() (*ssh.Client, error) {
 	return sshDial(r.sshPort, r.prov.sshUser(r.p), r.kp.signer)
 }
 
+// provisionSkip is one provision item the guest dialect could not
+// honour — exported to provision-results.json so "the machine is
+// configured" stays measurable instead of anecdotal: a declared
+// section that silently does nothing is evidence, not a log line.
+type provisionSkip struct {
+	Section string `json:"section"`           // packages|sysctl|files|commands|services|users
+	Item    string `json:"item,omitempty"`    // package/command/file name when item-scoped
+	Detail  string `json:"detail,omitempty"`  // the ignored facet (mode/owner/as/env)
+	Reason  string `json:"reason"`            // why the dialect cannot apply it
+	Items   int    `json:"items,omitempty"`   // count for whole-section skips
+	Dialect string `json:"dialect,omitempty"` // posix|windows|routeros
+}
+
+// recordSkip reports an ignored provision item: a `provision.skip`
+// event for the stream plus a row in provision-results.json.
+func (r *runCtx) recordSkip(skip provisionSkip) {
+	r.e.emit("provision.skip", map[string]any{
+		"section": skip.Section, "item": skip.Item,
+		"detail": skip.Detail, "reason": skip.Reason,
+		"items": skip.Items, "dialect": skip.Dialect})
+	r.skipsMu.Lock()
+	r.provSkips = append(r.provSkips, skip)
+	r.skipsMu.Unlock()
+}
+
+// writeProvisionSkips exports the collected skips — run once after
+// the provision step regardless of outcome (a failed provision still
+// leaves its skips on record).
+func (r *runCtx) writeProvisionSkips() {
+	r.skipsMu.Lock()
+	skips := append([]provisionSkip{}, r.provSkips...)
+	r.skipsMu.Unlock()
+	b, err := json.MarshalIndent(map[string]any{"skips": skips}, "", "  ")
+	if err == nil {
+		_ = os.WriteFile(filepath.Join(r.artDir, "provision-results.json"), b, 0o644)
+	}
+}
+
 // provision applies packages/services/files/commands over SSH. The
 // package manager is detected on the guest — a guest without one
 // gets a warning, not a failure (CirrOS has no apt).
@@ -136,6 +174,8 @@ func (r *runCtx) provisionPackages(c *ssh.Client, priv string) error {
 	pm := r.pkgMgr(c)
 	if pm == "" {
 		r.e.progress("provision", "no supported package manager — skipping packages")
+		r.recordSkip(provisionSkip{Section: "packages", Items: len(pkgs),
+			Dialect: "posix", Reason: "no supported package manager detected on guest"})
 		return nil
 	}
 	r.e.progress("provision", "package manager: "+pm)
@@ -1962,6 +2002,12 @@ func (r *runCtx) shutdown(ctx context.Context) error {
 // shutdownVM is the synchronous best-effort poweroff used by both the
 // shutdown step and cancel/fail cleanup.
 func (r *runCtx) shutdownVM() {
+	// Attach runs borrow the user's VM — never power it off, even on
+	// failure or cancel. The run's steps end at verify for the same
+	// reason.
+	if r.prov != nil && r.prov.id() == "attach" {
+		return
+	}
 	if c, err := r.dialSSH(); err == nil {
 		// Windows OpenSSH lands on PowerShell 5.1, which has no ||
 		// operator — the whole line would fail to parse and nothing
@@ -2329,6 +2375,19 @@ func winUserCmd(u ProvUser) string {
 }
 
 func (r *runCtx) provisionWindows(ctx context.Context, c *ssh.Client) error {
+	if r.p.Identity.Hostname != "" {
+		r.recordSkip(provisionSkip{Section: "identity", Item: r.p.Identity.Hostname,
+			Dialect: "windows", Reason: "Rename-Computer needs a reboot — out of scope"})
+	}
+	if r.p.Locale.Timezone != "" {
+		r.recordSkip(provisionSkip{Section: "locale", Item: r.p.Locale.Timezone,
+			Dialect: "windows", Reason: "Set-TimeZone via tzutil out of scope"})
+	}
+	if len(r.p.Provision.Env) > 0 {
+		r.e.progress("provision", "provision.env ignored on Windows (export prefix is POSIX syntax)")
+		r.recordSkip(provisionSkip{Section: "env", Items: len(r.p.Provision.Env),
+			Dialect: "windows", Reason: "provision.env is a POSIX export prefix — not applied"})
+	}
 	if pkgs := r.p.Provision.Packages; len(pkgs) > 0 {
 		// winget ships with newer builds only; chocolatey covers the
 		// images where App Installer is absent (Server Core, LTSC).
@@ -2340,6 +2399,8 @@ func (r *runCtx) provisionWindows(ctx context.Context, c *ssh.Client) error {
 		}
 		if installer == "" {
 			r.e.progress("provision", "no winget/choco present — skipping packages")
+			r.recordSkip(provisionSkip{Section: "packages", Items: len(pkgs),
+				Dialect: "windows", Reason: "no winget/choco present on guest"})
 		} else {
 			for i, pkg := range pkgs {
 				r.e.emit("step.progress", map[string]any{
@@ -2367,6 +2428,8 @@ func (r *runCtx) provisionWindows(ctx context.Context, c *ssh.Client) error {
 	}
 	if len(r.p.Provision.Sysctl) > 0 {
 		r.e.progress("provision", "sysctl ignored on Windows (registry knobs out of scope)")
+		r.recordSkip(provisionSkip{Section: "sysctl", Items: len(r.p.Provision.Sysctl),
+			Dialect: "windows", Reason: "sysctl has no Windows equivalent — registry knobs out of scope"})
 	}
 	for i, u := range r.p.Provision.Users {
 		r.e.emit("provision.user", map[string]any{
@@ -2413,6 +2476,9 @@ func (r *runCtx) provisionWindows(ctx context.Context, c *ssh.Client) error {
 		}
 		if f.Mode != "" || f.Owner != "" {
 			r.e.progress("provision", f.Destination+": mode/owner ignored on Windows (NTFS ACLs)")
+			r.recordSkip(provisionSkip{Section: "files", Item: f.Destination,
+				Detail: "mode/owner", Dialect: "windows",
+				Reason: "POSIX mode/owner not portable to NTFS ACLs"})
 		}
 		r.e.emit("provision.file", map[string]any{
 			"destination": f.Destination, "status": "completed",
@@ -2424,6 +2490,9 @@ func (r *runCtx) provisionWindows(ctx context.Context, c *ssh.Client) error {
 		}
 		if cmd.As != "" && cmd.As != "root" {
 			r.e.progress("provision", cmd.Name+": 'as' ignored on Windows (session is already the install user)")
+			r.recordSkip(provisionSkip{Section: "commands", Item: cmd.Name,
+				Detail: "as", Dialect: "windows",
+				Reason: "no runas — session is already the install user"})
 		}
 		r.e.emit("provision.command", map[string]any{
 			"name": cmd.Name, "as": cmd.As, "status": "started",
@@ -2464,9 +2533,18 @@ func rosQ(s string) string {
 func (r *runCtx) provisionRouterOS(ctx context.Context, c *ssh.Client) error {
 	if len(r.p.Provision.Packages) > 0 {
 		r.e.progress("provision", "RouterOS bundles features — no package manager, skipping packages")
+		r.recordSkip(provisionSkip{Section: "packages", Items: len(r.p.Provision.Packages),
+			Dialect: "routeros", Reason: "RouterOS bundles features — no package manager"})
 	}
 	if len(r.p.Provision.Sysctl) > 0 {
 		r.e.progress("provision", "sysctl ignored on RouterOS (/ip settings knobs out of scope)")
+		r.recordSkip(provisionSkip{Section: "sysctl", Items: len(r.p.Provision.Sysctl),
+			Dialect: "routeros", Reason: "sysctl not portable — /ip settings knobs out of scope"})
+	}
+	if len(r.p.Provision.Env) > 0 {
+		r.e.progress("provision", "provision.env ignored on RouterOS (export prefix is POSIX syntax)")
+		r.recordSkip(provisionSkip{Section: "env", Items: len(r.p.Provision.Env),
+			Dialect: "routeros", Reason: "provision.env is a POSIX export prefix — not applied"})
 	}
 	if h := r.p.Identity.Hostname; h != "" {
 		out, rc, _ := sshExec(c, "/system identity set name="+rosQ(h))
@@ -2547,6 +2625,9 @@ func (r *runCtx) provisionRouterOS(ctx context.Context, c *ssh.Client) error {
 		}
 		if cmd.As != "" {
 			r.e.progress("provision", cmd.Name+": 'as' ignored on RouterOS (session policy is group-based)")
+			r.recordSkip(provisionSkip{Section: "commands", Item: cmd.Name,
+				Detail: "as", Dialect: "routeros",
+				Reason: "session policy is group-based — no per-command account"})
 		}
 		r.e.emit("provision.command", map[string]any{
 			"name": cmd.Name, "as": cmd.As, "status": "started",

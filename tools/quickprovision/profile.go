@@ -263,6 +263,21 @@ type VerifyCheck struct {
 // nonsensical — capability checks (does this OS support the provider)
 // happen at plan time when the catalog is consulted.
 func loadProfile(path string) (*Profile, error) {
+	p, err := parseProfile(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateProfile(p); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// parseProfile loads, normalizes and expands a profile WITHOUT the
+// fail-fast semantic pass — `quickprovision validate` needs the
+// expanded profile to report every coded issue at once instead of
+// stopping at the first error.
+func parseProfile(path string) (*Profile, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -355,9 +370,6 @@ func loadProfile(path string) (*Profile, error) {
 	// real entries, never against the marker.
 	expandPurposes(&p)
 	expandVerifyPresets(&p)
-	if err := validateProfile(&p); err != nil {
-		return nil, err
-	}
 	return &p, nil
 }
 
@@ -468,10 +480,7 @@ func validateProfile(p *Profile) error {
 				i, c.Name, c.As)
 		}
 		for _, pl := range c.Platforms {
-			switch pl {
-			case "linux", "windows", "macos", "freebsd", "openbsd",
-				"netbsd", "dragonflybsd", "routeros", "illumos", "haiku":
-			default:
+			if !guestPlatforms[pl] {
 				return fmt.Errorf("provision.commands[%d] (%s) unknown "+
 					"platform %q — linux|windows|macos|freebsd|openbsd|"+
 					"netbsd|dragonflybsd|routeros|illumos|haiku",
@@ -631,15 +640,25 @@ func validateProfile(p *Profile) error {
 				i, v.Name, v.Type)
 		}
 		for _, pl := range v.Platforms {
-			switch pl {
-			case "linux", "windows", "macos", "freebsd", "openbsd",
-				"netbsd", "dragonflybsd", "routeros", "illumos", "haiku":
-			default:
+			if !guestPlatforms[pl] {
 				return fmt.Errorf("verify[%d] (%s) unknown platform %q — "+
 					"linux|windows|macos|freebsd|openbsd|netbsd|"+
 					"dragonflybsd|routeros|illumos|haiku",
 					i, v.Name, pl)
 			}
+		}
+		// expect is an output-substring match — on POSIX/Windows the
+		// silent types (rc-only probes) can never satisfy it, so an
+		// expect there is a guaranteed-failure footgun. RouterOS
+		// compiles those same types to :put-emitting commands, so a
+		// routeros-only gate keeps expect usable where it has output
+		// to match. The rule lives in expectForbidden — shared with
+		// the coded-issue validator.
+		if expectForbidden(v) {
+			return fmt.Errorf("verify[%d] (%s) type %s emits no "+
+				"output on POSIX/Windows — expect %q can never "+
+				"match (gate platforms to routeros, which emits "+
+				"verdicts, or drop expect)", i, v.Name, v.Type, v.Expect)
 		}
 		switch v.Severity {
 		case "", "required", "warning", "info":

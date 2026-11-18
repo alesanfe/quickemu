@@ -197,6 +197,15 @@ func TestProviderConfigCoverage(t *testing.T) {
 			"user": {"user --name"}, "sudo": anySudo, "sshd": ssh, "keys": anyKey,
 			"host": {"hostname"}, "net": {"bootproto=dhcp"}, "serial": {"console=ttyS0"},
 			"boot": {"bootloader"}, "agent": anyAgent}, nil},
+		"attach": {"", nil, map[string]string{
+			"user":   "existing install is the contract — attach only provisions",
+			"sudo":   "existing install is the contract",
+			"sshd":   "existing install is the contract (forward ensured, not sshd)",
+			"keys":   "identity.ssh_key_file/password — profile's own credentials",
+			"host":   "existing install is the contract",
+			"net":    "existing install is the contract",
+			"serial": "conf-defined", "boot": "existing install is the contract",
+			"agent": "existing install is the contract"}},
 		"appliance-image": {"", nil, map[string]string{
 			"user": "image is the contract", "sudo": "image is the contract",
 			"sshd": "image is the contract", "keys": "image is the contract",

@@ -73,7 +73,7 @@ serial.log, o webhook `.install-done`.
 7. **autounattend / visual** — windows-autounattend (XML, poweroff) y
    visual (interactivo por diseño).
 
-## 2. Inventario canónico (37 providers)
+## 2. Inventario canónico (41 providers)
 
 Generado por `TestProviderInventoryDump`; cualquier cambio exige
 actualizar este documento y el test.
@@ -81,6 +81,7 @@ actualizar este documento y el test.
 | Provider | Marco | serialDriver | completion | 2º boot | interactive |
 |---|---|---|---|---|---|
 | alpine-unattended | apkovl ISO inject | no | serial `__ALPINE_SETUP_DONE__` | sí | no |
+| attach | VM existente (`--attach` / TOML) — solo provision+verify, nunca apaga la VM | no | poweroff | no | no |
 | anaconda-kickstart | seedBootSpec | no | poweroff | sí | no |
 | appliance-image | pre-imaged disk (selfCompletes: el run acaba en launch) | no | poweroff | no | no |
 | arch-pacstrap | serial (shared) | sí | poweroff | sí | no |
@@ -123,10 +124,10 @@ actualizar este documento y el test.
 
 **Recuentos reconciliados** (corrigen el análisis inicial):
 
-- **40 providers** en `providerCtors` (el análisis decía 34 — el mapa
+- **41 providers** en `providerCtors` (el análisis decía 34 — el mapa
   siempre tuvo 35; `TestProviderInventoryCount` lo pinea, y
   macos-recovery lo subió a 36; macos-golden a 37; turnkey-clone a 38;
-  appliance-image a 39; casper-clone a 40).
+  appliance-image a 39; casper-clone a 40; attach a 41).
 - **22 serialDriver** (driveInstall propio o delegado — incluye
   macos-recovery, que conduce recoveryOS por el monitor HMP en vez
   de por puerto serie).

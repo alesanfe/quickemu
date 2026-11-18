@@ -68,6 +68,8 @@ type runCtx struct {
 	escProbed      bool              // privPrefix resolved (may be "" for root)
 	dialect        string            // guest shell dialect: "" unprobed, posix|windows|routeros
 	detectMu       sync.Mutex        // serializes the lazy caps/esc/dialect probes — verify runs 4-way concurrent
+	skipsMu        sync.Mutex        // guards provSkips — provision paths append from several sections
+	provSkips      []provisionSkip   // ignored provision items → provision-results.json
 	vs             *verifyShared     // live scheduler state — set for the duration of verify()
 }
 
@@ -87,6 +89,11 @@ type verifyShared struct {
 // so the UI can review before anything destructive happens. Visual
 // providers end at launch: the user drives the installer by hand.
 func planSteps(prov provider, p *Profile) []string {
+	// Attach mode binds to an already-installed VM: no image, no
+	// installer, no seal — just reachability, provision and verify.
+	if prov.id() == "attach" {
+		return []string{"attach", "wait-ssh", "provision", "verify"}
+	}
 	steps := []string{"resolve", "acquire-image", "prepare"}
 	if prov.interactive() {
 		return append(steps, "launch")
@@ -120,20 +127,27 @@ func planSteps(prov provider, p *Profile) []string {
 // run executes the pipeline. Errors are reported via run.failed +
 // opFail; cancel is checked at every step boundary.
 func run(p *Profile, profileDir, workdir string, keepVM bool) int {
-	return runSteps(p, profileDir, workdir, keepVM, nil)
+	return runSteps(p, profileDir, workdir, keepVM, nil, nil)
 }
 
 // runState is the resume checkpoint — persisted to the artifacts dir
 // after every step so a killed or failed run can be picked up at the
 // first step that did not complete.
 type runState struct {
-	RunID          string `json:"runId"`
-	Profile        string `json:"profile"`
-	Workdir        string `json:"workdir"`
-	SSHPort        int    `json:"sshPort"`
-	OpID           string `json:"opId,omitempty"`   // ops-journal id for status/cancel
-	Origin         string `json:"origin,omitempty"` // gui|cli|batch|… (AUT-LIF-004)
-	ProfileHash    string `json:"profileHash,omitempty"`
+	RunID       string `json:"runId"`
+	Profile     string `json:"profile"`
+	Workdir     string `json:"workdir"`
+	SSHPort     int    `json:"sshPort"`
+	OpID        string `json:"opId,omitempty"`   // ops-journal id for status/cancel
+	Origin      string `json:"origin,omitempty"` // gui|cli|batch|… (AUT-LIF-004)
+	ProfileHash string `json:"profileHash,omitempty"`
+	// Provider records the run's provider id so resume rebuilds the
+	// same strategy — attach runs have no inferable provider.
+	Provider string `json:"provider,omitempty"`
+	// ConfPath pins the conf the run bound to — attach runs need it
+	// because their workdir may hold several confs (or none) that
+	// findVMConf could mis-resolve on resume.
+	ConfPath       string `json:"confPath,omitempty"`
 	CompletedIndex int    `json:"completedIndex"` // steps[0:CompletedIndex] done
 	Status         string `json:"status"`         // running|failed|completed
 	// AUT-STA-003: what the run was doing when state was last saved —
@@ -187,6 +201,7 @@ func (r *runCtx) saveState(completed int, status string) {
 	st := runState{
 		RunID: r.runID, Profile: r.p.sourcePath,
 		Workdir: r.workdir, SSHPort: r.sshPort, OpID: r.opID,
+		Provider: r.prov.id(), ConfPath: r.confPath,
 		Origin: r.origin, ProfileHash: r.profileHash,
 		CompletedIndex: completed, Status: status,
 		CurrentStep: r.curStep, LastError: r.lastErr,
@@ -200,9 +215,13 @@ func (r *runCtx) saveState(completed int, status string) {
 
 // runSteps is run() plus an optional resume checkpoint. With prior
 // set, the run keeps its id, artifacts, key and SSH port, and the loop
-// starts at the first step that never completed.
-func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runState) int {
+// starts at the first step that never completed. provOverride, when
+// set, replaces the profile's inferred provider (attach runs).
+func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runState, provOverride provider) int {
 	prov, err := pickProvider(p)
+	if provOverride != nil {
+		prov, err = provOverride, nil
+	}
 	if err != nil {
 		emitErr("NO_PROVIDER", err.Error())
 		return 1
@@ -227,6 +246,14 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 	// Step 1: resolve — find (or plan to create) the VM conf before
 	// the journal opens; we need vmDir for the ops store.
 	confPath, vmDir, vmName, ferr := findVMConf(workdir)
+	if ap, ok := prov.(*attachProvider); ok && ap.confPath != "" {
+		// --attach pins the exact VM the flag named — findVMConf
+		// would otherwise pick the newest conf in the dir.
+		confPath = ap.confPath
+		vmName = strings.TrimSuffix(filepath.Base(confPath), ".conf")
+		vmDir = deriveVMDir(confPath)
+		ferr = nil
+	}
 	if ferr == nil {
 		r.confPath, r.vmDir, r.vmName = confPath, vmDir, vmName
 		r.artDir = filepath.Join(vmDir, ".quickprovision", r.runID)
@@ -295,6 +322,16 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 			"steps": steps, "reuse": ferr == nil,
 			"recheckIntervalMin": p.Automation.RecheckIntervalMin,
 			"profileHash":        r.profileHash, "origin": r.origin})
+		if off := purposesInapplicable(p); len(off) > 0 {
+			// A role gated to other platforms contributes zero
+			// commands and zero checks here — say so up front, or the
+			// finished VM looks thinner than the profile promised.
+			r.e.emit("warning", map[string]any{
+				"code": "PURPOSE_PLATFORM",
+				"message": "purposes contribute nothing on " +
+					guestPlatform(p.System.OS) + " — all their commands " +
+					"and checks will skip: " + strings.Join(off, ", ")})
+		}
 		if r.kp, err = genKeypair(r.artDir); err != nil {
 			return r.failRun("KEYPAIR", err)
 		}
@@ -399,6 +436,8 @@ func (r *runCtx) tryVisualFallback(step string, cause error) ([]string, bool) {
 // `plan`'s declared list is the single source of truth.
 func (r *runCtx) dispatch(ctx context.Context, id string) error {
 	switch id {
+	case "attach":
+		return r.attachVM(ctx)
 	case "resolve":
 		return r.resolve()
 	case "acquire-image":
@@ -432,7 +471,9 @@ func (r *runCtx) dispatch(ctx context.Context, id string) error {
 		return waitSSH(ctx, r.e, r.sshPort, r.prov.sshUser(r.p), r.kp,
 			time.Duration(r.p.Automation.SSHTimeoutMin)*time.Minute)
 	case "provision":
-		return r.provision(ctx)
+		err := r.provision(ctx)
+		r.writeProvisionSkips()
+		return err
 	case "verify":
 		return r.verify(ctx)
 	case "scrub":
