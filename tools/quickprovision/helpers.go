@@ -45,7 +45,10 @@ func toolRun(ctx context.Context, dir, name string, fn func(string), args ...str
 
 // toolRunEnv is toolRun with extra environment for the child —
 // macos-recovery needs QE_MACOS_PAYLOAD=1 on the quickget call so
-// acquire also pulls the full-installer pieces.
+// acquire also pulls the full-installer pieces. stderr keeps going to
+// the console AND is tee'd into a small tail buffer — a bare "exit
+// status 1" from a 40-minute download leaves triage blind, so the
+// returned error carries the child's last stderr bytes.
 func toolRunEnv(ctx context.Context, dir, name string, env []string, fn func(string), args ...string) error {
 	bin, err := qelib.FindTool(name)
 	if err != nil {
@@ -61,7 +64,8 @@ func toolRunEnv(ctx context.Context, dir, name string, env []string, fn func(str
 	if err != nil {
 		return err
 	}
-	cmd.Stderr = os.Stderr
+	var errTail tailBuf
+	cmd.Stderr = io.MultiWriter(os.Stderr, &errTail)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -87,7 +91,30 @@ func toolRunEnv(ctx context.Context, dir, name string, env []string, fn func(str
 	if len(lbuf) > 0 && fn != nil {
 		fn(string(bytes.TrimSpace(lbuf)))
 	}
-	return cmd.Wait()
+	if err := cmd.Wait(); err != nil {
+		if tail := errTail.String(); tail != "" {
+			return fmt.Errorf("%w — stderr tail: %s", err, tail)
+		}
+		return err
+	}
+	return nil
+}
+
+// tailBuf keeps only the trailing bytes of a stream — bounded memory
+// for hour-long progress spam, enough context to name the failure.
+type tailBuf struct{ b []byte }
+
+func (t *tailBuf) Write(p []byte) (int, error) {
+	const max = 4096
+	t.b = append(t.b, p...)
+	if len(t.b) > max {
+		t.b = t.b[len(t.b)-max:]
+	}
+	return len(p), nil
+}
+
+func (t *tailBuf) String() string {
+	return string(bytes.TrimSpace(t.b))
 }
 
 // dataFile resolves a repo data file (catalog, schemas) through the
