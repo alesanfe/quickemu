@@ -1563,8 +1563,9 @@ func TestNoCloudPrepare(t *testing.T) {
 	for _, want := range []string{"#cloud-config", "hostname: h1", "name: u1",
 		"ssh_authorized_keys", "passwd:",
 		// portability: no /bin/bash (Alpine lacks it), sudo installed
-		// via cloud-init so provision never races its absence.
-		"shell: /bin/sh", "packages: [sudo]"} {
+		// via cloud-init so provision never races its absence —
+		// qemu-guest-agent rides along for clean host shutdown.
+		"shell: /bin/sh", "packages: [sudo, qemu-guest-agent]"} {
 		if !strings.Contains(string(ud), want) {
 			t.Fatalf("user-data missing %s:\n%s", want, ud)
 		}

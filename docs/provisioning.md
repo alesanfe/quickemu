@@ -141,6 +141,63 @@ actualizar este documento y el test.
   del informe mezclaba providers con casos; el denominador correcto
   es casos.
 
+### 2.1 Cobertura de configuración post-install
+
+Lo que cada provider deja configurado en el sistema instalado —
+usuario del perfil (U), sudo (S), sshd (H), qemu-guest-agent (A),
+red persistente (N), hostname (n), consola serial post-install (C),
+bootloader (B).
+
+| Provider | U | S | H | A | N | n | C | B | Notas |
+|---|---|---|---|---|---|---|---|---|---|
+| alpine-unattended | ●¹ | ●¹ | ● | ● | ● | ● | ● | ● | user vía USEROPTS; serial+qga post-setup en apkovl hook |
+| anaconda-kickstart | ● | ● | ● | ● | ● | ● | ● | ● | user --groups=wheel + %post serial-getty |
+| arch-pacstrap | ● | ● | ● | ● | ● | ● | ● | ● | qga pacstrap aparte (parabola-safe) |
+| artix-basestrap | ● | ● | ● | ● | ● | ● | ● | ● | qga-openrc best-effort |
+| calculate-clinstall | ● | ● | ● | ◐ | ● | ● | ● | ● | qga via emerge best-effort (binhost) |
+| casper-clone | ● | ● | ● | ● | ● | ● | ● | ● | validado en KVM real (lubuntu-24.04) |
+| combustion | ● | ● | ● | · | ●² | ● | · | ● | firstboot openSUSE: NM/wicked por defecto |
+| coreos-ignition | ● | ● | ● | ● | ●² | ● | ●² | ● | qga como unit ignition |
+| debian-preseed | ● | ● | ● | ● | ● | ● | ● | ● | pkgsel incluye openssh+qga |
+| flatcar-ignition | ● | ● | ● | ● | ●² | ● | ●² | ● | flatcar trae serial+qga de plataforma |
+| freebsd-shell | ● | ● | ● | ● | ● | ● | ● | ● | loader.conf comconsole + pkg sudo/qga |
+| gentoo-stage3 | ● | ● | ● | ● | ● | ● | ● | ● | qga via emerge getbinpkg |
+| guix-serial | ● | ● | ● | ● | ● | ● | ● | ● | agetty-ttyS0 + qemu-guest-agent-service |
+| hardenedbsd-shell | ● | · | ● | · | ● | ● | ● | ● | root+usuario wheel; sin sudo/pkg offline |
+| harvester-configurl | appliance | | ● | · | ● | ● | · | ● | appliance root-only por diseño |
+| kairos-configurl | ● | ● | ● | · | ●² | ● | ● | ● | grub default_cmdline serial |
+| mageia-autoinst | ● | ● | ● | ● | ● | ● | ● | ● | serial-getty@ttyS0 explícito |
+| macos-* | ● | ● | ● | n/a | ●² | ● | n/a | ● | dscl/RemoteLogin; qga no existe en macOS |
+| netbsd-sets | ● | ◐³ | ● | · | ● | ● | ● | ● | wheel+su; qga inviable offline (pkgsrc) |
+| nixos-serial | ● | ● | ● | ● | ● | ● | ● | ● | qemuGuest + kernelParams ttyS0 |
+| nocloud-image | ● | ● | ● | ● | ●² | ● | ●² | ● | cloud image ya trae serial/sshd |
+| openbsd-autoinstall | ● | ◐³ | ● | · | ● | ● | ● | ● | doas wheel; consola com0 en answers |
+| opensuse-autoyast | ● | ● | ● | ● | ● | ● | ● | ● | serial-getty@ttyS0 post-script |
+| openwrt-serial | appliance | | ● | · | ● | ● | ● | ● | dropbear+root; qga sin net offline |
+| parrot-live | ● | ● | ● | ● | ● | ● | ● | ● | |
+| proxmox-autoinstall | appliance | | ● | ●² | ● | ● | ● | ● | root+UI web por diseño |
+| routeros-chr | appliance | | ● | · | ● | ● | ● | ● | RouterOS sin qga |
+| slackware-live | ● | ● | ● | · | ● | ● | ● | ● | qga fuera de repos oficiales |
+| turnkey-* | ● | ● | ● | ● | ● | ● | ● | ● | tklclone: qga apt best-effort |
+| ubiquity-preseed | ● | ● | ● | ● | ● | ● | ● | ● | qp-sshd oneshot + grub serial |
+| ubuntu-autoinstall | ● | ● | ● | ● | ● | ● | ● | ● | late-commands grub serial |
+| ubuntu-desktop-autoinstall | ● | ● | ● | ● | ● | ● | ● | ● | user-data runcmd (sin late-commands en schema desktop) |
+| ultramarine-live | ● | ● | ● | ● | ● | ● | ● | ● | grub serial hand-wired |
+| void-xbps | ● | ● | ● | ● | ● | ● | ● | ● | qemu-ga/qemu-guest-agent por detección |
+| vyos-live | appliance | | ● | ●² | ● | ● | ● | ● | vyos lleva qemu-ga integrado |
+| windows-autounattend | ● | ●⁴ | ● | ● | ● | ● | n/a | ● | qemu-ga.msi + OpenSSH.Server |
+
+● presente · ausente ◐ parcial/sustituto n/a no aplica
+¹ Alpine crea el usuario vía `USEROPTS` de setup-alpine.
+² Delegado al mecanismo propio de la imagen (NM/wicked/networkd/cloud-init).
+³ Privilegio vía wheel+su/doas — sin paquete sudo offline.
+⁴ AutoLogon + LocalAccounts (no sudo POSIX).
+
+**Gaps declarados no subsanables offline:** netbsd (qemu-guest-agent
+solo en pkgsrc — requiere red post-boot), slackware (sin paquete
+oficial), openwrt/routeros (appliances sin qga en imagen), macOS (sin
+agente para darwin).
+
 ## 3. Rúbrica de calidad (QP-GOV-009)
 
 Cada área se puntúa 0-10 con evidencia; la nota del área es la mínima

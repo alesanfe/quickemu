@@ -36,6 +36,9 @@ mount /dev/vda1 /mnt
 KFLAG=
 if pacstrap -K --version >/dev/null 2>&1; then KFLAG=-K; fi
 pacstrap $KFLAG /mnt base linux linux-firmware openssh sudo dhcpcd grub
+# qga rides separately — a repo without it (parabola fork skew) must
+# not kill the base install; the enable below is already guarded.
+pacstrap $KFLAG /mnt qemu-guest-agent 2>/dev/null || true
 # pacstrap does not run openssh's keygen scriptlet reliably — without
 # host keys sshd.service exits immediately (real KVM: wait-ssh saw
 # connection resets, no banner ever).
@@ -80,10 +83,11 @@ arch-chroot /mnt chown -R ` + user + `:` + user + ` /home/` + user + `/.ssh
 # pacstrap does not run it, without it the installed boot can come up
 # with almost nothing enabled.
 arch-chroot /mnt systemctl preset-all
-systemctl --root=/mnt enable sshd dhcpcd || {
+systemctl --root=/mnt enable sshd dhcpcd qemu-guest-agent || {
   mkdir -p /mnt/etc/systemd/system/multi-user.target.wants
-  ln -sf /usr/lib/systemd/system/sshd.service /mnt/etc/systemd/system/multi-user.target.wants/sshd.service
-  ln -sf /usr/lib/systemd/system/dhcpcd.service /mnt/etc/systemd/system/multi-user.target.wants/dhcpcd.service
+  for s in sshd dhcpcd qemu-guest-agent; do
+    ln -sf /usr/lib/systemd/system/$s.service /mnt/etc/systemd/system/multi-user.target.wants/$s.service
+  done
 }
 # poweroff is the completion signal — make it unconditional: plain
 # poweroff can be a no-op in the live env (systemd's "not booted with
@@ -256,6 +260,15 @@ func renderNixosConfig(p *Profile, hash string, keys []string) string {
 {
   imports = [ ./hardware-configuration.nix ];
   boot.loader.grub.device = "/dev/vda";
+  # Serial console survives into the installed system — the same
+  # headless-gfxterm hang arch hit applies to NixOS's grub on
+  # -display none, so the bootloader speaks serial too.
+  boot.kernelParams = [ "console=ttyS0" ];
+  boot.loader.grub.extraConfig = ''
+    serial --speed=115200 --unit=0 --word=8 --parity=no --stop=1
+    terminal_input serial
+    terminal_output serial
+  '';
   networking.hostName = "` + host + `";
   networking.networkmanager.enable = true;
   time.timeZone = "` + tz + `";
@@ -314,6 +327,11 @@ func renderOpenBSDConf(p *Profile, keys []string) string {
 	sb.WriteString("Which network interface = vio0\n")
 	sb.WriteString("IPv4 address for vio0 = dhcp\n")
 	fmt.Fprintf(&sb, "Password for root = %s\n", strings.Repeat("*", 13))
+	// Keep the serial console on the installed system — without it the
+	// second boot goes silent on -display none and wait-ssh has no
+	// console fallback. The question is asked BEFORE "Setup a user" in
+	// install.sub, so the answer must sit here in the answer stream.
+	sb.WriteString("Change the default console to com0 = yes\n")
 	fmt.Fprintf(&sb, "Setup a user = %s\n", user)
 	fmt.Fprintf(&sb, "Password for user %s = %s\n", user, strings.Repeat("*", 13))
 	for _, k := range keys {
@@ -382,6 +400,9 @@ echo 'hostname="` + host + `"' >> /mnt/etc/rc.conf
 echo 'sshd_enable="YES"' >> /mnt/etc/rc.conf
 echo 'ifconfig_DEFAULT="DHCP"' >> /mnt/etc/rc.conf
 echo 'qemu_guest_agent_enable="YES"' >> /mnt/etc/rc.conf
+# Serial console survives into the installed system — without it the
+# second boot goes silent on -display none (hbsd does the same below).
+echo 'console="comconsole"' > /mnt/boot/loader.conf
 ln -sf /usr/share/zoneinfo/` + p.Locale.Timezone + ` /mnt/etc/localtime
 pw -R /mnt useradd -n ` + user + ` -m -s /bin/sh -G wheel
 echo '` + hash + `' | pw -R /mnt usermod -n ` + user + ` -H 0
@@ -411,9 +432,11 @@ poweroff
 // extraction from /usr/freebsd-dist, the ESP loader copy bootconfig
 // would do, and the rc.conf/fstab/ssh config. Extraction happens
 // before the ESP is mounted so tar never writes into FAT. Root login
-// is the only account — the base sets ship no sudo and no offline pkg
-// repo.
+// carries keys AND the profile user gets a wheel account — there is
+// no sudo in base and no offline pkg repo to pull it from, so wheel
+// su(1) is the privilege path.
 func renderHardenedBSDInstall(p *Profile, keys []string) string {
+	user := p.Identity.Username
 	host := p.Identity.Hostname
 	tz := p.Locale.Timezone
 	if tz == "" {
@@ -468,6 +491,16 @@ cat > /mnt/root/.ssh/authorized_keys <<'KEYS'
 ` + joinKeys(keys) + `KEYS
 chmod 700 /mnt/root/.ssh
 chmod 600 /mnt/root/.ssh/authorized_keys
+# Profile user too — root ssh works either way, but a provisioned VM
+# should expose the requested account. wheel membership gives su(1);
+# there is no sudo in base and no offline pkg repo to pull it from.
+pw -R /mnt useradd -n ` + user + ` -m -s /bin/sh -G wheel
+mkdir -p /mnt/home/` + user + `/.ssh
+cat > /mnt/home/` + user + `/.ssh/authorized_keys <<'KEYS'
+` + joinKeys(keys) + `KEYS
+chmod 700 /mnt/home/` + user + `/.ssh
+chmod 600 /mnt/home/` + user + `/.ssh/authorized_keys
+chroot /mnt chown -R ` + user + `:` + user + ` /home/` + user + `/.ssh
 # serial console survives into the installed system — invaluable when
 # a headless boot misbehaves and free for SSH-only operation.
 echo 'console="comconsole"' > /mnt/boot/loader.conf
@@ -502,7 +535,7 @@ mkfs.ext4 -F /dev/vda1
 mount /dev/vda1 /mnt
 mkdir -p /mnt/var/db/xbps/keys
 cp -a /var/db/xbps/keys/* /mnt/var/db/xbps/keys/
-xbps-install -Sy -R $REPO -r /mnt base-system openssh sudo dhcpcd grub
+xbps-install -Sy -R $REPO -r /mnt base-system openssh sudo dhcpcd grub qemu-guest-agent
 for d in dev proc sys run; do mount --rbind /$d /mnt/$d; done
 cp /etc/resolv.conf /mnt/etc/
 chroot /mnt xbps-reconfigure -fa
@@ -519,6 +552,11 @@ chmod 700 /mnt/home/` + user + `/.ssh
 chmod 600 /mnt/home/` + user + `/.ssh/authorized_keys
 chroot /mnt chown -R ` + user + `:` + user + ` /home/` + user + `/.ssh
 for s in sshd dhcpcd; do ln -sf /etc/sv/$s /mnt/etc/runit/runsvdir/default/; done
+# void names the runit service qemu-ga on some releases,
+# qemu-guest-agent on others — link whichever shipped.
+for s in qemu-ga qemu-guest-agent; do
+  [ -d /mnt/etc/sv/$s ] && ln -sf /etc/sv/$s /mnt/etc/runit/runsvdir/default/
+done
 grub-install --target=i386-pc --boot-directory=/mnt/boot /dev/vda
 # serial terminals + console=ttyS0 for the installed system — see
 # renderArchInstall: gfxterm video init hangs on headless displays.
@@ -706,7 +744,10 @@ mount /dev/vda1 /mnt
 pacman-key --init 2>/dev/null || true
 pacman-key --populate artix 2>/dev/null || true
 basestrap /mnt base base-devel openrc elogind-openrc linux linux-firmware \
-  openssh openssh-openrc dhcpcd dhcpcd-openrc sudo grub os-prober
+  openssh openssh-openrc dhcpcd dhcpcd-openrc sudo grub os-prober \
+  qemu-guest-agent qemu-guest-agent-openrc 2>/dev/null || \
+basestrap /mnt base base-devel openrc elogind-openrc linux linux-firmware \
+  openssh openssh-openrc dhcpcd dhcpcd-openrc sudo grub os-prober qemu-guest-agent
 # basestrap skips openssh's host-key generation — sshd dies at boot
 # without them (same real-KVM failure as arch-pacstrap).
 artix-chroot /mnt ssh-keygen -A
@@ -725,7 +766,7 @@ cat > /mnt/home/` + user + `/.ssh/authorized_keys <<'KEYS'
 chmod 700 /mnt/home/` + user + `/.ssh
 chmod 600 /mnt/home/` + user + `/.ssh/authorized_keys
 artix-chroot /mnt chown -R ` + user + `:` + user + ` /home/` + user + `/.ssh
-for s in sshd dhcpcd; do artix-chroot /mnt rc-update add $s default; done
+for s in sshd dhcpcd qemu-guest-agent; do artix-chroot /mnt rc-update add $s default 2>/dev/null || true; done
 if [ -d /sys/firmware/efi ]; then
   artix-chroot /mnt grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=artix --removable
 else
@@ -783,6 +824,12 @@ echo 'hostname="` + host + `"' >> /mnt/etc/conf.d/hostname 2>/dev/null || \
   echo '` + host + `' > /mnt/etc/hostname
 chroot /mnt rc-update add sshd default 2>/dev/null || true
 chroot /mnt rc-update add dhcpcd default 2>/dev/null || true
+# Guest agent — calculate's binhost usually carries it; never let a
+# missing binary package fail the install (the || guard above is for
+# the rc-update call only).
+chroot /mnt emerge -q --getbinpkg app-emulation/qemu-guest-agent 2>/dev/null \
+  && chroot /mnt rc-update add qemu-guest-agent default 2>/dev/null \
+  || true
 # cl-install's grub.cfg defaults to gfxterm — same headless hang as
 # arch's second boot (real KVM). Regenerate with serial terminals +
 # console=ttyS0 when grub-mkconfig is available; harmless otherwise.

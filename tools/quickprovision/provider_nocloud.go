@@ -61,9 +61,14 @@ func (u *ubuntuAutoinstall) prepare(r *runCtx) error {
 	sb.WriteString("    authorized-keys:\n")
 	sb.WriteString(authKeysYAML(p, r.kp))
 	sb.WriteString("  storage:\n    layout:\n      name: direct\n")
+	sb.WriteString("  packages:\n    - qemu-guest-agent\n")
 	sb.WriteString("  late-commands:\n")
 	fmt.Fprintf(&sb, "    - 'echo \"%s ALL=(ALL) NOPASSWD:ALL\" > /target/etc/sudoers.d/%s'\n", user, user)
 	fmt.Fprintf(&sb, "    - 'chmod 440 /target/etc/sudoers.d/%s'\n", user)
+	// Serial console survives into the installed system — otherwise the
+	// second boot goes silent on -display none.
+	sb.WriteString("    - 'sed -i \"s/^GRUB_CMDLINE_LINUX_DEFAULT=\\\"/&console=ttyS0 /\" /target/etc/default/grub'\n")
+	sb.WriteString("    - 'curtin in-target -- update-grub'\n")
 	sb.WriteString("  shutdown: poweroff\n")
 	if _, err := buildSeed(r.vmDir, sb.String(), baseMetaData(p, r), ""); err != nil {
 		return err
@@ -126,7 +131,9 @@ func (n *noCloudImage) prepare(r *runCtx) error {
 	// sudo is not guaranteed on the base image (Alpine ships doas);
 	// every provision/verify step goes through it, so ask cloud-init
 	// to install it during first boot on whichever PM the guest has.
-	sb.WriteString("packages: [sudo]\n")
+	// qemu-guest-agent rides along — clean host shutdown beats an ACPI
+	// nudge on every guest that has a package for it.
+	sb.WriteString("packages: [sudo, qemu-guest-agent]\n")
 	if _, err := buildSeed(r.vmDir, sb.String(), baseMetaData(p, r), ""); err != nil {
 		return err
 	}

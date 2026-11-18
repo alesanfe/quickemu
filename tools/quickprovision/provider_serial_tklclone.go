@@ -291,6 +291,10 @@ dpkg --force-confdef --force-confold --purge \
 rm -f /usr/share/initramfs-tools/hooks/live \
       /usr/share/initramfs-tools/scripts/live
 /usr/sbin/update-initramfs.orig.initramfs-tools -u -k all 2>&1 | tail -5 || true
+# Guest agent for clean host-side shutdown/status — best-effort since
+# the clone may have no route to the debian mirrors.
+apt-get install -y qemu-guest-agent 2>&1 | tail -3 || true
+systemctl enable qemu-guest-agent 2>/dev/null || true
 # bootloader: grub-pc only exists for i386-pc in this image — the conf
 # boots this disk with boot="legacy" so SeaBIOS finds the MBR bootimg.
 grub-install --target=i386-pc /dev/vda 2>&1 | tail -8 || true

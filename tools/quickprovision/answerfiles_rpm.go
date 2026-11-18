@@ -562,6 +562,10 @@ func renderAutoyast(p *Profile, hash string, keys []string) string {
         <source><![CDATA[#!/bin/sh
 echo '` + user + ` ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/` + user + `
 chmod 440 /etc/sudoers.d/` + user + `
+# Keep a login prompt reachable on the serial console — yast propagates
+# console= to the kernel cmdline but no getty listens on ttyS0 without
+# this unit.
+systemctl enable serial-getty@ttyS0.service 2>/dev/null || true
 ]]></source>
       </script>
     </post-scripts>

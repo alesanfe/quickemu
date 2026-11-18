@@ -107,6 +107,16 @@ func renderDesktopAutoinstall(p *Profile, hash, keysYAML string) string {
 	sb.WriteString("    authorized-keys:\n")
 	sb.WriteString(keysYAML)
 	sb.WriteString("  storage:\n    layout:\n      name: direct\n")
+	// The desktop bootstrap schema has no late-commands/packages —
+	// user-data is its supported extension point: a cloud-config body
+	// the installer hands to the installed system's cloud-init. It
+	// runs on first boot, which is exactly when the grub/agent bits
+	// need to land.
+	sb.WriteString("  user-data:\n")
+	sb.WriteString("    packages:\n      - qemu-guest-agent\n")
+	sb.WriteString("    runcmd:\n")
+	sb.WriteString("      - sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT=\"/&console=ttyS0 /' /etc/default/grub\n")
+	sb.WriteString("      - update-grub\n")
 	return sb.String()
 }
 
@@ -173,7 +183,7 @@ func renderGuixConfig(p *Profile, hash string, efi bool) string {
                          (mount-point "/boot/efi") (type "vfat"))`
 	}
 	return `(use-modules (gnu) (gnu system nss))
-(use-service-modules networking ssh)
+(use-service-modules networking ssh virtualization)
 (operating-system
   (host-name "` + host + `")
   (timezone "` + tz + `")
@@ -191,6 +201,15 @@ func renderGuixConfig(p *Profile, hash string, efi bool) string {
                        (authorized-keys
                          ` + "`" + `(("` + user + `" ,(local-file "/root/keys.pub"))))))
                    (service dhcp-client-service-type)
+                   ;; Serial console + qemu guest agent on the installed
+                   ;; system — %base-services only puts agetty on the
+                   ;; console the kernel cmdline names, and the live
+                   ;; console=ttyS0 does not carry over to the installed
+                   ;; bootloader's default entry.
+                   (service agetty-service-type
+                     (agetty-configuration
+                       (tty "ttyS0") (term "vt100")))
+                   (service qemu-guest-agent-service-type)
                    %base-services))))
 `
 }
@@ -423,6 +442,31 @@ setup-alpine -ef /etc/answers
 rc=$?
 echo "quickprovision: setup-alpine rc=$rc"
 if [ "$rc" -eq 0 ]; then
+	# Post-install config on the installed root: serial getty +
+	# qemu-guest-agent. The sys disk layout varies by release —
+	# probe partitions for an alpine rootfs rather than assuming.
+	mkdir -p /mnt/tgt
+	for d in /dev/vda*; do
+		mount -o ro "$d" /mnt/tgt 2>/dev/null || continue
+		[ -f /mnt/tgt/etc/alpine-release ] && break
+		umount /mnt/tgt 2>/dev/null
+	done
+	if [ -f /mnt/tgt/etc/alpine-release ]; then
+		umount /mnt/tgt && mount "$d" /mnt/tgt || mount -o remount,rw /mnt/tgt
+		# getty on ttyS0 — inittab ships the line commented out.
+		if grep -q '^#ttyS0' /mnt/tgt/etc/inittab; then
+			sed -i 's|^#ttyS0|ttyS0|' /mnt/tgt/etc/inittab
+		elif ! grep -q '^ttyS0' /mnt/tgt/etc/inittab; then
+			echo 'ttyS0::respawn:/sbin/getty -L ttyS0 115200 vt100' >> /mnt/tgt/etc/inittab
+		fi
+		# kernel console too — extlinux append line carries it.
+		sed -i '/APPEND/ s/$/ console=ttyS0/' /mnt/tgt/boot/extlinux.conf 2>/dev/null || true
+		apk add --root /mnt/tgt --initdb qemu-guest-agent 2>/dev/null \
+			&& chroot /mnt/tgt /sbin/rc-update add qemu-guest-agent default 2>/dev/null \
+			|| echo "quickprovision: qemu-guest-agent not installed (no repo reach?)"
+		sync
+		umount /mnt/tgt 2>/dev/null
+	fi
 	echo "__ALPINE_SETUP_DONE__"
 	sync
 	sleep 5
