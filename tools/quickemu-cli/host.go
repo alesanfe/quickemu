@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/alesanfe/quickemu/tools/qelib"
@@ -97,11 +96,7 @@ func actHostInfo() int {
 			}
 		}
 	}
-	freeKb := int64(0)
-	var st syscall.Statfs_t
-	if syscall.Statfs(qelib.XDGData(), &st) == nil {
-		freeKb = int64(st.Bavail) * int64(st.Bsize) / 1024
-	}
+	freeKb := hostFreeKB(qelib.XDGData())
 	kernel := unameFields("-s -r")
 	emitOK("host-info", map[string]any{
 		"kernel": kernel, "arch": unameArch(), "cpuCores": runtime.NumCPU(),

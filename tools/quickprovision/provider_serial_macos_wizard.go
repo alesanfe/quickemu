@@ -326,17 +326,17 @@ func (m *macosRecovery) driveWizardInstall(ctx context.Context, r *runCtx,
 	// Phase-2 payload watcher — same staged-installer fix as the
 	// startosinstall path: "macOS Install Data" needs InstallESDDmg.pkg
 	// inside it or the second boot dies loading installer resources.
-	scr.typeText(macPayloadWatcher(true), macTypeDelay)
-	time.Sleep(time.Second)
-	scr.sendkey("ret")
+	if !scr.typeLine(macPayloadWatcher(true), macTypeDelay) {
+		return fmt.Errorf("macOS: payload watcher never reached the shell")
+	}
 
 	diskGB := confDiskSizeGB(r.confPath)
 	cmd := macWizardInstallCommand(diskGB)
 	r.e.progress("await-install",
 		"macOS: typing eraseDisk + launching InstallAssistant")
-	scr.typeText(cmd, macTypeDelay)
-	time.Sleep(time.Second)
-	scr.sendkey("ret")
+	if !scr.typeLine(cmd, macTypeDelay) {
+		return fmt.Errorf("macOS: wizard command never reached the shell")
+	}
 
 	// The wizard window takes a few seconds to appear after the app
 	// execs; give it a settle window before classifying.
@@ -390,6 +390,9 @@ func (m *macosRecovery) driveWizard(ctx context.Context, r *runCtx,
 		case <-ctx.Done():
 			return ctx.Err()
 		default:
+		}
+		if r.qemuDead() {
+			return fmt.Errorf("macOS: guest exited during install wizard")
 		}
 		// Hard success signal: the target disk is being written.
 		if r.systemDiskWritten() {

@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -14,7 +13,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
 
 	"github.com/alesanfe/quickemu/tools/qelib"
 )
@@ -82,19 +80,6 @@ func toolRun(ctx context.Context, dir, name string, fn func(string), args ...str
 	return cmd.Wait()
 }
 
-// groupKill arms cmd so cancellation kills the process group, not
-// just the direct child — exec.CommandContext's default Process.Kill
-// leaves grandchildren holding inherited pipes.
-func groupKill(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		if cmd.Process == nil {
-			return nil
-		}
-		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-	}
-}
-
 // dataFile resolves a repo data file (catalog, schemas) through the
 // same layouts qelib.DataFile covers — thin wrapper so call sites
 // stay readable.
@@ -110,11 +95,7 @@ func trimLine(s string) string { return strings.TrimSpace(s) }
 // without exporting it — the seam keeps quickprovision free to run a
 // reaped-child fast path later.
 func pidAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	err := syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
+	return qelib.Alive(pid)
 }
 
 // NewBytesReader adapts a byte slice to io.Reader for ssh stdin.

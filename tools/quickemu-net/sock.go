@@ -1,3 +1,5 @@
+//go:build unix
+
 package main
 
 // sock.go — datagram control socket + SCM_RIGHTS fd passing between

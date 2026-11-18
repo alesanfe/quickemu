@@ -25,9 +25,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
+
+	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
 // ---------- repo paths ----------
@@ -515,8 +516,7 @@ func PidAlive(pid int) bool {
 	if pid <= 0 {
 		return false
 	}
-	err := syscall.Kill(pid, 0)
-	return err == nil || err == syscall.EPERM
+	return qelib.Alive(pid)
 }
 
 // procByToken finds a live process whose /proc/<pid>/cmdline contains

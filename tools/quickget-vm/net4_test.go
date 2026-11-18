@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"compress/gzip"
 	"io"
 	"net/http"
@@ -116,17 +117,67 @@ func TestHTTPErrorPaths(t *testing.T) {
 	if _, err := appleRecoverySession(); err == nil {
 		t.Fatal("no-cookie response should error")
 	}
-	// macFetch on ≥400.
-	httpProbe = &http.Client{Transport: rtFunc(func(r *http.Request) (*http.Response, error) {
+	// macFetch on ≥400 — it downloads via httpDL, not httpProbe.
+	oldDL := httpDL
+	httpDL = &http.Client{Transport: rtFunc(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 404,
 			Body:   io.NopCloser(strings.NewReader("")),
 			Header: make(http.Header), Request: r}, nil
 	})}
+	defer func() { httpDL = oldDL }()
 	if rc := macFetch("https://oscdn.apple.com/x", filepath.Join(t.TempDir(), "o"), "t"); rc != 1 {
 		t.Fatal("404 should fail")
 	}
 	// hostArch just reports the runtime arch.
 	if a := hostArch(); a == "" {
 		t.Fatal("hostArch empty")
+	}
+}
+
+// verifyRawImgContent must accept a dense disk image and reject the
+// hollow sparse output a failed dmg→raw convert produces (observed:
+// high-sierra BaseSystem → 2 GiB file, ~4 MiB real data).
+func TestVerifyRawImgContent(t *testing.T) {
+	dir := t.TempDir()
+	mk := func(name string, writes map[int64][]byte, size int64) string {
+		p := filepath.Join(dir, name)
+		f, err := os.Create(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		for off, b := range writes {
+			if _, err := f.WriteAt(b, off); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := f.Truncate(size); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	// Dense: contiguous non-zero data across the whole image.
+	block := bytes.Repeat([]byte("DENSEIMG!"), 512) // 4 KiB
+	denseWrites := map[int64][]byte{}
+	for off := int64(0); off < 20<<20; off += 4 << 10 {
+		denseWrites[off] = block
+	}
+	dense := mk("dense.img", denseWrites, 20<<20)
+	// Sparse: non-zero only in the first block — every later sample
+	// reads a hole.
+	hollow := mk("hollow.img", map[int64][]byte{0: block}, 20<<20)
+	small := mk("small.img", map[int64][]byte{0: block}, 1<<20)
+
+	if !verifyRawImgContent(dense) {
+		t.Fatal("dense image rejected")
+	}
+	if verifyRawImgContent(hollow) {
+		t.Fatal("hollow sparse image accepted")
+	}
+	if verifyRawImgContent(small) {
+		t.Fatal("sub-floor image accepted")
+	}
+	if verifyRawImgContent(filepath.Join(dir, "missing")) {
+		t.Fatal("missing file accepted")
 	}
 }

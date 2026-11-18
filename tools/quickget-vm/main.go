@@ -28,7 +28,7 @@ var (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Println("usage: quickget-vm <mkconf|fetch|get|customconf|chunkcheck|seed|overlay|checkbase|rebase|flatten|cache> ...")
+		fmt.Println("usage: quickget-vm <mkconf|fetch|get|customconf|chunkcheck|seed|overlay|checkbase|rebase|flatten|cache|macos-support> ...")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
@@ -44,6 +44,8 @@ func main() {
 		os.Exit(cmdFlatten(os.Args[2:]))
 	case "cache":
 		os.Exit(cmdCache(os.Args[2:]))
+	case "macos-support":
+		os.Exit(cmdMacosSupport(os.Args[2:]))
 	case "fetch":
 		runFetch()
 	case "get":
@@ -55,7 +57,7 @@ func main() {
 	case "mkconf":
 		runMkconf()
 	default:
-		fmt.Println("usage: quickget-vm <get|mkconf|fetch|customconf|chunkcheck|seed|overlay|checkbase|rebase|flatten|cache> ...")
+		fmt.Println("usage: quickget-vm <get|mkconf|fetch|customconf|chunkcheck|seed|overlay|checkbase|rebase|flatten|cache|macos-support> ...")
 		os.Exit(2)
 	}
 }

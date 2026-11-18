@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/alesanfe/quickemu/tools/qelib"
@@ -82,11 +81,10 @@ func snapshotHasVMState(tag string) (bool, error) {
 // snapshotDiskFree: bytes free on the filesystem holding the disk —
 // savevm appends ~RAM-size state; refuse when clearly short.
 func snapshotDiskFree() int64 {
-	var st syscall.Statfs_t
-	if syscall.Statfs(vmdir(), &st) != nil {
-		return -1
+	if kb := hostFreeKB(vmdir()); kb > 0 {
+		return kb * 1024
 	}
-	return int64(st.Bavail) * int64(st.Bsize)
+	return -1
 }
 
 // actSnapshotMemCreate: `savevm <tag>` on a running VM. --quiesce

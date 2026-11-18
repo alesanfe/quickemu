@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/alesanfe/quickemu/tools/qelib"
 	"golang.org/x/crypto/ssh"
 	"io"
 	"os"
@@ -645,13 +646,13 @@ func (r *runCtx) shutdownVM() {
 			time.Sleep(5 * time.Second)
 		}
 		if pidAlive(pid) {
-			syscall.Kill(pid, syscall.SIGTERM)
+			qelib.ProcessSignal(pid, syscall.SIGTERM)
 			for i := 0; i < 6 && pidAlive(pid); i++ {
 				time.Sleep(5 * time.Second)
 			}
 		}
 		if pidAlive(pid) {
-			syscall.Kill(pid, syscall.SIGKILL)
+			qelib.KillProcess(pid)
 		}
 	}
 }

@@ -358,6 +358,28 @@ func (s *hmpScreen) typeText(text string, delay time.Duration) {
 	}
 }
 
+// typeLine types a command and presses ret only after verifying the
+// input actually echoed: keystrokes sent before Terminal is ready
+// (window visible but app not yet listening) vanish silently — the
+// shell still accepts later rets, leaving bare prompts and a command
+// that never ran, which is exactly what a headless E2E hit on
+// high-sierra. An echoed line adds text rows to the frame; a dropped
+// one changes nothing. ctrl-c clears a partially-typed line before
+// retrying. Returns false when the text never landed.
+func (s *hmpScreen) typeLine(text string, delay time.Duration) bool {
+	for attempt := 0; attempt < 3; attempt++ {
+		before := ppmTextEdges(s.grab())
+		s.typeText(text, delay)
+		if ppmTextEdges(s.grab()) > before {
+			s.sendkey("ret")
+			return true
+		}
+		s.sendkey("ctrl-c")
+		time.Sleep(500 * time.Millisecond)
+	}
+	return false
+}
+
 // ---------- screen-state helpers ----------
 
 // ppmInfo parses a binary PPM (P6) header → (w, h, pixelOffset).
@@ -547,17 +569,17 @@ func (m *macosRecovery) driveInstall(ctx context.Context, r *runCtx) error {
 	// payload itself, and phase 2 then dies with "error loading
 	// installer resources". The watcher copies the pkg in as soon as
 	// the directory appears. Verified end-to-end on high-sierra.
-	scr.typeText(macPayloadWatcher(false), macTypeDelay)
-	time.Sleep(time.Second)
-	scr.sendkey("ret")
+	if !scr.typeLine(macPayloadWatcher(false), macTypeDelay) {
+		return fmt.Errorf("macOS: payload watcher never reached the shell")
+	}
 
 	diskGB := confDiskSizeGB(r.confPath)
 	cmd := macEraseInstallCommand(diskGB)
 	r.e.progress("await-install",
 		"macOS: typing eraseDisk + startosinstall")
-	scr.typeText(cmd, macTypeDelay)
-	time.Sleep(time.Second)
-	scr.sendkey("ret")
+	if !scr.typeLine(cmd, macTypeDelay) {
+		return fmt.Errorf("macOS: install command never reached the shell")
+	}
 
 	// First installer reboot → detach recovery so the picker has a
 	// single bootable entry (blind selection can then never pick the
@@ -683,6 +705,9 @@ func (m *macosRecovery) bootToTerminal(ctx context.Context, r *runCtx,
 		settleDeadline := time.Now().Add(macRecoverySettle)
 		reset := false
 		for time.Now().Before(settleDeadline) {
+			if r.qemuDead() {
+				return fmt.Errorf("macOS: guest exited during recovery boot")
+			}
 			if psig.w > 0 && scr.isPickerProbe(&psig) {
 				reset = true
 				break
@@ -751,6 +776,9 @@ func (m *macosRecovery) bootToTerminalLegacy(ctx context.Context, r *runCtx,
 		case <-ctx.Done():
 			return ctx.Err()
 		default:
+		}
+		if r.qemuDead() {
+			return fmt.Errorf("macOS: guest exited during Terminal navigation")
 		}
 		r.e.progress("await-install", fmt.Sprintf(
 			"macOS: trying Utilities Terminal nav %d/%d", i+1, len(cands)))
@@ -890,6 +918,16 @@ func (r *runCtx) systemDiskWritten() bool {
 		return false
 	}
 	return fi.Size() > 256<<20
+}
+
+// qemuDead reports whether the QEMU process this run spawned is gone —
+// a clean guest exit (shutdown, panic reset with -no-reboot, OOM kill)
+// must abort the wait loops instead of leaving them polling frames of
+// a dead VM. Verified live: a headless-shutdown script inside the
+// install media made QEMU exit cleanly at ~2min and await-install sat
+// through the whole settle window without noticing.
+func (r *runCtx) qemuDead() bool {
+	return r.qemuPID > 0 && !pidAlive(r.qemuPID)
 }
 
 // waitFirstReboot holds until the installer reboots the guest: a
@@ -1113,9 +1151,9 @@ func (m *macosRecovery) runGuestSetup(ctx context.Context, r *runCtx,
 			`} || echo "__NOT_RECOVERY__"`,
 		r.artPort)
 	r.e.progress("await-install", "macOS: running macsetup.sh in recovery")
-	scr.typeText(setupCmd, macTypeDelay)
-	time.Sleep(time.Second)
-	scr.sendkey("ret")
+	if !scr.typeLine(setupCmd, macTypeDelay) {
+		return fmt.Errorf("macOS: setup command never reached the shell")
+	}
 
 	// The script ends with `shutdown -h now`; if it doesn't take,
 	// power off from the host after a grace window.

@@ -49,7 +49,7 @@ func detach(cmd *exec.Cmd) {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
-	cmd.SysProcAttr.Setsid = true
+	setSessionAttr(cmd)
 }
 
 // shq: POSIX single-quote — the launch .sh embeds conf paths, the vm
@@ -124,7 +124,7 @@ func runQEMU(confPath string, vmdir string, args []string, conf ...Conf) error {
 	// wait 250ms — if it died, qemu_spawn prints the ERROR line, drops
 	// the boot-state files and cats the log (all stdout, echo contract).
 	time.Sleep(250 * time.Millisecond)
-	if err := syscall.Kill(pid, 0); err != nil {
+	if !qelib.Alive(pid) {
 		fmt.Printf(" - Process:  ERROR! Failed to start %s as %s\n", confPath, name)
 		os.Remove(filepath.Join(dir, name+".pid"))
 		os.Remove(filepath.Join(dir, name+".spice"))
@@ -320,12 +320,12 @@ func stopDaemon(dir, name, comm string) {
 		strings.TrimSpace(string(cb)) != comm {
 		return
 	}
-	syscall.Kill(pid, syscall.SIGTERM)
+	termPid(pid)
 	for i := 0; i < 5 && alivePid(pid); i++ {
 		time.Sleep(200 * time.Millisecond)
 	}
 	if alivePid(pid) {
-		syscall.Kill(pid, syscall.SIGKILL)
+		qelib.KillProcess(pid)
 	}
 }
 

@@ -1,3 +1,5 @@
+//go:build unix
+
 package main
 
 // quickemu-net — unprivileged managed networks for quickemu.

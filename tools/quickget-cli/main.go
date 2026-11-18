@@ -78,6 +78,7 @@ Arguments:
    --list                                     : List all supported systems
    --list-csv                                 : List everything in csv format
    --list-json                                : List everything in json format
+   macos-support  [release]                   : Live macOS provider support matrix (recovery links + golden images)
 --------------------------------------------------------------------------------
 
 Supported Operating Systems:
@@ -112,7 +113,7 @@ func main() {
 	// os_supported gate (main.sh:194): any positional OS is validated
 	// before dispatch. --create-config positionals are vm-path+input
 	// and chunkcheck's is a vmdir — neither is an OS, so exempt.
-	if osName != "" && op != "config" && op != "homepage" && op != "chunkcheck" && !validateOS(osName) {
+	if osName != "" && op != "config" && op != "homepage" && op != "chunkcheck" && op != "macos-support" && !validateOS(osName) {
 		os.Exit(1)
 	}
 	os.Exit(dispatchOp(op, osName, release, edition, pos))
@@ -137,6 +138,8 @@ var opFlags = map[string]string{
 	"--chunkcheck":    "chunkcheck",
 	"-chunkcheck":     "chunkcheck",
 	"chunkcheck":      "chunkcheck",
+	"macos-support":   "macos-support",
+	"macos_support":   "macos-support",
 }
 
 // listActions maps --list* flags to their terminal actions.
@@ -284,6 +287,15 @@ func dispatchOp(op, osName, release, edition string, pos []string) int {
 			os.Exit(1)
 		}
 		rc = runPassthru("quickget-vm", append([]string{"chunkcheck"}, pos...)...)
+	case "macos-support":
+		// Live provider×release support matrix (Apple recovery links +
+		// ghcr golden manifests). An optional positional narrows to one
+		// release; --json/--deep live on quickget-vm directly.
+		args := []string{"macos-support"}
+		if len(pos) > 0 {
+			args = append(args, "--release", pos[0])
+		}
+		rc = runPassthru("quickget-vm", args...)
 	default:
 		// Positional default: download + create config (create_vm parity).
 		if osName == "" {

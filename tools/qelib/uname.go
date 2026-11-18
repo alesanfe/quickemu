@@ -1,3 +1,5 @@
+//go:build unix
+
 // uname.go — `uname -s -r -m` fields without spawning uname: the
 // kernel info comes from the uname(2) syscall (x/sys/unix).
 package qelib

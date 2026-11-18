@@ -1,3 +1,5 @@
+//go:build unix
+
 package qelib
 
 // netfd.go — client half of quickemu-net: asks the managed-network

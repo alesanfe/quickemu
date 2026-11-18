@@ -26,7 +26,7 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
-	"github.com/google/renameio/v2"
+	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
 // ErrConcurrent marks a failed EditGuard verification.
@@ -119,8 +119,7 @@ func atomicCommit(path string, patched []byte, o *SetOptions) error {
 			return err
 		}
 	}
-	return renameio.WriteFile(path, patched, 0o644,
-		renameio.WithExistingPermissions())
+	return qelib.AtomicWriteFile(path, patched, 0o644)
 }
 
 var confKeyRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

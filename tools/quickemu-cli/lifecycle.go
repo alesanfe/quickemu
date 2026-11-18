@@ -90,7 +90,7 @@ func actPause() int {
 			}
 			return 1
 		}
-	} else if err := syscall.Kill(readPID(), syscall.SIGSTOP); err != nil {
+	} else if err := qelib.ProcessSignal(readPID(), sigStop); err != nil {
 		if cli.outFmt == "json" {
 			emitFail("vm.paused", "signal_failed", err.Error())
 		}
@@ -127,7 +127,7 @@ func actResume() int {
 			return 1
 		}
 		qeEvent("vm.resumed", "")
-	} else if err := syscall.Kill(readPID(), syscall.SIGCONT); err != nil {
+	} else if err := qelib.ProcessSignal(readPID(), sigCont); err != nil {
 		if cli.outFmt == "json" {
 			emitFail("vm.resumed", "signal_failed", err.Error())
 		}

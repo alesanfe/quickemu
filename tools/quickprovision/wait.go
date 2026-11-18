@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -170,11 +169,10 @@ func (r *runCtx) watchHostDisk(ctx context.Context, cancel context.CancelFunc) {
 			return
 		case <-tick.C:
 		}
-		var st syscall.Statfs_t
-		if err := syscall.Statfs(r.workdir, &st); err != nil {
+		free := workdirFree(r.workdir)
+		if free < 0 {
 			continue
 		}
-		free := int64(st.Bavail) * st.Bsize
 		if free < floor {
 			if r.e != nil {
 				r.e.progress("watchdog",

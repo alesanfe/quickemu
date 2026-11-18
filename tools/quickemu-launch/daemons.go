@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/alesanfe/quickemu/tools/qelib"
@@ -120,7 +119,7 @@ func startVirtiofsd(bin string, c Conf) bool {
 				[]byte(fmt.Sprint(dpid)), 0644); err != nil {
 				// Without the pidfile the reaper cannot kill the
 				// daemon at cleanup — fail rather than leak it.
-				syscall.Kill(dpid, syscall.SIGKILL)
+				qelib.KillProcess(dpid)
 				return false
 			}
 			readErr()

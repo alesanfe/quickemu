@@ -17,8 +17,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-
-	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
 // goldenImage describes one published cocoon-macos golden qcow2: the
@@ -124,7 +122,20 @@ func ghcrFetchGolden(gi goldenImage, dest string) int {
 	}
 	if d := os.Getenv("QE_FETCH_SEED"); d != "" {
 		if seedStage(filepath.Join(d, gi.file), part) {
-			fmt.Println(" - Staged " + gi.file + " from seed")
+			// A digest-matching seed is already the verified payload:
+			// install it without touching ghcr — offline-safe, and a
+			// read-only stash hardlink could never be reopened
+			// O_WRONLY by the fetcher anyway.
+			if verifySHA256File(part, gi.digest) == nil {
+				fmt.Println(" - Staged " + gi.file + " from seed")
+				if err := os.Rename(part, dest); err == nil {
+					return 0
+				}
+			} else {
+				// Staged seed failed verification — drop this name
+				// only (the stash keeps its own inode) and download.
+				os.Remove(part)
+			}
 		}
 	}
 	tok, err := ghcrToken(gi.repo)
@@ -174,12 +185,6 @@ func ghcrFetchOnce(tok, url, part string) int {
 	if st, err := os.Stat(part); err == nil {
 		have = st.Size()
 	}
-	f, err := os.OpenFile(part, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		return 1
-	}
-	defer f.Close()
-	client := qelib.DLClient
 	for {
 		req, err := http.NewRequest("GET", url, nil)
 		if err != nil {
@@ -190,7 +195,7 @@ func ghcrFetchOnce(tok, url, part string) int {
 		if have > 0 {
 			req.Header.Set("Range", fmt.Sprintf("bytes=%d-", have))
 		}
-		resp, err := client.Do(req)
+		resp, err := httpDL.Do(req)
 		if err != nil {
 			return 1
 		}
@@ -202,7 +207,16 @@ func ghcrFetchOnce(tok, url, part string) int {
 			resp.Body.Close()
 			return 1
 		}
+		// Open for append only once a body is actually coming: a
+		// seed-staged .part may be a read-only stash hardlink, which
+		// the 416 path above never needs to write.
+		f, err := os.OpenFile(part, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+		if err != nil {
+			resp.Body.Close()
+			return 1
+		}
 		n, err := io.Copy(f, resp.Body)
+		f.Close()
 		resp.Body.Close()
 		have += n
 		if err != nil {

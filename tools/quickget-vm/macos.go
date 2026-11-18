@@ -48,10 +48,11 @@ func macFetch(url, dest, token string) int {
 	req.Header.Set("Connection", "close")
 	req.Header.Set("User-Agent", "InternetRecovery/1.0")
 	req.Header.Set("Cookie", "AssetToken="+token)
-	// DLClient, not httpProbe: the recovery image is ~1 GB and the
-	// probe client's 30s blanket deadline kills any real transfer
-	// mid-body (observed: context deadline exceeded at ~340 MB).
-	resp, err := qelib.DLClient.Do(req)
+	// httpDL (qelib.DLClient), not httpProbe: the recovery image is
+	// ~1 GB and the probe client's 30s blanket deadline kills any
+	// real transfer mid-body (observed: context deadline exceeded
+	// at ~340 MB). The package var keeps the seam stub-able in tests.
+	resp, err := httpDL.Do(req)
 	if err != nil {
 		fmt.Println(err)
 		return 1
@@ -103,8 +104,26 @@ func getMacos(release, dir, arch string) int {
 	}
 	img := filepath.Join(dir, "RecoveryImage.img")
 	if _, err := os.Stat(img); err != nil {
-		if rc := macosFetchRecovery(release, dir, dmgLink, dmgSession, clLink, clSession); rc != 0 {
-			return rc
+		// $QE_FETCH_SEED/RecoveryImage-<release>.img (or the generic
+		// RecoveryImage.img) pre-stages a previously converted image so
+		// e2e reruns skip the ~1 GB dmg+convert. Release-scoped names
+		// keep lion..tahoe seeds from colliding on one basename.
+		staged := false
+		if d := os.Getenv("QE_FETCH_SEED"); d != "" {
+			for _, name := range []string{"RecoveryImage-" + release + ".img", "RecoveryImage.img"} {
+				if seed := filepath.Join(d, name); verifyRawImgSeed(seed) {
+					// Copy, never hardlink: QEMU attaches this disk
+					// read-write — a shared inode would let guest
+					// writes corrupt the stash silently.
+					staged = seedCopy(seed, img)
+					break
+				}
+			}
+		}
+		if !staged {
+			if rc := macosFetchRecovery(release, dir, dmgLink, dmgSession, clLink, clSession); rc != 0 {
+				return rc
+			}
 		}
 	}
 	if rc := macosFetchFirmware(dir); rc != 0 {
@@ -114,6 +133,32 @@ func getMacos(release, dir, arch string) int {
 		return 0
 	}
 	return mkconf("macos", release, "", "RecoveryImage.img", "", dir, arch, cloudInitFlag)
+}
+
+// verifyRawImgSeed sanity-checks a QE_FETCH_SEED disk image before it is
+// staged: a real file of plausible size carrying either the 55AA boot
+// signature (MBR/GPT protective) or the 'PM' Apple Partition Map entry
+// signature — the two layouts Mac recovery images come in. Rejects HTML
+// stubs and truncated copies.
+func verifyRawImgSeed(path string) bool {
+	st, err := os.Stat(path)
+	if err != nil || !st.Mode().IsRegular() || st.Size() < 16<<20 {
+		return false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	buf := make([]byte, 1024)
+	if _, err := f.ReadAt(buf, 0); err != nil {
+		return false
+	}
+	if !((buf[510] == 0x55 && buf[511] == 0xAA) ||
+		(buf[512] == 'P' && buf[513] == 'M')) {
+		return false
+	}
+	return verifyRawImgContent(path)
 }
 
 // macosRecoveryLinks picks the dmg/chunklist URLs and their session
@@ -161,12 +206,73 @@ func macosFetchRecovery(release, dir, dmgLink, dmgSession, clLink, clSession str
 			fmt.Fprintf(os.Stderr, "WARNING: qemu-img convert failed: %v\n", err)
 		}
 	}
-	os.Remove(dmg)
-	os.Remove(cl)
-	if _, err := os.Stat(img); err == nil {
+	if _, err := os.Stat(img); err == nil && verifyRawImgContent(img) {
+		// Sources are only dropped once the product is proven usable —
+		// a hollow convert keeps the verified dmg+chunklist for retry.
+		os.Remove(dmg)
+		os.Remove(cl)
 		fmt.Println(" - RecoveryImage.img is ready.")
+		return 0
 	}
-	return 0
+	if _, err := os.Stat(img); err == nil {
+		os.Remove(img)
+	}
+	fmt.Println("ERROR! RecoveryImage.img conversion produced no usable image")
+	return 1
+}
+
+// seedCopy stages a seed image as an independent file (sparse-aware)
+// for disks the guest may write — unlike seedStage's hardlink, guest
+// writes can never reach back into $QE_FETCH_SEED.
+func seedCopy(src, dst string) bool {
+	in, err := os.Open(src)
+	if err != nil {
+		return false
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return false
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		os.Remove(dst)
+		return false
+	}
+	return out.Close() == nil
+}
+
+// verifyRawImgContent samples blocks across a disk image and requires a
+// healthy fraction to carry data. qemu-img convert can "succeed" yet
+// emit a mostly-empty sparse image when the source dmg uses a layout it
+// cannot decode (observed: high-sierra BaseSystem.dmg → 2 GiB file with
+// ~4 MiB of real data); stat size cannot see holes.
+func verifyRawImgContent(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || st.Size() < 16<<20 {
+		return false
+	}
+	const samples = 64
+	buf := make([]byte, 4096)
+	ok := 0
+	for i := 0; i < samples; i++ {
+		off := st.Size() * int64(i) / samples
+		if _, err := f.ReadAt(buf, off); err != nil {
+			continue
+		}
+		for _, b := range buf {
+			if b != 0 {
+				ok++
+				break
+			}
+		}
+	}
+	return ok*4 >= samples
 }
 
 // macosFetchFirmware downloads OpenCore + OVMF from OSX-KVM at a

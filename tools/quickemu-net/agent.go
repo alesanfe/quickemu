@@ -1,3 +1,5 @@
+//go:build unix
+
 package main
 
 // agent.go — the netns supervisor. Runs inside `unshare -urn`: owns

@@ -5,9 +5,11 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -103,6 +105,139 @@ func TestGhcrFetchOnceResume(t *testing.T) {
 	}
 	if string(got) != string(payload) {
 		t.Fatalf("resumed blob mismatch: got %d bytes want %d", len(got), len(payload))
+	}
+}
+
+// A seed-staged .part that is a read-only stash hardlink (QE_FETCH_SEED
+// on the same filesystem) must still complete via the 416 path — the
+// fetcher may not need write access at all. Regression for the tahoe
+// e2e where OpenFile(O_WRONLY) on the 0444 stash hardlink failed before
+// the request was even sent.
+func TestGhcrFetchOnceReadonlyCompletePart(t *testing.T) {
+	payload := []byte("complete-golden-blob")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Range") != "" {
+			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		w.Write(payload)
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	part := filepath.Join(dir, "blob.part")
+	if err := os.WriteFile(part, payload, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if rc := ghcrFetchOnce("tok", srv.URL, part); rc != 0 {
+		t.Fatalf("ghcrFetchOnce on read-only complete part rc=%d", rc)
+	}
+}
+
+// disableNet stubs both HTTP seams to error — any network attempt in
+// the covered path fails the test instead of hitting ghcr for real.
+func disableNet(t *testing.T) {
+	t.Helper()
+	oldP, oldD := httpProbe, httpDL
+	bad := rtFunc(func(r *http.Request) (*http.Response, error) {
+		return nil, fmt.Errorf("network disabled in test")
+	})
+	httpProbe = &http.Client{Transport: bad}
+	httpDL = &http.Client{Transport: bad}
+	t.Cleanup(func() { httpProbe, httpDL = oldP, oldD })
+}
+
+// fakeGoldenImage builds a goldenImage whose digest matches payload —
+// ghcrFetchGolden takes the struct directly, so tests never need the
+// real 15 GiB blobs.
+func fakeGoldenImage(payload []byte) goldenImage {
+	sum := sha256.Sum256(payload)
+	return goldenImage{
+		repo:   "example/golden",
+		tag:    "1",
+		digest: "sha256:" + hex.EncodeToString(sum[:]),
+		file:   "fake.qcow2",
+	}
+}
+
+// A QE_FETCH_SEED copy matching the pinned digest must install without
+// any network I/O — the e2e rerun path. The seed is chmod 0444 like the
+// real stash, so the staged .part is a read-only hardlink on the same
+// filesystem.
+func TestGhcrFetchGoldenSeedFastPath(t *testing.T) {
+	payload := []byte("seeded-golden-image")
+	gi := fakeGoldenImage(payload)
+	dir := t.TempDir()
+	seedDir := filepath.Join(dir, "seed")
+	if err := os.MkdirAll(seedDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	seed := filepath.Join(seedDir, gi.file)
+	if err := os.WriteFile(seed, payload, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("QE_FETCH_SEED", seedDir)
+	disableNet(t)
+
+	dest := filepath.Join(dir, "dest.qcow2")
+	if rc := ghcrFetchGolden(gi, dest); rc != 0 {
+		t.Fatalf("ghcrFetchGolden rc=%d", rc)
+	}
+	got, err := os.ReadFile(dest)
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("dest mismatch: %v", err)
+	}
+	// The stash keeps its own name — rename only moved the .part link.
+	if _, err := os.Stat(seed); err != nil {
+		t.Fatalf("seed removed: %v", err)
+	}
+}
+
+// A seed whose content does not match the pinned digest must be dropped
+// (only the .part name — the stash inode survives) and the fetch must
+// fall through to a real download, verified and installed as usual.
+func TestGhcrFetchGoldenSeedMismatch(t *testing.T) {
+	payload := []byte("real-golden-image")
+	gi := fakeGoldenImage(payload)
+	dir := t.TempDir()
+	seedDir := filepath.Join(dir, "seed")
+	if err := os.MkdirAll(seedDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	seed := filepath.Join(seedDir, gi.file)
+	if err := os.WriteFile(seed, []byte("corrupt-seed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("QE_FETCH_SEED", seedDir)
+
+	// ghcr token + blob payload served entirely by stubs.
+	oldP, oldD := httpProbe, httpDL
+	httpProbe = &http.Client{Transport: rtFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200,
+			Body:    io.NopCloser(strings.NewReader(`{"token":"tok"}`)),
+			Header:  make(http.Header),
+			Request: &http.Request{Method: r.Method, URL: r.URL}}, nil
+	})}
+	httpDL = &http.Client{Transport: rtFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200,
+			Body:    io.NopCloser(bytes.NewReader(payload)),
+			Header:  make(http.Header),
+			Request: &http.Request{Method: r.Method, URL: r.URL}}, nil
+	})}
+	t.Cleanup(func() { httpProbe, httpDL = oldP, oldD })
+
+	dest := filepath.Join(dir, "dest.qcow2")
+	if rc := ghcrFetchGolden(gi, dest); rc != 0 {
+		t.Fatalf("ghcrFetchGolden rc=%d", rc)
+	}
+	got, err := os.ReadFile(dest)
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("dest mismatch: %v", err)
+	}
+	// The mismatched seed must be untouched for future runs.
+	seedGot, err := os.ReadFile(seed)
+	if err != nil || string(seedGot) != "corrupt-seed" {
+		t.Fatalf("seed clobbered: %v", err)
 	}
 }
 

@@ -55,6 +55,23 @@ func stubProbe(t *testing.T, bodies map[string]string) {
 	t.Cleanup(func() { httpProbe = old })
 }
 
+// stubHTTPDL replaces the payload-download seam with a canned 200
+// response — macFetch and friends must never touch the network in
+// tests (qelib.DLClient has no timeout and would hang on real URLs).
+func stubHTTPDL(t *testing.T, body string) {
+	t.Helper()
+	old := httpDL
+	httpDL = &http.Client{Transport: rtFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(body)),
+			Header:     make(http.Header),
+			Request:    &http.Request{Method: r.Method, URL: r.URL},
+		}, nil
+	})}
+	t.Cleanup(func() { httpDL = old })
+}
+
 func stubFetchers(t *testing.T) {
 	t.Helper()
 	oldF, oldFs := fetch, fetchString

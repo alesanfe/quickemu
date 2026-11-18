@@ -131,6 +131,10 @@ var declarativeKeys = map[string]keySpec{
 	"pxe":               {kindBool, nil},
 	"loadvm":            {kindStr, nil}, // snapshot tag
 	"resume_from":       {kindPath, nil},
+	"incoming":          {kindStr, nil}, // live-migration listen URI
+	"keep_media":        {kindBool, nil},
+	"macos_cpu":         {kindStr, nil},
+	"macos_net":         {kindStr, nil},
 	"disk_compress":     {kindEnum, []string{"zlib", "zstd"}},
 	"disk_encrypt":      {kindEnum, []string{"luks"}},
 	"iscsi_secret_file": {kindPath, nil}, // 0600 CHAP secret file (iSCSI)

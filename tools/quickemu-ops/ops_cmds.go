@@ -183,7 +183,7 @@ func opCancel(dir string, args []string) int {
 	// carry this ops tree or a quickemu*/quickget* binary; an
 	// unreadable cmdline (foreign owner) is not a worker either.
 	if o.WorkerPid > 0 && qelib.Alive(o.WorkerPid) && isWorker(o.WorkerPid, dir) {
-		syscall.Kill(o.WorkerPid, syscall.SIGTERM)
+		qelib.ProcessSignal(o.WorkerPid, syscall.SIGTERM)
 		o.State = "cancelRequested" // worker confirms via set/cancelled
 		writeOp(dir, o)
 		if jsonMode() {

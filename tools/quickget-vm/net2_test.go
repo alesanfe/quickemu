@@ -14,9 +14,11 @@ func stubQemuImg(t *testing.T) {
 	t.Helper()
 	d := t.TempDir()
 	// qemu-img stub: create touches the FILE arg (second-to-last for
-	// create/resize … FILE SIZE), convert touches the last (-O dst).
+	// create/resize … FILE SIZE); convert must emit a plausible disk
+	// image — macosFetchRecovery now rejects hollow/sparse output, so
+	// the stub writes >16 MiB of non-zero data to the -O target.
 	os.WriteFile(filepath.Join(d, "qemu-img"),
-		[]byte("#!/bin/sh\nprev=\"\"; last=\"\"\nfor a; do prev=$last; last=$a; done\ncase \"$1\" in create|resize) touch \"$prev\";; convert) touch \"$last\";; esac\nexit 0\n"), 0o755)
+		[]byte("#!/bin/sh\nprev=\"\"; last=\"\"\nfor a; do prev=$last; last=$a; done\ncase \"$1\" in create|resize) touch \"$prev\";; convert) yes A | head -c 20971520 > \"$last\";; esac\nexit 0\n"), 0o755)
 	t.Setenv("PATH", d+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
@@ -86,6 +88,7 @@ func TestDownloadWindowsServer(t *testing.T) {
 func TestGetMacosFlow(t *testing.T) {
 	stubFetchers(t)
 	stubQemuImg(t)
+	stubHTTPDL(t, "dmg-bytes")
 	stubProbe(t, map[string]string{
 		"RecoveryImage": "https://oscdn.apple.com/x.dmg expires-dmg https://oscdn.apple.com/x.chunklist expires-cl",
 	})
@@ -114,6 +117,7 @@ func TestAppleRecoveryUnits(t *testing.T) {
 		t.Fatalf("info: %v", err)
 	}
 	// macFetch writes the body to dest.
+	stubHTTPDL(t, "o")
 	dst := filepath.Join(t.TempDir(), "o.bin")
 	if rc := macFetch("https://oscdn.apple.com/x.dmg", dst, "tok"); rc != 0 {
 		t.Fatal("macFetch failed")

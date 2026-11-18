@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/google/renameio/v2"
+	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
 // MigrateResult is what a migrate plan produced — the caller prints
@@ -91,6 +91,5 @@ func (r *MigrateResult) commit() error {
 	if err := copyFile(r.conf, r.Backup); err != nil {
 		return fmt.Errorf("backup %s: %w", r.Backup, err)
 	}
-	return renameio.WriteFile(r.Out, []byte(r.toml), 0o644,
-		renameio.WithExistingPermissions())
+	return qelib.AtomicWriteFile(r.Out, []byte(r.toml), 0o644)
 }

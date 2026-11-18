@@ -139,6 +139,9 @@ mount -t devpts devpts /dev/pts 2>/dev/null || true
 ip addr add 10.0.2.15/24 dev eth0 2>/dev/null || true
 ip link set eth0 up 2>/dev/null || true
 ip route add default via 10.0.2.2 2>/dev/null || true
+# init=/bin/sh lands on the bare initramfs root — /etc is not
+# guaranteed to exist until casper's own init runs (which we skip).
+mkdir -p /etc
 echo "nameserver 10.0.2.3" > /etc/resolv.conf
 
 # --- squashfs + ISO medium ------------------------------------------
