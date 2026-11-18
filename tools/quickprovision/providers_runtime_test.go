@@ -603,7 +603,7 @@ func TestSerialDriversSharedPath(t *testing.T) {
 		{"nixos", &nixosSerial{}, "root@nixos:~#", ""},
 		{"slackware", &slackwareLive{}, "root@slackware:~#", "__SLACKWARE_SETUP_DONE__"},
 		{"void", &voidXbps{}, "root@void-live ~]#", ""},
-		{"flatcar", &flatcarIgnition{}, "core@flatcar ~$", ""},
+		{"flatcar", &flatcarIgnition{}, "core@flatcar ~$", "is installed on"},
 	}
 	for _, d := range drivers {
 		t.Run(d.name, func(t *testing.T) {

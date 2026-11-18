@@ -323,9 +323,16 @@ func (f *flatcarIgnition) driveInstall(ctx context.Context, r *runCtx) error {
 	// Recent images drop a ROOT shell (OSC shows user=root): the
 	// prompt ends '#', not '$' — accept either or the driver stalls
 	// an hour at the already-ready shell (real KVM run, Nov-17).
+	// flatcar-install ends in `reboot`, not poweroff: the marker is
+	// its success line, then the driver stops the guest so
+	// launch-installed boots the written disk (a bare reboot would
+	// re-enter the live kernel — -kernel/-append are process args).
+	// A real KVM run hung 1h waiting for a poweroff that never came.
 	return driveSerialScript(ctx, r, serialPrompt{
 		loginHint: `login:`, loginReply: "",
-		prompt: `core@.*[$#]|flatcar.*[$#]`})
+		prompt:      `core@.*[$#]|flatcar.*[$#]`,
+		doneMarker:  `is installed on`,
+		doneReboots: true})
 }
 
 // --- visual / manual install ----------------------------------------

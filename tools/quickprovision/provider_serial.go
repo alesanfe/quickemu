@@ -150,6 +150,14 @@ type serialPrompt struct {
 	// rootPrompt before sending the fetch. Empty = root expected.
 	elevate    string
 	rootPrompt string
+	// doneReboots switches completion from "guest powered off" to
+	// "guest printed doneMarker then began rebooting" —
+	// flatcar-install ends in `reboot`, the SAME qemu would loop the
+	// live installer kernel (-kernel/-append are process args) and
+	// hold the pidfile launch-installed needs. The marker match is
+	// proof the disk is written; the driver kills the guest there
+	// exactly like awaitSerialMarker's completeSerial path.
+	doneReboots bool
 }
 
 // driveSerialScript is the shared live-ISO steering for providers
@@ -180,7 +188,7 @@ func driveSerialScript(ctx context.Context, r *runCtx, sp serialPrompt) error {
 		strings.Contains(squashWS(string(b)), "install.sh|sh") &&
 		seedFetchedInstall(r.artDir) {
 		r.e.progress("await-install", "install already started — waiting for poweroff")
-		return r.awaitSerialDone(ctx, sp.doneMarker, timeout)
+		return r.awaitSerialDone(ctx, sp.doneMarker, sp.doneReboots, timeout)
 	}
 	if err := r.waitSerialPattern(ctx, sp.loginHint+`|`+sp.prompt,
 		15*time.Minute); err != nil {
@@ -238,7 +246,7 @@ func driveSerialScript(ctx context.Context, r *runCtx, sp serialPrompt) error {
 				"serial input lost or guest has no network route to the seed")
 		}
 	}
-	return r.awaitSerialDone(ctx, sp.doneMarker, timeout)
+	return r.awaitSerialDone(ctx, sp.doneMarker, sp.doneReboots, timeout)
 }
 
 // seedFetchGrace is how long the guest gets to pull install.sh after
@@ -274,13 +282,22 @@ func (r *runCtx) awaitSeedFetch(ctx context.Context, d time.Duration) bool {
 // awaitSerialDone finishes a serial-driven install: with a doneMarker
 // the guest must print it before its poweroff counts — a guest that
 // exits without it is a failed install, not a completed one. Without
-// one, legacy bare-poweroff semantics apply.
-func (r *runCtx) awaitSerialDone(ctx context.Context, doneMarker string, timeout time.Duration) error {
+// one, legacy bare-poweroff semantics apply. doneReboots instead
+// treats the marker as final proof, then stops the guest itself —
+// the installer was about to reboot the SAME qemu back into the
+// live media (-kernel/-append are process args) while holding the
+// pidfile launch-installed needs.
+func (r *runCtx) awaitSerialDone(ctx context.Context, doneMarker string, doneReboots bool, timeout time.Duration) error {
 	if doneMarker == "" {
 		return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout)
 	}
 	if _, err := r.waitSerialMatch(ctx, doneMarker, timeout); err != nil {
 		return err
+	}
+	if doneReboots {
+		r.e.progress("await-install", "serial marker matched — installer reboots; stopping guest")
+		r.shutdownVM()
+		return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, 3*time.Minute)
 	}
 	r.e.progress("await-install", "serial marker matched — waiting for poweroff")
 	return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout)
