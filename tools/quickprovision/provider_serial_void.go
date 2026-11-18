@@ -80,7 +80,10 @@ func (v *voidXbps) driveInstall(ctx context.Context, r *runCtx) error {
 	return driveSerialScript(ctx, r, serialPrompt{
 		loginHint:  `void-live login:|login:`,
 		loginReply: "root\nvoidlinux\n",
-		prompt:     `root@void-live|]#`})
+		// A bare `]#`/`$` alternative matches boot chatter before any
+		// shell exists — the prompt alternative must carry the host
+		// name (flatcar's kernel banner fired `flatcar.*#` live).
+		prompt: `root@void-live`})
 }
 
 // firstOf returns the extracted path for the first key present.

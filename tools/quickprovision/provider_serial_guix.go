@@ -119,5 +119,7 @@ func (g *guixSerial) driveInstall(ctx context.Context, r *runCtx) error {
 	// times out loudly rather than typing into menus.
 	return driveSerialScript(ctx, r, serialPrompt{
 		loginHint: `guix login:|login:`, loginReply: "root\n",
-		prompt: `root@guix|root@.*#|\]#`})
+		// Hostname-bearing prompt only — `]#`/`.*#` alternatives can
+		// match kernel/boot chatter seconds after launch.
+		prompt: `root@guix`})
 }
