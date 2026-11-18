@@ -29,7 +29,10 @@ set -ex
 # one bootable ext4 partition across the disk
 printf 'label: dos\n, , L, *\n' | sfdisk /dev/vda
 mkfs.ext4 -F /dev/vda1
-mount /dev/vda1 /mnt
+# The partition/blkid probe races on fast KVM — mount retry until the
+# fresh ext4 signature is visible (real KVM: nixos died mounting a
+# stale-probed vda1 — "FAT-fs: bogus number of reserved sectors").
+i=0; until mount /dev/vda1 /mnt; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
 # -K (keep-going) exists only in newer pacman — parabola's live ISO
 # ships an older pacstrap that rejects it outright (real KVM:
 # "pacstrap: invalid option -- 'K'"). Probe once, use when present.
@@ -298,7 +301,10 @@ set -e
 parted -s /dev/vda mklabel msdos
 parted -s /dev/vda mkpart primary ext4 1MiB 100%
 mkfs.ext4 -F /dev/vda1
-mount /dev/vda1 /mnt
+# The partition/blkid probe races on fast KVM — mount retry until the
+# fresh ext4 signature is visible (real KVM: nixos died mounting a
+# stale-probed vda1 — "FAT-fs: bogus number of reserved sectors").
+i=0; until mount /dev/vda1 /mnt; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
 nixos-generate-config --root /mnt
 curl -sf -o /mnt/etc/nixos/configuration.nix http://10.0.2.2:` + itoa(port) + `/configuration.nix
 nixos-install --no-root-passwd --no-channel-copy
@@ -532,7 +538,10 @@ set -e
 REPO=` + repo + `
 printf 'label: dos\n, , L, *\n' | sfdisk /dev/vda
 mkfs.ext4 -F /dev/vda1
-mount /dev/vda1 /mnt
+# The partition/blkid probe races on fast KVM — mount retry until the
+# fresh ext4 signature is visible (real KVM: nixos died mounting a
+# stale-probed vda1 — "FAT-fs: bogus number of reserved sectors").
+i=0; until mount /dev/vda1 /mnt; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
 mkdir -p /mnt/var/db/xbps/keys
 cp -a /var/db/xbps/keys/* /mnt/var/db/xbps/keys/
 xbps-install -Sy -R $REPO -r /mnt base-system openssh sudo dhcpcd grub qemu-guest-agent
@@ -593,7 +602,10 @@ set -e
 STAGE3=https://distfiles.gentoo.org/releases/amd64/autobuilds/current-stage3-amd64-systemd/stage3-amd64-systemd-latest.tar.xz
 printf 'label: dos\n, , L, *\n' | sfdisk /dev/vda
 mkfs.ext4 -F /dev/vda1
-mount /dev/vda1 /mnt
+# The partition/blkid probe races on fast KVM — mount retry until the
+# fresh ext4 signature is visible (real KVM: nixos died mounting a
+# stale-probed vda1 — "FAT-fs: bogus number of reserved sectors").
+i=0; until mount /dev/vda1 /mnt; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
 cd /mnt
 curl -fLO $STAGE3
 tar xpf stage3-*.tar.xz --xattrs-include='*.*' --numeric-owner
@@ -667,7 +679,10 @@ SERIES=slackware64
 [ -d /cdrom/slackware64 ] && SERIES=slackware64
 printf 'label: dos\n, , L, *\n' | sfdisk /dev/vda
 mkfs.ext4 -F /dev/vda1
-mount /dev/vda1 /mnt
+# The partition/blkid probe races on fast KVM — mount retry until the
+# fresh ext4 signature is visible (real KVM: nixos died mounting a
+# stale-probed vda1 — "FAT-fs: bogus number of reserved sectors").
+i=0; until mount /dev/vda1 /mnt; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
 # The chroot'ed tools need the live pseudo-filesystems: without the
 # /dev bind, lilo died with "Fatal: raid_setup: stat(/dev/vda)"
 # on the real KVM run — found only after a full installpkg pass.
@@ -740,7 +755,10 @@ func renderArtixInstall(p *Profile, hash string, keys []string) string {
 set -ex
 printf 'label: dos\n, , L, *\n' | sfdisk /dev/vda
 mkfs.ext4 -F /dev/vda1
-mount /dev/vda1 /mnt
+# The partition/blkid probe races on fast KVM — mount retry until the
+# fresh ext4 signature is visible (real KVM: nixos died mounting a
+# stale-probed vda1 — "FAT-fs: bogus number of reserved sectors").
+i=0; until mount /dev/vda1 /mnt; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
 pacman-key --init 2>/dev/null || true
 pacman-key --populate artix 2>/dev/null || true
 basestrap /mnt base base-devel openrc elogind-openrc linux linux-firmware \
