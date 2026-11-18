@@ -46,21 +46,24 @@ import (
 // exercises inferProvider — os/release/edition are the only inputs a
 // user would give.
 type provisionCase struct {
-	name        string // test + profile name
-	os          string
-	release     string
-	edition     string
-	username    string   // guests with a fixed built-in user (cirros)
-	wantProvide string   // provider inferProvider must resolve
-	wantSteps   []string // steps that MUST appear (subset, in order)
-	interactive bool     // visual launches end at launch — no ssh/verify
-	needsFw     string   // "", "efi" — windows needs efi+swtpm
-	minRAM      string   // guest memory floor for the installer
-	minDisk     string   // installer needs real headroom
-	minFreeGB   int      // host free-space floor in the provision dir — skips instead of ENOSPC'ing the host
-	installMin  int      // install timeout, minutes
-	sshMin      int      // ssh-wait timeout, minutes
-	notes       string   // documented risk, kept with the case
+	name          string // test + profile name
+	os            string
+	release       string
+	edition       string
+	username      string   // guests with a fixed built-in user (cirros)
+	wantProvide   string   // provider inferProvider must resolve
+	wantSteps     []string // steps that MUST appear (subset, in order)
+	interactive   bool     // visual launches end at launch — no ssh/verify
+	selfCompletes bool     // appliance-image: run also ends at launch, but the
+	// pre-imaged guest is the finished product, not a
+	// hand-over — plan reports interactive=false
+	needsFw    string // "", "efi" — windows needs efi+swtpm
+	minRAM     string // guest memory floor for the installer
+	minDisk    string // installer needs real headroom
+	minFreeGB  int    // host free-space floor in the provision dir — skips instead of ENOSPC'ing the host
+	installMin int    // install timeout, minutes
+	sshMin     int    // ssh-wait timeout, minutes
+	notes      string // documented risk, kept with the case
 }
 
 var provisionMatrix = []provisionCase{
@@ -858,6 +861,23 @@ var provisionMatrix = []provisionCase{
 		notes: "first-login dialog (license/password) varies across " +
 			"RouterOS releases",
 	},
+	// --- launch-ended shapes ------------------------------------------
+	{
+		name: "dietpi", os: "dietpi", release: "bookworm", edition: "bios",
+		wantProvide: "appliance-image",
+		wantSteps:   []string{"launch"},
+		installMin:  10, minFreeGB: 12, selfCompletes: true,
+		notes: "raw appliance — the image IS the installed system; run " +
+			"completes at launch (selfCompleter, interactive=false)",
+	},
+	{
+		name: "reactos", os: "reactos", release: "latest",
+		wantProvide: "visual",
+		wantSteps:   []string{"launch"},
+		installMin:  10, interactive: true,
+		notes: "zip bootcd — nothing in the catalog maps it, so the " +
+			"visual fallback launches it for a manual install",
+	},
 }
 
 // ---------- always-on, offline: the matrix must resolve ----------
@@ -883,7 +903,9 @@ func TestProvisionPlanMatrix(t *testing.T) {
 				ids = append(ids, fmt.Sprint(s))
 			}
 			assertStepSubset(t, ids, tc.wantSteps)
-			assertPipelineShape(t, ids, tc.interactive)
+			// selfCompletes shares the interactive shape (base+launch)
+			// while keeping interactive=false in the plan data.
+			assertPipelineShape(t, ids, tc.interactive || tc.selfCompletes)
 			if got, _ := data["interactive"].(bool); got != tc.interactive {
 				t.Fatalf("interactive=%v want %v", got, tc.interactive)
 			}
@@ -1324,10 +1346,11 @@ func TestProvisionRunE2E(t *testing.T) {
 				t.Logf("run rc=%d — stderr: %s", r.Code, stdoutTail(r.Stderr, 20))
 			}
 			assertStepSubset(t, done, tc.wantSteps)
-			if tc.interactive {
-				// visual launches complete the run at launch — no ssh.
+			if tc.interactive || tc.selfCompletes {
+				// Both shapes end the run at launch: visual hands over
+				// to the user, appliances ARE the finished product.
 				if last := evs[len(evs)-1]["event"]; last != "run.completed" {
-					t.Fatalf("visual run ended on %v", last)
+					t.Fatalf("launch-ended run finished on %v", last)
 				}
 				assertPipelineShape(t, done, true)
 				return
@@ -1928,8 +1951,8 @@ func TestProvisionMatrixGatingCoherence(t *testing.T) {
 			if tc.sshMin < 0 {
 				t.Errorf("sshMin %d — negative budget", tc.sshMin)
 			}
-			if tc.interactive && tc.sshMin != 0 {
-				t.Errorf("interactive case has sshMin %d — visual runs never reach ssh", tc.sshMin)
+			if (tc.interactive || tc.selfCompletes) && tc.sshMin != 0 {
+				t.Errorf("launch-ended case has sshMin %d — these runs never reach ssh", tc.sshMin)
 			}
 			if len(tc.wantSteps) == 0 {
 				t.Error("wantSteps empty — the case asserts nothing about the pipeline")
@@ -1937,12 +1960,15 @@ func TestProvisionMatrixGatingCoherence(t *testing.T) {
 			if tc.wantProvide == "" {
 				t.Error("wantProvide empty — provider inference is unpinned")
 			}
-			// Interactive pipelines end at launch — they must not
+			if tc.interactive && tc.selfCompletes {
+				t.Error("interactive && selfCompletes — contradictory run ends")
+			}
+			// Launch-ended pipelines end at launch — they must not
 			// declare post-launch steps as required.
-			if tc.interactive {
+			if tc.interactive || tc.selfCompletes {
 				for _, s := range tc.wantSteps {
 					if s == "wait-ssh" || s == "verify" || s == "seal" || s == "provision" {
-						t.Errorf("interactive case requires post-launch step %q", s)
+						t.Errorf("launch-ended case requires post-launch step %q", s)
 					}
 				}
 			}
