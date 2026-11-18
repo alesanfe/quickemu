@@ -262,7 +262,15 @@ chmod 440 /etc/sudoers.d/` + u + `
 # the guest. The static 10.0.2.x config above reaches the QEMU nat.
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -o Acquire::Retries=3
-apt-get install -y --no-install-recommends openssh-server qemu-guest-agent
+# The desktop squashfs ships an older openssh-client than the mirror's
+# openssh-server needs — plain 'install' holds the installed client
+# back and fails the whole transaction (seen live on lubuntu-24.04:
+# server wanted 13.20, client pinned 13.19). Naming the client
+# explicitly lets apt upgrade the pair coherently; fix-broken is the
+# retry for other point-release index skew.
+apt-get install -y --no-install-recommends openssh-client openssh-server qemu-guest-agent ||
+{ apt-get -y --fix-broken install &&
+  apt-get install -y --no-install-recommends openssh-client openssh-server qemu-guest-agent; }
 systemctl enable ssh.service ssh.socket NetworkManager qemu-guest-agent 2>/dev/null || true
 
 grub-install --target=x86_64-efi --efi-directory=/boot/efi \
