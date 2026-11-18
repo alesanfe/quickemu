@@ -271,6 +271,9 @@ fi
 # --- ownership + sync ---------------------------------------------------
 chown -R "$USER:staff" "$DATA/Users/$USER" 2>/dev/null || true
 chown root:wheel "$DATA/private/etc/kcpassword" 2>/dev/null || true
+# InstallAssistant-era expansion leaves ~13G of staging on the target —
+# the sealed image must not carry it.
+rm -rf "$TARGET/iax" "$TARGET/ia.pkg" 2>/dev/null || true
 sync
 echo "__MACOS_SETUP_DONE__"
 shutdown -h now

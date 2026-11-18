@@ -31,6 +31,10 @@ func (r *runCtx) reconfigure() error {
 	}
 	for _, f := range r.prov.postInstallFiles() {
 		_ = os.Remove(filepath.Join(r.vmDir, f))
+		// artDir hardlinks of payload pieces (prepare() serves them
+		// over the seed HTTP) pin the same inode — removing only the
+		// vmDir name frees nothing. The server is already closed.
+		_ = os.Remove(filepath.Join(r.artDir, f))
 	}
 	return confDrop(r.confPath, r.prov.dropConfKeys()...)
 }
@@ -72,6 +76,7 @@ func (r *runCtx) provision(ctx context.Context) error {
 	if err := r.provisionPackages(c, priv); err != nil {
 		return err
 	}
+	r.installGuestAgent(c, priv)
 	r.provisionServices(c, priv)
 	if err := r.provisionFiles(c, priv); err != nil {
 		return err

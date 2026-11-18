@@ -40,6 +40,13 @@ func toolOut(ctx context.Context, name string, args ...string) (string, error) {
 // for quickget downloads whose progress belongs in events. Same
 // process-group contract as toolOut.
 func toolRun(ctx context.Context, dir, name string, fn func(string), args ...string) error {
+	return toolRunEnv(ctx, dir, name, nil, fn, args...)
+}
+
+// toolRunEnv is toolRun with extra environment for the child —
+// macos-recovery needs QE_MACOS_PAYLOAD=1 on the quickget call so
+// acquire also pulls the full-installer pieces.
+func toolRunEnv(ctx context.Context, dir, name string, env []string, fn func(string), args ...string) error {
 	bin, err := qelib.FindTool(name)
 	if err != nil {
 		return err
@@ -47,6 +54,9 @@ func toolRun(ctx context.Context, dir, name string, fn func(string), args ...str
 	cmd := exec.CommandContext(ctx, bin, args...)
 	groupKill(cmd)
 	cmd.Dir = dir
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
+	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return err

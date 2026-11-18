@@ -59,6 +59,44 @@ func pkgInstallCmd(pm, pkg, priv string) (string, error) {
 	return "", fmt.Errorf("unsupported package manager %s", pm)
 }
 
+// installGuestAgent lands qemu-guest-agent on every guest where a
+// supported package manager exists — the QMP guest channel (clean
+// shutdown, IP reporting) should be present on any provisioned VM,
+// not opt-in per profile. Best-effort by contract: a guest without
+// the package (or without a supported pm — Void/Gentoo/BSD get the
+// agent from their install payload instead) reports a note, never a
+// failure.
+func (r *runCtx) installGuestAgent(c *ssh.Client, priv string) {
+	pm := detectPkgMgr(c)
+	if pm == "" {
+		return
+	}
+	cmd, err := pkgInstallCmd(pm, "qemu-guest-agent", priv)
+	if err != nil {
+		return
+	}
+	out, rc, err := sshExec(c, cmd+" 2>&1")
+	if err != nil || rc != 0 {
+		r.e.progress("provision",
+			"qemu-guest-agent not installable — skipping: "+tailLines(out, 1))
+		return
+	}
+	// Enable+start under whatever init the guest runs. qemu-guest-agent
+	// ships a service unit on systemd/openrc/sysv with the same name.
+	for _, en := range []string{
+		priv + "systemctl enable --now qemu-guest-agent",
+		priv + "rc-update add qemu-guest-agent default && " +
+			priv + "rc-service qemu-guest-agent start",
+		priv + "service qemu-guest-agent start",
+	} {
+		if _, rc, _ := sshExec(c, en+" >/dev/null 2>&1"); rc == 0 {
+			r.e.progress("provision", "qemu-guest-agent installed + enabled")
+			return
+		}
+	}
+	r.e.progress("provision", "qemu-guest-agent installed (no svc manager matched)")
+}
+
 func tailLines(s string, n int) string {
 	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
 	if len(lines) <= n {

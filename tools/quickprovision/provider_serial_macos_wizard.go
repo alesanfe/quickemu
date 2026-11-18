@@ -323,19 +323,13 @@ func macosVirtioNet(release string) bool {
 // to the shared reboot/setup machinery.
 func (m *macosRecovery) driveWizardInstall(ctx context.Context, r *runCtx,
 	scr *hmpScreen, deadline time.Time, picker pickerSig) error {
-	// Phase-2 payload watcher — same staged-installer fix as the
-	// startosinstall path: "macOS Install Data" needs InstallESDDmg.pkg
-	// inside it or the second boot dies loading installer resources.
-	if !scr.typeLine(macPayloadWatcher(true), macTypeDelay) {
-		return fmt.Errorf("macOS: payload watcher never reached the shell")
-	}
-
-	diskGB := confDiskSizeGB(r.confPath)
-	cmd := macWizardInstallCommand(diskGB)
+	// The watcher + wizard command ship inside qpinst.sh on the seed
+	// ISO — one short fetch line instead of two ~500-char typed lines
+	// that lose keystrokes on this guest.
 	r.e.progress("await-install",
-		"macOS: typing eraseDisk + launching InstallAssistant")
-	if !scr.typeLine(cmd, macTypeDelay) {
-		return fmt.Errorf("macOS: wizard command never reached the shell")
+		"macOS: fetching qpinst.sh (watcher + InstallAssistant)")
+	if !scr.typeLine(macFetchInstallCmd(r.artPort), macTypeDelay) {
+		return fmt.Errorf("macOS: install fetch never reached the shell")
 	}
 
 	// The wizard window takes a few seconds to appear after the app

@@ -184,52 +184,53 @@ func TestMacosVirtioNetMatrix(t *testing.T) {
 }
 
 func TestMacPayloadWatcher(t *testing.T) {
-	wiz := macPayloadWatcher(true)
+	w := macPayloadWatcher(4242)
 	for _, want := range []string{
 		"macOS Install Data",
-		"InstallESD*.pkg",
-		"InstallESD*.chunklist",
-		"InstallESD*.dmg", // wizard era includes bare-dmg payloads
+		"InstallESD*",       // SharedSupport glob (assembled media)
+		"InstallESDDmg.pkg", // pkg-era HTTP fallback name
+		"InstallESD.dmg",    // dmg-era HTTP fallback name
+		"InstallInfo.plist", // installer metadata piece
 		"/Volumes/MACOS",
 		"QSPKG",
+		"10.0.2.2:4242", // seed HTTP server
+		"curl",
 		"$n -lt 300", // bounded wait
 	} {
-		if !strings.Contains(wiz, want) {
-			t.Errorf("wizard watcher missing %q:\n%s", want, wiz)
+		if !strings.Contains(w, want) {
+			t.Errorf("watcher missing %q:\n%s", want, w)
 		}
 	}
-	modern := macPayloadWatcher(false)
-	if strings.Contains(modern, "InstallESD*.dmg") {
-		t.Errorf("modern watcher must not copy InstallESD.dmg "+
-			"(startosinstall stages it):\n%s", modern)
+	f := filepath.Join(t.TempDir(), "w.sh")
+	if err := os.WriteFile(f, []byte("#!/bin/bash\n"+w+"\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	for _, cmd := range []string{wiz, modern} {
-		f := filepath.Join(t.TempDir(), "w.sh")
-		if err := os.WriteFile(f, []byte("#!/bin/bash\n"+cmd+"\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if out, err := exec.Command("bash", "-n", f).CombinedOutput(); err != nil {
-			t.Fatalf("watcher fails bash -n: %v\n%s\n%s", err, out, cmd)
-		}
+	if out, err := exec.Command("bash", "-n", f).CombinedOutput(); err != nil {
+		t.Fatalf("watcher fails bash -n: %v\n%s\n%s", err, out, w)
 	}
 }
 
 func TestMacPayloadWatcherCoverage(t *testing.T) {
-	// The watcher must be emitted on BOTH install paths so no release
-	// in the matrix reaches phase 2 without a staged payload.
-	src, err := os.ReadFile("provider_serial_macos.go")
-	if err != nil {
-		t.Fatal(err)
+	// The watcher ships inside qpinst.sh for BOTH install paths, and
+	// each path types the short ISO/HTTP fetch line — typing the full
+	// command directly loses keystrokes on recoveryOS.
+	m := &macosRecovery{}
+	r := &runCtx{p: &Profile{}}
+	r.confPath = filepath.Join(t.TempDir(), "vm.conf")
+	os.WriteFile(r.confPath, []byte("disk_size=\"64G\"\n"), 0o644)
+	r.p.System.Release = "ventura"
+	if s := m.renderInstallScript(r); !strings.Contains(s, "macOS Install Data") ||
+		!strings.Contains(s, "startosinstall") {
+		t.Errorf("ventura qpinst.sh missing watcher/startosinstall:\n%s", s)
 	}
-	wsrc, err := os.ReadFile("provider_serial_macos_wizard.go")
-	if err != nil {
-		t.Fatal(err)
+	r.p.System.Release = "high-sierra"
+	if s := m.renderInstallScript(r); !strings.Contains(s, "InstallESD.dmg") ||
+		!strings.Contains(s, "InstallAssistant") {
+		t.Errorf("high-sierra qpinst.sh missing dmg fallback/wizard cmd:\n%s", s)
 	}
-	if !strings.Contains(string(src), "macPayloadWatcher(false)") {
-		t.Error("startosinstall path lost its payload watcher")
-	}
-	if !strings.Contains(string(wsrc), "macPayloadWatcher(true)") {
-		t.Error("wizard path lost its payload watcher")
+	if got := macFetchInstallCmd(1234); !strings.Contains(got, "qpinst.sh") ||
+		!strings.Contains(got, "1234") || len(got) > 140 {
+		t.Errorf("fetch line must be short and reference qpinst.sh: %q", got)
 	}
 }
 
@@ -239,5 +240,32 @@ func TestHfsDataFallback(t *testing.T) {
 	// absent the system volume carries private/var itself.
 	if !strings.Contains(macSetupScript, "DATA=\"$TARGET\"") {
 		t.Error("macsetup.sh lost the HFS+ DATA=TARGET fallback")
+	}
+}
+
+func TestMacosPostInstallFiles(t *testing.T) {
+	m := &macosRecovery{}
+	got := map[string]bool{}
+	for _, f := range m.postInstallFiles() {
+		got[f] = true
+	}
+	// The cleanup contract must cover every GB-scale input the run
+	// consumes: payload pieces (both eras), the recovery image and
+	// the one-shot seed. Firmware/SystemDisk must NOT appear.
+	for _, want := range []string{
+		"RecoveryImage.img", "macsetup.iso",
+		"InstallESDDmg.pkg", "InstallESD.dmg",
+		"InstallAssistant.pkg", "InstallInfo.plist",
+	} {
+		if !got[want] {
+			t.Errorf("postInstallFiles missing %s", want)
+		}
+	}
+	for _, keep := range []string{
+		"SystemDisk.qcow2", "OpenCore.qcow2", "OVMF_VARS.fd",
+	} {
+		if got[keep] {
+			t.Errorf("postInstallFiles must not list %s", keep)
+		}
 	}
 }

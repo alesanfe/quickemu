@@ -50,11 +50,23 @@ func (r *runCtx) emitIdentity() {
 // acquire pulls the OS image via quickget — sibling binary, same
 // trust/hash pipeline a manual download would take.
 func (r *runCtx) acquire(ctx context.Context) error {
+	// macos-recovery needs the full-installer payload pieces in the VM
+	// dir — the recovery image's SharedSupport ships empty. The env
+	// flag tells quickget to pull them from Apple's sucatalog.
+	macPayload := r.prov.id() == "macos-recovery"
 	if r.confPath != "" {
 		r.e.progress("acquire-image", "reusing existing "+r.confPath)
 		if r.vmDir != "" && r.opID == "" {
 			if id, err := opNew(r.vmDir, r.vmName); err == nil {
 				r.opID = id
+			}
+		}
+		// Conf reuse skips the quickget pipeline entirely — a VM dir
+		// handed to macos-recovery may still lack the payload, so
+		// fill it with a --no-conf pass that leaves the conf alone.
+		if macPayload {
+			if err := r.acquireMacPayload(ctx); err != nil {
+				return err
 			}
 		}
 		r.emitIdentity()
@@ -64,7 +76,11 @@ func (r *runCtx) acquire(ctx context.Context) error {
 	if r.p.System.Edition != "" {
 		args = append(args, r.p.System.Edition)
 	}
-	err := toolRun(ctx, r.workdir, "quickget", func(line string) {
+	var env []string
+	if macPayload {
+		env = []string{"QE_MACOS_PAYLOAD=1"}
+	}
+	err := toolRunEnv(ctx, r.workdir, "quickget", env, func(line string) {
 		if strings.Contains(line, "%") || strings.Contains(line, "Downloading") {
 			r.e.progress("acquire-image", line)
 		}
@@ -98,6 +114,25 @@ func (r *runCtx) acquire(ctx context.Context) error {
 		_ = confSet(r.confPath, map[string]string{"disk_size": r.p.Machine.DiskSize})
 	}
 	return nil
+}
+
+// acquireMacPayload fills the full-installer payload into an existing
+// VM dir on the conf-reuse path: `quickget --no-conf` reruns the
+// download pipeline, skips pieces already on disk (RecoveryImage.img
+// included) and leaves the conf the caller handed us untouched.
+func (r *runCtx) acquireMacPayload(ctx context.Context) error {
+	r.e.progress("acquire-image",
+		"macOS: checking full-installer payload pieces")
+	// quickget-vm directly: the CLI's get passthrough has no --dir
+	// flag, and on conf-reuse the payload must land in the VM dir the
+	// conf actually points at, not the default macos-<release> name.
+	return toolRunEnv(ctx, r.workdir, "quickget-vm",
+		[]string{"QE_MACOS_PAYLOAD=1"}, func(line string) {
+			if strings.Contains(line, "Downloading") || strings.Contains(line, "payload") {
+				r.e.progress("acquire-image", line)
+			}
+		}, "get", "macos", r.p.System.Release,
+		"--no-conf", "--dir", r.vmDir)
 }
 
 // launch starts the VM headless — quickemu spawns qemu detached and

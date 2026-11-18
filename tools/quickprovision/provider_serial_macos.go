@@ -42,7 +42,22 @@ func (m *macosRecovery) interactive() bool     { return false }
 func (m *macosRecovery) completion() completion {
 	return completion{kind: completePoweroff}
 }
-func (m *macosRecovery) postInstallFiles() []string { return nil }
+func (m *macosRecovery) postInstallFiles() []string {
+	// Once await-install completes, nothing in the VM dir is consumed
+	// again: the installer payload was staged into the guest during
+	// the install, RecoveryImage detached after the first reboot, and
+	// macsetup.iso only rides the setup boot. Re-downloadable via
+	// QE_MACOS_PAYLOAD / the osrecovery handshake if a fresh run
+	// needs them — keeping ~7–13 GB per release is pure dead weight.
+	return []string{
+		"RecoveryImage.img",
+		"macsetup.iso",
+		"InstallESDDmg.pkg", "InstallESDDmg.chunklist",
+		"InstallESD.dmg", "InstallESD.chunklist",
+		"InstallAssistant.pkg",
+		"InstallInfo.plist",
+	}
+}
 func (m *macosRecovery) dropConfKeys() []string {
 	return []string{"img", "iso", "kernel", "initrd", "boot_args",
 		"fixed_iso", "seed", "keep_media"}
@@ -58,10 +73,44 @@ func (m *macosRecovery) prepare(r *runCtx) error {
 	if err := os.WriteFile(scriptPath, []byte(script), 0o644); err != nil {
 		return err
 	}
+	// qpinst.sh carries the phase-2 payload watcher + the install
+	// command itself. The recovery Terminal accepts short typed lines
+	// reliably, but multi-hundred-char typeText loses keystrokes on
+	// this guest (kbd queue saturates — verified live: 500-char lines
+	// echoed nothing, only rets landed). A ~30-char
+	// "bash /Volumes/*/qpinst.sh" fetches the real command from the
+	// seed ISO instead.
+	instPath := filepath.Join(r.artDir, "qpinst.sh")
+	if err := os.WriteFile(instPath,
+		[]byte(m.renderInstallScript(r)), 0o755); err != nil {
+		return err
+	}
 	iso := filepath.Join(r.vmDir, "macsetup.iso")
 	if err := writeFilesISO(iso, "MACSETUP",
-		map[string]string{"/macsetup.sh": scriptPath}); err != nil {
+		map[string]string{"/macsetup.sh": scriptPath,
+			"/qpinst.sh": instPath}); err != nil {
 		return fmt.Errorf("macsetup.iso: %w", err)
+	}
+	// Full-installer payload pieces live in the VM dir (quickget's
+	// QE_MACOS_PAYLOAD pass or a user-staged copy) — the recovery
+	// image's SharedSupport is empty, so the watcher fetches them
+	// over slirp. Hardlinking into artDir puts them on the seed
+	// server without duplicating ~5G.
+	staged := 0
+	for _, pat := range []string{"InstallESD*", "InstallInfo.plist",
+		"InstallAssistant.pkg"} {
+		matches, _ := filepath.Glob(filepath.Join(r.vmDir, pat))
+		for _, src := range matches {
+			dst := filepath.Join(r.artDir, filepath.Base(src))
+			if _, err := os.Stat(dst); err == nil {
+				staged++
+				continue
+			}
+			if err := os.Link(src, dst); err != nil {
+				_ = streamCopy(src, dst)
+			}
+			staged++
+		}
 	}
 	port, srv, err := startSeedHTTPServer(r.artDir)
 	if err != nil {
@@ -70,7 +119,8 @@ func (m *macosRecovery) prepare(r *runCtx) error {
 	r.seedSrv = srv
 	r.artPort = port
 	r.e.progress("prepare", fmt.Sprintf(
-		"macsetup.sh on seed ISO + http://10.0.2.2:%d/macsetup.sh", port))
+		"macsetup.sh on seed ISO + http://10.0.2.2:%d/macsetup.sh (%d payload files)",
+		port, staged))
 
 	edits := commonConfEdits(r)
 	delete(edits, "seed")
@@ -569,16 +619,13 @@ func (m *macosRecovery) driveInstall(ctx context.Context, r *runCtx) error {
 	// payload itself, and phase 2 then dies with "error loading
 	// installer resources". The watcher copies the pkg in as soon as
 	// the directory appears. Verified end-to-end on high-sierra.
-	if !scr.typeLine(macPayloadWatcher(false), macTypeDelay) {
-		return fmt.Errorf("macOS: payload watcher never reached the shell")
-	}
-
-	diskGB := confDiskSizeGB(r.confPath)
-	cmd := macEraseInstallCommand(diskGB)
+	// The full install command ships inside the seed ISO — typing
+	// 500+ chars drops keystrokes on this guest, a ~100-char fetch
+	// line lands reliably and leaves the same observable result.
 	r.e.progress("await-install",
-		"macOS: typing eraseDisk + startosinstall")
-	if !scr.typeLine(cmd, macTypeDelay) {
-		return fmt.Errorf("macOS: install command never reached the shell")
+		"macOS: fetching qpinst.sh (watcher + startosinstall)")
+	if !scr.typeLine(macFetchInstallCmd(r.artPort), macTypeDelay) {
+		return fmt.Errorf("macOS: install fetch never reached the shell")
 	}
 
 	// First installer reboot → detach recovery so the picker has a
@@ -1177,6 +1224,27 @@ func (m *macosRecovery) runGuestSetup(ctx context.Context, r *runCtx,
 	return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, 3*time.Minute)
 }
 
+// streamCopy copies src→dst in 4MiB chunks — the cross-filesystem
+// fallback when hardlinking a multi-GB payload piece into artDir.
+func streamCopy(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	cerr := out.Close()
+	if err != nil {
+		os.Remove(dst)
+		return err
+	}
+	return cerr
+}
+
 // ---------- helpers ----------
 
 // confDiskSizeGB reads disk_size= ("64G") and returns the decimal GB
@@ -1194,38 +1262,112 @@ func confDiskSizeGB(confPath string) string {
 	return strconv.FormatFloat(float64(g)*1.073741824, 'f', 1, 64)
 }
 
-// macPayloadWatcher is a self-contained background watcher typed into
-// the recovery Terminal before the install command: it waits for the
-// staged "macOS Install Data" directory to appear on the target volume
-// and copies the installer's own payload into it. Phase 2 resolves the
-// payload through a relative URL inside that directory, so the pkg must
-// live there — startosinstall only stages the boot environment.
-// Verified live on high-sierra: copying InstallESDDmg.pkg into
-// "macOS Install Data" turned "error loading installer resources" into
-// a completed install.
-func macPayloadWatcher(includeDMG bool) string {
-	// Bounded (~50 min) so a never-staged install doesn't leak a sleep
-	// loop for the life of the boot. .chunklist travels with the pkg:
-	// InstallInfo.plist references both, and a missing chunklist makes
-	// phase 2 reject the payload on some releases.
-	// includeDMG is for the wizard-era path: lion..el-capitan carry a
-	// bare InstallESD.dmg payload (no .pkg wrapper). Modern releases
-	// stage InstallESD.dmg themselves via startosinstall — copying a
-	// second ~12G copy into "macOS Install Data" would waste disk, so
-	// the startosinstall path passes includeDMG=false.
-	globs := `"$a/Contents/SharedSupport/"InstallESD*.pkg ` +
-		`"$a/Contents/SharedSupport/"InstallESD*.chunklist`
-	if includeDMG {
-		globs += ` "$a/Contents/SharedSupport/"InstallESD*.dmg`
+// renderInstallScript builds qpinst.sh: the payload watcher plus the
+// release-appropriate install command (wizard vs startosinstall),
+// resolved against the conf's target disk size.
+func (m *macosRecovery) renderInstallScript(r *runCtx) string {
+	diskGB := confDiskSizeGB(r.confPath)
+	cmd := macEraseInstallCommand(diskGB)
+	if macosWizardInstall(r.p.System.Release) {
+		cmd = macWizardInstallCommand(diskGB)
+	} else if macosIAEra(r.p.System.Release) {
+		cmd = macExpandInstallCommand(diskGB, r.artPort)
 	}
+	return "#!/bin/bash\nset -x\n" + macPayloadWatcher(r.artPort) + "\n" + cmd + "\n"
+}
+
+// macFetchInstallCmd is the short Terminal line that runs qpinst.sh
+// from the seed ISO, with the slirp HTTP server as fallback — short
+// enough to type reliably on recoveryOS.
+func macFetchInstallCmd(port int) string {
+	return fmt.Sprintf(
+		`f=$(ls /Volumes/*/qpinst.sh 2>/dev/null|head -1);`+
+			`[ -n "$f" ]&&bash "$f"||curl -fs http://10.0.2.2:%d/qpinst.sh|bash`, port)
+}
+
+// macPayloadWatcher is a self-contained background watcher run inside
+// qpinst.sh before the install command: it waits for the staged
+// "macOS Install Data" directory to appear on the target volume and
+// fills it with the payload pieces phase 2 resolves through
+// InstallInfo.plist's relative URLs. Two sources, in order: the
+// recovery app's SharedSupport (empty on genuine recovery media —
+// kept for assembled/full-installer images) and the seed HTTP server
+// at 10.0.2.2 (quickget's sucatalog payload pass). Only missing files
+// are written — the installer's own staged InstallInfo.plist wins.
+// Verified live on high-sierra: staging InstallESDDmg.pkg turned
+// "error loading installer resources" into a completed install.
+func macPayloadWatcher(port int) string {
+	// Bounded (~50 min) so a never-staged install doesn't leak a sleep
+	// loop for the life of the boot. The fixed name list covers both
+	// payload eras — InstallESDDmg.pkg (sierra+ full installers) and
+	// bare InstallESD.dmg (lion..el-capitan) — plus the chunklist
+	// InstallInfo.plist references on releases that verify chunks.
 	return `( a=$(ls -d "/Install macOS "*.app 2>/dev/null | head -1); ` +
 		`n=0; while [ ! -d "/Volumes/MACOS/macOS Install Data" ] && ` +
 		`[ $n -lt 300 ]; do sleep 10; n=$((n+1)); done; sleep 5; ` +
-		`for f in ` + globs + `; do ` +
-		`[ -f "$f" ] || continue; ` +
-		`cp "$f" "/Volumes/MACOS/macOS Install Data/" && ` +
-		`echo "QSPKG staged $(basename "$f")"; ` +
+		`D="/Volumes/MACOS/macOS Install Data"; ` +
+		`for s in "$a/Contents/SharedSupport/"InstallESD*; do ` +
+		`[ -f "$s" ] || continue; b=$(basename "$s"); ` +
+		`[ -f "$D/$b" ] || { cp "$s" "$D/$b" && echo "QSPKG staged $b"; }; ` +
+		`done; ` +
+		`for b in InstallESDDmg.pkg InstallESDDmg.chunklist ` +
+		`InstallESD.dmg InstallESD.chunklist InstallInfo.plist; do ` +
+		`[ -f "$D/$b" ] && continue; ` +
+		`curl -fs -o "$D/$b" http://10.0.2.2:` +
+		fmt.Sprintf("%d", port) +
+		`/$b && echo "QSPKG fetched $b"; ` +
 		`done ) >/tmp/qpstage.log 2>&1 &`
+}
+
+// macEraseInstallCommand is one Terminal line: pick the target disk
+// by its diskutil size (never a hardcoded device), erase it as APFS
+// "MACOS", then run the non-interactive installer from the
+// recovery-bundled Install macOS.app. The awk compares the size
+// field numerically (substring regexes misfire on "1137.4"-style
+// neighbours) and falls back to the largest GB disk — in these VMs
+// the only big disk is the install target (recovery ~2 GB, OpenCore
+// ESP ~240 MB).
+// macosIAEra reports whether the release's installer payload arrives
+// as InstallAssistant.pkg (big-sur onward) rather than InstallESD*
+// pieces — mirrors quickget's sucatalog resolution.
+func macosIAEra(release string) bool {
+	switch release {
+	case "big-sur", "monterey", "ventura", "sonoma", "sequoia", "tahoe":
+		return true
+	}
+	return false
+}
+
+// macExpandInstallCommand is the InstallAssistant-era install: erase
+// the target, fetch InstallAssistant.pkg over slirp, expand it with
+// the recovery-bundled pkgutil, and run startosinstall from the
+// fully-staged app. Falls back to the recovery stub app (online
+// install) when the pkg was never provisioned — the guest still has
+// network through slirp.
+func macExpandInstallCommand(sizeGB string, port int) string {
+	return fmt.Sprintf(
+		`d=$(diskutil list | awk -v t='%s' `+
+			`'$1 ~ /^[0-9]+:$/ {for(i=3;i<=NF;i++) if($i=="GB"){s=$(i-1); `+
+			`gsub(/\*/,"",s); if(s+0>=t-0.05 && s+0<=t+0.05){print $NF; exit}}}'); `+
+			`[ -n "$d" ] || `+
+			`d=$(diskutil list | awk `+
+			`'$1 ~ /^[0-9]+:$/ {for(i=3;i<=NF;i++) if($i=="GB"){s=$(i-1); `+
+			`gsub(/\*/,"",s); if(s+0>m){m=s+0; id=$NF}}} END{print id}'); `+
+			`echo "QSCMD disk=$d"; `+
+			`[ -n "$d" ] && diskutil eraseDisk APFS MACOS "$d" && `+
+			`echo "QSCMD erased" && `+
+			`a=""; `+
+			`if curl -fs -o /Volumes/MACOS/ia.pkg `+
+			`http://10.0.2.2:%d/InstallAssistant.pkg; then `+
+			`pkgutil --expand-full /Volumes/MACOS/ia.pkg /Volumes/MACOS/iax && `+
+			`a=$(ls -d "/Volumes/MACOS/iax/"*/Payload/"Install "*.app `+
+			`"/Volumes/MACOS/iax/Install "*.app 2>/dev/null | head -1); `+
+			`fi; `+
+			`[ -z "$a" ] && a=$(ls -d "/Install macOS "*.app | head -1); `+
+			`echo "QSCMD app=$a"; `+
+			`"$a/Contents/Resources/startosinstall" --agreetolicense `+
+			`--applicationpath "$a" --volume /Volumes/MACOS --nointeraction`,
+		sizeGB, port)
 }
 
 // macEraseInstallCommand is one Terminal line: pick the target disk

@@ -15,4 +15,3 @@ func groupKill(cmd *exec.Cmd) {
 		return cmd.Process.Kill()
 	}
 }
-
