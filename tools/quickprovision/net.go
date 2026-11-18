@@ -22,7 +22,7 @@ import (
 // fetchable file must add it here consciously (QP-SEC-001).
 var seedPublicFiles = map[string]bool{
 	"answer.toml": true, "answer.txt": true, "auto_inst.cfg.pl": true,
-	"autoinstall.yaml": true, "autounattend.xml": true,
+	"autoinst.xml": true, "autoinstall.yaml": true, "autounattend.xml": true,
 	"configuration.nix": true, "config.yaml": true, "firstboot.sh": true,
 	"ignition.json": true, "install.conf": true, "install.sh": true,
 	"install.toml": true, "inst.rsc": true, "keys.pub": true,

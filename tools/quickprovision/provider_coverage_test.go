@@ -21,6 +21,8 @@ import (
 	"encoding/base64"
 	"maps"
 	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -423,6 +425,36 @@ func TestProviderConfigCoverage(t *testing.T) {
 					t.Errorf("%s: cap %s declared gap (%s) but payload now contains %q — update the matrix and docs",
 						name, cap, reason, tok)
 				}
+			}
+		}
+	}
+}
+
+// TestSeedAnswersAreAllowlisted scans every seedBootSpec literal for
+// its answer-file name and requires it in seedPublicFiles — the seed
+// handler default-denies anything unlisted, and an unlisted name
+// means the guest's installer loops on 404 for hours (opensuse's
+// autoinst.xml did exactly that). prepareSeedBoot now fail-fasts at
+// prepare time too; this test keeps the static list honest.
+func TestSeedAnswersAreAllowlisted(t *testing.T) {
+	entries, err := filepath.Glob("provider*.go")
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("provider sources: %v", err)
+	}
+	answerRe := regexp.MustCompile(`answer:\s*"([^"]+)"`)
+	for _, f := range entries {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+		for _, m := range answerRe.FindAllSubmatch(b, -1) {
+			name := string(m[1])
+			if !seedPublicFiles[name] {
+				t.Errorf("%s: answer %q is served to the guest but "+
+					"missing from seedPublicFiles", f, name)
 			}
 		}
 	}

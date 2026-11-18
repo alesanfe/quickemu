@@ -345,6 +345,13 @@ func prepareSeedBoot(r *runCtx, s seedBootSpec) error {
 		r.e.progress("prepare", fmt.Sprintf(
 			"%s embedded in initrd as %s", s.label, s.embedAnswerInInitrd))
 	} else {
+		// The seed handler default-denies anything outside
+		// seedPublicFiles — an unlisted answer name would 404 the
+		// guest's installer loop for hours. Fail here, in seconds.
+		if !seedPublicFiles[s.answer] {
+			return fmt.Errorf("answer file %q not in seed allowlist "+
+				"— the guest would fetch a 404", s.answer)
+		}
 		port, srv, err := startSeedHTTPServer(r.artDir)
 		if err != nil {
 			return err
