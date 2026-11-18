@@ -598,10 +598,11 @@ var provisionMatrix = []provisionCase{
 	// shipped the flutter installer ---
 	{
 		name: "linuxlite", os: "linuxlite", release: "7.6",
-		wantProvide: "ubiquity-preseed",
+		wantProvide: "casper-clone",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  60, sshMin: 30,
-		notes: "Ubuntu LTS base on ubiquity",
+		installMin:  90, sshMin: 30, minDisk: "20G",
+		notes: "Lite 7 ships Calamares on casper live media — ubiquity is gone; " +
+			"squashfs clone like lubuntu",
 	},
 	{
 		name: "backbox", os: "backbox", release: "9",
@@ -719,17 +720,19 @@ var provisionMatrix = []provisionCase{
 	},
 	{
 		name: "freepbx", os: "freepbx", release: "17",
-		wantProvide: "anaconda-kickstart",
+		wantProvide: "debian-preseed",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  90, sshMin: 30,
-		notes: "Sangoma distro is CentOS-anaconda",
+		notes: "PBX17 is SNGDEB (Sangoma Debian 12) — d-i preseed; " +
+			"15/16 stayed CentOS-anaconda",
 	},
 	{
 		name: "elastix", os: "elastix", release: "latest",
-		wantProvide: "anaconda-kickstart",
+		wantProvide: "debian-preseed",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  60, sshMin: 30,
-		notes: "CentOS7-era anaconda — oldest supported ks syntax",
+		notes: "download is debian-amd64-netinst renamed — d-i gives the " +
+			"Debian base; the elastix stack is a post-install layer",
 	},
 	{
 		name: "issabel", os: "issabel", release: "latest",

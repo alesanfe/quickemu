@@ -463,9 +463,12 @@ var staticProviders = map[string]string{
 	"bodhi":          "ubiquity-preseed",
 	"ubuntucinnamon": "ubiquity-preseed",
 	"mythbuntu":      "ubiquity-preseed",
-	"linuxlite":      "ubiquity-preseed",
 	"backbox":        "ubiquity-preseed",
 	"hamonikr":       "ubiquity-preseed",
+	// Linux Lite 7.x ships Calamares on casper live media — the
+	// automatic-ubiquity args are dead text there (the real lane
+	// reached a getty and stalled). Same clone path lubuntu takes.
+	"linuxlite": "casper-clone",
 	// All ship a Debian-Installer ISO. OMV/Yunohost's own media
 	// bakes their preseed in — ours installs the Debian base and
 	// the appliance layer belongs to the provision stage.
@@ -645,6 +648,17 @@ func gatedProvider(p *Profile) (provider string, ok bool) {
 		if !releaseAtLeast(p.System.Release, 19, 0) {
 			return "turnkey-clone", true
 		}
+	case "freepbx":
+		// PBX17 moved to Sangoma's Debian (SNGDEB) media — d-i takes
+		// our preseed; 15/16 are still CentOS anaconda.
+		if p.System.Release == "17" {
+			return "debian-preseed", true
+		}
+	case "elastix":
+		// Elastix's current download IS debian-amd64-netinst renamed —
+		// anaconda can never run on it; the elastix stack itself is a
+		// post-install package layer.
+		return "debian-preseed", true
 	}
 	return "", false
 }

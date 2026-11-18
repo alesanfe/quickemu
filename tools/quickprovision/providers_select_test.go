@@ -73,7 +73,7 @@ func TestInferProviderMainstream(t *testing.T) {
 		"risios":                     "ultramarine-live",
 		"securityonion":              "anaconda-kickstart",
 		"freepbx":                    "anaconda-kickstart",
-		"elastix":                    "anaconda-kickstart",
+		"elastix":                    "debian-preseed",
 		"issabel":                    "anaconda-kickstart",
 		"fedoracore":                 "anaconda-kickstart",
 		"parrotsec":                  "parrot-live",
@@ -83,7 +83,7 @@ func TestInferProviderMainstream(t *testing.T) {
 		"yunohost":                   "debian-preseed",
 		"turnkey":                    "turnkey-live",
 		"turnkeylinux":               "turnkey-live",
-		"linuxlite":                  "ubiquity-preseed",
+		"linuxlite":                  "casper-clone",
 		"backbox":                    "ubiquity-preseed",
 		"mythbuntu":                  "ubiquity-preseed",
 		"hamonikr":                   "ubiquity-preseed",
@@ -168,6 +168,19 @@ func TestInferProviderMainstream(t *testing.T) {
 	if inferProvider(&tkLatest) != "turnkey-live" {
 		t.Fatalf("turnkey latest → %q, want turnkey-live",
 			inferProvider(&tkLatest))
+	}
+	// freepbx is release-gated: PBX17 moved to Sangoma-Debian media
+	// (d-i preseed); 16 and older stayed CentOS-anaconda.
+	var fp17, fp16 Profile
+	fp17.System.OS, fp17.System.Release = "freepbx", "17"
+	fp16.System.OS, fp16.System.Release = "freepbx", "16"
+	if inferProvider(&fp17) != "debian-preseed" {
+		t.Fatalf("freepbx 17 → %q, want debian-preseed",
+			inferProvider(&fp17))
+	}
+	if inferProvider(&fp16) != "anaconda-kickstart" {
+		t.Fatalf("freepbx 16 → %q, want anaconda-kickstart",
+			inferProvider(&fp16))
 	}
 	// trisquel: only netinst runs d-i.
 	var tNet, tLive Profile
