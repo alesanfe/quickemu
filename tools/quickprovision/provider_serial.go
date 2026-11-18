@@ -142,6 +142,14 @@ type serialPrompt struct {
 	// bare-poweroff wait. Providers whose install script can fail
 	// AND still power off (EXIT traps, unconditional shutdowns)
 	// need this or a half-install reads as complete.
+	// elevate + rootPrompt handle media that autologin an
+	// UNPRIVILEGED user instead of root (NixOS ≥26 boots straight to
+	// `[nixos@nixos ~]$`): when the first prompt regex matched a
+	// user shell but rootPrompt has not, elevate is typed once
+	// (passwordless sudo on the live media) and the driver waits for
+	// rootPrompt before sending the fetch. Empty = root expected.
+	elevate    string
+	rootPrompt string
 }
 
 // driveSerialScript is the shared live-ISO steering for providers
@@ -191,6 +199,22 @@ func driveSerialScript(ctx context.Context, r *runCtx, sp serialPrompt) error {
 		}
 		if err := r.waitSerialPattern(ctx, sp.prompt, 2*time.Minute); err != nil {
 			return err
+		}
+	}
+	// Autologin-user media (NixOS ≥26): the shell is up but owned by an
+	// unprivileged account — promote with sudo before typing the
+	// install line or it dies on the first privileged syscall.
+	if sp.elevate != "" && sp.rootPrompt != "" &&
+		!regexp.MustCompile(sp.rootPrompt).Match(func() []byte {
+			b, _ := os.ReadFile(log)
+			return b
+		}()) {
+		if err := r.ser.write(sp.elevate); err != nil {
+			return fmt.Errorf("serial elevate: %w", err)
+		}
+		if err := r.waitSerialPattern(ctx, sp.rootPrompt,
+			2*time.Minute); err != nil {
+			return fmt.Errorf("root prompt after elevate: %w", err)
 		}
 	}
 	// Let the shell settle past the motd, then send the command.

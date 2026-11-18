@@ -62,7 +62,19 @@ func (c *calculateClinstall) prepare(r *runCtx) error {
 	delete(edits, "seed")
 	edits["kernel"] = firstOf(got, "calculate", "vmlinuz", "kernel")
 	edits["initrd"] = firstOf(got, "initrd", "initramfs")
-	edits["boot_args"] = "console=ttyS0"
+	// The live initrd is dracut: with no root= it drops to a debug
+	// shell (verified on the real KVM run — dracut FATAL then a
+	// curl-less emergency env). Inherit the ISO's own bootloader
+	// args (root=live:CDLABEL=… and friends) and add serial.
+	if args, ok := isoAppendArgs(iso); ok {
+		edits["boot_args"] = args + " console=ttyS0"
+	} else {
+		lbl, _ := isoVolumeID(iso)
+		if lbl == "" {
+			lbl = "CALCULATE"
+		}
+		edits["boot_args"] = "root=live:CDLABEL=" + lbl + " console=ttyS0"
+	}
 	return confSet(r.confPath, edits)
 }
 

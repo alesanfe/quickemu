@@ -210,7 +210,11 @@ func (a *anacondaKickstart) prepare(r *runCtx) error {
 		// anaconda stops at the interactive VNC/text display-mode
 		// question on serial-only guests (qubes hit this live).
 		bootArgs: func(url string) string {
-			return "inst.ks=" + url + " inst.cmdline inst.stage2=cdrom console=ttyS0"
+			// ip=dhcp: the dracut ks fetch needs the net BEFORE anaconda
+			// starts — media without anaconda's auto-net hook (oVirt,
+			// springdale) otherwise never fetches ks.cfg and aborts on
+			// empty mandatory spokes.
+			return "ip=dhcp inst.ks=" + url + " inst.cmdline inst.stage2=cdrom console=ttyS0"
 		},
 	})
 }
@@ -487,7 +491,30 @@ func (u *ubiquityPreseed) prepare(r *runCtx) error {
 		{"casper", "vmlinuz", "initrd.lz"},
 	})
 	if err != nil {
-		return fmt.Errorf("casper boot files: %w", err)
+		// Respins rename the pair (Zorin 17 ships neither initrd*
+		// spelling above) — take whatever vmlinuz*/initrd* the
+		// casper dir actually carries.
+		names, lerr := listISODir(iso, "casper")
+		if lerr != nil {
+			return fmt.Errorf("casper boot files: %w", err)
+		}
+		var kern, init string
+		for _, n := range names {
+			if kern == "" && strings.HasPrefix(n, "vmlinuz") {
+				kern = n
+			}
+			if init == "" && strings.HasPrefix(n, "initrd") {
+				init = n
+			}
+		}
+		if kern == "" || init == "" {
+			return fmt.Errorf("casper boot files: %w", err)
+		}
+		if got, err = extractBootfiles(iso, "casper", r.vmDir,
+			[]string{kern, init}); err != nil {
+			return fmt.Errorf("casper boot files: %w", err)
+		}
+		got = map[string]string{"vmlinuz": got[kern], "initrd": got[init]}
 	}
 	hash, err := pwHash(r.p)
 	if err != nil {

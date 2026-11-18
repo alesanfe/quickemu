@@ -70,6 +70,13 @@ func (n *nixosSerial) prepare(r *runCtx) error {
 }
 
 func (n *nixosSerial) driveInstall(ctx context.Context, r *runCtx) error {
+	// NixOS ≥26 minimal media autologin the nixos user — no getty
+	// question, no root shell: the driver elevates with passwordless
+	// sudo once `[nixos@nixos ~]$` shows. Older releases still reach
+	// `nixos login:` and answer `root` directly, landing on the same
+	// root prompt.
 	return driveSerialScript(ctx, r, serialPrompt{
-		loginHint: `nixos login:`, loginReply: "root\n", prompt: `root@nixos`})
+		loginHint: `nixos login:`, loginReply: "root\n",
+		prompt:  `nixos@nixos.{0,30}\$|root@nixos`,
+		elevate: "sudo -i\n", rootPrompt: `root@nixos`})
 }

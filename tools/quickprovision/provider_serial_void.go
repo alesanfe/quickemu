@@ -63,9 +63,14 @@ func (v *voidXbps) prepare(r *runCtx) error {
 	delete(edits, "seed")
 	edits["kernel"] = firstOf(got, "vmlinuz", "vmlinux")
 	edits["initrd"] = firstOf(got, "initrd", "initramfs")
-	// The live initramfs is dracut: without root=live:CDLABEL=VOID_LIVE
-	// it cannot find the squashfs on the CD and drops to a debug shell.
-	edits["boot_args"] = "root=live:CDLABEL=VOID_LIVE ro init=/sbin/init" +
+	// The live initramfs is dracut: without root=live:CDLABEL=<volid>
+	// it cannot find the squashfs on the CD and drops to a debug
+	// shell. Read the real volume id — respins/editions rename it.
+	lbl, _ := isoVolumeID(iso)
+	if lbl == "" {
+		lbl = "VOID_LIVE"
+	}
+	edits["boot_args"] = "root=live:CDLABEL=" + lbl + " ro init=/sbin/init" +
 		" rd.luks=0 rd.md=0 rd.dm=0 rd.live.overlay.overlayfs=1 console=ttyS0"
 	return confSet(r.confPath, edits)
 }

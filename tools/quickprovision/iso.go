@@ -79,7 +79,11 @@ func extractBootfiles(isoPath, dirPrefix, outDir string, want []string) (map[str
 	walk = func(dir *iso9660.File, parentMatch bool) error {
 		kids, err := dir.GetChildren()
 		if err != nil {
-			return err
+			// A malformed dir record (non-canonical LSB/MSB field,
+			// an El Torito blob read as a dir — guix's ISO hit this)
+			// must not sink the whole walk: skip the subtree, the
+			// want-set check at the end still validates coverage.
+			return nil
 		}
 		for _, k := range kids {
 			name := strings.ToLower(strings.SplitN(k.Name(), ";", 2)[0])
@@ -162,7 +166,7 @@ func extractNixosBootfiles(isoPath, outDir string) (map[string]string, error) {
 	walk = func(dir *iso9660.File) error {
 		kids, err := dir.GetChildren()
 		if err != nil {
-			return err
+			return nil // malformed dir record — skip subtree (see extractBootfiles)
 		}
 		for _, k := range kids {
 			name := strings.ToLower(strings.SplitN(k.Name(), ";", 2)[0])
@@ -238,30 +242,31 @@ func extractNixosBootfiles(isoPath, outDir string) (map[string]string, error) {
 	return got, fmt.Errorf("no paired bzImage+initrd under boot/nix/store in %s", isoPath)
 }
 
-// nixosBootArgs reads the default APPEND line out of the installer
-// ISO's isolinux.cfg — it carries the store-path `init=` the initrd
-// needs, which changes every build and cannot be guessed. Falls back
-// to just root=fstab when the cfg cannot be read.
-func nixosBootArgs(isoPath string) string {
+// isoAppendArgs reads the default boot-args line out of an ISO's own
+// bootloader config — isolinux `APPEND …` or grub `linux <path> …` —
+// so serial-boot providers inherit the live-media params (root=live,
+// store-path init=, labels) that differ per build and cannot be
+// guessed. ok=false when no cfg or arg line is found.
+func isoAppendArgs(isoPath string) (string, bool) {
 	f, err := os.Open(isoPath)
 	if err != nil {
-		return "root=fstab"
+		return "", false
 	}
 	defer f.Close()
 	img, err := iso9660.OpenImage(f)
 	if err != nil {
-		return "root=fstab"
+		return "", false
 	}
 	root, err := img.RootDir()
 	if err != nil {
-		return "root=fstab"
+		return "", false
 	}
 	var cfg *iso9660.File
 	var walk func(dir *iso9660.File) error
 	walk = func(dir *iso9660.File) error {
 		kids, err := dir.GetChildren()
 		if err != nil {
-			return err
+			return nil // malformed dir record — skip subtree (see extractBootfiles)
 		}
 		for _, k := range kids {
 			name := strings.ToLower(strings.SplitN(k.Name(), ";", 2)[0])
@@ -281,18 +286,18 @@ func nixosBootArgs(isoPath string) string {
 		return nil
 	}
 	if err := walk(root); err != nil || cfg == nil {
-		return "root=fstab"
+		return "", false
 	}
 	body, err := io.ReadAll(cfg.Reader())
 	if err != nil {
-		return "root=fstab"
+		return "", false
 	}
 	// isolinux: `APPEND init=... nohibernate root=fstab ...`
 	// grub:     `linux /boot/.../bzImage ${isoboot} init=... ...`
 	for _, line := range strings.Split(string(body), "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "APPEND ") {
-			return strings.TrimSpace(strings.TrimPrefix(line, "APPEND "))
+			return strings.TrimSpace(strings.TrimPrefix(line, "APPEND ")), true
 		}
 		if strings.HasPrefix(line, "linux ") {
 			f := strings.Fields(line)
@@ -304,8 +309,19 @@ func nixosBootArgs(isoPath string) string {
 				}
 				out = append(out, t)
 			}
-			return strings.Join(out, " ")
+			return strings.Join(out, " "), true
 		}
+	}
+	return "", false
+}
+
+// nixosBootArgs reads the default APPEND line out of the installer
+// ISO's isolinux.cfg — it carries the store-path `init=` the initrd
+// needs, which changes every build and cannot be guessed. Falls back
+// to just root=fstab when the cfg cannot be read.
+func nixosBootArgs(isoPath string) string {
+	if args, ok := isoAppendArgs(isoPath); ok {
+		return args
 	}
 	return "root=fstab"
 }
@@ -332,7 +348,7 @@ func listISODir(isoPath, dirPrefix string) ([]string, error) {
 	walk = func(dir *iso9660.File, parentMatch bool) error {
 		kids, err := dir.GetChildren()
 		if err != nil {
-			return err
+			return nil // malformed dir record — skip subtree (see extractBootfiles)
 		}
 		for _, k := range kids {
 			name := strings.ToLower(strings.SplitN(k.Name(), ";", 2)[0])

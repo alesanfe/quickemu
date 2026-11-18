@@ -320,9 +320,12 @@ func (f *flatcarIgnition) prepare(r *runCtx) error {
 
 func (f *flatcarIgnition) driveInstall(ctx context.Context, r *runCtx) error {
 	// flatcar live autologins `core` — sudo is passwordless inside.
+	// Recent images drop a ROOT shell (OSC shows user=root): the
+	// prompt ends '#', not '$' — accept either or the driver stalls
+	// an hour at the already-ready shell (real KVM run, Nov-17).
 	return driveSerialScript(ctx, r, serialPrompt{
 		loginHint: `login:`, loginReply: "",
-		prompt: `core@|flatcar.*\$`})
+		prompt: `core@.*[$#]|flatcar.*[$#]`})
 }
 
 // --- visual / manual install ----------------------------------------
