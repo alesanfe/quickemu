@@ -402,9 +402,14 @@ var htmlAMResolvers = map[string]osResolver{
 		return "https://archive.org/download/guadalinex-v9-32B/esfera-live-" + release + ".iso", "", nil
 	},
 	"fedoracore": func(release, edition, arch string) (string, string, error) {
+		// Naming changed mid-history: FC1 is "yarrow", FC2–FC4 are
+		// "FC2-i386-disc1", FC5/FC6 gained a hyphen ("FC-5-i386-disc1").
 		iso := "FC" + release + "-i386-disc1.iso"
-		if release == "1" {
+		switch release {
+		case "1":
 			iso = "yarrow-i386-disc1.iso"
+		case "5", "6":
+			iso = "FC-" + release + "-i386-disc1.iso"
 		}
 		return "https://archives.fedoraproject.org/pub/archive/fedora/linux/core/" + release + "/i386/iso/" + iso, "", nil
 	},
