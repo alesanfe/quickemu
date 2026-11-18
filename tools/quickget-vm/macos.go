@@ -126,6 +126,15 @@ func getMacos(release, dir, arch string) int {
 			}
 		}
 	}
+	// QE_MACOS_PAYLOAD=1 also pulls the full-installer pieces out of
+	// Apple's sucatalog — the recovery image's SharedSupport is empty,
+	// and macos-recovery's phase-2 needs InstallESD* staged. Default
+	// stays lean: plain `quickget macos` keeps fetching recovery only.
+	if os.Getenv("QE_MACOS_PAYLOAD") == "1" {
+		if rc := macosFetchInstallPayload(release, dir); rc != 0 {
+			return rc
+		}
+	}
 	if rc := macosFetchFirmware(dir); rc != 0 {
 		return rc
 	}

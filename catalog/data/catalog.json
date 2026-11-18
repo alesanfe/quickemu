@@ -4131,6 +4131,13 @@
   {
    "os": "macos",
    "releases": [
+    "lion",
+    "mountainlion",
+    "mavericks",
+    "yosemite",
+    "elcapitan",
+    "sierra",
+    "high-sierra",
     "mojave",
     "catalina",
     "big-sur",
