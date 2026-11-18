@@ -146,8 +146,11 @@ func (r *runCtx) launch(ctx context.Context) error {
 		"boot wiring: kernel=%q initrd=%q args=%q",
 		confGet(r.confPath, "kernel"), confGet(r.confPath, "initrd"),
 		confGet(r.confPath, "boot_args")))
-	if _, err := toolOut(ctx, "quickemu", "--vm", r.confPath); err != nil {
-		return fmt.Errorf("quickemu --vm: %w", err)
+	if out, err := toolOut(ctx, "quickemu", "--vm", r.confPath); err != nil {
+		// The launcher's failure envelope holds the real reason
+		// (qemu stderr, missing firmware, RAM guard) — an exit
+		// status alone leaves triage blind.
+		return fmt.Errorf("quickemu --vm: %w: %s", err, tailLines(out, 8))
 	}
 	// wait for the pidfile/sockets to materialise — and remember the
 	// pid WE spawned: a stale quickprovision sharing the VM must never
