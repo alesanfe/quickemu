@@ -76,3 +76,6 @@ libexec/
 # Stray top-level binaries from `go build ./tools/X` at repo root
 /quickprovision
 /dev
+
+# GOOS=windows cross-compile leftovers
+tools/*/*.exe
