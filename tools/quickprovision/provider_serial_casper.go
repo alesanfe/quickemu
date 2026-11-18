@@ -184,6 +184,24 @@ unsquashfs -d /mnt/dst -processors "$(nproc 2>/dev/null || echo 4)" "$SQ" \
 echo "unsquashfs done $(date +%s)"
 sync
 
+# The desktop squashfs carries /lib/modules but NO /boot/vmlinuz-* —
+# on casper media the kernel sits next to the squashfs on the ISO and
+# ubiquity copies it at install time. Skip the copy and update-grub
+# writes a menu whose ONLY entry is memtest86+ (seen live on
+# lubuntu-24.04: the installed guest booted Memtest86+ forever and
+# wait-ssh could never pass). Name it vmlinuz-$KVER so grub's
+# 10_linux pairs it with the initrd built below.
+KVER=$(ls /mnt/dst/lib/modules 2>/dev/null | sort -V | tail -1)
+[ -n "$KVER" ] || { echo "__CASPER_INSTALL_FAIL__ nokernel"; exit 1; }
+mkdir -p /mnt/dst/boot
+for kv in "$ISO/casper/vmlinuz" "$ISO/vmlinuz" "$ISO/casper/vmlinuz.efi"; do
+  [ -f "$kv" ] && cp "$kv" "/mnt/dst/boot/vmlinuz-$KVER" && break
+done
+[ -f "/mnt/dst/boot/vmlinuz-$KVER" ] || { echo "__CASPER_INSTALL_FAIL__ nokernel"; exit 1; }
+# Drop memtest86+ too: left in place it becomes grub entry 0 when no
+# linux entry exists and masks the failure as a running memtest.
+rm -f /mnt/dst/boot/memtest86+*
+
 mkdir -p /mnt/dst/boot/efi /mnt/dst/proc /mnt/dst/sys /mnt/dst/dev/pts
 mount "${DISK}1" /mnt/dst/boot/efi
 mount --bind /dev /mnt/dst/dev
@@ -279,9 +297,17 @@ systemctl enable ssh.service ssh.socket NetworkManager qemu-guest-agent 2>/dev/n
 grub-install --target=x86_64-efi --efi-directory=/boot/efi \
   --removable --bootloader-id=ubuntu --no-nvram 2>&1 | tail -8 || true
 [ -f /boot/efi/EFI/BOOT/BOOTX64.EFI ] || { echo "__CASPER_INSTALL_FAIL__ nobootloader"; exit 1; }
+# initrd.img-$KVER must exist BEFORE update-grub: 10_linux only emits
+# an initrd line when the file is there, and without a linux entry at
+# all grub boots whatever remains (memtest). -c (not -u): nothing was
+# ever generated for this version.
+KVER=$(ls /lib/modules 2>/dev/null | sort -V | tail -1)
+[ -n "$KVER" ] || { echo "__CASPER_INSTALL_FAIL__ nokernel"; exit 1; }
+update-initramfs -c -k "$KVER" 2>&1 | tail -5 || true
+[ -f "/boot/initrd.img-$KVER" ] || { echo "__CASPER_INSTALL_FAIL__ noinitrd"; exit 1; }
 update-grub 2>&1 | tail -5 || grub-mkconfig -o /boot/grub/grub.cfg 2>&1 | tail -3 || true
 [ -s /boot/grub/grub.cfg ] || { echo "__CASPER_INSTALL_FAIL__ nogrubcfg"; exit 1; }
-update-initramfs -u -k all 2>&1 | tail -5 || true
+grep -q 'vmlinuz' /boot/grub/grub.cfg || { echo "__CASPER_INSTALL_FAIL__ nolinuxentry"; exit 1; }
 sync
 CHROOT
 
