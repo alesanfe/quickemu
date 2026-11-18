@@ -23,7 +23,8 @@ import (
 var seedPublicFiles = map[string]bool{
 	"answer.toml": true, "answer.txt": true, "auto_inst.cfg.pl": true,
 	"autoinst.xml": true, "autoinstall.yaml": true, "autounattend.xml": true,
-	"configuration.nix": true, "config.yaml": true, "firstboot.sh": true,
+	"configuration-bios.nix": true, "configuration-efi.nix": true,
+	"config.yaml": true, "firstboot.sh": true,
 	"ignition.json": true, "install.conf": true, "install.sh": true,
 	"install.toml": true, "inst.rsc": true, "keys.pub": true,
 	"ks.cfg": true, "preseed.cfg": true, "qp.pub": true,

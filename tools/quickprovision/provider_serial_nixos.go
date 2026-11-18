@@ -53,9 +53,16 @@ func (n *nixosSerial) prepare(r *runCtx) error {
 		[]byte(renderNixosInstall(r.p, port)), 0o644); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(r.artDir, "configuration.nix"),
-		[]byte(renderNixosConfig(r.p, hash, keys)), 0o644); err != nil {
-		return err
+	// Two bootloader variants — the live script picks by
+	// /sys/firmware/efi: systemd-boot for OVMF, grub for SeaBIOS.
+	for _, v := range []struct {
+		name string
+		efi  bool
+	}{{"configuration-efi.nix", true}, {"configuration-bios.nix", false}} {
+		if err := os.WriteFile(filepath.Join(r.artDir, v.name),
+			[]byte(renderNixosConfig(r.p, hash, keys, v.efi)), 0o644); err != nil {
+			return err
+		}
 	}
 	r.e.progress("prepare",
 		fmt.Sprintf("install script at http://10.0.2.2:%d/install.sh", port))

@@ -82,7 +82,8 @@ func renderAll(p *Profile, hash string, keys []string) map[string]string {
 		"macos-recovery":      renderMacSetup(p, pub),
 		"mageia-autoinst":     renderAutoInst(p, hash, keys),
 		"netbsd-sets":         renderNetbsdInstall(p, hash, keys),
-		"nixos-serial": renderNixosConfig(p, hash, keys) +
+		"nixos-serial": renderNixosConfig(p, hash, keys, false) +
+			renderNixosConfig(p, hash, keys, true) +
 			renderNixosInstall(p, 8080),
 		"nocloud-image":       renderNoCloudUserData(p, hash, keys),
 		"openbsd-autoinstall": renderOpenBSDConf(p, keys),

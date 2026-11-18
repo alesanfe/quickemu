@@ -244,7 +244,7 @@ systemctl enable --now ssh 2>/dev/null || systemctl enable --now sshd 2>/dev/nul
 // the installed system before nixos-install: declarative user, sudo,
 // sshd and qemu-guest in one file — NixOS is the one distro where the
 // answer file IS the whole system definition.
-func renderNixosConfig(p *Profile, hash string, keys []string) string {
+func renderNixosConfig(p *Profile, hash string, keys []string, efi bool) string {
 	user := p.Identity.Username
 	host := p.Identity.Hostname
 	tz := p.Locale.Timezone
@@ -259,19 +259,29 @@ func renderNixosConfig(p *Profile, hash string, keys []string) string {
 	for _, k := range keys {
 		fmt.Fprintf(&sb, "      %q\n", strings.TrimSpace(k))
 	}
-	return `{ config, pkgs, ... }:
-{
-  imports = [ ./hardware-configuration.nix ];
-  boot.loader.grub.device = "/dev/vda";
-  # Serial console survives into the installed system — the same
-  # headless-gfxterm hang arch hit applies to NixOS's grub on
-  # -display none, so the bootloader speaks serial too.
-  boot.kernelParams = [ "console=ttyS0" ];
+	// The installed system's bootloader must match the VM firmware —
+	// a real OVMF lane installed grub to the MBR, powered off and the
+	// disk was simply unbootable (firmware fell through to PXE).
+	// UEFI gets systemd-boot on the ESP; SeaBIOS gets grub on the MBR.
+	bootloader := `  boot.loader.grub.device = "/dev/vda";
   boot.loader.grub.extraConfig = ''
     serial --speed=115200 --unit=0 --word=8 --parity=no --stop=1
     terminal_input serial
     terminal_output serial
   '';
+`
+	if efi {
+		bootloader = `  boot.loader.systemd-boot.enable = true;
+  boot.loader.efi.canTouchEfiVariables = true;
+`
+	}
+	return `{ config, pkgs, ... }:
+{
+  imports = [ ./hardware-configuration.nix ];
+` + bootloader + `  # Serial console survives into the installed system — the same
+  # headless-gfxterm hang arch hit applies to NixOS on
+  # -display none, so console=ttyS0 rides the kernel cmdline.
+  boot.kernelParams = [ "console=ttyS0" ];
   networking.hostName = "` + host + `";
   networking.networkmanager.enable = true;
   time.timeZone = "` + tz + `";
@@ -294,19 +304,25 @@ func renderNixosConfig(p *Profile, hash string, keys []string) string {
 // renderNixosInstall is the script typed-into the live ISO: partition,
 // mount, generate the hardware config, pull the declarative
 // configuration from the embedded server and nixos-install. The
-// trailing poweroff is the completion signal.
+// trailing poweroff is the completion signal. The layout always
+// carries an ESP — OVMF can't boot a bare MBR and BIOS grub doesn't
+// mind an unused FAT partition; the configuration variant is picked
+// by /sys/firmware/efi at install time.
 func renderNixosInstall(p *Profile, port int) string {
 	return `#!/bin/sh
 set -e
-parted -s /dev/vda mklabel msdos
-parted -s /dev/vda mkpart primary ext4 1MiB 100%
-mkfs.ext4 -F /dev/vda1
+printf 'label: dos\n,512M,EF,*\n,,L\n' | sfdisk /dev/vda
+mkfs.vfat -F32 /dev/vda1
+mkfs.ext4 -F /dev/vda2
 # The partition/blkid probe races on fast KVM — mount retry until the
-# fresh ext4 signature is visible (real KVM: nixos died mounting a
+# fresh signatures are visible (real KVM: nixos died mounting a
 # stale-probed vda1 — "FAT-fs: bogus number of reserved sectors").
-i=0; until mount /dev/vda1 /mnt; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
+i=0; until mount /dev/vda2 /mnt; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
+mkdir -p /mnt/boot
+i=0; until mount /dev/vda1 /mnt/boot; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
 nixos-generate-config --root /mnt
-curl -sf -o /mnt/etc/nixos/configuration.nix http://10.0.2.2:` + itoa(port) + `/configuration.nix
+if [ -d /sys/firmware/efi ]; then C=configuration-efi.nix; else C=configuration-bios.nix; fi
+curl -sf -o /mnt/etc/nixos/configuration.nix http://10.0.2.2:` + itoa(port) + `/$C
 nixos-install --no-root-passwd --no-channel-copy
 poweroff
 `

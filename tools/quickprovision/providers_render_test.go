@@ -718,27 +718,38 @@ func TestRenderNixosFiles(t *testing.T) {
 	p.Identity.Username = "dev"
 	p.Locale.Timezone = "Europe/Madrid"
 	keys := []string{"ssh-ed25519 AAAA"}
-	cfg := renderNixosConfig(&p, "$6$salt$hash", keys)
-	for _, want := range []string{
-		`networking.hostName = "nix1"`,
-		`users.users.dev`,
-		`"$6$salt$hash"`,
-		`"ssh-ed25519 AAAA"`,
-		"services.openssh.enable = true",
-		"services.qemuGuest.enable = true",
-		"wheelNeedsPassword = false",
-		`"/dev/vda"`,
-		"Europe/Madrid",
-	} {
-		if !strings.Contains(cfg, want) {
-			t.Fatalf("configuration.nix missing %q:\n%s", want, cfg)
+	for _, efi := range []bool{false, true} {
+		cfg := renderNixosConfig(&p, "$6$salt$hash", keys, efi)
+		for _, want := range []string{
+			`networking.hostName = "nix1"`,
+			`users.users.dev`,
+			`"$6$salt$hash"`,
+			`"ssh-ed25519 AAAA"`,
+			"services.openssh.enable = true",
+			"services.qemuGuest.enable = true",
+			"wheelNeedsPassword = false",
+			"Europe/Madrid",
+		} {
+			if !strings.Contains(cfg, want) {
+				t.Fatalf("configuration.nix efi=%v missing %q:\n%s", efi, want, cfg)
+			}
+		}
+		boot := `boot.loader.grub.device = "/dev/vda"`
+		if efi {
+			boot = "boot.loader.systemd-boot.enable = true"
+		}
+		if !strings.Contains(cfg, boot) {
+			t.Fatalf("configuration.nix efi=%v missing bootloader %q:\n%s", efi, boot, cfg)
 		}
 	}
 	sh := renderNixosInstall(&p, 4242)
 	for _, want := range []string{
-		"mkpart primary ext4",
+		"mkfs.vfat -F32 /dev/vda1",
+		"mkfs.ext4 -F /dev/vda2",
+		"mount /dev/vda1 /mnt/boot",
+		"/sys/firmware/efi",
 		"nixos-generate-config --root /mnt",
-		"http://10.0.2.2:4242/configuration.nix",
+		"http://10.0.2.2:4242/$C",
 		"nixos-install",
 		"poweroff",
 	} {
