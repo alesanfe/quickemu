@@ -268,9 +268,12 @@ apt-get update -o Acquire::Retries=3
 # server wanted 13.20, client pinned 13.19). Naming the client
 # explicitly lets apt upgrade the pair coherently; fix-broken is the
 # retry for other point-release index skew.
-apt-get install -y --no-install-recommends openssh-client openssh-server qemu-guest-agent ||
+# grub-efi-amd64-bin too: desktop squashfs ships grub-pc (BIOS) but
+# NOT the x86_64-efi modules — grub-install --target=x86_64-efi dies
+# with "modinfo.sh doesn't exist" (seen live on lubuntu-24.04).
+apt-get install -y --no-install-recommends openssh-client openssh-server qemu-guest-agent grub-efi-amd64-bin ||
 { apt-get -y --fix-broken install &&
-  apt-get install -y --no-install-recommends openssh-client openssh-server qemu-guest-agent; }
+  apt-get install -y --no-install-recommends openssh-client openssh-server qemu-guest-agent grub-efi-amd64-bin; }
 systemctl enable ssh.service ssh.socket NetworkManager qemu-guest-agent 2>/dev/null || true
 
 grub-install --target=x86_64-efi --efi-directory=/boot/efi \
