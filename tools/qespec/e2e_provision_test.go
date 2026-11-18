@@ -330,8 +330,137 @@ var provisionMatrix = []provisionCase{
 			"via iMacPro1,1 OpenCore (OSX-KVM pinned fw), HMP-driven " +
 			"recoveryOS install; verified media: CNKL chunklist + HFS+ catalog",
 	},
-
-	// --- remaining cloud-init images (nocloud-image) -------------------
+	// --- full macos-recovery release matrix (Lion → Tahoe) -------------
+	// Wizard-path releases (InstallAssistant GUI driven via HMP):
+	// pre-Big-Sur recoveryOS + big-sur/monterey whose recoveryOS keeps
+	// the GUI installer. IA-expand releases (ventura+): pkg-expanded
+	// startosinstall. lion/mountainlion carry limOpenCoreOld — the
+	// OpenCore+OVMF boot is unverified on 10.7/10.8.
+	{
+		name: "macos-sequoia", os: "macos", release: "sequoia",
+		wantProvide: "macos-recovery",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  150, sshMin: 30, minRAM: "8G", minDisk: "64G", minFreeGB: 40,
+		notes: "IA-expand path (InstallAssistant.pkg → startosinstall)",
+	},
+	{
+		name: "macos-tahoe", os: "macos", release: "tahoe",
+		wantProvide: "macos-recovery",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  150, sshMin: 30, minRAM: "8G", minDisk: "64G", minFreeGB: 40,
+		notes: "IA-expand path; machine profile is a draft — verify " +
+			"board-id/OpenCore against latest OSX-KVM",
+	},
+	{
+		name: "macos-ventura", os: "macos", release: "ventura",
+		wantProvide: "macos-recovery",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  150, sshMin: 30, minRAM: "8G", minDisk: "64G", minFreeGB: 40,
+		notes: "IA-expand path; first modern recoveryOS nav",
+	},
+	{
+		name: "macos-monterey", os: "macos", release: "monterey",
+		wantProvide: "macos-recovery",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  180, sshMin: 30, minRAM: "8G", minDisk: "64G", minFreeGB: 40,
+		notes: "wizard path — recoveryOS InstallAssistant GUI",
+	},
+	{
+		name: "macos-big-sur", os: "macos", release: "big-sur",
+		wantProvide: "macos-recovery",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  180, sshMin: 30, minRAM: "8G", minDisk: "64G", minFreeGB: 40,
+		notes: "wizard path; first virtio-net release",
+	},
+	{
+		name: "macos-catalina", os: "macos", release: "catalina",
+		wantProvide: "macos-recovery",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  180, sshMin: 30, minRAM: "8G", minDisk: "64G", minFreeGB: 40,
+		notes: "wizard path; APFS-era InstallESD payload",
+	},
+	{
+		name: "macos-mojave", os: "macos", release: "mojave",
+		wantProvide: "macos-recovery",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  180, sshMin: 30, minRAM: "8G", minDisk: "64G", minFreeGB: 40,
+		notes: "wizard path",
+	},
+	{
+		name: "macos-sierra", os: "macos", release: "sierra",
+		wantProvide: "macos-recovery",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  180, sshMin: 30, minRAM: "8G", minDisk: "64G", minFreeGB: 40,
+		notes: "wizard path; InstallESDDmg.pkg era",
+	},
+	{
+		name: "macos-elcapitan", os: "macos", release: "elcapitan",
+		wantProvide: "macos-recovery",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  180, sshMin: 30, minRAM: "8G", minDisk: "64G", minFreeGB: 40,
+		notes: "wizard path — catalog name regression coverage (was " +
+			"routed to startosinstall before the name fix)",
+	},
+	{
+		name: "macos-yosemite", os: "macos", release: "yosemite",
+		wantProvide: "macos-recovery",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  180, sshMin: 30, minRAM: "8G", minDisk: "64G", minFreeGB: 40,
+		notes: "wizard path; bare InstallESD.dmg era",
+	},
+	{
+		name: "macos-mavericks", os: "macos", release: "mavericks",
+		wantProvide: "macos-recovery",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  180, sshMin: 30, minRAM: "8G", minDisk: "64G", minFreeGB: 40,
+		notes: "wizard path; bare InstallESD.dmg era",
+	},
+	{
+		name: "macos-mountainlion", os: "macos", release: "mountainlion",
+		wantProvide: "macos-recovery",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  180, sshMin: 30, minRAM: "8G", minDisk: "64G", minFreeGB: 40,
+		notes: "wizard path — catalog name regression coverage; " +
+			"limOpenCoreOld: OpenCore boot on 10.8 unverified",
+	},
+	{
+		name: "macos-lion", os: "macos", release: "lion",
+		wantProvide: "macos-recovery",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  180, sshMin: 30, minRAM: "8G", minDisk: "64G", minFreeGB: 40,
+		notes: "wizard path; limOpenCoreOld + limPreSSE41 — boot under " +
+			"OpenCore+OVMF unverified, may need legacy BIOS/Clover",
+	},
+	// --- remaining windows releases (windows-autounattend) -------------
+	{
+		name: "windows-10", os: "windows", release: "10", needsFw: "efi",
+		wantProvide: "windows-autounattend",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  120, sshMin: 45, minRAM: "4G", minDisk: "64G", minFreeGB: 50,
+		notes: "same unattend path as win11; w10 virtio drivers",
+	},
+	{
+		name: "windows-server-2025", os: "windows-server", release: "2025", needsFw: "efi",
+		wantProvide: "windows-autounattend",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  120, sshMin: 45, minRAM: "4G", minDisk: "64G", minFreeGB: 50,
+		notes: "w2k25 drivers; Datacenter eval image index 4",
+	},
+	{
+		name: "windows-server-2019", os: "windows-server", release: "2019", needsFw: "efi",
+		wantProvide: "windows-autounattend",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  120, sshMin: 45, minRAM: "4G", minDisk: "64G", minFreeGB: 50,
+		notes: "w2k19 drivers; Standard GVLK key",
+	},
+	{
+		name: "windows-server-2016", os: "windows-server", release: "2016", needsFw: "efi",
+		wantProvide: "windows-autounattend",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  120, sshMin: 45, minRAM: "4G", minDisk: "64G", minFreeGB: 50,
+		notes: "w2k16 drivers; Standard GVLK key — oldest server eval, " +
+			"slower OOBE",
+	},
 	{
 		name: "centos-stream-cloud", os: "centos-stream-cloud", release: "latest",
 		wantProvide: "nocloud-image",

@@ -30,7 +30,7 @@ func (r *runCtx) resolve() error {
 		// poll `status` for THIS run without waiting for
 		// run.completed to reveal the layout.
 		"vmDir": r.vmDir, "opId": r.opID,
-		"steps": planSteps(r.prov)})
+		"steps": planSteps(r.prov, r.p)})
 	return nil
 }
 
@@ -158,7 +158,7 @@ func (r *runCtx) launch(ctx context.Context) error {
 	deadline := time.Now().Add(60 * time.Second)
 	for time.Now().Before(deadline) {
 		if _, err := os.Stat(filepath.Join(r.vmDir, r.vmName+".pid")); err == nil {
-			r.qemuPID = readPidFile(r.vmDir, r.vmName)
+			r.qemuPID.Store(int64(readPidFile(r.vmDir, r.vmName)))
 			if r.ser == nil {
 				r.ser = &serialTap{}
 			}
@@ -512,7 +512,7 @@ func (r *runCtx) waitSerialMatch(ctx context.Context, pattern string, timeout ti
 	for time.Now().Before(deadline) {
 		// A guest that already exited can never print the marker —
 		// fail now instead of burning the whole install timeout.
-		if pid := r.qemuPID; pid > 0 && !pidAlive(pid) {
+		if pid := int(r.qemuPID.Load()); pid > 0 && !pidAlive(pid) {
 			return "", fmt.Errorf("guest exited before serial marker %q", pattern)
 		}
 		if b, err := os.ReadFile(log); err == nil && int64(len(b)) > r.serMark {

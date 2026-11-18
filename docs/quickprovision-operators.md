@@ -184,6 +184,85 @@ Reglas duras:
   `%2e%2e`), sin query strings en logs, `POST /done` exige JSON no
   vacío acotado.
 - `seal()`: borra `id_ed25519` y escribe `SHA256SUMS`.
+- `provision.env = ["VAR", …]`: vars del host que se exportan dentro
+  del `sh -c` de cada `provision.command` (opt-in por nombre, valor
+  resuelto en runtime, unset = skip). Canal para API keys/secretos:
+  viajan en el payload SSH, nunca en TOML, argv ni `ps`; `redact()`
+  los enmascara en el event stream igual que `password_env`.
+- `provision.commands[].reboot = true`: reinicia el guest tras el
+  comando y re-dializa SSH (guard de uptime <180s contra guest lento)
+  antes del siguiente comando — cambios de kernel/init efectivos.
+- `finalize.scrub = true`: paso `scrub` entre verify y shutdown —
+  virt-sysprep de golden: machine-id truncado (systemd lo regenera),
+  ssh_host_* borrados SOLO si se escribió regen unit (systemd
+  oneshot o OpenRC local.d — si no hay vía de regen las claves se
+  conservan y se reporta), package cache, logs, /tmp, historiales,
+  udev net rules y `cloud-init clean`. Best-effort por item
+  (`provision.scrub` status `done|partial`), nunca aborta el run.
+- `[[provision.users]]`: cuentas extra (`name`, `shell`, `groups`,
+  `sudo`, `key`). Idempotente vía probe `id`; sudoers.d y
+  authorized_keys se (re)aplican siempre — un run resumido converge.
+- `[provision.sysctl]`: mapa clave=valor →
+  `/etc/sysctl.d/99-quickprovision.conf` (ordenado) + `sysctl
+  --system`. Claves dotted-name y valores de una línea, validados en
+  load — un valor con `\n` no puede partir el fichero en directivas
+  extra.
+- Verify host-side (`type = "proc"|"tcp"|"qmp"|"qmp-probe"|
+  "snapshot"|"manifest"`): se ejecutan SIN canal SSH — miden justo
+  las capas de las que SSH depende. `proc` = pidfile + `kill -0`
+  (vm-running), `tcp` = dial al forward del host (`port`, 0 = el
+  puerto SSH del run; ssh-port-open), `qmp` = handshake QMP +
+  `guest-ping` real (guest-agent-alive; ping fallido = QEMU vivo sin
+  canal de agente), `qmp-probe` = solo la negociación de capabilities
+  (qmp-responsive — distingue "QMP arriba, agente caído" de "QMP
+  caído"), `snapshot` = `qemu-img snapshot -l` del disco del conf
+  (`expect` = nombre; vacío = cualquiera), `manifest` = manifest.json
+  sellado bajo `.quickprovision/*/` (installation-manifest-valid).
+  Mismo timeout/retries/severity/`blocked` por dependencias que los
+  checks de guest.
+- Verify `type = "derive"` + `derive = "tool"|"service"|"daemon"|
+  "web-service"|"mount"`: marcador parametrizado — `name` es el
+  objetivo y el loader expande la pila atómica in-place (tool =
+  `<x>-installed` binary + `<x>-runnable`; service = `<x>-running` +
+  `<x>-enabled` + `<x>-no-restart-loop`; daemon = ambas; web-service =
+  la pila service + `<x>-listening` (listener sobre `port`, por
+  defecto 80) + `<x>-responds` (http sobre `url`); mount, con `path`
+  obligatorio, = `<x>-mounted` + `<x>-writable`). `bin`/`package`/
+  `service` sobreescriben el nombre sondeado; severity/platforms/
+  timeout/needs del marcador se propagan a los átomos. `type =
+  "binary"` + `bin` es el átomo de presencia (`command -v`) con
+  auto-reparación por `repair_packages` (por defecto el propio `bin`).
+  Átomos de una sola responsabilidad: `mount` (¿hay fs montada EN
+  `path`?), `listener` (¿socket en LISTEN local sobre `port`? —
+  distinto de `port` que *conecta*), `dns` (¿resuelve `host`?
+  `expect` fija subcadena de la dirección), `version` (`<bin>
+  --version` vs `expect` bajo `op`, comparación por componentes),
+  `log` (¿cero entradas de journal ≥`state`=err en la ventana
+  `value`=600s?, `service` = unidad opcional), `sysctl` (`sysctl -n
+  <path>`, `expect` fija el valor).
+- Política de reparación: `repair_level` gobierna la auto-ejecución
+  del repair — `safe-auto` (por defecto, corre siempre),
+  `safe-confirm`/`privileged-confirm` solo corren si el run lo aprueba
+  (`automation.repair_approve` o `--repair-approve` en
+  run/resume/reconfigure; si no → evento `pending-approval` y
+  `repairPending` en el veredicto), `manual-only` nunca se auto-ejecuta
+  (`manual-required`). `repair_id`/`repair_risk`/`repair_flags`
+  (requires-reboot, creates-snapshot, changes-network,
+  changes-permissions)/`repair_rollback` declaran el alcance para la
+  UI de aprobación; `post_repair_checks` re-verifica checks anteriores
+  tras una reparación exitosa (veredicto fresco con `postRepairOf`,
+  los dependientes bloqueados se re-evalúan).
+- Verify `type = "preset"` + `name = "basic"|"full"|"production"`:
+  el loader expande el grafo del catálogo in-place antes de validar
+  (basic = 15 checks anclados en vm-running→ssh-port-open→ssh-alive;
+  full = +13 del perfil completo; production = full + ~30 de
+  profundidad transversal — SSH semántico, identidad, rutas de red,
+  recursos, ciclo de vida de servicios, más los derivados del propio
+  perfil: os-version, timezone, expected-disk-size, snapshot-present,
+  `<svc>-enabled`/`-no-restart-loop`, requested-packages-installed y
+  provisioned-*). Los nombres generados colisionan con los
+  declarados a propósito: redeclarar `disk-space` junto a un preset es
+  error de validación, no sombreado.
 
 ## 5. Checklist para añadir un provider (QP-DOC-009)
 

@@ -14,6 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -35,8 +37,11 @@ type runCtx struct {
 	runID      string
 	opID       string
 	sshPort    int
-	qemuPID    int // spawned by this run's launch — 0 until then
-	kp         *keypair
+	// qemuPID is spawned by this run's launch — 0 until then. Serial
+	// provider pollers read it from their own goroutines, so access
+	// is atomic.
+	qemuPID atomic.Int64
+	kp      *keypair
 	// auth overrides the default key-only dial — `reconfigure` runs
 	// authenticate with the profile's own credentials (ssh_key_file
 	// private key and/or password) because seal() deletes the
@@ -56,12 +61,32 @@ type runCtx struct {
 	profileHash    string            // sha256 of the loaded profile file
 	profileChanged bool              // resume detected a drifted profile (AUT-MID-001)
 	srcHash        map[string]string // AUT-FILE-004: dest → "size:sha256" at run start
+	privPrefix     string            // cached "sudo "|"doas " probed on first priv() call
+	pkgMgrName     string            // cached detectPkgMgr result ("" = none found)
+	svcMgrName     string            // cached detectSvcMgr result
+	capsProbed     bool              // pkgMgrName/svcMgrName already resolved
+	escProbed      bool              // privPrefix resolved (may be "" for root)
+	dialect        string            // guest shell dialect: "" unprobed, posix|windows|routeros
+	detectMu       sync.Mutex        // serializes the lazy caps/esc/dialect probes — verify runs 4-way concurrent
+	vs             *verifyShared     // live scheduler state — set for the duration of verify()
+}
+
+// verifyShared is the scheduler state verify() exposes to
+// runVerifyCheck so a successful repair can re-verify checks that
+// failed on the same root cause (post_repair_checks) — status,
+// results and the claim set are mutated under mu.
+type verifyShared struct {
+	mu      sync.Mutex
+	status  map[string]string // name → latest terminal verdict
+	results *[]verifyRuns     // rows exported to verify-results.json
+	index   map[string]int    // name → position in p.Verify
+	claimed map[string]bool   // post-repair re-verify in flight
 }
 
 // planSteps is the step list a run will execute — surfaced by `plan`
 // so the UI can review before anything destructive happens. Visual
 // providers end at launch: the user drives the installer by hand.
-func planSteps(prov provider) []string {
+func planSteps(prov provider, p *Profile) []string {
 	steps := []string{"resolve", "acquire-image", "prepare"}
 	if prov.interactive() {
 		return append(steps, "launch")
@@ -82,7 +107,14 @@ func planSteps(prov provider) []string {
 	if _, ok := prov.(sshBootstrapper); ok {
 		steps = append(steps, "bootstrap-ssh")
 	}
-	return append(steps, "wait-ssh", "provision", "verify", "shutdown", "seal")
+	steps = append(steps, "wait-ssh", "provision", "verify")
+	// finalize.scrub inserts a guest-side wipe between verify and
+	// shutdown — checks still see the machine as installed, the sealed
+	// image gets unique identity (virt-sysprep intent).
+	if p.Finalize.Scrub {
+		steps = append(steps, "scrub")
+	}
+	return append(steps, "shutdown", "seal")
 }
 
 // run executes the pipeline. Errors are reported via run.failed +
@@ -135,11 +167,20 @@ func profileHashOf(path string) string {
 // Raw log artifacts keep the unredacted bytes — they are the
 // forensic record; the event stream is what crosses to consumers.
 func (r *runCtx) redact(s string) string {
-	pw := r.p.Identity.Password
-	if len(pw) < 6 {
-		return s
+	secrets := []string{r.p.Identity.Password}
+	// provision.env values are secrets too — an injected API key can
+	// echo back exactly like the password (`env`, `set`, app logs).
+	for _, name := range r.p.Provision.Env {
+		if v := os.Getenv(name); v != "" {
+			secrets = append(secrets, v)
+		}
 	}
-	return strings.ReplaceAll(s, pw, "«redacted»")
+	for _, pw := range secrets {
+		if len(pw) >= 6 {
+			s = strings.ReplaceAll(s, pw, "«redacted»")
+		}
+	}
+	return s
 }
 
 func (r *runCtx) saveState(completed int, status string) {
@@ -166,7 +207,7 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 		emitErr("NO_PROVIDER", err.Error())
 		return 1
 	}
-	steps := planSteps(prov)
+	steps := planSteps(prov, p)
 	r := &runCtx{p: p, prov: prov, workdir: workdir,
 		profileDir: profileDir, runID: newRunID(), startedAt: time.Now(),
 		createdAt: time.Now(),
@@ -252,7 +293,8 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 			"profile": p.Profile.Name, "os": p.System.OS,
 			"release": p.System.Release, "provider": prov.id(),
 			"steps": steps, "reuse": ferr == nil,
-			"profileHash": r.profileHash, "origin": r.origin})
+			"recheckIntervalMin": p.Automation.RecheckIntervalMin,
+			"profileHash":        r.profileHash, "origin": r.origin})
 		if r.kp, err = genKeypair(r.artDir); err != nil {
 			return r.failRun("KEYPAIR", err)
 		}
@@ -393,6 +435,8 @@ func (r *runCtx) dispatch(ctx context.Context, id string) error {
 		return r.provision(ctx)
 	case "verify":
 		return r.verify(ctx)
+	case "scrub":
+		return r.scrubGuest(ctx)
 	case "shutdown":
 		return r.shutdown(ctx)
 	case "seal":

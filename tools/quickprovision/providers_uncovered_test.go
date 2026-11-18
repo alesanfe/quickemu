@@ -439,7 +439,7 @@ func TestParrotDriveInstallChunks(t *testing.T) {
 	if err := dead.Run(); err != nil {
 		t.Fatal(err)
 	}
-	r.qemuPID = dead.ProcessState.Pid()
+	r.qemuPID.Store(int64(dead.ProcessState.Pid()))
 	if err := <-errCh; err != nil {
 		t.Fatalf("driveInstall: %v", err)
 	}
@@ -559,7 +559,7 @@ unattended = true
 	if err := dead.Run(); err != nil {
 		t.Fatal(err)
 	}
-	r.qemuPID = dead.ProcessState.Pid()
+	r.qemuPID.Store(int64(dead.ProcessState.Pid()))
 	if err := <-errCh; err != nil {
 		t.Fatalf("driveInstall: %v", err)
 	}
@@ -702,7 +702,7 @@ func TestTurnkeyCloneDriveInstall(t *testing.T) {
 	if err := dead.Run(); err != nil {
 		t.Fatal(err)
 	}
-	r.qemuPID = dead.ProcessState.Pid()
+	r.qemuPID.Store(int64(dead.ProcessState.Pid()))
 	if err := <-errCh; err != nil {
 		t.Fatalf("driveInstall: %v", err)
 	}

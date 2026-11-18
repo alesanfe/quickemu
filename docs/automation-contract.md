@@ -52,8 +52,10 @@ The first record of every stream:
 | `step.completed`     | step ok                           | `step`, `index`, `total`, `progress` (0–1) |
 | `step.failed`        | step error                        | `step`, `index`, `total`, `error` |
 | `provision.file`     | per `[[provision.files]]` transfer | `destination`, `index`, `total`, `status` (`started`/`completed`/`failed`), `bytes`, `sha256`, `mode`, `owner`, `error` |
-| `provision.command`  | per `[[provision.commands]]`, lifecycle | `name`, `status` (`started`/`completed`/`failed`), `index`, `total`, `as`, `rc`, `durationMs`, `output` (tail), `truncated`, `error` |
-| `verify.result`      | per `[[verify]]` check            | `name`, `status`, `pass`, `rc`, `expected`, `matched`, `severity`, `type`, `blockedBy`, `attempts`, `durationMs`, `index`, `total`, `output` (tail); manual checks also carry `instructions` |
+| `provision.command`  | per `[[provision.commands]]`, lifecycle | `name`, `status` (`started`/`completed`/`failed`/`rebooting`/`notApplicable`), `index`, `total`, `as`, `rc`, `durationMs`, `output` (tail), `truncated`, `error` |
+| `provision.scrub`    | per `finalize.scrub` guest-wipe item  | `item`, `status` (`done`/`partial`), `output` (tail) |
+| `verify.result`      | per `[[verify]]` check            | `name`, `status`, `pass`, `rc`, `expected`, `matched`, `severity`, `type`, `blockedBy`, `attempts`, `durationMs`, `index`, `total`, `output` (tail), `repaired`, `repairPending`, `repairLevel`, `rebootRequired`, `postRepairOf`; manual checks also carry `instructions` |
+| `verify.repair`      | per repair action or gated repair | `name`, `status` (`running`/`ok`/`failed`/`skipped`/`pending-approval`/`manual-required`), `action` (`package-install`/`command`), `package`, `rc`, `output`, plus the declared `level`, `repairId`, `risk`, `flags`, `command`, `packages`, `rollback`, `postRepairChecks` when gated |
 | `verify.summary`     | after all checks resolve          | `total`, `counts` (per status), `failed[]`, `warned[]` |
 | `run.diagnostics`    | before `run.failed` on install errors | `reason`, `phase`, `serial{path,tail,truncated}`, `seed{path,tail,truncated}`, `screenshots[]{path,capturedAt}`, `errors[]` |
 | `artifacts`          | after seal (complete) or on failure (partial, `sealed:false`) | `directory`, `sealed`, `files[]{path,type,size,sha256?}` |
@@ -78,17 +80,344 @@ fails the run, though dependents of it stay `blocked`), or
 executed, dependents stay `blocked`). `severity` is `required`
 (failure fails the run), `warning`, or `info` (reported only).
 `type` is `command` (default), `service`, `file`, `port`, `http`,
-`manual`, or `metric` — metric checks read one number from the guest
-(`metric`: cpu-count, mem-total-mb, mem-avail-mb, disk-free-pct,
-inode-free-pct, load1) and compare it with `op`/`value`; `expected`
-carries the `"op value"` threshold. Checks run in dependency order with at most four
+`manual`, `package`, `process`, `binary`, `mount`, `listener`, `dns`,
+`version`, `log`, `sysctl`, `metric`, or the host-side set
+`tcp`/`qmp`/`qmp-probe`/`proc`/`snapshot`/`manifest` — metric checks read one
+number from the guest (`metric`: cpu-count, mem-total-mb,
+mem-avail-mb, disk-free-pct, inode-free-pct, load1) and compare it
+with `op`/`value`; `expected` carries the `"op value"` threshold.
+`package` probes cross-distro presence (`package` field; `expect`
+pins a version substring); `process` matches `pgrep -f <process>`;
+`binary` is the presence atom — `command -v <bin>` and nothing else,
+self-repairing through `repair_packages` (defaults to `bin` itself).
+The remaining atoms each ask one question: `mount` — is a filesystem
+mounted AT `path` (findmnt/`mount`/`/proc/mounts`); `listener` — is a
+socket LISTENing locally on `port` (`ss`/`netstat`; distinct from
+`port`, which *connects*); `dns` — does `host` resolve through the
+guest's resolver (`getent`/`nslookup`/`dig`; `expect` can pin an
+address substring); `version` — is the first dotted-version token of
+`<bin> --version` ordered `op` vs `expect` (component-wise compare);
+`log` — does the journal hold *zero* entries at-or-above `state`
+severity (default `err`) in the last `value` seconds (default 600),
+optionally restricted to unit `service` (vacuous pass without
+journalctl); `sysctl` — does `sysctl -n <path>` report a value
+(`expect` pins the value substring).
+
+`type = "derive"` is a parametrized marker, not a check: `derive`
+selects an archetype and `name` is the target. The loader expands it
+in-place into the archetype's atomic stack — `tool` gives
+`<name>-installed` (binary; repair_packages = `package` or `name`)
+and `<name>-runnable` (`<bin> --version`, needs installed);
+`service` gives `<name>-running` (service active + start-daemon
+repair), `<name>-enabled` and `<name>-no-restart-loop` (NRestarts == 0);
+`daemon` emits both stacks; `web-service` emits the service stack
+plus `<name>-listening` (listener on `port`, default 80) and
+`<name>-responds` (http on `url`, default `http://127.0.0.1:<port>/`);
+`mount` (requires `path`) emits `<name>-mounted` (mount atom) and
+`<name>-writable` (touch/rm probe). `bin`/`package`/`service` fields
+override the probed binary/package/unit (default: `name`), and the
+marker's severity/platforms/timeout_sec/needs propagate to the atoms.
+Generated names collide with declared ones exactly like presets.
+
+`type = "chain"` groups steps with **sequential** semantics: each
+`[[verify.steps]]` entry is a full check (any type — including
+another marker, which the fixpoint expansion unfolds). The loader
+expands a chain into `<name>-<step.name>` per step (unnamed steps get
+`step-N`), needs-chained to the previous step so a failed setup step
+blocks downstream steps instead of reporting phantom failures.
+`type = "group"` groups steps with **unordered** semantics: members
+become `<name>-<step>` sharing the marker's needs and may run
+concurrently — use it for independent members of one logical set
+(two binaries of a toolchain, readable+writable on a device). For
+both markers the `needs` list seeds members and severity/platforms/
+timeout_sec/capability propagate to steps that leave them unset. When
+any marker (chain, group, derive, preset) splices into multiple
+checks, dependents that named it in `needs`/`post_repair_checks` are
+rewritten to wait on the whole generated set — `needs = ["docker"]`
+on a `derive` marker means "the docker stack finished", not a
+dangling reference.
+
+Host-side checks execute **without an SSH channel** — they measure
+exactly the layers SSH depends on, so they stay honest when the guest
+is down: `proc` checks the QEMU pidfile plus `kill -0` (`vm-running`),
+`tcp` dials the host forward (`port`, default: the run's SSH port —
+`ssh-port-open`), and `qmp` negotiates capabilities on the VM's QMP
+socket then issues `guest-ping` (`guest-agent-alive` — a failed ping
+means QEMU is up but no agent channel is connected). `qmp-probe`
+stops after `qmp_capabilities` (`qmp-responsive` — proves the monitor
+answers even when the agent is down), `snapshot` runs
+`qemu-img snapshot -l` on the conf's disk (`expect` names the
+snapshot; empty means any listed snapshot counts), and `manifest`
+requires a sealed `manifest.json` under `<vmdir>/.quickprovision/*/`
+(`installation-manifest-valid` — the install really completed).
+Transport
+failure is a failed check (`rc 1`), never a runner error; timeouts,
+retries, severity and dependency `blocked` apply identically.
+
+### Repair policy
+
+A failed check carrying a repair action (`repair` command,
+`repair_packages`, or a `binary` self-repair) runs it and re-checks
+once — `repaired: true` on the verdict proves the fix. `repair_level`
+gates that auto-run: `safe-auto` (the default) always runs;
+`safe-confirm` and `privileged-confirm` run only when the level is
+approved — via `automation.repair_approve` in the profile
+(`["safe-confirm", "privileged-confirm"]` or `["all"]`) or the
+`--repair-approve` CLI flag on `run`/`resume`/`reconfigure` —
+otherwise the event reports `pending-approval` and the verdict gets
+`repairPending: true` + `repairLevel`; `manual-only` never auto-runs
+(`manual-required`). `repair_id` names the action stably (defaults to
+the check name); `repair_risk` (low|medium|high) and `repair_flags`
+(requires-reboot, creates-snapshot, changes-network,
+changes-permissions) declare the blast radius for the approval UI;
+`repair_rollback` declares the undo command — emitted, never run.
+`repair_flags = ["requires-reboot"]` on a repair whose re-check still
+fails marks the verdict `rebootRequired`. `post_repair_checks` names
+earlier checks re-verified once the repair succeeds — each emits a
+fresh `verify.result` carrying `postRepairOf`, and dependents that
+blocked on them re-evaluate (blocked finalization is deferred until
+nothing else can run).
+
+`type = "preset"` is a marker, not a check: `name` selects a set and
+the loader splices the catalogue graph in-place before validation —
+`basic` expands to `vm-running → ssh-port-open → ssh-alive →`
+hostname, os-detected, architecture, network-interface-up,
+default-route, network-dns, clock-synchronized, disk-space,
+root-filesystem-writable, failed-services, machine-id, plus
+`guest-agent-alive` (qmp); `full` adds fqdn, internet-reachable,
+package-repository, inode-space, cpu-count, memory-total,
+virtio-drivers, journal-errors, kernel-errors, updates-pending,
+reboot-required, unexpected-listening-ports and firewall-enabled.
+`production` layers the transversal depth set on top of `full`:
+qmp-responsive, ssh-command, sudo-access, ssh-key-installed,
+ssh-key-auth, ssh-service-active, ssh-host-keys-present,
+kernel-version, locale, machine-id-unique (repair: regenerate),
+ssh-host-keys-distinct, cloud-init-finished, network-ipv4/ipv6,
+gateway-reachable, https-connectivity, dns-reverse, root-expanded,
+memory-available, swap-present, no-oom-events, boot-complete,
+uptime-sane, package-index-refresh (repair: refresh indexes),
+security-updates-pending, sudoers-valid, root-ssh-locked,
+installation-manifest-valid and post-reboot-verify (manual) — plus
+profile-derived entries: os-version (system.release), timezone
+(locale.timezone), expected-disk-size (machine.disk_size),
+snapshot-present (finalize.snapshot), `<svc>-enabled` +
+`<svc>-no-restart-loop` per provision.services entry,
+requested-packages-installed (repair: install the declared set) and
+`provisioned-<basename>` per provision.files destination.
+Generated names collide with declared ones on purpose — redeclaring
+`disk-space` beside `preset = "basic"` is a validation error, not a
+shadow. Generated checks carry `platforms`: host-side probes
+(vm-running, ssh-port-open, guest-agent-alive) stay unrestricted;
+POSIX-generic commands (uname, touch, df, test, echo, hostname,
+locale, fetch/curl/wget/ftp fallback chains, sudo|doas|root
+escalation, `pkg`/`pkgin`/`pkg_add`-aware manager probes) cover
+`linux`+`macos`+`freebsd`+`openbsd`+`netbsd`+`dragonflybsd`+
+`illumos`; sudo-only probes (visudo) cover `linux`+`macos`;
+Linux-only machinery (/etc/os-release, getent, ip, systemctl,
+timedatectl, journalctl, ss, apt, /sys, /proc) is `linux`-only. On a macOS or BSD
+guest the mismatched entries resolve to `notApplicable` — and checks
+depending on them to `blocked` — instead of guaranteed required
+failures; on Windows the whole *preset* SSH graph goes
+notApplicable/blocked and only the host probes execute — though
+checks a profile declares itself compile per dialect below.
+
+`platforms` accepts the fine-grained families `linux`, `windows`,
+`macos`, `freebsd`, `openbsd`, `netbsd`, `dragonflybsd`, `routeros`,
+`illumos`, `haiku`. `system.os` maps to a family positively — BSDs,
+BSD-derived appliances (pf/OPNsense, TrueNAS CORE, bsdrp), illumos
+(OmniOS, SmartOS, OpenIndiana, Tribblix, Solaris), mikrotik-chr and
+haiku are never normalised to `linux`; exotic non-POSIX codes
+(reactos, freedos, plan9-family, kolibrios, templeos, …) resolve to
+`unknown`, which matches no `platforms` value — gated checks skip
+honestly instead of running against a guest that can't speak the
+dialect.
+
+### Guest dialects
+
+`provision`/`verify` classify the guest shell once per run, cached:
+the SSH server banner first (`OpenSSH_for_Windows` → windows,
+`ROSSSH` → routeros), then a `uname -s` probe (POSIX answer → posix),
+then a `/system resource print` probe (RouterOS with an unusual
+banner still lands correctly), else windows. A RouterOS guest can
+therefore never receive `uname`/`sudo`/`winget` — the earlier
+`uname`-failure heuristic misclassified CHR as Windows.
+
+**RouterOS** (`dialect = routeros`) provisions through its own CLI:
+`identity.hostname` → `/system identity set`, `locale.timezone` →
+`/system clock set time-zone-name`, `[[provision.users]]` →
+idempotent `/user add`/`set` (group `read`/`write`/`full` —
+`sudo`/`wheel`-ish groups → `full`) with keys pushed via `/tool
+fetch` into a `.pub` and `/user ssh-keys import` (RouterOS has no
+sftp/tee path — slirp's `10.0.2.2` pull is the only channel);
+`provision.services` → `/ip service set disabled=no`;
+`provision.files` → the same fetch pull, landed under the
+destination's basename (RouterOS cannot create directories — the run
+says so); `[[provision.commands]]` run as raw RouterOS syntax with
+`as` reported ignored. `packages`/`sysctl` report themselves skipped
+— RouterOS features are toggles, not installable units.
+
+RouterOS `verify` compiles every typed check in the same dialect:
+`service`/`package` → `/ip service|/system package print count-only`,
+`file` → `/file print`/`/file get contents` + `:find`, `http` →
+`/tool fetch check-certificate=no` (no CA bundle ships — the check
+answers "reachable"), `metric` → `/system resource get` (cpu-count,
+total/free-memory, hdd-space, cpu-load), `command` → raw CLI.
+`port`/`process`/`inode-free-pct`/`file.mode` emit a literal `:error`
+naming the limitation — they fail as authored severity with the
+reason in evidence rather than parsing garbage.
+
+Checks run in dependency order with at most four
 concurrent SSH sessions; `verify-results.json` in the artifacts dir
-persists one evidence row per check for post-run review. `provision.file` and `provision.command` each emit
+persists one evidence row per check for post-run review. `provision.file`, `provision.command`, `provision.user` and
+`provision.sysctl` each emit
 one `started` record followed by exactly one `completed` or `failed`
 per entry, keyed by `destination`/`name` — consumers fold lifecycle
 records onto the same row (AUT-CMD-004). Legacy producers that emit a
 single rc-only `provision.command` record remain valid: absence of
 `status` means a one-shot completion.
+
+`[[provision.commands]]` accepts `platforms` with the same
+vocabulary and semantics as `[[verify]]` — a command whose list
+excludes the detected guest family resolves to `status:
+notApplicable` and never executes, so a bash one-liner can never
+reach a PowerShell/RouterOS shell by classification accident.
+Purpose-generated commands default to `linux` when the role does
+not say otherwise.
+
+`[[provision.users]]` declares extra accounts (`name`, `shell`,
+`groups`, `sudo`, `key` = one authorized_keys line). Creation is
+idempotent (`id` probe first) and dispatches on whatever account
+tooling the guest ships: `useradd` (shadow-utils/OpenBSD/NetBSD),
+busybox `adduser` (Alpine), `pw` (FreeBSD/DragonFly), `dscl`
+(macOS — allocates uid ≥501, real `/Users` home), or — when no
+account tool exists at all (OpenWrt/cirros-class guests) — a direct
+`/etc/passwd`+`/etc/group` append allocating past the max uid.
+`sudo = true`
+writes a `sudoers.d` entry where sudo exists and falls back to
+`/etc/doas.d/<name>.conf` on doas-only guests; the authorized key
+lands under `~name` (re)applied on every run so resumed runs still
+converge. `[provision.sysctl]` maps dotted keys to values written
+verbatim: `/etc/sysctl.d/99-quickprovision.conf` on Linux, or an
+idempotent `# BEGIN/END quickprovision` block appended to
+`/etc/sysctl.conf` on BSD/macOS, applied via `sysctl --system`,
+`sysctl -p` or per-key `sysctl -w`. User names must be valid account
+names, shells absolute paths, keys valid key lines and sysctl values
+single-line — all rejected at validation time.
+
+`provision.purposes` names VM-purpose roles — the VM is FOR. Each
+role splices into the profile at load (before preset expansion and
+validation): canonical package names into `provision.packages`,
+services into `provision.services` (unit names translate per
+package-manager family — `smbd`→`smb` on dnf/zypper/pacman,
+`cron`→`crond`/`cronie`), env-var names into `provision.env`
+(`needsEnv` — the role's commands consume secrets the runner
+exports; values resolve from the process environment, never from
+TOML), idempotent install-if-absent toolchain commands
+(`command -v x || install…`, run as the login user) PREPENDED
+before declared `provision.commands`, smoke-test checks suffixed
+`<purpose>-` into `verify` (presence = `required`, build/network
+smoke = `warning`), and resource floors that RAISE
+`machine.cpus`/`machine.ram` to the role's minimum (never lower).
+Unknown names fail the profile: `provision.purposes: unknown
+purpose "x" (catalogue: …)`.
+
+Generated commands and checks default to `platforms = ["linux"]`;
+roles whose install path and probes are genuinely portable widen
+it — `general`/`python`/`nodejs`/`golang`/`rust`/`cpp`/`ai-cli`
+cover linux+macos+freebsd (brew and pkg alias tables translate the
+canonical package names), `java`/`student-lab` cover linux+freebsd
+(brew's keg-only openjdk and cask-only libreoffice don't land
+binaries on PATH). Everything else stays linux-gated — a Windows
+or OpenBSD guest sees `notApplicable`, never a bash failure.
+
+The catalogue groups by domain. **Development:** `general`,
+`python`, `node`, `go`, `rust`, `cpp`, `flutter`, `dotnet`,
+`java`, `android`, `docker`, `podman`, `frontend`, `backend`,
+`ci-runner`, `kubernetes`, `quickgui`. **Desktop & office:**
+`office` (libreoffice + pdf-export smoke), `isolated-browser`
+(isolation policy checks), `creative` (gimp/blender/ffmpeg render
+smokes), `audio-production` (ardour/pipewire), `gaming` (steam/
+wine/vulkan — `hardware-rendering` fails on llvmpipe),
+`game-modding` (lua/luarocks), `legacy-app` (wine/dosbox/mono),
+`private-comms`. **Servers:** `web-server` (nginx), `db-server`
+(postgresql, `DB_ADMIN_PASSWORD`), `file-server` (samba/nfs),
+`backup-server` (restic/borg — restore smoke needs
+`RESTIC_PASSWORD`), `game-server` (steamcmd), `home-server`
+(docker compose), `vpn-network` (wireguard), `iot-home`
+(mosquitto), `print-server` (cups), `cloud-ops` (aws cli + ansible,
+`AWS_*`), `corporate` (kerberos/vpn, `CORP_PROXY_URL`).
+**Security & labs:** `security`, `network-lab`,
+`security-monitoring` (auditd/fail2ban), `forensics`,
+`malware-lab` (radare2/yara + isolation checks —
+`shared-folders-disabled` is `required`, `internet-not-reachable`
+warns when the lab can reach out). **Testing & rescue:**
+`classroom` (jupyter install-if-absent), `package-testing`,
+`browser-test` (headless screenshot), `rescue` (testdisk/
+smartctl/ddrescue). **AI & data:** `local-ai` (ollama
+install-if-absent), `ai-cli` (gemini/claude CLIs —
+`GEMINI_API_KEY`/`ANTHROPIC_API_KEY`/`DEVIN_API_KEY`).
+
+Provisioned package names are canonical (Debian-ish) and translate
+per detected manager — `g++` → `gcc-c++` on dnf/zypper, `gcc` on
+pacman/xbps, `build-essential` → `base-devel`/`build-base`/
+`system.devel`, `python3-venv` drops where venv ships stdlib,
+`docker`/`docker-compose`/`libgtk-3-dev`/`golang`/`libicu`/… map
+through `pkgAliases`. The run logs `name → real (pm)` when a
+translation fires and `name already in base` when it drops to
+nothing.
+
+`provision.packages` detects the guest's package manager once per
+run — `apt`, `apk`, `dnf`, `zypper`, `pacman`, `xbps`, `pkg`
+(FreeBSD/DragonFly), `pkgin`, `pkg_add` (OpenBSD/NetBSD), `opkg`,
+`eopkg`, `emerge`, `slackpkg`, `urpmi`, `tdnf`, `swupd` (bundles),
+and per-user `brew`/`nix-env`/`guix` (installed without privilege
+prefix — brew refuses root outright). `provision.services` dispatches
+on the detected init: `systemd`, `openrc`, `runit` (the `/var/service`
+symlink IS the enable), BSD `rc.d` (`sysrc <name>_enable` — service
+names translate `-`→`_`), OpenBSD `rcctl`, openwrt `procd`, macOS
+`launchd` (`load -w` on the `/Library/LaunchDaemons` plist of the
+same name), GNU `shepherd` (`herd enable`/`start`), or bare sysv
+`service(8)`. Privilege escalation uses `sudo` where present, `doas`
+otherwise — a guest with neither fails honestly (`sudo: not found`).
+All three capabilities resolve in ONE guest-side probe emitting
+`pm:X svc:Y esc:Z` (a single SSH exec, cached for the run — the
+sequential `command -v` loop only survives as fallback for guests
+whose shell can't parse it). Provisioning also enforces
+`identity.hostname` (`hostnamectl`→`scutil`→`uci`→`hostname`+`/etc/
+{myname,rc.conf,hostname}`) and `locale.timezone` (`timedatectl`→
+`systemsetup`→`setup-timezone`→`/usr/share/zoneinfo` symlink→`uci`)
+post-install, so `reconfigure` can change either on a live guest.
+`type = "service"`/`"package"`/`"port"`/`"file"`/`"process"` verify
+checks consult the detected manager first — a resolved init gets its
+single probe (no ||-chain, no init.d-compat false positives) — and
+only emit the multi-tool chain when detection found nothing:
+`systemctl`/`rc-service`/`sv`/`rcctl`/`service`/`init.d`/`launchctl`/
+`herd` for services, `dpkg-query`/`rpm`/`apk`/`pacman`/`xbps-query`/
+`pkg info`/`pkg_info`/`brew`/`opkg`/`eopkg`/`/var/db/pkg`/`nix-env`/
+`guix`/`/var/log/packages`/`swupd` for packages, `nc`→`bash
+/dev/tcp` for ports, `stat -c %a`→`stat -f %Lp` for file modes,
+`pgrep -f`→`ps|grep` for processes. Metrics degrade similarly
+(`nproc`→`sysctl -n hw.ncpu`, `/proc/loadavg`→`vm.loadavg`,
+`free -m`→`hw.memsize`/`hw.physmem`, `vm.stats.vm.v_free_count`/
+`vm_stat` for available memory). Guests with an X stack also get
+`spice-vdagent` installed and enabled automatically (clipboard +
+display-resize over SPICE); headless guests skip it silently.
+
+Windows provisioning installs packages via `winget`, falling back to
+`choco` on images without App Installer (Server Core, LTSC);
+`[[provision.users]]` maps to `New-LocalUser`/`Add-LocalGroupMember`
+PowerShell fragments — `sudo` joins Administrators and the key lands
+in `C:\ProgramData\ssh\administrators_authorized_keys`, standard
+users get `~\.ssh\authorized_keys`, both icacls-tightened to what
+sshd accepts. `provision.sysctl` reports itself ignored (registry
+knobs are out of scope) instead of failing silently. Windows `verify`
+compiles typed checks into PowerShell — `service` → `Get-Service`
+(`Status`/`StartType`), `file` → `Test-Path`/`Select-String`, `port`
+→ `Test-NetConnection`, `http` → `Invoke-WebRequest`, `package` →
+`winget list` with a `Get-Package` fallback, `process` → CIM
+`Win32_Process` LIKE, `metric` → `NUMBER_OF_PROCESSORS`/CIM
+memory/disk/`LoadPercentage`. POSIX-only concepts (`file.mode`,
+`inode-free-pct`) emit a named `Write-Error`; `command` runs raw.
 
 `warning` codes include `SOURCE_CHANGED` (AUT-FILE-004): every
 `provision.files[]` source is fingerprinted (`size:sha256`) when the

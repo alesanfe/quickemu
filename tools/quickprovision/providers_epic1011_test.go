@@ -467,7 +467,7 @@ func TestSafeUsernameEdges(t *testing.T) {
 // sockets plus the ssh forward the user will need post-install.
 func TestVisualProviderPlanAndPrepare(t *testing.T) {
 	v := &visualProvider{}
-	steps := planSteps(v)
+	steps := planSteps(v, &Profile{})
 	if len(steps) != 4 || steps[len(steps)-1] != "launch" {
 		t.Fatalf("visual plan %v — must end at launch", steps)
 	}

@@ -151,7 +151,7 @@ func (s *slackwareLive) answerKeyboardPrompt(ctx context.Context, r *runCtx) err
 	}
 	deadline := time.Now().Add(5 * time.Minute)
 	for time.Now().Before(deadline) {
-		if pid := r.qemuPID; pid > 0 && !pidAlive(pid) {
+		if pid := int(r.qemuPID.Load()); pid > 0 && !pidAlive(pid) {
 			return fmt.Errorf("guest exited before login")
 		}
 		if b, err := os.ReadFile(log); err == nil && int64(len(b)) > r.serMark {

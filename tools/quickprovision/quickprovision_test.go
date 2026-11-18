@@ -1378,11 +1378,11 @@ func TestNewRunID(t *testing.T) {
 // --- runner.go pure surface ------------------------------------------------
 
 func TestPlanSteps(t *testing.T) {
-	if got := planSteps(&ubuntuAutoinstall{}); len(got) != 12 ||
+	if got := planSteps(&ubuntuAutoinstall{}, &Profile{}); len(got) != 12 ||
 		got[3] != "launch-install" || got[11] != "seal" {
 		t.Fatalf("two-boot steps %v", got)
 	}
-	if got := planSteps(&noCloudImage{}); len(got) != 9 || got[3] != "launch" {
+	if got := planSteps(&noCloudImage{}, &Profile{}); len(got) != 9 || got[3] != "launch" {
 		t.Fatalf("one-boot steps %v", got)
 	}
 }

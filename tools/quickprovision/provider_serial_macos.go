@@ -974,7 +974,8 @@ func (r *runCtx) systemDiskWritten() bool {
 // install media made QEMU exit cleanly at ~2min and await-install sat
 // through the whole settle window without noticing.
 func (r *runCtx) qemuDead() bool {
-	return r.qemuPID > 0 && !pidAlive(r.qemuPID)
+	pid := int(r.qemuPID.Load())
+	return pid > 0 && !pidAlive(pid)
 }
 
 // waitFirstReboot holds until the installer reboots the guest: a
@@ -1331,7 +1332,7 @@ func macPayloadWatcher(port int) string {
 // as InstallAssistant.pkg (big-sur onward) rather than InstallESD*
 // pieces — mirrors quickget's sucatalog resolution.
 func macosIAEra(release string) bool {
-	switch release {
+	switch strings.ToLower(strings.TrimSpace(release)) {
 	case "big-sur", "monterey", "ventura", "sonoma", "sequoia", "tahoe":
 		return true
 	}

@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -69,6 +70,8 @@ Usage:
   quickprovision run    --profile <file.toml>   Execute a run; JSONL events on stdout
                    [--dir <workdir>]         where quickget places the VM (default: .)
                    [--keep]                  leave the VM running on failure
+                   [--repair-approve <lvls>] auto-run gated repairs — csv of
+                                              safe-confirm|privileged-confirm|all
   quickprovision status --vmdir <dir> --id <op>  Journal entry for a run
   quickprovision cancel --vmdir <dir> --id <op>  Request cancellation (checked per-step)
   quickprovision resume --vmdir <dir>            Resume the newest unfinished run
@@ -96,6 +99,29 @@ func hasFlag(args []string, name string) bool {
 		}
 	}
 	return false
+}
+
+// mergeRepairApprove folds the --repair-approve CSV into the
+// profile's approved repair levels — a run-scoped grant so a
+// confirming UI (or operator) can unlock gated repairs without
+// editing the profile. Values are validated like the profile field.
+func mergeRepairApprove(p *Profile, csv string) error {
+	for _, lvl := range strings.Split(csv, ",") {
+		lvl = strings.TrimSpace(lvl)
+		if lvl == "" {
+			continue
+		}
+		switch lvl {
+		case "safe-confirm", "privileged-confirm", "all":
+		default:
+			return fmt.Errorf("--repair-approve entry %q — expected "+
+				"safe-confirm|privileged-confirm|all", lvl)
+		}
+		if !slices.Contains(p.Automation.RepairApprove, lvl) {
+			p.Automation.RepairApprove = append(p.Automation.RepairApprove, lvl)
+		}
+	}
+	return nil
 }
 
 // emitErr is the pre-run failure path — the v1 envelope, no JSONL
@@ -173,7 +199,7 @@ func cmdPlan(args []string) int {
 	if err != nil {
 		warnings = append(warnings, err.Error())
 	} else {
-		steps = planSteps(prov)
+		steps = planSteps(prov, p)
 		// A self-completing provider ends at launch by design (the
 		// pre-imaged guest boots ready) — that is a finished run, not
 		// a hand-over to a graphical installer.
@@ -263,6 +289,10 @@ func cmdRun(args []string) int {
 	}
 	if _, err := pickProvider(p); err != nil {
 		emitErr("NO_PROVIDER", err.Error())
+		return 1
+	}
+	if err := mergeRepairApprove(p, flag(args, "--repair-approve", "")); err != nil {
+		emitErr("BAD_ARGS", err.Error())
 		return 1
 	}
 	abs, _ := filepath.Abs(pf)
@@ -539,6 +569,10 @@ func cmdResume(args []string) int {
 	}
 	if _, err := pickProvider(p); err != nil {
 		emitErr("NO_PROVIDER", err.Error())
+		return 1
+	}
+	if err := mergeRepairApprove(p, flag(args, "--repair-approve", "")); err != nil {
+		emitErr("BAD_ARGS", err.Error())
 		return 1
 	}
 	return runSteps(p, filepath.Dir(st.Profile), st.Workdir,

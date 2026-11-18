@@ -493,7 +493,7 @@ func TestProviderMetaNew(t *testing.T) {
 }
 
 func TestPlanStepsVisualTrimmed(t *testing.T) {
-	steps := planSteps(&visualProvider{})
+	steps := planSteps(&visualProvider{}, &Profile{})
 	want := []string{"resolve", "acquire-image", "prepare", "launch"}
 	if len(steps) != len(want) {
 		t.Fatalf("visual steps %v", steps)
@@ -504,7 +504,7 @@ func TestPlanStepsVisualTrimmed(t *testing.T) {
 		}
 	}
 	// poweroff providers keep the full tail.
-	steps = planSteps(&windowsAutounattend{})
+	steps = planSteps(&windowsAutounattend{}, &Profile{})
 	if steps[len(steps)-1] != "seal" || len(steps) < 10 {
 		t.Fatalf("windows steps %v", steps)
 	}
@@ -649,7 +649,7 @@ func TestAppliancePlanNotInteractive(t *testing.T) {
 	if !ok || !s.selfCompletes() {
 		t.Fatal("appliance must mark itself self-completing")
 	}
-	steps := planSteps(prov)
+	steps := planSteps(prov, &Profile{})
 	if steps[len(steps)-1] != "launch" {
 		t.Fatalf("appliance steps must end at launch, got %v", steps)
 	}

@@ -79,6 +79,10 @@ func cmdReconfigure(args []string) int {
 		emitErr("BAD_PROFILE", err.Error())
 		return 1
 	}
+	if err := mergeRepairApprove(p, flag(args, "--repair-approve", "")); err != nil {
+		emitErr("BAD_ARGS", err.Error())
+		return 1
+	}
 	prov, err := pickProvider(p)
 	if err != nil {
 		emitErr("NO_PROVIDER", err.Error())
@@ -166,7 +170,8 @@ func reconfigureRun(p *Profile, prov provider, profileDir,
 		"release": p.System.Release, "provider": prov.id(),
 		"steps": steps, "mode": "reconfigure",
 		"targetRun": st.RunID, "vm": vmName, "dir": vmdir,
-		"profileHash": r.profileHash, "origin": r.origin})
+		"recheckIntervalMin": p.Automation.RecheckIntervalMin,
+		"profileHash":        r.profileHash, "origin": r.origin})
 	r.e.emit("plan.resolved", map[string]any{
 		"conf": confPath, "sshPort": r.sshPort, "vmDir": vmdir,
 		"opId": "", "steps": steps})

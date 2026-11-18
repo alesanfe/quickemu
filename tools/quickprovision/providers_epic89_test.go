@@ -211,8 +211,8 @@ func TestWaitSerialMatchGuestExit(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "serial.log"), []byte("nothing\n"), 0o644)
 	var p Profile
 	r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm",
-		e: newEmitter("r", "vm", dir, dir, true), p: &p,
-		qemuPID: deadPID(t)}
+		e: newEmitter("r", "vm", dir, dir, true), p: &p}
+	r.qemuPID.Store(int64(deadPID(t)))
 	start := time.Now()
 	if _, err := r.waitSerialMatch(context.Background(), `NEVER`,
 		10*time.Minute); err == nil ||

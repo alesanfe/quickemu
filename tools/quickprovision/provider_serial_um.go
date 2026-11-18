@@ -143,7 +143,7 @@ func (u *ultramarineLive) driveInstall(ctx context.Context, r *runCtx) error {
 			return ctx.Err()
 		default:
 		}
-		if pid := r.qemuPID; pid > 0 && !pidAlive(pid) {
+		if pid := int(r.qemuPID.Load()); pid > 0 && !pidAlive(pid) {
 			// powered off — clean unless the fail marker was logged
 			if b, err := os.ReadFile(log); err == nil &&
 				reFail.Match(b[r.serMark:]) {

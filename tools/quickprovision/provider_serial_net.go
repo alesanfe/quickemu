@@ -178,7 +178,7 @@ questions:
 			return ctx.Err()
 		default:
 		}
-		if pid := r.qemuPID; pid > 0 && !pidAlive(pid) {
+		if pid := int(r.qemuPID.Load()); pid > 0 && !pidAlive(pid) {
 			break // guest powered off mid-install
 		}
 		b, _ := os.ReadFile(log)

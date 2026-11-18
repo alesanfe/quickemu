@@ -29,10 +29,19 @@ func toolOut(ctx context.Context, name string, args ...string) (string, error) {
 	}
 	cmd := exec.CommandContext(ctx, bin, args...)
 	groupKill(cmd)
-	var buf bytes.Buffer
+	var buf, sbuf bytes.Buffer
 	cmd.Stdout = &buf
-	cmd.Stderr = os.Stderr
+	cmd.Stderr = &sbuf
 	err = cmd.Run()
+	if err != nil {
+		// Sibling tools report the real failure reason on stderr
+		// (qemu died on start, missing firmware, conf parse) while
+		// stdout stays the human banner — a bare "exit status 1"
+		// leaves triage blind, so the error carries the tail.
+		if t := tailLines(sbuf.String(), 8); t != "" {
+			err = fmt.Errorf("%w: %s", err, t)
+		}
+	}
 	return buf.String(), err
 }
 

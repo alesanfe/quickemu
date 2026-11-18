@@ -293,12 +293,15 @@ func macWizardInstallCommand(sizeGB string) string {
 
 // macosWizardInstall reports whether a release installs through the
 // InstallAssistant GUI rather than startosinstall — every pre-Big-Sur
-// release whose media is a full installer / legacy recoveryOS.
+// release whose media is a full installer / legacy recoveryOS. Catalog
+// names are the unhyphenated forms (mountainlion, elcapitan); the
+// dashed aliases stay accepted for profiles written against version
+// strings.
 func macosWizardInstall(release string) bool {
 	switch strings.ToLower(strings.TrimSpace(release)) {
-	case "lion", "mountain-lion", "mavericks", "yosemite",
-		"el-capitan", "sierra", "high-sierra", "mojave", "catalina",
-		"big-sur", "monterey":
+	case "lion", "mountain-lion", "mountainlion", "mavericks", "yosemite",
+		"el-capitan", "elcapitan", "sierra", "high-sierra", "mojave",
+		"catalina", "big-sur", "monterey":
 		return true
 	}
 	return false

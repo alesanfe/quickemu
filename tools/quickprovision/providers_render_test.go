@@ -617,7 +617,9 @@ func TestRenderArchInstall(t *testing.T) {
 		// -K is probed at runtime — parabola's older pacstrap rejects it.
 		"pacstrap $KFLAG /mnt base linux linux-firmware",
 		"pacstrap -K --version",
-		"mkfs.ext4 -F /dev/vda1",
+		"mkfs.vfat -F32 /dev/vda1", // ESP — OVMF can't boot a bare ext4 disk
+		"mkfs.ext4 -F /dev/vda2",
+		"mount /dev/vda1 /mnt/boot",
 		"/sys/firmware/efi", // runtime firmware detection
 		"grub-install --target=i386-pc",
 		"useradd -m -G wheel",

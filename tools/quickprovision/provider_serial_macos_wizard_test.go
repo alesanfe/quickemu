@@ -104,7 +104,8 @@ func TestClassifyWizard(t *testing.T) {
 func TestMacosWizardInstall(t *testing.T) {
 	for _, rel := range []string{"high-sierra", "mojave", "catalina",
 		"big-sur", "monterey", "sierra", "lion", "mountain-lion",
-		"mavericks", "yosemite", "el-capitan", "High-Sierra"} {
+		"mountainlion", "mavericks", "yosemite", "el-capitan", "elcapitan",
+		"High-Sierra"} {
 		if !macosWizardInstall(rel) {
 			t.Errorf("macosWizardInstall(%q) = false, want true", rel)
 		}
@@ -227,6 +228,14 @@ func TestMacPayloadWatcherCoverage(t *testing.T) {
 	if s := m.renderInstallScript(r); !strings.Contains(s, "InstallESD.dmg") ||
 		!strings.Contains(s, "InstallAssistant") {
 		t.Errorf("high-sierra qpinst.sh missing dmg fallback/wizard cmd:\n%s", s)
+	}
+	// Catalog names are unhyphenated — mountainlion/elcapitan must
+	// still route to the wizard, not the startosinstall default.
+	for _, rel := range []string{"mountainlion", "elcapitan"} {
+		r.p.System.Release = rel
+		if s := m.renderInstallScript(r); !strings.Contains(s, "InstallAssistant") {
+			t.Errorf("%s qpinst.sh took the startosinstall path:\n%s", rel, s)
+		}
 	}
 	if got := macFetchInstallCmd(1234); !strings.Contains(got, "qpinst.sh") ||
 		!strings.Contains(got, "1234") || len(got) > 140 {
