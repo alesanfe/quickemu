@@ -26,17 +26,24 @@ func renderArchInstall(p *Profile, hash string, keys []string) string {
 	}
 	return `#!/bin/sh
 set -ex
-# EF fat32 + ext4 — bootctl under OVMF needs a real ESP; a bare ext4
-# disk boots nothing under EFI (nixos proved it live).
-printf 'label: dos\n,512M,EF,*\n,,L\n' | sfdisk /dev/vda
-mkfs.vfat -F32 /dev/vda1
-mkfs.ext4 -F /dev/vda2
-# The partition/blkid probe races on fast KVM — mount retry until the
-# fresh ext4 signature is visible (real KVM: nixos died mounting a
-# stale-probed vda1 — "FAT-fs: bogus number of reserved sectors").
-i=0; until mount /dev/vda2 /mnt; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
-mkdir -p /mnt/boot
-i=0; until mount /dev/vda1 /mnt/boot; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
+# Partition scheme follows the firmware: bootctl under OVMF needs a
+# real GPT ESP (a bare ext4 disk boots nothing under EFI, and dos
+# tables get "not on a GPT partition table" — nixos proved both live);
+# SeaBIOS keeps a plain dos/ext4 disk for i386-pc grub. The
+# partition/blkid probe races on fast KVM — mount retry until the
+# fresh signatures are visible.
+if [ -d /sys/firmware/efi ]; then
+  printf 'label: gpt\n,512M,U\n,,L\n' | sfdisk /dev/vda
+  mkfs.vfat -F32 /dev/vda1
+  mkfs.ext4 -F /dev/vda2
+  i=0; until mount /dev/vda2 /mnt; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
+  mkdir -p /mnt/boot
+  i=0; until mount /dev/vda1 /mnt/boot; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
+else
+  printf 'label: dos\n,,L,*\n' | sfdisk /dev/vda
+  mkfs.ext4 -F /dev/vda1
+  i=0; until mount /dev/vda1 /mnt; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
+fi
 # -K (keep-going) exists only in newer pacman — parabola's live ISO
 # ships an older pacstrap that rejects it outright (real KVM:
 # "pacstrap: invalid option -- 'K'"). Probe once, use when present.
@@ -315,17 +322,27 @@ func renderNixosConfig(p *Profile, hash string, keys []string, efi bool) string 
 func renderNixosInstall(p *Profile, port int) string {
 	return `#!/bin/sh
 set -e
-printf 'label: dos\n,512M,EF,*\n,,L\n' | sfdisk /dev/vda
-mkfs.vfat -F32 /dev/vda1
-mkfs.ext4 -F /dev/vda2
+# Partition scheme follows the firmware: systemd-boot (EFI path)
+# hard-requires a GPT ESP — "not on a GPT partition table" on dos —
+# while the BIOS path keeps a plain dos/ext4 disk for i386-pc grub.
 # The partition/blkid probe races on fast KVM — mount retry until the
 # fresh signatures are visible (real KVM: nixos died mounting a
 # stale-probed vda1 — "FAT-fs: bogus number of reserved sectors").
-i=0; until mount /dev/vda2 /mnt; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
-mkdir -p /mnt/boot
-i=0; until mount /dev/vda1 /mnt/boot; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
+if [ -d /sys/firmware/efi ]; then
+  C=configuration-efi.nix
+  printf 'label: gpt\n,512M,U\n,,L\n' | sfdisk /dev/vda
+  mkfs.vfat -F32 /dev/vda1
+  mkfs.ext4 -F /dev/vda2
+  i=0; until mount /dev/vda2 /mnt; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
+  mkdir -p /mnt/boot
+  i=0; until mount /dev/vda1 /mnt/boot; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
+else
+  C=configuration-bios.nix
+  printf 'label: dos\n,,L,*\n' | sfdisk /dev/vda
+  mkfs.ext4 -F /dev/vda1
+  i=0; until mount /dev/vda1 /mnt; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
+fi
 nixos-generate-config --root /mnt
-if [ -d /sys/firmware/efi ]; then C=configuration-efi.nix; else C=configuration-bios.nix; fi
 curl -sf -o /mnt/etc/nixos/configuration.nix http://10.0.2.2:` + itoa(port) + `/$C
 nixos-install --no-root-passwd --no-channel-copy
 poweroff
