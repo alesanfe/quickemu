@@ -1415,6 +1415,13 @@ func TestProvisionRunE2E(t *testing.T) {
 func teardownProvisionRun(t *testing.T, work string) {
 	t.Helper()
 	killRunQEMU(t, work)
+	// Launch-ended runs complete the moment the guest starts: a QEMU
+	// born in the same second as run.completed can have neither a
+	// pidfile nor a populated cmdline when the first scan reads /proc.
+	// Re-scan after a short settle so a just-launched guest cannot
+	// outlive the work dir that spawned it (real leak seen on dietpi).
+	time.Sleep(3 * time.Second)
+	killRunQEMU(t, work)
 	if os.Getenv("QESPEC_PROVISION_KEEP") != "1" {
 		preserveProvisionArtifacts(t, work)
 		os.RemoveAll(work)
