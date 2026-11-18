@@ -26,13 +26,17 @@ func renderArchInstall(p *Profile, hash string, keys []string) string {
 	}
 	return `#!/bin/sh
 set -ex
-# one bootable ext4 partition across the disk
-printf 'label: dos\n, , L, *\n' | sfdisk /dev/vda
-mkfs.ext4 -F /dev/vda1
+# EF fat32 + ext4 — bootctl under OVMF needs a real ESP; a bare ext4
+# disk boots nothing under EFI (nixos proved it live).
+printf 'label: dos\n,512M,EF,*\n,,L\n' | sfdisk /dev/vda
+mkfs.vfat -F32 /dev/vda1
+mkfs.ext4 -F /dev/vda2
 # The partition/blkid probe races on fast KVM — mount retry until the
 # fresh ext4 signature is visible (real KVM: nixos died mounting a
 # stale-probed vda1 — "FAT-fs: bogus number of reserved sectors").
-i=0; until mount /dev/vda1 /mnt; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
+i=0; until mount /dev/vda2 /mnt; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
+mkdir -p /mnt/boot
+i=0; until mount /dev/vda1 /mnt/boot; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
 # -K (keep-going) exists only in newer pacman — parabola's live ISO
 # ships an older pacstrap that rejects it outright (real KVM:
 # "pacstrap: invalid option -- 'K'"). Probe once, use when present.
@@ -552,12 +556,17 @@ func renderVoidInstall(p *Profile, hash string, keys []string, musl bool) string
 	return `#!/bin/sh
 set -e
 REPO=` + repo + `
-printf 'label: dos\n, , L, *\n' | sfdisk /dev/vda
-mkfs.ext4 -F /dev/vda1
+# EF fat32 + ext4 on dos — OVMF boots only the ESP; BIOS grub ignores
+# the FAT partition. A single ext4 disk is unbootable under EFI.
+printf 'label: dos\n,512M,EF,*\n,,L\n' | sfdisk /dev/vda
+mkfs.vfat -F32 /dev/vda1
+mkfs.ext4 -F /dev/vda2
 # The partition/blkid probe races on fast KVM — mount retry until the
 # fresh ext4 signature is visible (real KVM: nixos died mounting a
 # stale-probed vda1 — "FAT-fs: bogus number of reserved sectors").
-i=0; until mount /dev/vda1 /mnt; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
+i=0; until mount /dev/vda2 /mnt; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
+mkdir -p /mnt/boot
+i=0; until mount /dev/vda1 /mnt/boot; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
 mkdir -p /mnt/var/db/xbps/keys
 cp -a /var/db/xbps/keys/* /mnt/var/db/xbps/keys/
 xbps-install -Sy -R $REPO -r /mnt base-system openssh sudo dhcpcd grub qemu-guest-agent
@@ -582,7 +591,13 @@ for s in sshd dhcpcd; do ln -sf /etc/sv/$s /mnt/etc/runit/runsvdir/default/; don
 for s in qemu-ga qemu-guest-agent; do
   [ -d /mnt/etc/sv/$s ] && ln -sf /etc/sv/$s /mnt/etc/runit/runsvdir/default/
 done
-grub-install --target=i386-pc --boot-directory=/mnt/boot /dev/vda
+# Firmware-aware bootloader — the chroot's grub package ships both
+# targets; a bare i386-pc install under OVMF left nixos unbootable.
+if [ -d /sys/firmware/efi ]; then
+  chroot /mnt grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=void --removable
+else
+  chroot /mnt grub-install --target=i386-pc /dev/vda
+fi
 # serial terminals + console=ttyS0 for the installed system — see
 # renderArchInstall: gfxterm video init hangs on headless displays.
 cat >> /mnt/etc/default/grub <<'GRUBEOF'
@@ -616,12 +631,17 @@ func renderGentooInstall(p *Profile, hash string, keys []string) string {
 	return `#!/bin/sh
 set -e
 STAGE3=https://distfiles.gentoo.org/releases/amd64/autobuilds/current-stage3-amd64-systemd/stage3-amd64-systemd-latest.tar.xz
-printf 'label: dos\n, , L, *\n' | sfdisk /dev/vda
-mkfs.ext4 -F /dev/vda1
+# EF fat32 + ext4 — OVMF only boots the ESP (nixos's bare-ext4 disk
+# was unbootable); BIOS grub ignores the FAT partition.
+printf 'label: dos\n,512M,EF,*\n,,L\n' | sfdisk /dev/vda
+mkfs.vfat -F32 /dev/vda1
+mkfs.ext4 -F /dev/vda2
 # The partition/blkid probe races on fast KVM — mount retry until the
 # fresh ext4 signature is visible (real KVM: nixos died mounting a
 # stale-probed vda1 — "FAT-fs: bogus number of reserved sectors").
-i=0; until mount /dev/vda1 /mnt; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
+i=0; until mount /dev/vda2 /mnt; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
+mkdir -p /mnt/boot
+i=0; until mount /dev/vda1 /mnt/boot; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
 cd /mnt
 curl -fLO $STAGE3
 tar xpf stage3-*.tar.xz --xattrs-include='*.*' --numeric-owner
@@ -631,7 +651,11 @@ cp /etc/resolv.conf /mnt/etc/
 cat > /mnt/root/setup.sh <<'CHROOT'
 set -e
 emerge-webrsync -q || true
-echo 'GRUB_PLATFORMS="pc"' >> /etc/portage/make.conf
+if [ -d /sys/firmware/efi ]; then
+  echo 'GRUB_PLATFORMS="efi-64"' >> /etc/portage/make.conf
+else
+  echo 'GRUB_PLATFORMS="pc"' >> /etc/portage/make.conf
+fi
 echo 'USE="getbinpkg"' >> /etc/portage/make.conf
 emerge --getbinpkg -q sys-kernel/gentoo-kernel-bin sys-boot/grub net-misc/openssh app-admin/sudo net-misc/dhcpcd app-emulation/qemu-guest-agent
 useradd -m -G wheel -s /bin/bash ` + user + `
@@ -655,7 +679,11 @@ GRUB_TERMINAL_OUTPUT="serial console"
 GRUB_SERIAL_COMMAND="serial --unit=0 --speed=115200"
 GRUB_PRELOAD_MODULES="serial"
 GRUBEOF
-grub-install --target=i386-pc /dev/vda
+if [ -d /sys/firmware/efi ]; then
+  grub-install --target=x86_64-efi --efi-directory=/boot --removable
+else
+  grub-install --target=i386-pc /dev/vda
+fi
 grub-mkconfig -o /boot/grub/grub.cfg
 systemctl enable sshd dhcpcd qemu-guest-agent
 CHROOT
@@ -769,12 +797,17 @@ func renderArtixInstall(p *Profile, hash string, keys []string) string {
 	}
 	return `#!/bin/sh
 set -ex
-printf 'label: dos\n, , L, *\n' | sfdisk /dev/vda
-mkfs.ext4 -F /dev/vda1
+# EF fat32 + ext4 — the efi grub-install below needs a real ESP;
+# a bare ext4 disk is unbootable under OVMF (nixos, real KVM).
+printf 'label: dos\n,512M,EF,*\n,,L\n' | sfdisk /dev/vda
+mkfs.vfat -F32 /dev/vda1
+mkfs.ext4 -F /dev/vda2
 # The partition/blkid probe races on fast KVM — mount retry until the
 # fresh ext4 signature is visible (real KVM: nixos died mounting a
 # stale-probed vda1 — "FAT-fs: bogus number of reserved sectors").
-i=0; until mount /dev/vda1 /mnt; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
+i=0; until mount /dev/vda2 /mnt; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
+mkdir -p /mnt/boot
+i=0; until mount /dev/vda1 /mnt/boot; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
 pacman-key --init 2>/dev/null || true
 pacman-key --populate artix 2>/dev/null || true
 basestrap /mnt base base-devel openrc elogind-openrc linux linux-firmware \
