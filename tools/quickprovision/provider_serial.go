@@ -206,7 +206,17 @@ func driveSerialScript(ctx context.Context, r *runCtx, sp serialPrompt) error {
 			return fmt.Errorf("serial login: %w", err)
 		}
 		if err := r.waitSerialPattern(ctx, sp.prompt, 2*time.Minute); err != nil {
-			return err
+			// Credentials typed at the exact getty-boundary are flushed
+			// by agetty's vhangup (real KVM: void's root\nvoidlinux\n
+			// vanished wholesale — no echo, no Password: prompt). A
+			// leading \n aborts any partial login first, then the full
+			// reply is replayed once more.
+			if err2 := r.ser.write("\n" + sp.loginReply); err2 != nil {
+				return fmt.Errorf("serial login resend: %w", err2)
+			}
+			if err := r.waitSerialPattern(ctx, sp.prompt, 2*time.Minute); err != nil {
+				return err
+			}
 		}
 	}
 	// Autologin-user media (NixOS ≥26): the shell is up but owned by an
