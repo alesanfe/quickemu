@@ -541,8 +541,14 @@ only the conf and guest credentials.
   both fields.
 - `run.started` carries `provider:"attach"`; `state.json` persists it
   so `resume`/`list` rebuild the same provider.
-- Platform gating still follows `system.os` — declare the guest's
-  real OS in the profile or checks gate wrongly.
+- `system.os`/`system.release` are **optional** under `--attach` —
+  there is no install to describe. `system.os` still drives platform
+  gating: when absent the conf's `guest_os` is used (its coarse
+  vocabulary maps onto the `platforms[]` family set); when declared it
+  acts as an expectation — a family mismatch against the conf emits a
+  `warning` event with code `OS_MISMATCH`.
+- An undeclared `identity.hostname` stays unset: attach never renames
+  a guest it didn't install.
 
 ## Compatibility matrix
 

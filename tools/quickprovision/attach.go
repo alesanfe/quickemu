@@ -135,6 +135,30 @@ func (r *runCtx) attachVM(ctx context.Context) error {
 	r.auth = auth
 	r.e.progress("attach", fmt.Sprintf("target: %s (%s)", r.vmName, r.confPath))
 
+	// The conf's guest_os is the honest OS source for a VM the
+	// profile didn't install: derive system.os when the TOML leaves
+	// it out, or cross-check a declared one as an expectation — a
+	// family mismatch means the author is likely attaching to the
+	// wrong VM, so warn loudly instead of silently gating platforms.
+	confOS := strings.ToLower(strings.TrimSpace(confGet(r.confPath, "guest_os")))
+	if confOS == "" {
+		confOS = "linux"
+	}
+	if r.p.System.OS == "" {
+		r.p.System.OS = confOS
+		r.e.progress("attach", "system.os derived from conf: "+confOS)
+	} else if guestPlatform(r.p.System.OS) != guestPlatform(confOS) {
+		r.e.emit("warning", map[string]any{
+			"code": "OS_MISMATCH",
+			"message": fmt.Sprintf("profile declares system.os=%q (family %s) but conf "+
+				"has guest_os=%q (family %s) — platform gating follows the profile",
+				r.p.System.OS, guestPlatform(r.p.System.OS), confOS, guestPlatform(confOS)),
+		})
+	}
+	if r.p.Profile.Name == "" || r.p.Profile.Name == "-" {
+		r.p.Profile.Name = r.vmName
+	}
+
 	if port := confSSHForward(r.confPath); port > 0 {
 		r.sshPort = port
 		r.e.progress("attach", fmt.Sprintf("reusing conf forward :%d → guest :22", port))

@@ -1,0 +1,145 @@
+{
+  "$comment": "Canonical cross-language parity fixture for quickprovision [[verify]] compatibility validation. Consumed by tools/quickprovision/validation_fixture_test.go (Go) and mirrored byte-identical at quickgui/test/fixtures/profile_compat_cases.json (Dart mirror profile_validation.dart). The two copies MUST stay identical — the Dart test asserts byte-identity when the sibling checkout exists. Each case feeds ValidateCheckCompatibility / checkCompatibilityIssues with `index` and expects the exact ordered list of {code, field} issues (empty = clean). Only the coded per-check rules shared by both implementations are covered; engine-only rules (required fields per type, duplicate names, presets) remain fail-fast in validateProfile.",
+  "cases": [
+    {
+      "name": "silent service + expect",
+      "index": 3,
+      "check": {
+        "type": "service",
+        "service": "x",
+        "expect": "active"
+      },
+      "want": [
+        { "code": "EXPECT_NOT_ALLOWED_FOR_SILENT_CHECK", "field": "/verify/3/expect" }
+      ]
+    },
+    {
+      "name": "silent file + expect routeros-only is legal",
+      "index": 3,
+      "check": {
+        "type": "file",
+        "path": "/x",
+        "expect": "y",
+        "platforms": ["routeros"]
+      },
+      "want": []
+    },
+    {
+      "name": "silent file + expect mixed gate forbidden",
+      "index": 3,
+      "check": {
+        "type": "file",
+        "path": "/x",
+        "expect": "y",
+        "platforms": ["routeros", "linux"]
+      },
+      "want": [
+        { "code": "EXPECT_NOT_ALLOWED_FOR_SILENT_CHECK", "field": "/verify/3/expect" }
+      ]
+    },
+    {
+      "name": "command + expect always legal",
+      "index": 3,
+      "check": {
+        "type": "command",
+        "run": "true",
+        "expect": "x"
+      },
+      "want": []
+    },
+    {
+      "name": "sysctl emits its value — expect legal",
+      "index": 3,
+      "check": {
+        "type": "sysctl",
+        "path": "vm.swappiness",
+        "expect": "0"
+      },
+      "want": []
+    },
+    {
+      "name": "unknown platform",
+      "index": 3,
+      "check": {
+        "type": "command",
+        "run": "x",
+        "platforms": ["plan9"]
+      },
+      "want": [
+        { "code": "UNKNOWN_PLATFORM", "field": "/verify/3/platforms" }
+      ]
+    },
+    {
+      "name": "unknown type",
+      "index": 3,
+      "check": {
+        "type": "teleport",
+        "run": "x"
+      },
+      "want": [
+        { "code": "UNKNOWN_CHECK_TYPE", "field": "/verify/3/type" }
+      ]
+    },
+    {
+      "name": "bad severity",
+      "index": 3,
+      "check": {
+        "type": "command",
+        "run": "x",
+        "severity": "fatal"
+      },
+      "want": [
+        { "code": "INVALID_FIELD_VALUE", "field": "/verify/3/severity" }
+      ]
+    },
+    {
+      "name": "negative timeout",
+      "index": 3,
+      "check": {
+        "type": "command",
+        "run": "x",
+        "timeoutSec": -1
+      },
+      "want": [
+        { "code": "INVALID_FIELD_VALUE", "field": "/verify/3/timeout_sec" }
+      ]
+    },
+    {
+      "name": "negative retries",
+      "index": 3,
+      "check": {
+        "type": "command",
+        "run": "x",
+        "retries": -2
+      },
+      "want": [
+        { "code": "INVALID_FIELD_VALUE", "field": "/verify/3/retries" }
+      ]
+    },
+    {
+      "name": "clean check",
+      "index": 3,
+      "check": {
+        "type": "command",
+        "run": "true",
+        "severity": "warning"
+      },
+      "want": []
+    },
+    {
+      "name": "multi-violation surfaces all coded issues",
+      "index": 0,
+      "check": {
+        "type": "bogus",
+        "expect": "x",
+        "platforms": ["amiga"],
+        "severity": "fatal"
+      },
+      "want": [
+        { "code": "UNKNOWN_PLATFORM", "field": "/verify/0/platforms" },
+        { "code": "INVALID_FIELD_VALUE", "field": "/verify/0/severity" },
+        { "code": "UNKNOWN_CHECK_TYPE", "field": "/verify/0/type" }
+      ]
+    }
+  ]
+}

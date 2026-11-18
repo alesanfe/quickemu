@@ -150,6 +150,119 @@ func TestAttachVMRunningReusesForward(t *testing.T) {
 	}
 }
 
+// Attach derives system.os from the conf's guest_os when the profile
+// leaves it unset — the conf is the honest OS source for a guest the
+// profile didn't install.
+func TestAttachVMDerivesOS(t *testing.T) {
+	fakeTool(t, "quickemu", "exit 1")
+	r, dir := testRunCtx(t)
+	r.prov = &attachProvider{confPath: r.confPath}
+	r.p.Identity.Password = "pw123"
+	r.p.System.OS = ""
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	os.WriteFile(r.confPath, []byte(
+		"guest_os=\"macos\"\nport_forwards=\"2222:22\"\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "vm.pid"),
+		[]byte(fmt.Sprint(os.Getpid())), 0o600)
+
+	if err := r.attachVM(context.Background()); err != nil {
+		t.Fatalf("attachVM: %v", err)
+	}
+	if r.p.System.OS != "macos" {
+		t.Fatalf("system.os = %q, want macos derived from conf", r.p.System.OS)
+	}
+}
+
+// A declared system.os acts as an expectation: a family mismatch
+// against the conf's guest_os emits the OS_MISMATCH warning rather
+// than silently gating platforms wrong.
+func TestAttachVMOSMismatchWarns(t *testing.T) {
+	fakeTool(t, "quickemu", "exit 1")
+	r, dir := testRunCtx(t)
+	r.prov = &attachProvider{confPath: r.confPath}
+	r.p.Identity.Password = "pw123"
+	r.p.System.OS = "windows-11"
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	os.WriteFile(r.confPath, []byte(
+		"guest_os=\"linux\"\nport_forwards=\"2222:22\"\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "vm.pid"),
+		[]byte(fmt.Sprint(os.Getpid())), 0o600)
+
+	if err := r.attachVM(context.Background()); err != nil {
+		t.Fatalf("attachVM: %v", err)
+	}
+	if r.p.System.OS != "windows-11" {
+		t.Fatalf("declared system.os overwritten: %q", r.p.System.OS)
+	}
+	b, err := os.ReadFile(filepath.Join(r.artDir, "events.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "OS_MISMATCH") {
+		t.Fatalf("no OS_MISMATCH warning in events:\n%s", b)
+	}
+}
+
+// Same-family declared OS vs conf → no warning noise.
+func TestAttachVMOSSameFamilyNoWarn(t *testing.T) {
+	fakeTool(t, "quickemu", "exit 1")
+	r, dir := testRunCtx(t)
+	r.prov = &attachProvider{confPath: r.confPath}
+	r.p.Identity.Password = "pw123"
+	r.p.System.OS = "ubuntu"
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	os.WriteFile(r.confPath, []byte(
+		"guest_os=\"linux\"\nport_forwards=\"2222:22\"\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "vm.pid"),
+		[]byte(fmt.Sprint(os.Getpid())), 0o600)
+
+	if err := r.attachVM(context.Background()); err != nil {
+		t.Fatalf("attachVM: %v", err)
+	}
+	b, err := os.ReadFile(filepath.Join(r.artDir, "events.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "OS_MISMATCH") {
+		t.Fatalf("spurious OS_MISMATCH for same family:\n%s", b)
+	}
+}
+
+// Attach mode tolerates a profile without system.os/system.release;
+// the pipeline profile loader still demands both.
+func TestLoadProfileForAttachOmitsOS(t *testing.T) {
+	dir := t.TempDir()
+	pf := filepath.Join(dir, "p.toml")
+	os.WriteFile(pf, []byte("[profile]\nname = \"a\"\n"+
+		"[identity]\nusername = \"root\"\npassword = \"x\"\n"), 0o600)
+
+	if _, err := loadProfile(pf); err == nil ||
+		!strings.Contains(err.Error(), "system.os") {
+		t.Fatalf("pipeline loader must still require system.os: %v", err)
+	}
+	p, err := loadProfileForAttach(pf)
+	if err != nil {
+		t.Fatalf("attach loader rejected os-less profile: %v", err)
+	}
+	if p.System.OS != "" {
+		t.Fatalf("os = %q, want empty (attach derives at run time)", p.System.OS)
+	}
+	// Undeclared hostname must stay empty — attach never renames the VM.
+	if p.Identity.Hostname != "" {
+		t.Fatalf("hostname defaulted to %q — attach must keep it empty",
+			p.Identity.Hostname)
+	}
+}
+
 // Running VM WITHOUT a forward: asks the monitor for a live hostfwd;
 // a failing qmp tool surfaces as an actionable error.
 func TestAttachVMRunningHostfwd(t *testing.T) {

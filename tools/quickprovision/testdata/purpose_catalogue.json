@@ -1,0 +1,302 @@
+{
+  "$comment": "Canonical quickprovision purposes catalogue fields — quickgui mirrors devPurposes at test/fixtures/dev_purposes.json",
+  "purposes": [
+    {
+      "id": "ai-cli",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": [
+        "GEMINI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "DEVIN_API_KEY"
+      ]
+    },
+    {
+      "id": "android",
+      "minCpus": 4,
+      "minGiB": 8,
+      "needsEnv": []
+    },
+    {
+      "id": "audio-production",
+      "minCpus": 0,
+      "minGiB": 8,
+      "needsEnv": []
+    },
+    {
+      "id": "backend",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "backup-server",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": [
+        "RESTIC_PASSWORD",
+        "BORG_PASSPHRASE"
+      ]
+    },
+    {
+      "id": "browser-test",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "ci-runner",
+      "minCpus": 4,
+      "minGiB": 8,
+      "needsEnv": []
+    },
+    {
+      "id": "classroom",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "cloud-ops",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": [
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_DEFAULT_REGION"
+      ]
+    },
+    {
+      "id": "corporate",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": [
+        "CORP_PROXY_URL"
+      ]
+    },
+    {
+      "id": "cpp",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "creative",
+      "minCpus": 4,
+      "minGiB": 8,
+      "needsEnv": []
+    },
+    {
+      "id": "db-server",
+      "minCpus": 2,
+      "minGiB": 4,
+      "needsEnv": [
+        "DB_ADMIN_PASSWORD"
+      ]
+    },
+    {
+      "id": "docker",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "dotnet",
+      "minCpus": 2,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "file-server",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "flutter",
+      "minCpus": 4,
+      "minGiB": 8,
+      "needsEnv": []
+    },
+    {
+      "id": "forensics",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "frontend",
+      "minCpus": 2,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "game-modding",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "game-server",
+      "minCpus": 4,
+      "minGiB": 8,
+      "needsEnv": []
+    },
+    {
+      "id": "gaming",
+      "minCpus": 4,
+      "minGiB": 8,
+      "needsEnv": []
+    },
+    {
+      "id": "general",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "go",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "home-server",
+      "minCpus": 2,
+      "minGiB": 8,
+      "needsEnv": []
+    },
+    {
+      "id": "iot-home",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "isolated-browser",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "java",
+      "minCpus": 2,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "kubernetes",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "legacy-app",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "local-ai",
+      "minCpus": 4,
+      "minGiB": 16,
+      "needsEnv": []
+    },
+    {
+      "id": "malware-lab",
+      "minCpus": 2,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "network-lab",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "node",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "office",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "package-testing",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "podman",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "print-server",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "private-comms",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "python",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "quickgui",
+      "minCpus": 8,
+      "minGiB": 16,
+      "needsEnv": []
+    },
+    {
+      "id": "rescue",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "rust",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "security",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "security-monitoring",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "vpn-network",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "web-server",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    }
+  ]
+}

@@ -1,0 +1,289 @@
+{
+  "$comment": "Canonical guestPlatform() cases — quickgui mirrors at test/fixtures/guest_platform_cases.json",
+  "cases": [
+    {
+      "os": "9front",
+      "want": "unknown"
+    },
+    {
+      "os": "9legacy",
+      "want": "unknown"
+    },
+    {
+      "os": "asterinas",
+      "want": "unknown"
+    },
+    {
+      "os": "bastillebsd",
+      "want": "freebsd"
+    },
+    {
+      "os": "beos",
+      "want": "unknown"
+    },
+    {
+      "os": "bsdrp",
+      "want": "freebsd"
+    },
+    {
+      "os": "dragonflybsd",
+      "want": "dragonflybsd"
+    },
+    {
+      "os": "freebsd",
+      "want": "freebsd"
+    },
+    {
+      "os": "freedos",
+      "want": "unknown"
+    },
+    {
+      "os": "freenas",
+      "want": "freebsd"
+    },
+    {
+      "os": "furybsd",
+      "want": "freebsd"
+    },
+    {
+      "os": "ghostbsd",
+      "want": "freebsd"
+    },
+    {
+      "os": "gnu-hurd",
+      "want": "unknown"
+    },
+    {
+      "os": "haiku",
+      "want": "haiku"
+    },
+    {
+      "os": "hardenedbsd",
+      "want": "freebsd"
+    },
+    {
+      "os": "harvey",
+      "want": "unknown"
+    },
+    {
+      "os": "helenos",
+      "want": "unknown"
+    },
+    {
+      "os": "hirens",
+      "want": "windows"
+    },
+    {
+      "os": "illumos",
+      "want": "illumos"
+    },
+    {
+      "os": "ipxe",
+      "want": "unknown"
+    },
+    {
+      "os": "jnode",
+      "want": "unknown"
+    },
+    {
+      "os": "kolibrios",
+      "want": "unknown"
+    },
+    {
+      "os": "lateralus",
+      "want": "unknown"
+    },
+    {
+      "os": "m0n0wall",
+      "want": "freebsd"
+    },
+    {
+      "os": "memtest86plus",
+      "want": "unknown"
+    },
+    {
+      "os": "midnightbsd",
+      "want": "freebsd"
+    },
+    {
+      "os": "mikrotik-chr",
+      "want": "routeros"
+    },
+    {
+      "os": "minix",
+      "want": "unknown"
+    },
+    {
+      "os": "moros",
+      "want": "unknown"
+    },
+    {
+      "os": "netboot",
+      "want": "unknown"
+    },
+    {
+      "os": "netbsd",
+      "want": "netbsd"
+    },
+    {
+      "os": "nomadbsd",
+      "want": "freebsd"
+    },
+    {
+      "os": "omnios",
+      "want": "illumos"
+    },
+    {
+      "os": "openbsd",
+      "want": "openbsd"
+    },
+    {
+      "os": "openindiana",
+      "want": "illumos"
+    },
+    {
+      "os": "opnsense",
+      "want": "freebsd"
+    },
+    {
+      "os": "os2warp",
+      "want": "unknown"
+    },
+    {
+      "os": "pfsense",
+      "want": "freebsd"
+    },
+    {
+      "os": "plan9",
+      "want": "unknown"
+    },
+    {
+      "os": "ponyos",
+      "want": "unknown"
+    },
+    {
+      "os": "reactos",
+      "want": "unknown"
+    },
+    {
+      "os": "redoxos",
+      "want": "unknown"
+    },
+    {
+      "os": "rou2exos",
+      "want": "unknown"
+    },
+    {
+      "os": "shrine",
+      "want": "unknown"
+    },
+    {
+      "os": "smartos",
+      "want": "illumos"
+    },
+    {
+      "os": "solaris",
+      "want": "illumos"
+    },
+    {
+      "os": "sortix",
+      "want": "unknown"
+    },
+    {
+      "os": "supergrub2",
+      "want": "unknown"
+    },
+    {
+      "os": "syllable",
+      "want": "unknown"
+    },
+    {
+      "os": "t1n1wall",
+      "want": "freebsd"
+    },
+    {
+      "os": "templeos",
+      "want": "unknown"
+    },
+    {
+      "os": "toaruos",
+      "want": "unknown"
+    },
+    {
+      "os": "tribblix",
+      "want": "illumos"
+    },
+    {
+      "os": "truenas-core",
+      "want": "freebsd"
+    },
+    {
+      "os": "ventoy",
+      "want": "unknown"
+    },
+    {
+      "os": "vinix",
+      "want": "unknown"
+    },
+    {
+      "os": "windows-11",
+      "want": "windows"
+    },
+    {
+      "os": "Windows-Server-2022",
+      "want": "windows"
+    },
+    {
+      "os": "macos-sonoma",
+      "want": "macos"
+    },
+    {
+      "os": "solaris-11",
+      "want": "illumos"
+    },
+    {
+      "os": "openindiana",
+      "want": "illumos"
+    },
+    {
+      "os": "foo-routeros",
+      "want": "routeros"
+    },
+    {
+      "os": "my-mikrotik-box",
+      "want": "routeros"
+    },
+    {
+      "os": "plan9",
+      "want": "unknown"
+    },
+    {
+      "os": "9front",
+      "want": "unknown"
+    },
+    {
+      "os": "some-bsd-variant",
+      "want": "unknown"
+    },
+    {
+      "os": "ubuntu",
+      "want": "linux"
+    },
+    {
+      "os": "ARCH LINUX",
+      "want": "linux"
+    },
+    {
+      "os": "Fedora-41",
+      "want": "linux"
+    },
+    {
+      "os": "debian-12",
+      "want": "linux"
+    },
+    {
+      "os": "",
+      "want": "linux"
+    }
+  ]
+}

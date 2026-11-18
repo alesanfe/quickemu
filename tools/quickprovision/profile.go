@@ -263,7 +263,21 @@ type VerifyCheck struct {
 // nonsensical — capability checks (does this OS support the provider)
 // happen at plan time when the catalog is consulted.
 func loadProfile(path string) (*Profile, error) {
-	p, err := parseProfile(path)
+	return loadProfileMode(path, false)
+}
+
+// loadProfileForAttach loads a profile for --attach: the guest is
+// already installed, so system.os/system.release stop being required
+// (there is no install to describe). system.os still serves as an
+// expectation — attach compares its family against the conf's
+// guest_os and warns on mismatch; when absent it is derived from the
+// conf instead.
+func loadProfileForAttach(path string) (*Profile, error) {
+	return loadProfileMode(path, true)
+}
+
+func loadProfileMode(path string, attach bool) (*Profile, error) {
+	p, err := parseProfileMode(path, attach)
 	if err != nil {
 		return nil, err
 	}
@@ -278,6 +292,10 @@ func loadProfile(path string) (*Profile, error) {
 // expanded profile to report every coded issue at once instead of
 // stopping at the first error.
 func parseProfile(path string) (*Profile, error) {
+	return parseProfileMode(path, false)
+}
+
+func parseProfileMode(path string, attach bool) (*Profile, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -289,19 +307,21 @@ func parseProfile(path string) (*Profile, error) {
 	if abs, err := filepath.Abs(path); err == nil {
 		p.sourcePath = abs
 	}
-	if p.System.OS == "" {
+	if p.System.OS == "" && !attach {
 		return nil, fmt.Errorf("system.os is required")
 	}
-	if p.System.Release == "" {
+	if p.System.Release == "" && !attach {
 		return nil, fmt.Errorf("system.release is required")
 	}
 	if p.System.Arch == "" {
 		p.System.Arch = "amd64"
 	}
 	if p.Profile.Name == "" {
-		p.Profile.Name = p.System.OS + "-" + p.System.Release
+		p.Profile.Name = strings.Trim(p.System.OS+"-"+p.System.Release, "-")
 	}
-	if p.Identity.Hostname == "" {
+	// Attach runs never default the hostname into the VM's name —
+	// an undeclared identity.hostname must NOT rename a foreign guest.
+	if p.Identity.Hostname == "" && !attach {
 		p.Identity.Hostname = p.Profile.Name
 	}
 	// Always scrub — an explicit hostname= in the TOML reaches shell

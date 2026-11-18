@@ -198,7 +198,7 @@ func cmdValidate(args []string) int {
 		emitErr("BAD_ARGS", "--profile required")
 		return 1
 	}
-	issues, valid := validateProfileIssues(pf)
+	issues, valid := validateProfileIssues(pf, hasFlag(args, "--attach"))
 	qelib.EmitOK("quickprovision.validate", "quickprovision/"+version,
 		map[string]any{
 			"profile": pf,
@@ -215,9 +215,9 @@ func cmdValidate(args []string) int {
 // issue — coded per-check problems from ValidateCheckCompatibility plus
 // the fail-fast semantic pass as PROFILE_INVALID entries. Split from
 // cmdValidate so tests can assert on the issue list without stdout.
-func validateProfileIssues(pf string) ([]ValidationIssue, bool) {
+func validateProfileIssues(pf string, attach bool) ([]ValidationIssue, bool) {
 	var issues []ValidationIssue
-	p, err := parseProfile(pf)
+	p, err := parseProfileMode(pf, attach)
 	if err != nil {
 		issues = append(issues, ValidationIssue{
 			Code: CodeProfileInvalid, Severity: "error",
@@ -256,7 +256,14 @@ func cmdPlan(args []string) int {
 		emitErr("BAD_ARGS", "--profile required")
 		return 1
 	}
-	p, err := loadProfile(pf)
+	planAttach := flag(args, "--attach", "")
+	var p *Profile
+	var err error
+	if planAttach != "" {
+		p, err = loadProfileForAttach(pf)
+	} else {
+		p, err = loadProfile(pf)
+	}
 	if err != nil {
 		emitErr("BAD_PROFILE", err.Error())
 		return 1
@@ -272,10 +279,12 @@ func cmdPlan(args []string) int {
 		confPath, aerr := resolveAttachTarget(attachArg, dir)
 		if aerr != nil {
 			warnings = append(warnings, aerr.Error())
-		} else {
-			prov = &attachProvider{confPath: confPath}
-			err = nil
 		}
+		// Plan the attach provider regardless — the failure warning is
+		// reported, but the preview must still show the real steps
+		// (attach → wait-ssh → provision → verify), not the pipeline's.
+		prov = &attachProvider{confPath: confPath}
+		err = nil
 	}
 	if err != nil {
 		warnings = append(warnings, err.Error())
@@ -367,7 +376,17 @@ func cmdRun(args []string) int {
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}
-	p, err := loadProfile(pf)
+	// --attach tolerates missing system.os/system.release — the guest
+	// is already installed, so those describe nothing; the conf's
+	// guest_os fills them (or cross-checks a declared expectation).
+	attachArg := flag(args, "--attach", "")
+	var p *Profile
+	var err error
+	if attachArg != "" {
+		p, err = loadProfileForAttach(pf)
+	} else {
+		p, err = loadProfile(pf)
+	}
 	if err != nil {
 		emitErr("BAD_PROFILE", err.Error())
 		return 1
@@ -379,7 +398,7 @@ func cmdRun(args []string) int {
 	abs, _ := filepath.Abs(pf)
 	// --attach <vm|dir|conf> provisions/verifies an already-installed
 	// VM — no provider inference, no install, no seal.
-	if attachArg := flag(args, "--attach", ""); attachArg != "" {
+	if attachArg != "" {
 		return runAttach(p, filepath.Dir(abs), dir, attachArg, hasFlag(args, "--keep"))
 	}
 	if _, err := pickProvider(p); err != nil {

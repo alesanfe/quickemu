@@ -169,8 +169,13 @@ o cualquier VM creada fuera de quickprovision.
   error accionable.
 - Auth: `identity.ssh_key_file` y/o `identity.password*` — la cadena
   de `reconfigureAuth`. Sin credenciales el paso falla nombrando ambos.
-- El gating de plataforma sigue `system.os` del perfil — el perfil
-  debe declarar el OS real del guest.
+- `system.os`/`system.release` son **opcionales** bajo `--attach`:
+  sin install que describir. El conf `guest_os` rellena `system.os`
+  cuando falta (su vocabulario grueso mapea a las familias
+  `platforms[]`); declarado actúa de expectativa — mismatch de familia
+  ⇒ evento `warning` `OS_MISMATCH`.
+- `identity.hostname` no declarado se queda vacío: attach nunca
+  renombra una VM ajena.
 - `reconfigure` sigue siendo la vía para re-aplicar a un run QP
   completado (journal + guards); `--attach` no exige historial.
 
