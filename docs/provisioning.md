@@ -150,13 +150,13 @@ bootloader (B).
 
 | Provider | U | S | H | A | N | n | C | B | Notas |
 |---|---|---|---|---|---|---|---|---|---|
-| alpine-unattended | ●¹ | ●¹ | ● | ● | ● | ● | ● | ● | user vía USEROPTS; serial+qga post-setup en apkovl hook |
+| alpine-unattended | ●¹ | · | ● | ● | ● | ● | ● | ● | sshUser=root; USEROPTS da grupos de hardware, no privilegio |
 | anaconda-kickstart | ● | ● | ● | ● | ● | ● | ● | ● | user --groups=wheel + %post serial-getty |
 | arch-pacstrap | ● | ● | ● | ● | ● | ● | ● | ● | qga pacstrap aparte (parabola-safe) |
 | artix-basestrap | ● | ● | ● | ● | ● | ● | ● | ● | qga-openrc best-effort |
 | calculate-clinstall | ● | ● | ● | ◐ | ● | ● | ● | ● | qga via emerge best-effort (binhost) |
 | casper-clone | ● | ● | ● | ● | ● | ● | ● | ● | validado en KVM real (lubuntu-24.04) |
-| combustion | ● | ● | ● | · | ●² | ● | · | ● | firstboot openSUSE: NM/wicked por defecto |
+| combustion | ● | ● | ● | ●² | ●² | ● | · | ● | MicroOS kvm trae qga; serial de la imagen |
 | coreos-ignition | ● | ● | ● | ● | ●² | ● | ●² | ● | qga como unit ignition |
 | debian-preseed | ● | ● | ● | ● | ● | ● | ● | ● | pkgsel incluye openssh+qga |
 | flatcar-ignition | ● | ● | ● | ● | ●² | ● | ●² | ● | flatcar trae serial+qga de plataforma |
@@ -164,27 +164,28 @@ bootloader (B).
 | gentoo-stage3 | ● | ● | ● | ● | ● | ● | ● | ● | qga via emerge getbinpkg |
 | guix-serial | ● | ● | ● | ● | ● | ● | ● | ● | agetty-ttyS0 + qemu-guest-agent-service |
 | hardenedbsd-shell | ● | · | ● | · | ● | ● | ● | ● | root+usuario wheel; sin sudo/pkg offline |
-| harvester-configurl | appliance | | ● | · | ● | ● | · | ● | appliance root-only por diseño |
+| harvester-configurl | appliance | | ● | ●² | ◐ | ● | · | ● | root-only; net = mgmt iface por defecto (sin install.networks); qga en la imagen |
 | kairos-configurl | ● | ● | ● | · | ●² | ● | ● | ● | grub default_cmdline serial |
 | mageia-autoinst | ● | ● | ● | ● | ● | ● | ● | ● | serial-getty@ttyS0 explícito |
 | macos-* | ● | ● | ● | n/a | ●² | ● | n/a | ● | dscl/RemoteLogin; qga no existe en macOS |
 | netbsd-sets | ● | ◐³ | ● | · | ● | ● | ● | ● | wheel+su; qga inviable offline (pkgsrc) |
 | nixos-serial | ● | ● | ● | ● | ● | ● | ● | ● | qemuGuest + kernelParams ttyS0 |
 | nocloud-image | ● | ● | ● | ● | ●² | ● | ●² | ● | cloud image ya trae serial/sshd |
-| openbsd-autoinstall | ● | ◐³ | ● | · | ● | ● | ● | ● | doas wheel; consola com0 en answers |
-| opensuse-autoyast | ● | ● | ● | ● | ● | ● | ● | ● | serial-getty@ttyS0 post-script |
+| openbsd-autoinstall | ● | · | ● | · | ● | ● | ● | ● | usuario en wheel sin doas.conf — modelo root; com0 en answers |
+| opensuse-autoyast | ● | ● | ● | ● | ● | ● | ● | ●⁵ | serial-getty@ttyS0 post-script |
 | openwrt-serial | appliance | | ● | · | ● | ● | ● | ● | dropbear+root; qga sin net offline |
 | parrot-live | ● | ● | ● | ● | ● | ● | ● | ● | |
 | proxmox-autoinstall | appliance | | ● | ●² | ● | ● | ● | ● | root+UI web por diseño |
 | routeros-chr | appliance | | ● | · | ● | ● | ● | ● | RouterOS sin qga |
 | slackware-live | ● | ● | ● | · | ● | ● | ● | ● | qga fuera de repos oficiales |
-| turnkey-* | ● | ● | ● | ● | ● | ● | ● | ● | tklclone: qga apt best-effort |
+| turnkey-live | ● | ● | ● | ● | ● | ● | ● | ● | chroot en extra_commands (base64) |
+| turnkey-clone | ● | ● | ● | ● | ●² | ● | ● | ● | qga apt best-effort; net = interfaces de la imagen (eth0 fijado) |
 | ubiquity-preseed | ● | ● | ● | ● | ● | ● | ● | ● | qp-sshd oneshot + grub serial |
 | ubuntu-autoinstall | ● | ● | ● | ● | ● | ● | ● | ● | late-commands grub serial |
 | ubuntu-desktop-autoinstall | ● | ● | ● | ● | ● | ● | ● | ● | user-data runcmd (sin late-commands en schema desktop) |
 | ultramarine-live | ● | ● | ● | ● | ● | ● | ● | ● | grub serial hand-wired |
 | void-xbps | ● | ● | ● | ● | ● | ● | ● | ● | qemu-ga/qemu-guest-agent por detección |
-| vyos-live | appliance | | ● | ●² | ● | ● | ● | ● | vyos lleva qemu-ga integrado |
+| vyos-live | appliance | | ● | ●² | ● | ● | ●² | ● | qemu-ga+serial integrados en imagen; host-name vía expect |
 | windows-autounattend | ● | ●⁴ | ● | ● | ● | ● | n/a | ● | qemu-ga.msi + OpenSSH.Server |
 
 ● presente · ausente ◐ parcial/sustituto n/a no aplica
@@ -192,11 +193,19 @@ bootloader (B).
 ² Delegado al mecanismo propio de la imagen (NM/wicked/networkd/cloud-init).
 ³ Privilegio vía wheel+su/doas — sin paquete sudo offline.
 ⁴ AutoLogon + LocalAccounts (no sudo POSIX).
+⁵ Autoyast instala el bootloader por defecto sin sección explícita.
 
 **Gaps declarados no subsanables offline:** netbsd (qemu-guest-agent
 solo en pkgsrc — requiere red post-boot), slackware (sin paquete
 oficial), openwrt/routeros (appliances sin qga en imagen), macOS (sin
 agente para darwin).
+
+Esta matriz es **ejecutable**: `TestProviderConfigCoverage`
+(tools/quickprovision/provider_coverage_test.go) renderiza el payload
+de cada provider y exige un token por cada ● — y verifica ausencia en
+los gaps declarados para agent/serial, de modo que una mejora futura
+rompe la fila y obliga a actualizar matriz y doc. Todo provider nuevo
+registrado en `providerCtors` sin fila de cobertura también falla.
 
 ## 3. Rúbrica de calidad (QP-GOV-009)
 

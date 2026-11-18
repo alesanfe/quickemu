@@ -115,6 +115,10 @@ func (y *vyosLive) driveInstall(ctx context.Context, r *runCtx) error {
 	if pw == "" {
 		pw = "vyos" // installer requires a password; profile default
 	}
+	host := r.p.Identity.Hostname
+	if host == "" {
+		host = "vyos"
+	}
 	steps := []dialogStep{
 		{pattern: `vyos login:|login:`, reply: "vyos\n", timeout: 15 * time.Minute},
 		{pattern: `Password:`, reply: "vyos\n"},
@@ -127,6 +131,7 @@ func (y *vyosLive) driveInstall(ctx context.Context, r *runCtx) error {
 		// Configure the LIVE env: dhcp + ssh + our key — install
 		// image copies this config into the installed image.
 		{pattern: `vyos@vyos#`, reply: "set service ssh\n"},
+		{pattern: `vyos@vyos#`, reply: "set system host-name " + host + "\n"},
 		{pattern: `vyos@vyos#`, reply: "set system login user vyos authentication public-keys qp type ssh-ed25519\n"},
 		// The `key` node takes just the base64 blob — passing the full
 		// "type blob comment" pubkey string fails validation on 1.5+.

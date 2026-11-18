@@ -313,14 +313,19 @@ func TestRenderKickstartPostTarget(t *testing.T) {
 		}
 	}
 
+	// rocky gets the same unified %post — mount probe + sudoers + BLS
+	// serial pin are generic to every Fedora-family kickstart consumer,
+	// not ultramarine-only.
 	p.System.OS = "rocky"
 	ks = renderKickstart(&p, "$6$salt$hash", nil)
-	if !strings.Contains(ks, "/mnt/sysimage/etc/sudoers.d") {
-		t.Fatalf("rocky kickstart lost the sysimage sudoers path:\n%s", ks)
-	}
-	for _, banned := range []string{"/mnt/sysroot", "loader/entries", "console=ttyS0"} {
-		if strings.Contains(ks, banned) {
-			t.Fatalf("rocky kickstart must not contain ultramarine-only %q:\n%s", banned, ks)
+	for _, want := range []string{
+		"T=/mnt/sysimage",
+		"$T/etc/sudoers.d",
+		"boot/loader/entries/*.conf",
+		"console=ttyS0",
+	} {
+		if !strings.Contains(ks, want) {
+			t.Fatalf("rocky kickstart missing %q:\n%s", want, ks)
 		}
 	}
 }

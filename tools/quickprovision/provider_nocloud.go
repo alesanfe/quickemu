@@ -41,36 +41,9 @@ func (u *ubuntuAutoinstall) prepare(r *runCtx) error {
 	if err != nil {
 		return fmt.Errorf("password hash: %w", err)
 	}
-	p := r.p
-	user := p.Identity.Username
-	var sb strings.Builder
-	sb.WriteString("#cloud-config\nautoinstall:\n  version: 1\n  identity:\n")
-	fmt.Fprintf(&sb, "    hostname: %s\n    username: %s\n    password: %s\n",
-		p.Identity.Hostname, user, yamlQ(hash))
-	if p.Locale.Lang != "" {
-		fmt.Fprintf(&sb, "  locale: %s\n", p.Locale.Lang)
-	}
-	if p.Locale.Keyboard != "" {
-		fmt.Fprintf(&sb, "  keyboard:\n    layout: %s\n", p.Locale.Keyboard)
-	}
-	if p.Locale.Timezone != "" {
-		fmt.Fprintf(&sb, "  timezone: %s\n", p.Locale.Timezone)
-	}
-	sb.WriteString("  ssh:\n    install-server: true\n")
-	fmt.Fprintf(&sb, "    allow-pw: %v\n", p.Identity.AllowPwAuth || p.Identity.Password != "")
-	sb.WriteString("    authorized-keys:\n")
-	sb.WriteString(authKeysYAML(p, r.kp))
-	sb.WriteString("  storage:\n    layout:\n      name: direct\n")
-	sb.WriteString("  packages:\n    - qemu-guest-agent\n")
-	sb.WriteString("  late-commands:\n")
-	fmt.Fprintf(&sb, "    - 'echo \"%s ALL=(ALL) NOPASSWD:ALL\" > /target/etc/sudoers.d/%s'\n", user, user)
-	fmt.Fprintf(&sb, "    - 'chmod 440 /target/etc/sudoers.d/%s'\n", user)
-	// Serial console survives into the installed system — otherwise the
-	// second boot goes silent on -display none.
-	sb.WriteString("    - 'sed -i \"s/^GRUB_CMDLINE_LINUX_DEFAULT=\\\"/&console=ttyS0 /\" /target/etc/default/grub'\n")
-	sb.WriteString("    - 'curtin in-target -- update-grub'\n")
-	sb.WriteString("  shutdown: poweroff\n")
-	if _, err := buildSeed(r.vmDir, sb.String(), baseMetaData(p, r), ""); err != nil {
+	if _, err := buildSeed(r.vmDir,
+		renderUbuntuAutoinstall(r.p, hash, authKeysYAML(r.p, r.kp)),
+		baseMetaData(r.p, r), ""); err != nil {
 		return err
 	}
 	edits := commonConfEdits(r)
@@ -107,34 +80,9 @@ func (n *noCloudImage) prepare(r *runCtx) error {
 	if err != nil {
 		return fmt.Errorf("password hash: %w", err)
 	}
-	p := r.p
-	user := p.Identity.Username
-	var sb strings.Builder
-	sb.WriteString("#cloud-config\n")
-	fmt.Fprintf(&sb, "hostname: %s\nfqdn: %s\npreserve_hostname: false\n",
-		p.Identity.Hostname, p.Identity.Hostname)
-	fmt.Fprintf(&sb, "ssh_pwauth: %v\n", p.Identity.AllowPwAuth)
-	if p.Locale.Timezone != "" {
-		fmt.Fprintf(&sb, "timezone: %s\n", p.Locale.Timezone)
-	}
-	if p.Locale.Lang != "" {
-		fmt.Fprintf(&sb, "locale: %s\n", p.Locale.Lang)
-	}
-	sb.WriteString("users:\n")
-	fmt.Fprintf(&sb, "  - name: %s\n    groups: [sudo]\n    shell: /bin/sh\n", user)
-	sb.WriteString("    sudo: ALL=(ALL) NOPASSWD:ALL\n    lock_passwd: false\n")
-	fmt.Fprintf(&sb, "    passwd: %s\n", yamlQ(hash))
-	sb.WriteString("    ssh_authorized_keys:\n")
-	for _, k := range append([]string{r.kp.pub}, p.Identity.SSHAuthorizedKeys...) {
-		fmt.Fprintf(&sb, "      - %s\n", strings.TrimSpace(k))
-	}
-	// sudo is not guaranteed on the base image (Alpine ships doas);
-	// every provision/verify step goes through it, so ask cloud-init
-	// to install it during first boot on whichever PM the guest has.
-	// qemu-guest-agent rides along — clean host shutdown beats an ACPI
-	// nudge on every guest that has a package for it.
-	sb.WriteString("packages: [sudo, qemu-guest-agent]\n")
-	if _, err := buildSeed(r.vmDir, sb.String(), baseMetaData(p, r), ""); err != nil {
+	ud := renderNoCloudUserData(r.p, hash,
+		append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...))
+	if _, err := buildSeed(r.vmDir, ud, baseMetaData(r.p, r), ""); err != nil {
 		return err
 	}
 	return confSet(r.confPath, commonConfEdits(r))
@@ -269,4 +217,74 @@ func (c *coreosIgnition) prepare(r *runCtx) error {
 	edits["extra_args"] = fmt.Sprintf(
 		"-fw_cfg name=opt/com.coreos/config,file=%s", ign)
 	return confSet(r.confPath, edits)
+}
+
+// renderUbuntuAutoinstall is the server autoinstall user-data —
+// identity, SSH, direct storage layout, sudoers drop-in and the
+// serial-console late commands. Same schema family as the desktop
+// render but with server-only keys (late-commands, shutdown).
+func renderUbuntuAutoinstall(p *Profile, hash, keysYAML string) string {
+	user := p.Identity.Username
+	var sb strings.Builder
+	sb.WriteString("#cloud-config\nautoinstall:\n  version: 1\n  identity:\n")
+	fmt.Fprintf(&sb, "    hostname: %s\n    username: %s\n    password: %s\n",
+		p.Identity.Hostname, user, yamlQ(hash))
+	if p.Locale.Lang != "" {
+		fmt.Fprintf(&sb, "  locale: %s\n", p.Locale.Lang)
+	}
+	if p.Locale.Keyboard != "" {
+		fmt.Fprintf(&sb, "  keyboard:\n    layout: %s\n", p.Locale.Keyboard)
+	}
+	if p.Locale.Timezone != "" {
+		fmt.Fprintf(&sb, "  timezone: %s\n", p.Locale.Timezone)
+	}
+	sb.WriteString("  ssh:\n    install-server: true\n")
+	fmt.Fprintf(&sb, "    allow-pw: %v\n", p.Identity.AllowPwAuth || p.Identity.Password != "")
+	sb.WriteString("    authorized-keys:\n")
+	sb.WriteString(keysYAML)
+	sb.WriteString("  storage:\n    layout:\n      name: direct\n")
+	sb.WriteString("  packages:\n    - qemu-guest-agent\n")
+	sb.WriteString("  late-commands:\n")
+	fmt.Fprintf(&sb, "    - 'echo \"%s ALL=(ALL) NOPASSWD:ALL\" > /target/etc/sudoers.d/%s'\n", user, user)
+	fmt.Fprintf(&sb, "    - 'chmod 440 /target/etc/sudoers.d/%s'\n", user)
+	// Serial console survives into the installed system — otherwise the
+	// second boot goes silent on -display none.
+	sb.WriteString("    - 'sed -i \"s/^GRUB_CMDLINE_LINUX_DEFAULT=\\\"/&console=ttyS0 /\" /target/etc/default/grub'\n")
+	sb.WriteString("    - 'curtin in-target -- update-grub'\n")
+	sb.WriteString("  shutdown: poweroff\n")
+	return sb.String()
+}
+
+// renderNoCloudUserData is the cidata user-data for pre-imaged
+// cloud/appliance disks: identity, sudo-capable user, both key sets,
+// and the package line that guarantees sudo + qemu-guest-agent on
+// bases that ship neither.
+func renderNoCloudUserData(p *Profile, hash string, keys []string) string {
+	var sb strings.Builder
+	sb.WriteString("#cloud-config\n")
+	fmt.Fprintf(&sb, "hostname: %s\nfqdn: %s\npreserve_hostname: false\n",
+		p.Identity.Hostname, p.Identity.Hostname)
+	fmt.Fprintf(&sb, "ssh_pwauth: %v\n", p.Identity.AllowPwAuth)
+	if p.Locale.Timezone != "" {
+		fmt.Fprintf(&sb, "timezone: %s\n", p.Locale.Timezone)
+	}
+	if p.Locale.Lang != "" {
+		fmt.Fprintf(&sb, "locale: %s\n", p.Locale.Lang)
+	}
+	sb.WriteString("users:\n")
+	fmt.Fprintf(&sb, "  - name: %s\n    groups: [sudo]\n    shell: /bin/sh\n",
+		p.Identity.Username)
+	sb.WriteString("    sudo: ALL=(ALL) NOPASSWD:ALL\n    lock_passwd: false\n")
+	fmt.Fprintf(&sb, "    passwd: %s\n", yamlQ(hash))
+	sb.WriteString("    ssh_authorized_keys:\n")
+	for _, k := range keys {
+		fmt.Fprintf(&sb, "      - %s\n", strings.TrimSpace(k))
+	}
+	// sudo is not guaranteed on the base image (Alpine ships doas);
+	// every provision/verify step goes through it, so ask cloud-init
+	// to install it during first boot on whichever PM the guest has.
+	// qemu-guest-agent rides along — clean host shutdown beats an ACPI
+	// nudge on every guest that has a package for it.
+	sb.WriteString("packages: [sudo, qemu-guest-agent]\n")
+	return sb.String()
 }

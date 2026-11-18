@@ -439,25 +439,20 @@ func renderKickstartISO(p *Profile, hash string, keys []string, isoBase string) 
 	} else {
 		sb.WriteString("%packages\n@core\nopenssh-server\nsudo\nqemu-guest-agent\ncurl\n%end\n")
 	}
-	if p.System.OS == "ultramarine" {
-		// The live-anaconda image can mount the target at either
-		// /mnt/sysimage or /mnt/sysroot depending on the anaconda
-		// build — probe both. Also pin console=ttyS0 into the BLS
-		// entries so the installed system stays reachable on serial
-		// for post-install debugging (SSH remains the success path).
-		fmt.Fprintf(&sb, "%%post --nochroot\n"+
-			"T=/mnt/sysimage; [ -f /mnt/sysroot/etc/os-release ] && T=/mnt/sysroot\n"+
-			"mkdir -p $T/etc/sudoers.d\n"+
-			"echo '%s ALL=(ALL) NOPASSWD:ALL' > $T/etc/sudoers.d/%s\n"+
-			"chmod 440 $T/etc/sudoers.d/%s\n"+
-			"for e in $T/boot/loader/entries/*.conf; do [ -f \"$e\" ] && "+
-			"sed -i 's/^options \\(.*\\)$/options \\1 console=ttyS0/' \"$e\"; done\n"+
-			"%%end\n", user, user, user)
-	} else {
-		fmt.Fprintf(&sb, "%%post --nochroot\nmkdir -p /mnt/sysimage/etc/sudoers.d\n"+
-			"echo '%s ALL=(ALL) NOPASSWD:ALL' > /mnt/sysimage/etc/sudoers.d/%s\n"+
-			"chmod 440 /mnt/sysimage/etc/sudoers.d/%s\n%%end\n", user, user, user)
-	}
+	// The live-anaconda image can mount the target at either
+	// /mnt/sysimage or /mnt/sysroot depending on the anaconda build
+	// (ultramarine proved both) — probe. The BLS loop also pins
+	// console=ttyS0 into the installed loader entries: every kickstart
+	// consumer is Fedora-family (BLS), so the serial console survives
+	// the install instead of going silent on the second boot.
+	fmt.Fprintf(&sb, "%%post --nochroot\n"+
+		"T=/mnt/sysimage; [ -f /mnt/sysroot/etc/os-release ] && T=/mnt/sysroot\n"+
+		"mkdir -p $T/etc/sudoers.d\n"+
+		"echo '%s ALL=(ALL) NOPASSWD:ALL' > $T/etc/sudoers.d/%s\n"+
+		"chmod 440 $T/etc/sudoers.d/%s\n"+
+		"for e in $T/boot/loader/entries/*.conf; do [ -f \"$e\" ] && "+
+		"sed -i 's/^options \\(.*\\)$/options \\1 console=ttyS0/' \"$e\"; done\n"+
+		"%%end\n", user, user, user)
 	return sb.String()
 }
 

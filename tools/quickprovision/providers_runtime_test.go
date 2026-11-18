@@ -961,6 +961,7 @@ func TestVyosDriveInstall(t *testing.T) {
 	exchange("[edit]\nvyos@vyos#",
 		"set interfaces ethernet eth0 address dhcp\n")
 	exchange("vyos@vyos#", "set service ssh\n")
+	exchange("vyos@vyos#", "set system host-name vyos\n")
 	exchange("vyos@vyos#",
 		"set system login user vyos authentication public-keys qp type ssh-ed25519\n")
 	exchange("vyos@vyos#",
