@@ -150,6 +150,32 @@ func TestAttachVMRunningReusesForward(t *testing.T) {
 	}
 }
 
+// Attach runs skip "resolve" — the step that opens the ops journal —
+// so attachVM must register itself or the run is invisible to
+// `status`/`cancel` and a dead worker leaves stale state forever.
+func TestAttachVMOpensJournal(t *testing.T) {
+	fakeTool(t, "quickemu", "exit 1")
+	fakeTool(t, "quickemu-ops", `echo op-attach-1`)
+	r, dir := testRunCtx(t)
+	r.prov = &attachProvider{confPath: r.confPath}
+	r.p.Identity.Password = "pw123"
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	os.WriteFile(r.confPath, []byte(
+		"guest_os=\"linux\"\nport_forwards=\"2222:22\"\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "vm.pid"),
+		[]byte(fmt.Sprint(os.Getpid())), 0o600)
+
+	if err := r.attachVM(context.Background()); err != nil {
+		t.Fatalf("attachVM: %v", err)
+	}
+	if r.opID != "op-attach-1" {
+		t.Fatalf("opID = %q, want op-attach-1", r.opID)
+	}
+}
+
 // Attach derives system.os from the conf's guest_os when the profile
 // leaves it unset — the conf is the honest OS source for a guest the
 // profile didn't install.

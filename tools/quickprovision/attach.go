@@ -122,6 +122,15 @@ func (r *runCtx) attachVM(ctx context.Context) error {
 	if r.confPath == "" {
 		return fmt.Errorf("attach target missing — pass --attach <vm|dir|conf>")
 	}
+	// Attach skips the "resolve" step, so open the ops journal here —
+	// without it the run is invisible to `quickprovision status`/`cancel`
+	// and a dead worker leaves a stale "running" state.json forever.
+	if r.vmDir != "" && r.opID == "" {
+		if id, err := opNew(r.vmDir, r.vmName); err == nil {
+			r.opID = id
+		}
+	}
+	r.emitIdentity()
 	// Credentials first: identity.ssh_key_file and/or
 	// identity.password_env must resolve before anything boots —
 	// there is no run key on an already-installed guest.

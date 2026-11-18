@@ -105,6 +105,74 @@ func TestListRunSummariesOpID(t *testing.T) {
 	}
 }
 
+// AUT-LIF-003: a runner killed mid-step leaves state.json frozen at
+// "running" — `list` must reconcile on read (dead worker = failed,
+// still resumable) instead of reporting a phantom live run forever.
+func TestListRunSummariesDeadWorker(t *testing.T) {
+	vmdir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(vmdir, "ops"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runDir := filepath.Join(vmdir, ".quickprovision", "run-dead")
+	if err := os.MkdirAll(runDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	st := runState{
+		RunID: "run-dead", Profile: "/tmp/p.toml", Workdir: "/tmp/w",
+		OpID: "op-dead", CompletedIndex: 2, Status: "running",
+	}
+	b, _ := json.Marshal(st)
+	stateFile := filepath.Join(runDir, "state.json")
+	if err := os.WriteFile(stateFile, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Journal entry naming an implausible (dead) pid.
+	op := map[string]any{
+		"operationId": "op-dead", "state": "running",
+		"workerPid": 1 << 30,
+	}
+	b, _ = json.Marshal(op)
+	if err := os.WriteFile(filepath.Join(vmdir, "ops", "op-dead.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Stale mtime so the freshness fallback cannot bless it either.
+	old := time.Now().Add(-10 * time.Minute)
+	if err := os.Chtimes(stateFile, old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	runs := listRunSummaries(vmdir)
+	if len(runs) != 1 {
+		t.Fatalf("got %d runs, want 1", len(runs))
+	}
+	r := runs[0]
+	if r.Status != "failed" {
+		t.Fatalf("dead-worker run should list as failed, got %q", r.Status)
+	}
+	if !r.Resumable {
+		t.Fatal("interrupted run must stay resumable — resume is the recovery path")
+	}
+	if r.LastError != "worker dead" {
+		t.Fatalf("lastError = %q, want %q", r.LastError, "worker dead")
+	}
+
+	// Journal-less attach run (pre-journal runs) — same verdict via
+	// the mtime fallback alone.
+	st.OpID = ""
+	b, _ = json.Marshal(st)
+	if err := os.WriteFile(stateFile, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(stateFile, old, old); err != nil {
+		t.Fatal(err)
+	}
+	runs = listRunSummaries(vmdir)
+	if len(runs) != 1 || runs[0].Status != "failed" {
+		t.Fatalf("journal-less dead run must reconcile too: %+v", runs)
+	}
+}
+
 // AUT-TST-006: state.json is user-writable — hostile runId/opId
 // values must never reach filepath.Join (ops/<id>.json,
 // .quickprovision/<runID>/). Unsafe runIds are skipped entirely;

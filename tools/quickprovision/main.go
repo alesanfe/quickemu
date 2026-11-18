@@ -526,19 +526,32 @@ func listRunSummaries(vmdir string) []runSummary {
 		if updated == "" {
 			updated = fi.ModTime().Format(time.RFC3339)
 		}
+		status, lastErr := st.Status, boundField(st.LastError, 512)
+		// A killed runner leaves state.json frozen at "running" — no
+		// worker ever rewrites it. Reconcile on read the same verdict
+		// op_recover gives the journal: dead worker = failed run. The
+		// run stays resumable; `resume` is the recovery path.
+		if status == "running" {
+			if live, _ := runAppearsLive(vmdir, &st); !live {
+				status = "failed"
+				if lastErr == "" {
+					lastErr = "worker dead"
+				}
+			}
+		}
 		runs = append(runs, runSummary{
 			RunID: st.RunID, Profile: st.Profile, Workdir: st.Workdir,
 			VMDir: vmdir, ArtifactsDir: filepath.Dir(m), OpID: st.OpID,
 			Origin: st.Origin, ProfileHash: st.ProfileHash,
 			Provider: st.Provider,
 			SSHPort:  st.SSHPort, CompletedIndex: st.CompletedIndex,
-			Status:    st.Status,
-			Resumable: st.Status != "completed",
+			Status:    status,
+			Resumable: status != "completed",
 			External:  true, // discovered, not launched by this process
 			// AUT-STA-003: surface where/why — bounded so a hostile
 			// state.json can't flood the list payload.
 			CurrentStep: boundField(st.CurrentStep, 128),
-			LastError:   boundField(st.LastError, 512),
+			LastError:   lastErr,
 			CreatedAt:   created, UpdatedAt: updated,
 		})
 	}
