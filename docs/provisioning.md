@@ -132,12 +132,20 @@ actualizar este documento y el test.
   de por puerto serie).
 - **9** comparten `driveSerialScript` — flatcar-ignition vive en
   `provider_misc.go` y el censo original de "ocho" lo omitió.
-- **103 casos** de matriz `qespec` sobre 35 providers.
+- **107 casos** de matriz `qespec` sobre 38 de los 39 providers
+  registrados (dietpi y reactos cubren appliance-image y visual —
+  los dos shapes launch-ended). El único provider sin lane es
+  `combustion`: la imagen MicroOS kvm del catálogo no dispara
+  `firstboot.target` en QEMU/KVM, así que el mecanismo combustion
+  no arranca en ningún medio disponible — gap documentado, no
+  silencio.
 - Completion: **poweroff 32**, serial-regex 5 (alpine, flatcar,
-  openbsd, slackware, ubuntu-desktop), webhook 1 (proxmox).
-- Concentración de casos (denominador = 103 casos): anaconda 23 (22,3 %),
-  ubiquity 14 (13,6 %), nocloud 12 (11,7 %), debian 9 (8,7 %),
-  ubuntu-desktop 7 (6,8 %) → top-5 = **65 casos (63,1 %)**. El "44 %"
+  openbsd, slackware, ubuntu-desktop), webhook 1 (proxmox); los
+  launch-ended (appliance-image, visual) completan en el propio
+  launch — sin wait posterior.
+- Concentración de casos (denominador = 107 casos): anaconda 21 (19,6 %),
+  ubiquity 13 (12,1 %), nocloud 12 (11,2 %), debian 11 (10,3 %),
+  ubuntu-desktop 7 (6,5 %) → top-5 = **64 casos (59,8 %)**. El "44 %"
   del informe mezclaba providers con casos; el denominador correcto
   es casos.
 
