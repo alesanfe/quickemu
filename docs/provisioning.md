@@ -299,6 +299,25 @@ En OpenWrt el agente se llama `qemu-ga` (paquete y servicio procd) —
 su daemon muere en silencio por un script init.d vacío en el feed,
 defecto upstream; el enable procd queda verificado (S99qemu-ga).
 
+Validado E2E en Guix (shepherd, `--attach` sobre live image): el path
+declarativo emite `provision.desktop dm:declarative` +
+`provision.skip` igual que NixOS — `herd enable` es solo runtime y la
+config del DM vive en el `config.scm` declarado. El check
+`desktop-session-files` se amplió a los perfiles del sistema
+(`/run/current-system/{sw,profile}/share/{x,wayland-}sessions`): sin
+él, un live GNOME/XFCE real fallaba el gate *required* aunque la
+sesión estuviera activa (`desktop-active-session` pasaba a la vez —
+falso negativo).
+
+Hallazgos del sondeo de catálogo durante la campaña: `netbsd 10.1` y
+`mageia 9` ya no están en el CDN primario (movidos a
+archive.netbsd.org / mirrors históricos — `quickget --check` falla con
+404 honesto; usar 11.0/10), y `solus` apuntaba a un host muerto
+(downloads.getsol.us → corregido a cdn.getsol.us, ISO+sha256 200).
+Los OS sin provider desatendido (photonos, solus, clearndr, omnios)
+resuelven a `visual` por diseño: la instalación es manual y el path
+automatizable empieza en `--attach` una vez el sistema existe.
+
 Esta matriz es **ejecutable**: `TestProviderConfigCoverage`
 (tools/quickprovision/provider_coverage_test.go) renderiza el payload
 de cada provider y exige un token por cada ● — y verifica ausencia en
@@ -330,15 +349,16 @@ de sus criterios, no la media.
 | D1 | 35 providers, análisis decía 34 | corregido | QP-GOV-001/004 |
 | D2 | driveSerialScript: 9 callers, no 8 (flatcar en provider_misc.go) | corregido | QP-GOV-007 |
 | D3 | Porcentajes del informe usaban denominador mixto | corregido §2 | QP-GOV-005/006 |
-| D4 | harvester/kairos/mageia/parrot/turnkey sin tests directos de render/prepare | abierto | QP-HAR/…/QP-KAI, QP-PAR/TUR, QP-MAG |
-| D5 | combustion: solo render test; sin caso de matriz propio | abierto | QP-COM |
-| D6 | guix getty "unverified on real ISO" | abierto — requiere ISO | QP-GUIX + QP-ACC-004 |
-| D7 | openEuler inst.ks "unverified" | abierto — requiere ISO | QP-ACC-004 |
-| D8 | Ningún provider ejecutado contra ISO real | abierto — requiere KVM/WAN | EPIC 2 + QP-ACC-005 |
-| D9 | Fixtures ISO9660 sin Rock Ridge (>8 chars) | abierto | QP-ISO-002/003 |
-| D10 | openwrt/routeros dropConfKeys vacío — verificar intencional | abierto | QP-NET |
-| D11 | Webhook proxmox nunca ejercitado offline | abierto | QP-PVE-004..009 |
-| D12 | 31/34 dependen de poweroff como única señal | abierto — riesgo documentado | QP-COMP |
+| D4 | harvester/kairos/mageia/parrot/turnkey sin tests directos de render/prepare | corregido — `providers_uncovered_test.go` cubre los 7 (prepare+render+driveInstall+fallos) | QP-HAR/…/QP-KAI, QP-PAR/TUR, QP-MAG |
+| D5 | combustion: solo render test; sin caso de matriz propio | abierto — gap documentado (imagen MicroOS kvm no dispara firstboot.target en QEMU/KVM) | QP-COM |
+| D6 | guix getty "unverified on real ISO" | parcial — el batch real destapó un panic ISO9660 en `extractBootfiles` (corregido: `isoPanicGuard`+`isoChildren`, test `TestISO9660MalformedNoPanic`); getty sigue sin verificar en guest | QP-GUIX + QP-ACC-004 |
+| D7 | openEuler inst.ks "unverified" | corregido — `TestProvisionRunE2E/openeuler` PASS real (1050 s) | QP-ACC-004 |
+| D8 | Ningún provider ejecutado contra ISO real | en curso — batch prov-e2e real: ~85 providers PASS (ubuntu-server, debian-*, fedora-*, *bsd, proxmox-*, etc.); fallos reales restantes: guix (panic ISO — corregido), nixos, opensuse, void, linuxmint, windows-server, qubes, macos (reintentos en cola) | EPIC 2 + QP-ACC-005 |
+| D9 | Fixtures ISO9660 sin Rock Ridge (>8 chars) | corregido — `TestExtractBootfilesRockRidge` construye media real con/sin `-R` vía genisoimage | QP-ISO-002/003 |
+| D10 | openwrt/routeros dropConfKeys vacío — verificar intencional | verificado intencional — ambos son imágenes raw de disco (no ISO): `prepare` solo escribe claves de observabilidad de `commonConfEdits` (display/serial/monitor/ports/hostname), nada que re-dispare instalador | QP-NET |
+| D11 | Webhook proxmox nunca ejercitado offline | corregido — `TestSeedServerDoneEndpoint`, `TestAwaitWebhookMarker/GuestPoweroff/PromptsAnswersEULA` ejercitan el endpoint `/done` y el marker `.install-done` contra servidor real en loopback | QP-PVE-004..009 |
+| D12 | 31/34 dependen de poweroff como única señal | abierto — riesgo documentado; mitigado por serial-regex/webhook donde existe alternativa real | QP-COMP |
+| D13 | `desktopConvergeScript` braces desbalanceados — el script entero no parseaba en sh/dash/busybox (nada se ejecutaba: password+grupos+usermod) | corregido — `TestPosixCommandSyntax` verde en los 3 shells | — |
 
 ## 5. Política de versiones (QP-GOV-011)
 
