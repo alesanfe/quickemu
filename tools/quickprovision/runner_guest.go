@@ -531,7 +531,12 @@ func (r *runCtx) installGuestAgent(c *ssh.Client, priv string) {
 			return
 		}
 	}
-	r.e.progress("provision", "qemu-guest-agent installed (no svc manager matched)")
+	// The manager matched but every enable command failed — say so
+	// instead of blaming detection: on a VM without the virtio agent
+	// channel the unit enables-but-won't-start, which is what the
+	// "matched" wording used to hide.
+	r.e.progress("provision", "qemu-guest-agent installed ("+mgr+" enable failed — "+
+		"missing virtio agent channel or unit?)")
 }
 
 // provisionDesktop makes a desktop-capable VM reachable at the glass:
