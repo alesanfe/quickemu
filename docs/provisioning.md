@@ -285,6 +285,20 @@ Rocky el primer intento de `lightdm`/`icewm` falla sin repo —
 `spice-vdagent` no existe en ports de FreeBSD — el check queda como
 warning honesto, nunca falso éxito.
 
+Validado E2E en pacman+systemd (Arch), zypper+systemd (openSUSE TW),
+xbps+runit (Void live) y opkg+procd (OpenWrt 24.10), con cuatro gaps
+reales corregidos: `xbps-install` corre ahora `-Syu` del propio
+gestor antes de cada paquete (en un guest sin repodata, o con xbps
+desactualizado, todo install fallaba — Void lo exige literalmente);
+openSUSE enlaza `display-manager.service → display-manager-legacy`
+y `systemctl enable` rechaza sustituirlo, así que el enable reintenta
+con `-f`; el grupo PAM sin contraseña de Arch se llama `autologin`
+(no `nopasswdlogin` — se crea y se asigna igual); y el probe de
+`dbus` reconoce `dbus-broker-launch` (TW ya no trae `dbus-daemon`).
+En OpenWrt el agente se llama `qemu-ga` (paquete y servicio procd) —
+su daemon muere en silencio por un script init.d vacío en el feed,
+defecto upstream; el enable procd queda verificado (S99qemu-ga).
+
 Esta matriz es **ejecutable**: `TestProviderConfigCoverage`
 (tools/quickprovision/provider_coverage_test.go) renderiza el payload
 de cada provider y exige un token por cada ● — y verifica ausencia en

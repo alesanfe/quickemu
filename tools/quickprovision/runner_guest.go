@@ -160,7 +160,14 @@ func pkgInstallCmd(pm, pkg, priv string) (string, error) {
 	case "pacman":
 		return priv + "pacman -S --noconfirm " + q, nil
 	case "xbps":
-		return priv + "xbps-install -y " + q, nil
+		// -S syncs repodata first — on a guest whose pkgdb was never
+		// fetched (live envs, fresh installs) plain -y reports
+		// "not found" for packages that do exist upstream. xbps also
+		// refuses all installs until the manager itself is current
+		// ("The 'xbps' package must be updated"), so self-update
+		// runs ahead of every install; up-to-date is a cheap no-op.
+		return priv + "xbps-install -yu xbps >/dev/null 2>&1; " +
+			priv + "xbps-install -Sy " + q, nil
 	case "pkg":
 		// ASSUME_ALWAYS_YES keeps pkg non-interactive without -y on
 		// every subcommand.
@@ -234,7 +241,13 @@ func svcEnableCmd(mgr, svc, priv string) string {
 	q := shellQ(svc)
 	switch mgr {
 	case "systemd":
-		return priv + "systemctl enable --now " + q
+		// -f on the retry: openSUSE pre-links the DM alias
+		// display-manager.service → display-manager-legacy.service,
+		// and a plain enable refuses to replace it ("already
+		// exists"). Enabling a chosen DM means exactly replacing
+		// that link.
+		return priv + "systemctl enable --now " + q + " || " +
+			priv + "systemctl -f enable --now " + q
 	case "openrc":
 		return priv + "rc-update add " + q + " default; " +
 			priv + "rc-service " + q + " start"
@@ -507,7 +520,13 @@ func (r *runCtx) installGuestAgent(c *ssh.Client, priv string) {
 	if pm == "" || !pkgMgrPrivileged(pm) {
 		return
 	}
-	cmd, err := pkgInstallCmd(pm, "qemu-guest-agent", priv)
+	// Package naming: most distros ship qemu-guest-agent; OpenWrt's
+	// opkg feed ships it as qemu-ga instead.
+	pkg := "qemu-guest-agent"
+	if pm == "opkg" {
+		pkg = "qemu-ga"
+	}
+	cmd, err := pkgInstallCmd(pm, pkg, priv)
 	if err != nil {
 		return
 	}
@@ -519,13 +538,14 @@ func (r *runCtx) installGuestAgent(c *ssh.Client, priv string) {
 	}
 	// Enable+start under whatever init the guest runs. The FreeBSD
 	// port ships the rc script as qemu-guest-agent (dashes — the
-	// rc.conf var still underscores), so both spellings are tried.
+	// rc.conf var still underscores) and OpenWrt's procd unit is
+	// qemu-ga, so every shipping spelling is tried.
 	mgr := r.svcMgr(c)
 	if mgr == "" {
 		r.e.progress("provision", "qemu-guest-agent installed (no svc manager detected)")
 		return
 	}
-	for _, svc := range []string{"qemu-guest-agent", "qemu_guest_agent"} {
+	for _, svc := range []string{"qemu-guest-agent", "qemu_guest_agent", "qemu-ga"} {
 		if _, rc, _ := sshExec(c, svcEnableCmd(mgr, svc, priv)+" >/dev/null 2>&1"); rc == 0 {
 			r.e.progress("provision", "qemu-guest-agent installed + enabled ("+mgr+")")
 			return
@@ -813,8 +833,12 @@ func desktopConvergeScript(user, password string) string {
 			"{ command -v pwhash >/dev/null && usermod -p \"$(pwhash " + qp + ")\" " + qu + "; } || " +
 			"{ echo " + qp + " | passwd " + qu + " --stdin >/dev/null 2>&1; }; ")
 	}
-	b.WriteString("for g in video input audio render seat netdev plugdev nopasswdlogin admin; do ")
-	b.WriteString("grep -q \"^$g:\" /etc/group 2>/dev/null || { [ \"$g\" = nopasswdlogin ] && ")
+	// nopasswdlogin is Debian's no-password-PAM group; Arch ships the
+	// same mechanism as `autologin` (its lightdm-autologin PAM stack
+	// gates on `user ingroup autologin`). Neither exists by default —
+	// create whichever the distro's PAM stack references.
+	b.WriteString("for g in video input audio render seat netdev plugdev nopasswdlogin autologin admin; do ")
+	b.WriteString("grep -q \"^$g:\" /etc/group 2>/dev/null || { [ \"$g\" = nopasswdlogin ] || [ \"$g\" = autologin ]; } && ")
 	b.WriteString("{ { command -v groupadd >/dev/null && groupadd -f \"$g\"; } || ")
 	b.WriteString("{ command -v addgroup >/dev/null && addgroup \"$g\"; } || ")
 	b.WriteString("{ command -v pw >/dev/null && pw groupadd \"$g\" -q; }; } 2>/dev/null; } || continue; ")
@@ -1074,8 +1098,10 @@ esac
 # DMs die on "Failed to get system bus" without a RUNNING bus — the
 # dbus-daemon binary installed-but-stopped is the rc.d failure shape
 # (seen on the real fbsd run: lightdm enabled, dead on a missing bus).
-{ command -v dbus-daemon >/dev/null 2>&1 \
+{ { command -v dbus-daemon >/dev/null 2>&1 \
+    || command -v dbus-broker-launch >/dev/null 2>&1; } \
   && { pgrep -x dbus-daemon >/dev/null 2>&1 \
+    || pgrep -x dbus-broker-launch >/dev/null 2>&1 \
     || ls /run/dbus/system_bus_socket /var/run/dbus/system_bus_socket \
       2>/dev/null | grep -q .; }; } || need="$need dbus"
 # polkit's *rules* dirs (/usr/share/polkit-1) ship with packages that

@@ -65,7 +65,7 @@ func TestPkgInstallCmdManagers(t *testing.T) {
 		{"dnf", "sudo ", []string{"sudo dnf install -y 'htop'"}, nil},
 		{"zypper", "sudo ", []string{"zypper --non-interactive install 'htop'"}, nil},
 		{"pacman", "sudo ", []string{"pacman -S --noconfirm 'htop'"}, nil},
-		{"xbps", "sudo ", []string{"sudo xbps-install -y 'htop'"}, nil},
+		{"xbps", "sudo ", []string{"sudo xbps-install -yu xbps >/dev/null 2>&1; sudo xbps-install -Sy 'htop'"}, nil},
 		{"pkg", "sudo ", []string{"ASSUME_ALWAYS_YES=yes", "pkg install -y 'htop'"}, nil},
 		{"pkg_add", "sudo ", []string{"sudo pkg_add -I 'htop'"}, nil},
 		{"pkgin", "sudo ", []string{"sudo pkgin -y install 'htop'"}, nil},
