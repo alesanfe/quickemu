@@ -412,9 +412,31 @@ only emit the multi-tool chain when detection found nothing:
 `pgrep -f`→`ps|grep` for processes. Metrics degrade similarly
 (`nproc`→`sysctl -n hw.ncpu`, `/proc/loadavg`→`vm.loadavg`,
 `free -m`→`hw.memsize`/`hw.physmem`, `vm.stats.vm.v_free_count`/
-`vm_stat` for available memory). Guests with an X stack also get
-`spice-vdagent` installed and enabled automatically (clipboard +
-display-resize over SPICE); headless guests skip it silently.
+`vm_stat` for available memory). Guests with a graphical stack —
+an X server *or* a Wayland session (session dirs under
+`/usr{,/local}/share/{wayland-,x}sessions`, or a compositor like
+`kwin_wayland`/`gnome-shell`/`sway`/`weston`/`wayfire` on PATH) —
+also get `spice-vdagent` installed and enabled automatically
+(clipboard + display-resize over SPICE); headless guests skip it
+silently.
+
+`identity.autologin = true` turns the graphical login into a
+direct desktop entry: the runner detects the guest's display
+manager and writes its autologin configuration — GDM/GDM3
+(`custom.conf` merge), SDDM and LightDM (`conf.d` drop-ins),
+LXDM, NODM and greetd on Linux/BSD; `autoLoginUser` +
+`/etc/kcpassword` on macOS when `identity.password` is set;
+`AutoAdminLogon`/`DefaultUserName` (and `DefaultPassword` when a
+password exists) on Windows. The outcome lands as a
+`provision.desktop` event (`autologin`, `user`, `dm`, `rc`); a
+profile asking for autologin on a guest with no display manager
+is reported through `provision.skip` (`section: identity`,
+`item: autologin`) — never silently "configured". Pair it with
+the `desktop` purpose for post-boot evidence: session files
+present, a display manager enabled, the SPICE agent running.
+Autologin trades the login gate for convenience — anyone with
+console/SPICE access reaches the session, which is exactly the
+point for kiosk/dev VMs and exactly wrong for anything exposed.
 
 Windows provisioning installs packages via `winget`, falling back to
 `choco` on images without App Installer (Server Core, LTSC);

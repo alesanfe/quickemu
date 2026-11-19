@@ -279,6 +279,23 @@ Reglas duras:
   UI de aprobación; `post_repair_checks` re-verifica checks anteriores
   tras una reparación exitosa (veredicto fresco con `postRepairOf`,
   los dependientes bloqueados se re-evalúan).
+- `identity.autologin = true`: la VM arranca directo en el
+  escritorio — el runner detecta el display manager y escribe su
+  config de autologin (GDM/GDM3 merge en `custom.conf`, drop-ins
+  `conf.d` para SDDM y LightDM, LXDM, NODM, greetd en Linux/BSD;
+  `autoLoginUser` + `/etc/kcpassword` en macOS cuando hay
+  `identity.password`; `AutoAdminLogon`/`DefaultUserName` —
+  `DefaultPassword` solo si hay password — en Windows). Resultado
+  en el evento `provision.desktop` (`autologin`, `user`, `dm`,
+  `rc`); pedirlo en un guest sin DM produce `provision.skip`
+  (`identity`/`autologin`), nunca un "configurado" fingido. El
+  purpose `desktop` aporta la evidencia post-boot (session files,
+  DM habilitado, spice-vdagent corriendo). **Seguridad**: quita la
+  barrera del login — cualquiera con acceso a la consola/SPICE
+  entra en la sesión; correcto en VMs dev/kiosco, incorrecto en
+  cualquier cosa expuesta. El agente `spice-vdagent` ahora se
+  instala también en stacks Wayland puros (dirs
+  `wayland-sessions` o compositor en PATH), no solo X11.
 - Verify `type = "preset"` + `name = "basic"|"full"|"production"`:
   el loader expande el grafo del catálogo in-place antes de validar
   (basic = 15 checks anclados en vm-running→ssh-port-open→ssh-alive;

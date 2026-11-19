@@ -209,6 +209,17 @@ solo en pkgsrc — requiere red post-boot), slackware (sin paquete
 oficial), openwrt/routeros (appliances sin qga en imagen), macOS (sin
 agente para darwin).
 
+**Capa "entrar al escritorio"** (ortogonal a la matriz — la aplica el
+paso `provision`, no el installer): `identity.autologin = true`
+configura el display manager detectado (gdm/gdm3, sddm, lightdm,
+lxdm, nodm, greetd en POSIX; `autoLoginUser` + `/etc/kcpassword` en
+macOS; Winlogon `AutoAdminLogon` en Windows — que además ya trae
+AutoLogon de fábrica en el unattend). `provision.desktop` emite el
+resultado; sin DM detectado es `provision.skip`, no falso éxito. El
+purpose `desktop` verifica post-boot (session files + DM habilitado
++ spice-vdagent). El agente SPICE también cubre stacks Wayland
+puros — la detección antes solo miraba X11.
+
 Esta matriz es **ejecutable**: `TestProviderConfigCoverage`
 (tools/quickprovision/provider_coverage_test.go) renderiza el payload
 de cada provider y exige un token por cada ● — y verifica ausencia en

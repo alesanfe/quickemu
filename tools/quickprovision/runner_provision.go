@@ -135,6 +135,7 @@ func (r *runCtx) provision(ctx context.Context) error {
 	if err := r.provisionFiles(c, priv); err != nil {
 		return err
 	}
+	r.provisionDesktop(c, priv)
 	return r.provisionCommands(ctx, c, priv)
 }
 
@@ -2483,6 +2484,35 @@ func (r *runCtx) provisionWindows(ctx context.Context, c *ssh.Client) error {
 		r.e.emit("provision.file", map[string]any{
 			"destination": f.Destination, "status": "completed",
 			"bytes": len(b), "sha256": fmt.Sprintf("%x", sha256.Sum256(b))})
+	}
+	if r.p.Identity.Autologin {
+		// The unattend already seeds AutoLogon on fresh installs — this
+		// keeps attach/reconfigure runs and hand-built images in parity.
+		// DefaultPassword only when the profile carries one: a blank
+		// value would lock the account into a failed-logon loop.
+		wl := `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon`
+		cmds := []string{
+			`reg add "` + wl + `" /v AutoAdminLogon /t REG_SZ /d 1 /f`,
+			`reg add "` + wl + `" /v DefaultUserName /t REG_SZ /d "` + r.p.Identity.Username + `" /f`,
+		}
+		if pw := r.p.Identity.Password; pw != "" {
+			cmds = append(cmds,
+				`reg add "`+wl+`" /v DefaultPassword /t REG_SZ /d "`+pw+`" /f`)
+		}
+		ok := true
+		for _, cmd := range cmds {
+			if _, rc, _ := sshExec(c, cmd+" >NUL 2>&1"); rc != 0 {
+				ok = false
+			}
+		}
+		r.e.emit("provision.desktop", map[string]any{
+			"autologin": true, "user": r.p.Identity.Username,
+			"dm": "winlogon", "rc": map[bool]int{true: 0, false: 1}[ok]})
+		if ok {
+			r.e.progress("provision", "autologin configured for "+r.p.Identity.Username+" (winlogon)")
+		} else {
+			r.e.progress("provision", "autologin not applied (winlogon writes failed)")
+		}
 	}
 	for i, cmd := range r.p.Provision.Commands {
 		if !r.provCmdApplicable(cmd, i) {

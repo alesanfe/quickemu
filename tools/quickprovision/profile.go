@@ -47,6 +47,14 @@ type Profile struct {
 		SSHKeyFile        string   `toml:"ssh_key_file"`
 		SSHAuthorizedKeys []string `toml:"ssh_authorized_keys"`
 		AllowPwAuth       bool     `toml:"allow_pw_auth"`
+		// Autologin signs the identity user straight into a graphical
+		// session at boot — the detected display manager (gdm/sddm/
+		// lightdm/lxdm/nodm/greetd on Linux, Winlogon on Windows,
+		// autoLoginUser on macOS) is configured during provision so
+		// the VM opens on a desktop, not a login screen. Linux DMs
+		// autologin fine without a password; Windows also needs
+		// identity.password to seed DefaultPassword.
+		Autologin bool `toml:"autologin"`
 	} `toml:"identity"`
 	Locale struct {
 		Lang     string `toml:"lang"`

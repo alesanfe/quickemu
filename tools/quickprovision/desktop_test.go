@@ -1,0 +1,293 @@
+package main
+
+// desktop_test.go: identity.autologin + desktop purpose coverage —
+// the "VM opens on a desktop" contract.
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// autologinScript must carry a guarded branch per display manager and
+// inject the user as a shell-quoted literal — a hostile username can
+// never smuggle shell into the guest program.
+func TestAutologinScriptDMs(t *testing.T) {
+	s := autologinScript("dev")
+	for _, want := range []string{
+		"/etc/gdm", "/etc/gdm3", "AutomaticLoginEnable=true",
+		"/etc/sddm.conf.d", "/etc/lightdm", "autologin-user=",
+		"/etc/lxdm/lxdm.conf", "/etc/default/nodm", "NODM_USER=",
+		"/etc/greetd/config.toml", "initial_session",
+		"QP-ALOGIN:",
+	} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("autologinScript missing %q", want)
+		}
+	}
+	// shell-quoted user → spaces/quotes in the name can't break out.
+	sq := autologinScript("u 'x")
+	if !strings.Contains(sq, "user='u '\"'\"'x'\"'\"''") && !strings.Contains(sq, "user=\"u 'x\"") && !strings.Contains(sq, `user='u '\''x'`) {
+		t.Fatalf("hostile username not safely quoted:\n%s", sq[:120])
+	}
+}
+
+// kcPassword XORs the password against the fixed mask and pads to a
+// 12-byte multiple — the exact bytes loginwindow reads.
+func TestKcPassword(t *testing.T) {
+	enc := kcPassword("x")
+	if len(enc)%12 != 0 {
+		t.Fatalf("kcpassword len %d not a 12 multiple", len(enc))
+	}
+	if enc[0] != 'x'^0x7D {
+		t.Fatalf("first byte %#x want %#x", enc[0], 'x'^0x7D)
+	}
+	// Decodes back correctly.
+	key := []byte{0x7D, 0x89, 0x52, 0x23, 0xD2, 0xBC, 0xDD, 0xEA, 0xA3, 0xB9, 0x1E}
+	var dec []byte
+	for i, b := range kcPassword("s3cret") {
+		if i < len("s3cret") {
+			dec = append(dec, b^key[i%len(key)])
+		}
+	}
+	if string(dec) != "s3cret" {
+		t.Fatalf("round-trip failed: %q", dec)
+	}
+}
+
+// provisionDesktop on a Linux guest emits provision.desktop with the
+// DM the guest script reported; no DM → skip evidence, no silence.
+func TestProvisionDesktopLinux(t *testing.T) {
+	var ran []string
+	srv := startSSHServer(t, func(cmd string) (string, int) {
+		ran = append(ran, cmd)
+		switch {
+		case strings.Contains(cmd, "= Darwin"):
+			return "", 1 // not macOS — the uname test fails
+		case strings.Contains(cmd, "QP-ALOGIN"):
+			return "QP-ALOGIN: gdm\n", 0
+		}
+		return "", 1
+	})
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	r.sshPort = srv.port()
+	r.p.Identity.Autologin = true
+	r.p.Identity.Username = "dev"
+
+	c, err := r.dialSSH()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	r.provisionDesktop(c, "sudo -n ")
+
+	ev, _ := os.ReadFile(filepath.Join(r.artDir, "events.jsonl"))
+	if !strings.Contains(string(ev), "provision.desktop") ||
+		!strings.Contains(string(ev), `"dm":" gdm"`) {
+		t.Fatalf("missing provision.desktop evidence:\n%s", ev)
+	}
+	if len(r.provSkips) != 0 {
+		t.Fatalf("skip recorded for a configured DM: %+v", r.provSkips)
+	}
+}
+
+func TestProvisionDesktopNoDM(t *testing.T) {
+	srv := startSSHServer(t, func(cmd string) (string, int) {
+		switch {
+		case strings.Contains(cmd, "= Darwin"):
+			return "", 1
+		case strings.Contains(cmd, "QP-ALOGIN"):
+			return "QP-ALOGIN:none\n", 0
+		}
+		return "", 1
+	})
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	r.sshPort = srv.port()
+	r.p.Identity.Autologin = true
+
+	c, err := r.dialSSH()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	r.provisionDesktop(c, "sudo -n ")
+
+	if len(r.provSkips) != 1 || r.provSkips[0].Item != "autologin" {
+		t.Fatalf("expected autologin skip, got %+v", r.provSkips)
+	}
+}
+
+// macOS takes the autoLoginUser path — no DM script runs.
+func TestProvisionDesktopMac(t *testing.T) {
+	var cmds []string
+	srv := startSSHServer(t, func(cmd string) (string, int) {
+		cmds = append(cmds, cmd)
+		// macOS: the uname test passes; everything else is a no-op exec.
+		return "", 0
+	})
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	r.sshPort = srv.port()
+	r.p.Identity.Autologin = true
+	r.p.Identity.Username = "dev"
+	r.p.Identity.Password = "pw"
+
+	c, err := r.dialSSH()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	r.provisionDesktop(c, "sudo -n ")
+
+	joined := strings.Join(cmds, "|")
+	if !strings.Contains(joined, "autoLoginUser -string 'dev'") {
+		t.Fatalf("autoLoginUser not written: %s", joined)
+	}
+	if !strings.Contains(joined, "kcpassword") {
+		t.Fatalf("kcpassword not written when password present: %s", joined)
+	}
+	if strings.Contains(joined, "QP-ALOGIN") {
+		t.Fatalf("Linux DM script must not run on Darwin: %s", joined)
+	}
+}
+
+// Autologin off → provisionDesktop is a no-op, no SSH touched.
+func TestProvisionDesktopOff(t *testing.T) {
+	called := false
+	srv := startSSHServer(t, func(cmd string) (string, int) {
+		called = true
+		return "", 0
+	})
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	r.sshPort = srv.port()
+
+	c, err := r.dialSSH()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	r.provisionDesktop(c, "sudo -n ")
+	if called {
+		t.Fatal("autologin off must not touch the guest")
+	}
+}
+
+// The desktop purpose expands to session/DM checks gated to linux+freebsd.
+func TestDesktopPurposeExpansion(t *testing.T) {
+	var p Profile
+	p.Provision.Purposes = []string{"desktop"}
+	expandPurposes(&p)
+	if len(p.Verify) != 3 {
+		t.Fatalf("desktop purpose wants 3 checks, got %d", len(p.Verify))
+	}
+	var session, dm *VerifyCheck
+	for i := range p.Verify {
+		switch p.Verify[i].Name {
+		case "desktop-session-files":
+			session = &p.Verify[i]
+		case "desktop-display-manager":
+			dm = &p.Verify[i]
+		}
+	}
+	if session == nil || dm == nil {
+		t.Fatalf("purpose checks not prefixed: %+v", p.Verify)
+	}
+	if session.Severity != "required" || dm.Severity != "warning" {
+		t.Fatalf("severities off: %s=%s %s=%s",
+			session.Name, session.Severity, dm.Name, dm.Severity)
+	}
+	for _, chk := range p.Verify {
+		if !slices.Equal(chk.Platforms, []string{"linux", "freebsd"}) {
+			t.Fatalf("%s platforms %v want [linux freebsd]",
+				chk.Name, chk.Platforms)
+		}
+	}
+}
+
+// installDesktopAgent fires on a pure-Wayland guest now — a session
+// dir or compositor binary counts as a graphical stack.
+func TestDesktopAgentWayland(t *testing.T) {
+	var cmds []string
+	srv := startSSHServer(t, func(cmd string) (string, int) {
+		cmds = append(cmds, cmd)
+		switch {
+		case strings.Contains(cmd, "command -v Xorg"):
+			// pure Wayland — the || chain only ends at the compositor probe
+			return "", 0
+		case strings.Contains(cmd, "apt-get") || strings.Contains(cmd, "dnf") ||
+			strings.Contains(cmd, "pacman"):
+			return "", 0
+		case strings.Contains(cmd, "systemctl enable"):
+			return "", 0
+		}
+		return "", 0
+	})
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	r.sshPort = srv.port()
+
+	c, err := r.dialSSH()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	r.installDesktopAgent(c, "sudo -n ")
+
+	joined := strings.Join(cmds, "|")
+	if !strings.Contains(joined, "wayland-sessions") {
+		t.Fatalf("wayland detection missing from probe: %s", joined)
+	}
+}
+
+// provision() wires desktop autologin: profile with autologin on a
+// guest answering gdm ends the run with the DM configured.
+func TestProvisionDesktopEndToEnd(t *testing.T) {
+	srv := startSSHServer(t, func(cmd string) (string, int) {
+		switch {
+		case strings.Contains(cmd, "= Darwin"):
+			return "", 1
+		case strings.Contains(cmd, "cloud-init"):
+			return "", 1
+		case strings.Contains(cmd, "QP-ALOGIN"):
+			return "QP-ALOGIN: sddm\n", 0
+		}
+		return "", 0
+	})
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	r.sshPort = srv.port()
+	r.p.Identity.Autologin = true
+	r.p.Identity.Username = "dev"
+
+	if err := r.provision(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ev, _ := os.ReadFile(filepath.Join(r.artDir, "events.jsonl"))
+	if !strings.Contains(string(ev), "provision.desktop") {
+		t.Fatalf("provision() never emitted desktop evidence:\n%s", ev)
+	}
+}

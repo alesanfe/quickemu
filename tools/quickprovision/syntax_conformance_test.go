@@ -74,6 +74,10 @@ func posixCommands(t *testing.T) map[string]string {
 			}
 		}
 	}
+	// identity.autologin guest program — a hostile-ish username must
+	// still leave a parseable script.
+	add("autologin-script", autologinScript("dev"))
+	add("autologin-script-hostile-user", autologinScript("u 'x"))
 	if len(cmds) < 100 {
 		t.Fatalf("only %d commands collected — expansion must produce more", len(cmds))
 	}

@@ -381,11 +381,16 @@ func (r *runCtx) svcMgr(c *ssh.Client) string {
 }
 
 // installDesktopAgent lands spice-vdagent on guests that run a real
-// X stack — clipboard sharing and display-resize for SPICE sessions.
+// graphical stack — clipboard sharing and display-resize for SPICE
+// sessions. Detection covers X (Xorg//etc/X11/startx, /usr/share/xsessions)
+// and pure-Wayland desktops (wayland-sessions dir or a common
+// compositor) — a GNOME/KDE Wayland-only install has no /etc/X11.
 // Headless servers and BSD/macOS (no virtio-gpu path) skip silently.
 func (r *runCtx) installDesktopAgent(c *ssh.Client, priv string) {
 	if _, rc, _ := sshExec(c,
-		"command -v Xorg >/dev/null || test -d /etc/X11 || command -v startx >/dev/null"); rc != 0 {
+		"command -v Xorg >/dev/null || test -d /etc/X11 || command -v startx >/dev/null"+
+			" || test -d /usr/share/xsessions || test -d /usr/share/wayland-sessions"+
+			" || for b in gnome-shell plasmashell sway labwc weston hyprland; do command -v $b >/dev/null 2>&1 && break; done"); rc != 0 {
 		return
 	}
 	pm := r.pkgMgr(c)
@@ -462,6 +467,159 @@ func (r *runCtx) installGuestAgent(c *ssh.Client, priv string) {
 		return
 	}
 	r.e.progress("provision", "qemu-guest-agent installed (no svc manager matched)")
+}
+
+// provisionDesktop makes a desktop-capable VM reachable at the glass:
+// identity.autologin configures the detected display manager to sign
+// the identity user straight into a session — gdm/sddm/lightdm/lxdm/
+// nodm/greetd on Linux/BSD, autoLoginUser on macOS (Windows autologon
+// is handled inside provisionWindows). A declared autologin on a guest
+// with no session manager leaves evidence, not silence.
+func (r *runCtx) provisionDesktop(c *ssh.Client, priv string) {
+	if !r.p.Identity.Autologin {
+		return
+	}
+	user := r.p.Identity.Username
+	if user == "" {
+		user = "quickemu"
+	}
+	if _, rc, _ := sshExec(c, `test "$(uname -s)" = Darwin`); rc == 0 {
+		r.provisionDesktopMac(c, priv, user)
+		return
+	}
+	out, rc, _ := sshExec(c, priv+"sh -c "+shellQ(autologinScript(user))+" 2>&1")
+	dm := "none"
+	for _, line := range strings.Split(out, "\n") {
+		if m, ok := strings.CutPrefix(strings.TrimSpace(line), "QP-ALOGIN:"); ok {
+			dm = m
+		}
+	}
+	r.e.emit("provision.desktop", map[string]any{
+		"autologin": true, "user": user, "dm": dm, "rc": rc})
+	if dm == "none" {
+		r.e.progress("provision",
+			"identity.autologin declared but no display manager found — "+
+				"guest lands on a console login, not a desktop")
+		r.recordSkip(provisionSkip{Section: "identity", Item: "autologin",
+			Reason: "no display manager detected (gdm/sddm/lightdm/lxdm/nodm/greetd)"})
+		return
+	}
+	r.e.progress("provision", "autologin configured for "+user+" ("+strings.TrimSpace(dm)+")")
+}
+
+// autologinScript returns the guest-side sh program that configures
+// whichever display manager the guest carries. Each branch is guarded
+// by the DM's own footprint so a headless guest touches nothing; the
+// script echoes QP-ALOGIN:<dm list> as the outcome marker the runner
+// turns into evidence. Config style per DM:
+//
+//	gdm/gdm3 — merge [daemon] keys into the existing custom.conf
+//	sddm     — conf.d drop-in (Session= from the first session file)
+//	lightdm  — conf.d drop-in, [Seat:*] autologin-user
+//	lxdm     — sed the [base] autologin key
+//	nodm     — /etc/default/nodm NODM_USER/NODM_ENABLED
+//	greetd   — [initial_session] from the first wayland-session Exec=
+func autologinScript(user string) string {
+	return `user=` + shellQ(user) + `
+found=""
+for d in /etc/gdm /etc/gdm3; do
+  if [ -d "$d" ] || command -v gdm >/dev/null 2>&1; then
+    mkdir -p "$d"; conf="$d/custom.conf"; touch "$conf"
+    if grep -q '^\[daemon\]' "$conf"; then
+      sed -i 's/^#\?[[:space:]]*AutomaticLoginEnable=.*/AutomaticLoginEnable=true/' "$conf"
+      sed -i "s/^#\?[[:space:]]*AutomaticLogin=.*/AutomaticLogin=$user/" "$conf"
+      grep -q '^AutomaticLoginEnable=' "$conf" || sed -i '/^\[daemon\]/a AutomaticLoginEnable=true' "$conf"
+      grep -q '^AutomaticLogin=' "$conf" || sed -i "/^\[daemon\]/a AutomaticLogin=$user" "$conf"
+    else
+      printf '\n[daemon]\nAutomaticLoginEnable=true\nAutomaticLogin=%s\n' "$user" >> "$conf"
+    fi
+    found="$found gdm"
+  fi
+done
+if command -v sddm >/dev/null 2>&1 || [ -d /etc/sddm.conf.d ] || [ -f /etc/sddm.conf ]; then
+  sess=$(basename "$(ls /usr/share/wayland-sessions/*.desktop /usr/share/xsessions/*.desktop 2>/dev/null | head -n 1)")
+  mkdir -p /etc/sddm.conf.d
+  { echo '[Autologin]'; echo "User=$user"; [ -n "$sess" ] && echo "Session=$sess"; } \
+    > /etc/sddm.conf.d/99-quickprovision-autologin.conf
+  found="$found sddm"
+fi
+if command -v lightdm >/dev/null 2>&1 || [ -d /etc/lightdm ]; then
+  mkdir -p /etc/lightdm/lightdm.conf.d
+  printf '[Seat:*]\nautologin-user=%s\n' "$user" \
+    > /etc/lightdm/lightdm.conf.d/99-quickprovision-autologin.conf
+  found="$found lightdm"
+fi
+if [ -f /etc/lxdm/lxdm.conf ]; then
+  if grep -q '^autologin=' /etc/lxdm/lxdm.conf; then
+    sed -i "s/^autologin=.*/autologin=$user/" /etc/lxdm/lxdm.conf
+  else
+    sed -i "s/^\[base\]/[base]\nautologin=$user/" /etc/lxdm/lxdm.conf
+  fi
+  grep -q '^autologin=' /etc/lxdm/lxdm.conf || echo "autologin=$user" >> /etc/lxdm/lxdm.conf
+  found="$found lxdm"
+fi
+if [ -f /etc/default/nodm ]; then
+  sed -i 's/^NODM_ENABLED=.*/NODM_ENABLED=true/' /etc/default/nodm
+  sed -i "s/^NODM_USER=.*/NODM_USER=$user/" /etc/default/nodm
+  grep -q '^NODM_ENABLED=' /etc/default/nodm || echo 'NODM_ENABLED=true' >> /etc/default/nodm
+  grep -q '^NODM_USER=' /etc/default/nodm || echo "NODM_USER=$user" >> /etc/default/nodm
+  found="$found nodm"
+fi
+if [ -f /etc/greetd/config.toml ]; then
+  sessf=$(ls /usr/share/wayland-sessions/*.desktop 2>/dev/null | head -n 1)
+  sesscmd=$(sed -n 's/^Exec=//p' "$sessf" 2>/dev/null | head -n 1 | sed 's/ %[a-zA-Z]//g')
+  if [ -n "$sesscmd" ]; then
+    if grep -q '^\[initial_session\]' /etc/greetd/config.toml; then
+      sed -i '/^\[initial_session\]/,/^\[/ s/^command = .*/command = "'"'"'$sesscmd'"'"'"/' /etc/greetd/config.toml
+      sed -i '/^\[initial_session\]/,/^\[/ s/^user = .*/user = "'"'"'$user'"'"'"/' /etc/greetd/config.toml
+    else
+      printf '[initial_session]\ncommand = "%s"\nuser = "%s"\n' "$sesscmd" "$user" >> /etc/greetd/config.toml
+    fi
+    found="$found greetd"
+  fi
+fi
+echo "QP-ALOGIN:${found:-none}"`
+}
+
+// kcPassword encodes a macOS auto-login password the way loginwindow
+// expects it in /etc/kcpassword — XOR against the fixed 11-byte mask,
+// zero-padded to a multiple of 12 bytes (the pad XORs into the tail
+// key bytes, which is exactly the format the system writer emits).
+func kcPassword(pw string) []byte {
+	key := []byte{0x7D, 0x89, 0x52, 0x23, 0xD2, 0xBC, 0xDD, 0xEA, 0xA3, 0xB9, 0x1E}
+	n := (len(pw) + 11) / 12 * 12
+	out := make([]byte, n)
+	for i := range out {
+		var b byte
+		if i < len(pw) {
+			b = pw[i]
+		}
+		out[i] = b ^ key[i%len(key)]
+	}
+	return out
+}
+
+// provisionDesktopMac writes the macOS autologin pieces: autoLoginUser
+// in loginwindow prefs, plus /etc/kcpassword when the profile carries a
+// password (key-only accounts still get autoLoginUser — macOS honours
+// it for passwordless logins, which ours are by default).
+func (r *runCtx) provisionDesktopMac(c *ssh.Client, priv, user string) {
+	out, rc, _ := sshExec(c, priv+"defaults write /Library/Preferences/com.apple.loginwindow "+
+		"autoLoginUser -string "+shellQ(user)+" 2>&1")
+	if rc != 0 {
+		r.e.progress("provision", "autoLoginUser not applied: "+tailLines(out, 1))
+		return
+	}
+	if pw := r.p.Identity.Password; pw != "" {
+		hex := fmt.Sprintf("%x", kcPassword(pw))
+		if _, rc, _ := sshExec(c, priv+"sh -c "+shellQ(
+			"echo "+hex+" | xxd -r -p > /etc/kcpassword && chmod 600 /etc/kcpassword")+" 2>&1"); rc != 0 {
+			r.e.progress("provision", "kcpassword write failed — autologin may prompt")
+		}
+	}
+	r.e.emit("provision.desktop", map[string]any{
+		"autologin": true, "user": user, "dm": "macos-autoLoginUser", "rc": 0})
+	r.e.progress("provision", "autologin configured for "+user+" (macOS autoLoginUser)")
 }
 
 func tailLines(s string, n int) string {

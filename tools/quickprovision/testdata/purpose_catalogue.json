@@ -95,6 +95,12 @@
       ]
     },
     {
+      "id": "desktop",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
       "id": "docker",
       "minCpus": 0,
       "minGiB": 4,

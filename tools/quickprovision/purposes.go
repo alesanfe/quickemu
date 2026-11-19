@@ -675,6 +675,31 @@ var purposes = map[string]vmPurpose{
 				Run: "! mount | grep -qE 'virtiofs|9p'"},
 		},
 	},
+	"desktop": {
+		// No packages — the DE/DM choice is edition-specific (the ISO
+		// decides whether a graphical stack lands at all). The role
+		// measures "the VM opens on a desktop": session files exist,
+		// a display manager is enabled, and the SPICE agent runs.
+		// Pair with identity.autologin for a passwordless desktop.
+		desc:      "graphical session — DE + display manager; pair identity.autologin for direct entry",
+		platforms: []string{"linux", "freebsd"},
+		minGiB:    4,
+		checks: []VerifyCheck{
+			{Name: "session-files", Type: "command", Severity: "required",
+				Run: "ls /usr/share/xsessions/*.desktop /usr/share/wayland-sessions/*.desktop" +
+					" /usr/local/share/xsessions/*.desktop /usr/local/share/wayland-sessions/*.desktop" +
+					" 2>/dev/null | grep -q ."},
+			{Name: "display-manager", Type: "command", Severity: "warning",
+				Run: "systemctl is-enabled gdm gdm3 sddm lightdm lxdm greetd 2>/dev/null | grep -q enabled" +
+					" || rc-update show default 2>/dev/null | grep -qiE 'gdm|sddm|lightdm|xdm|greetd|nodm'" +
+					" || ls /var/service /etc/sv 2>/dev/null | grep -qiE 'gdm|sddm|lightdm|greetd|xdm'" +
+					" || command -v gdm sddm lightdm lxdm greetd nodm 2>/dev/null | grep -q ."},
+			{Name: "spice-agent", Type: "command", Severity: "warning",
+				Run: "pgrep -x spice-vdagentd >/dev/null || pgrep -x spice-vdagent >/dev/null" +
+					" || systemctl is-enabled spice-vdagentd spice-vdagent 2>/dev/null | grep -q enabled" +
+					" || rc-update show default 2>/dev/null | grep -qi spice"},
+		},
+	},
 
 	// ── Servers ─────────────────────────────────────────────────────
 	"web-server": {
