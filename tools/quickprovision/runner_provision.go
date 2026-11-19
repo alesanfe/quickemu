@@ -1392,6 +1392,8 @@ func svcActiveCmd(mgr, svc string) string {
 		return "launchctl print system/" + q + " >/dev/null 2>&1"
 	case "shepherd":
 		return "herd status " + q + " 2>/dev/null | grep -qi 'is running'"
+	case "smf":
+		return "svcs -H -o state " + q + " 2>/dev/null | grep -q '^online$'"
 	case "sysv":
 		return "service " + q + " status >/dev/null 2>&1"
 	}
@@ -1418,6 +1420,8 @@ func svcEnabledCmd(mgr, svc string) string {
 			"! launchctl print-disabled system 2>/dev/null | grep -qw " + q
 	case "shepherd":
 		return "herd status " + q + " 2>/dev/null | grep -qi 'is enabled'"
+	case "smf":
+		return "svcprop -p general/enabled " + q + " 2>/dev/null | grep -qi true"
 	case "sysv":
 		return "ls /etc/rc*.d/S*" + q + " 2>/dev/null | grep -q ."
 	}
@@ -2512,6 +2516,14 @@ func (r *runCtx) provisionWindows(ctx context.Context, c *ssh.Client) error {
 			r.e.progress("provision", "autologin configured for "+r.p.Identity.Username+" (winlogon)")
 		} else {
 			r.e.progress("provision", "autologin not applied (winlogon writes failed)")
+		}
+		// Server Core has no desktop shell — autologon lands on a
+		// console, which is worth saying rather than implying glass.
+		if out, _, _ := sshExec(c, `powershell -NoProfile -Command "`+
+			`(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'`+
+			` -Name InstallationType -ErrorAction SilentlyContinue).InstallationType" 2>NUL`); strings.Contains(out, "Core") {
+			r.e.progress("provision",
+				"Server Core has no desktop shell — autologon reaches a console, not a desktop")
 		}
 	}
 	for i, cmd := range r.p.Provision.Commands {

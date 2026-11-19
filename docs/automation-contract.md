@@ -425,20 +425,33 @@ direct desktop entry: the runner detects the guest's display
 manager and writes its autologin configuration — GDM/GDM3
 (`custom.conf` merge), SDDM and LightDM (`conf.d` drop-ins),
 LXDM, NODM, greetd, SLiM, emptty (plus the `nopasswdlogin`
-group it requires) and xenodm's `DisplayManager.*.autoLogin`
-resource on Linux/BSD; `autoLoginUser` + `/etc/kcpassword` on
-macOS when `identity.password` is set; `AutoAdminLogon`/
-`DefaultUserName` (and `DefaultPassword` when a password
-exists) on Windows. Config roots follow the OS's ports prefix
-(`/usr/local/etc` on FreeBSD/DragonFly, `/usr/pkg/etc` on
-NetBSD) so the written file is the one the DM actually reads.
-Config alone is not the guarantee: each configured DM is then
-enabled+started under the detected init (`systemctl enable
---now` plus `set-default graphical.target`, `rc-update`,
-runit runsvdir links, `sysrc <dm>_enable=YES`, `rcctl`,
-`update-rc.d`/`chkconfig` on sysv) — a package-installed but
-boot-disabled DM would still land on a console login. The
-outcome lands as a `provision.desktop` event (`autologin`,
+group it requires), ly (`auto_login_user`/`auto_login_session`
++ the `ly-autologin` PAM service) and xenodm's
+`DisplayManager.*.autoLogin` resource on Linux/BSD;
+`autoLoginUser` + `/etc/kcpassword` on macOS when
+`identity.password` is set (a FileVault warning is emitted —
+autologin cannot bypass the pre-boot unlock);
+`AutoAdminLogon`/`DefaultUserName` (and `DefaultPassword`
+when a password exists) on Windows, with a warning on
+Server Core where no interactive shell exists. Config roots
+follow the OS's ports prefix (`/usr/local/etc` on
+FreeBSD/DragonFly, `/usr/pkg/etc` on NetBSD) so the written
+file is the one the DM actually reads. Config alone is not
+the guarantee: each configured DM is then enabled+started
+under the detected init (`systemctl enable --now` plus
+`set-default graphical.target`, `rc-update`, runit runsvdir
+links, `sysrc <dm>_enable=YES`, `rcctl`, `svcadm` on SMF,
+`update-rc.d`/`chkconfig` on sysv) and restarted when already
+running so the new config takes effect on the current boot —
+a package-installed but boot-disabled DM would still land on
+a console login. Guests with session files but no display
+manager get a `getty@tty1` autologin drop-in + profile hook
+that launches the detected session directly. Three honest
+refusals exist: declarative distros (NixOS/Guix bake the DM
+config into the system definition — the runner skips with
+the declarative knob to set), xdm/wdm (no autologin support
+upstream — skipped), and a missing identity user (skipped).
+The outcome lands as a `provision.desktop` event (`autologin`,
 `user`, `dm`, `enabled`, `rc`); a profile asking for autologin
 on a guest with no display manager is reported through
 `provision.skip` (`section: identity`, `item: autologin`) —

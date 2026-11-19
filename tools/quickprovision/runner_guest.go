@@ -19,7 +19,7 @@ import (
 // Any value may be empty; a guest whose shell can't parse the loop
 // (RouterOS console) just yields garbage and callers fall back to
 // the sequential detectors.
-const guestCapsProbe = `PM=""; for p in "apt-get:apt" "apk:apk" "dnf:dnf" "zypper:zypper" "pacman:pacman" "xbps-install:xbps" "pkg:pkg" "pkgin:pkgin" "pkg_add:pkg_add" "brew:brew" "opkg:opkg" "eopkg:eopkg" "emerge:emerge" "nix-env:nix-env" "guix:guix" "slackpkg:slackpkg" "urpmi:urpmi" "tdnf:tdnf" "swupd:swupd"; do b=${p%%:*}; command -v "$b" >/dev/null 2>&1 && { PM=${p##*:}; break; }; done; echo -n "pm:${PM:--} svc:"; if command -v systemctl >/dev/null 2>&1 && test -d /run/systemd/system; then echo -n systemd; elif command -v rc-service >/dev/null 2>&1; then echo -n openrc; elif test -d /etc/sv && command -v sv >/dev/null 2>&1; then echo -n runit; elif command -v sysrc >/dev/null 2>&1; then echo -n rc.d; elif command -v rcctl >/dev/null 2>&1; then echo -n rcctl; elif test -x /sbin/procd; then echo -n procd; elif command -v launchctl >/dev/null 2>&1; then echo -n launchd; elif command -v herd >/dev/null 2>&1; then echo -n shepherd; elif command -v service >/dev/null 2>&1; then echo -n sysv; else echo -n "-"; fi; echo -n " esc:"; if command -v sudo >/dev/null 2>&1; then echo -n sudo; elif command -v doas >/dev/null 2>&1; then echo -n doas; else echo -n "-"; fi; echo`
+const guestCapsProbe = `PM=""; for p in "apt-get:apt" "apk:apk" "dnf:dnf" "zypper:zypper" "pacman:pacman" "xbps-install:xbps" "pkg:pkg" "pkgin:pkgin" "pkg_add:pkg_add" "brew:brew" "opkg:opkg" "eopkg:eopkg" "emerge:emerge" "nix-env:nix-env" "guix:guix" "slackpkg:slackpkg" "urpmi:urpmi" "tdnf:tdnf" "swupd:swupd"; do b=${p%%:*}; command -v "$b" >/dev/null 2>&1 && { PM=${p##*:}; break; }; done; echo -n "pm:${PM:--} svc:"; if command -v systemctl >/dev/null 2>&1 && test -d /run/systemd/system; then echo -n systemd; elif command -v rc-service >/dev/null 2>&1; then echo -n openrc; elif test -d /etc/sv && command -v sv >/dev/null 2>&1; then echo -n runit; elif command -v sysrc >/dev/null 2>&1; then echo -n rc.d; elif command -v rcctl >/dev/null 2>&1; then echo -n rcctl; elif test -x /sbin/procd; then echo -n procd; elif command -v launchctl >/dev/null 2>&1; then echo -n launchd; elif command -v herd >/dev/null 2>&1; then echo -n shepherd; elif command -v svcadm >/dev/null 2>&1; then echo -n smf; elif command -v service >/dev/null 2>&1; then echo -n sysv; else echo -n "-"; fi; echo -n " esc:"; if command -v sudo >/dev/null 2>&1; then echo -n sudo; elif command -v doas >/dev/null 2>&1; then echo -n doas; else echo -n "-"; fi; echo`
 
 // probeGuestCaps runs the one-shot probe and fills the run cache;
 // returns false when the output doesn't parse as caps (foreign
@@ -216,6 +216,7 @@ func detectSvcMgr(c *ssh.Client) string {
 		{"procd", "test -x /sbin/procd"},
 		{"launchd", "command -v launchctl"}, // macOS — before bare sysv
 		{"shepherd", "command -v herd"},     // guix system
+		{"smf", "command -v svcadm"},        // illumos — before bare sysv
 		{"sysv", "command -v service"},
 	} {
 		if _, rc, err := sshExec(c, m.probe); err == nil && rc == 0 {
@@ -264,6 +265,10 @@ func svcEnableCmd(mgr, svc, priv string) string {
 		// reconfigure — out of scope for a provision pass.
 		return priv + "herd enable " + q + " 2>/dev/null; " +
 			priv + "herd start " + q
+	case "smf":
+		// svcadm enable marks the SMF instance enabled and starts it —
+		// an abbreviated instance name resolves while unambiguous.
+		return priv + "svcadm enable " + q
 	case "sysv":
 		// Boot persistence first: Debian-family update-rc.d links the
 		// rc*.d entries, RHEL-family chkconfig flips the runlevel
@@ -272,6 +277,40 @@ func svcEnableCmd(mgr, svc, priv string) string {
 		return "{ command -v update-rc.d >/dev/null && " + priv + "update-rc.d " + q + " defaults; } || " +
 			"{ command -v chkconfig >/dev/null && " + priv + "chkconfig " + q + " on; } || true; " +
 			priv + "service " + q + " start || true"
+	}
+	return "true"
+}
+
+// svcRestartByMgr restarts a service that was just reconfigured — an
+// already-running DM/getty ignores enable --now, so autologin would
+// only take effect at the next boot. try-restart on systemd skips
+// cleanly when the unit wasn't running (the earlier enable --now
+// started it instead); other inits restart unconditionally, which is
+// harmless for a service that just got enabled. (svcRestartCmd in
+// profile.go is the repairs-side builder — different signature.)
+func svcRestartByMgr(mgr, svc, priv string) string {
+	q := shellQ(svc)
+	switch mgr {
+	case "systemd":
+		return priv + "systemctl try-restart " + q
+	case "openrc":
+		return priv + "rc-service " + q + " restart"
+	case "runit":
+		return priv + "sv restart " + q
+	case "rc.d":
+		return priv + "service " + q + " restart"
+	case "rcctl":
+		return priv + "rcctl restart " + q
+	case "procd":
+		return priv + "/etc/init.d/" + q + " restart"
+	case "shepherd":
+		return priv + "herd restart " + q + " 2>/dev/null || true"
+	case "smf":
+		return priv + "svcadm restart " + q
+	case "launchd":
+		return priv + "launchctl kickstart -k system/" + q
+	case "sysv":
+		return priv + "service " + q + " restart || true"
 	}
 	return "true"
 }
@@ -495,21 +534,59 @@ func (r *runCtx) provisionDesktop(c *ssh.Client, priv string) {
 		r.provisionDesktopMac(c, priv, user)
 		return
 	}
+	// Autologin against an account that doesn't exist is a greeter
+	// that can never log in — the identity user is created earlier in
+	// the run, but attach runs against foreign VMs can declare a name
+	// the guest doesn't have.
+	if _, erc, _ := sshExec(c, "id -u "+shellQ(user)+" >/dev/null 2>&1"); erc != 0 {
+		r.e.emit("provision.desktop", map[string]any{
+			"autologin": true, "user": user, "dm": "none", "rc": 1})
+		r.recordSkip(provisionSkip{Section: "identity", Item: "autologin",
+			Reason: "user " + user + " does not exist on the guest"})
+		r.e.progress("provision",
+			"identity.autologin skipped — user "+user+" does not exist on the guest")
+		return
+	}
 	out, rc, _ := sshExec(c, priv+"sh -c "+shellQ(autologinScript(user))+" 2>&1")
-	dm := "none"
+	dm, noSess, noAuto, lyNoPam := "none", false, "", false
 	for _, line := range strings.Split(out, "\n") {
-		if m, ok := strings.CutPrefix(strings.TrimSpace(line), "QP-ALOGIN:"); ok {
+		line = strings.TrimSpace(line)
+		if m, ok := strings.CutPrefix(line, "QP-ALOGIN:"); ok {
 			dm = strings.TrimSpace(m)
 		}
+		if line == "QP-NOSESS:1" {
+			noSess = true
+		}
+		if line == "QP-LYNOPAM:1" {
+			lyNoPam = true
+		}
+		if m, ok := strings.CutPrefix(line, "QP-NOAUTO:"); ok {
+			noAuto = strings.TrimSpace(m)
+		}
 	}
-	if dm == "none" {
+	switch dm {
+	case "declarative":
+		r.e.emit("provision.desktop", map[string]any{
+			"autologin": true, "user": user, "dm": dm, "rc": rc})
+		r.recordSkip(provisionSkip{Section: "identity", Item: "autologin",
+			Reason: "declarative distro (NixOS/Guix) bakes DM config into the system " +
+				"declaration — set the autologin option there and reconfigure"})
+		r.e.progress("provision",
+			"identity.autologin skipped — declarative distro: set the autologin "+
+				"option in configuration.nix/config.scm and reconfigure")
+		return
+	case "none":
+		reason := "no display manager detected (gdm/sddm/lightdm/lxdm/nodm/greetd/xenodm/slim/emptty/ly)"
+		if noAuto != "" {
+			reason = "display manager present but autologin-unsupported upstream:" + noAuto
+		}
 		r.e.emit("provision.desktop", map[string]any{
 			"autologin": true, "user": user, "dm": dm, "rc": rc})
 		r.e.progress("provision",
-			"identity.autologin declared but no display manager found — "+
+			"identity.autologin declared but no configurable display manager — "+
 				"guest lands on a console login, not a desktop")
 		r.recordSkip(provisionSkip{Section: "identity", Item: "autologin",
-			Reason: "no display manager detected (gdm/sddm/lightdm/lxdm/nodm/greetd/xenodm/slim/emptty)"})
+			Reason: reason})
 		return
 	}
 	// Config written ≠ desktop reached: a DM that isn't enabled at
@@ -519,14 +596,28 @@ func (r *runCtx) provisionDesktop(c *ssh.Client, priv string) {
 	// on systemd pull the boot target up to graphical so a
 	// multi-user.target server image honours the declared intent too.
 	var enabled []string
-	if mgr := r.svcMgr(c); mgr != "" {
+	mgr := r.svcMgr(c)
+	if mgr != "" {
 		if mgr == "systemd" {
-			_, _, _ = sshExec(c, priv+"systemctl set-default graphical.target >/dev/null 2>&1")
+			// daemon-reload registers the drop-ins this script just
+			// wrote (tty1 getty override) before any enable runs.
+			_, _, _ = sshExec(c, priv+"systemctl daemon-reload >/dev/null 2>&1; "+
+				priv+"systemctl set-default graphical.target >/dev/null 2>&1")
 		}
 		for _, dm := range strings.Fields(dm) {
-			for _, svc := range dmServices(dm) {
+			cands := dmServices(dm)
+			if mgr == "openrc" {
+				// Gentoo wraps all DMs behind the generic
+				// display-manager service.
+				cands = append(cands, "display-manager")
+			}
+			for _, svc := range cands {
 				if _, erc, _ := sshExec(c, svcEnableCmd(mgr, svc, priv)+" >/dev/null 2>&1"); erc == 0 {
 					enabled = append(enabled, svc)
+					// A DM already running ignores enable --now —
+					// restart it so the fresh autologin config takes
+					// effect on this boot, not the next one.
+					_, _, _ = sshExec(c, svcRestartByMgr(mgr, svc, priv)+" >/dev/null 2>&1")
 					break
 				}
 			}
@@ -535,6 +626,21 @@ func (r *runCtx) provisionDesktop(c *ssh.Client, priv string) {
 	r.e.emit("provision.desktop", map[string]any{
 		"autologin": true, "user": user, "dm": dm, "rc": rc,
 		"enabled": strings.Join(enabled, " ")})
+	if noSess {
+		r.e.progress("provision",
+			"autologin configured for "+user+" ("+dm+") but no desktop sessions "+
+				"installed — the greeter will have nothing to log into")
+	}
+	if lyNoPam {
+		r.e.progress("provision",
+			"ly autologin needs the ly-autologin PAM service — /etc/pam.d/ly-autologin "+
+				"is missing (shipped by the ly package)")
+	}
+	if mgr == "shepherd" {
+		r.e.progress("provision",
+			"shepherd enable is runtime-only — boot persistence needs the service "+
+				"declared in the system config")
+	}
 	if len(enabled) == 0 {
 		r.e.progress("provision",
 			"autologin configured for "+user+" ("+dm+") — display manager could "+
@@ -553,6 +659,8 @@ func dmServices(dm string) []string {
 	switch dm {
 	case "gdm":
 		return []string{"gdm", "gdm3"}
+	case "tty1":
+		return []string{"getty@tty1"}
 	default:
 		return []string{dm}
 	}
@@ -585,52 +693,66 @@ case "$(uname -s)" in
   OpenBSD)         etcdir=/etc;           sharedir=/usr/local/share ;;
   *)               etcdir=/etc;           sharedir=/usr/share ;;
 esac
+# Declarative distros (NixOS, Guix) generate the DM's config into the
+# store — files under /etc are never read, so writing autologin there
+# would claim a desktop that can never appear. Evidence, not edits.
+if [ -d /run/current-system ] || grep -qiE '^ID(_LIKE)?="?(nixos|guix)' /etc/os-release 2>/dev/null; then
+  echo "QP-ALOGIN:declarative"; exit 0
+fi
 # GNU and BSD sed disagree on bare -i; -i.qp works on both and the
 # backup is removed after each edit.
 sedi() { eval "qp_f=\${$#}"; sed -i.qp "$@"; qp_rc=$?; rm -f "$qp_f.qp"; return $qp_rc; }
+# A DM only counts as configured when its key verifiably landed —
+# claiming a DM whose write failed (read-only /etc, symlinks into a
+# store) is exactly the fake-success this evidence stream exists to
+# prevent.
+ok() { grep -q "$1" "$2" 2>/dev/null && found="$found $3"; }
 for d in "$etcdir/gdm" "$etcdir/gdm3"; do
   if [ -d "$d" ] || command -v gdm >/dev/null 2>&1; then
-    mkdir -p "$d"; conf="$d/custom.conf"; touch "$conf"
-    if grep -q '^\[daemon\]' "$conf"; then
+    mkdir -p "$d" 2>/dev/null; conf="$d/custom.conf"; touch "$conf" 2>/dev/null
+    if grep -q '^\[daemon\]' "$conf" 2>/dev/null; then
       sedi 's/^#\?[[:space:]]*AutomaticLoginEnable=.*/AutomaticLoginEnable=true/' "$conf"
       sedi "s/^#\?[[:space:]]*AutomaticLogin=.*/AutomaticLogin=$user/" "$conf"
       grep -q '^AutomaticLoginEnable=' "$conf" || sedi '/^\[daemon\]/a AutomaticLoginEnable=true' "$conf"
       grep -q '^AutomaticLogin=' "$conf" || sedi "/^\[daemon\]/a AutomaticLogin=$user" "$conf"
     else
-      printf '\n[daemon]\nAutomaticLoginEnable=true\nAutomaticLogin=%s\n' "$user" >> "$conf"
+      printf '\n[daemon]\nAutomaticLoginEnable=true\nAutomaticLogin=%s\n' "$user" >> "$conf" 2>/dev/null
     fi
-    found="$found gdm"
+    ok '^AutomaticLoginEnable=true' "$conf" gdm && break
   fi
 done
 if command -v sddm >/dev/null 2>&1 || [ -d "$etcdir/sddm.conf.d" ] || [ -f "$etcdir/sddm.conf" ]; then
   sess=$(basename "$(ls $sharedir/wayland-sessions/*.desktop $sharedir/xsessions/*.desktop \
     /usr/share/wayland-sessions/*.desktop /usr/share/xsessions/*.desktop 2>/dev/null | head -n 1)")
-  mkdir -p "$etcdir/sddm.conf.d"
+  mkdir -p "$etcdir/sddm.conf.d" 2>/dev/null
+  dropin="$etcdir/sddm.conf.d/99-quickprovision-autologin.conf"
   { echo '[Autologin]'; echo "User=$user"; [ -n "$sess" ] && echo "Session=$sess"; } \
-    > "$etcdir/sddm.conf.d/99-quickprovision-autologin.conf"
-  found="$found sddm"
+    > "$dropin" 2>/dev/null
+  ok "^User=$user" "$dropin" sddm
 fi
 if command -v lightdm >/dev/null 2>&1 || [ -d "$etcdir/lightdm" ]; then
-  mkdir -p "$etcdir/lightdm/lightdm.conf.d"
+  mkdir -p "$etcdir/lightdm/lightdm.conf.d" 2>/dev/null
+  dropin="$etcdir/lightdm/lightdm.conf.d/99-quickprovision-autologin.conf"
   printf '[Seat:*]\nautologin-user=%s\nautologin-user-timeout=0\n' "$user" \
-    > "$etcdir/lightdm/lightdm.conf.d/99-quickprovision-autologin.conf"
-  found="$found lightdm"
+    > "$dropin" 2>/dev/null
+  ok "^autologin-user=$user" "$dropin" lightdm
 fi
 if [ -f "$etcdir/lxdm/lxdm.conf" ]; then
-  if grep -q '^autologin=' "$etcdir/lxdm/lxdm.conf"; then
-    sedi "s/^autologin=.*/autologin=$user/" "$etcdir/lxdm/lxdm.conf"
+  conf="$etcdir/lxdm/lxdm.conf"
+  if grep -q '^autologin=' "$conf"; then
+    sedi "s/^autologin=.*/autologin=$user/" "$conf"
   else
-    sedi "s/^\[base\]/[base]\nautologin=$user/" "$etcdir/lxdm/lxdm.conf"
+    sedi "s/^\[base\]/[base]\nautologin=$user/" "$conf"
   fi
-  grep -q '^autologin=' "$etcdir/lxdm/lxdm.conf" || echo "autologin=$user" >> "$etcdir/lxdm/lxdm.conf"
-  found="$found lxdm"
+  grep -q '^autologin=' "$conf" || echo "autologin=$user" >> "$conf"
+  ok "^autologin=$user" "$conf" lxdm
 fi
 if [ -f /etc/default/nodm ]; then
   sedi 's/^NODM_ENABLED=.*/NODM_ENABLED=true/' /etc/default/nodm
   sedi "s/^NODM_USER=.*/NODM_USER=$user/" /etc/default/nodm
   grep -q '^NODM_ENABLED=' /etc/default/nodm || echo 'NODM_ENABLED=true' >> /etc/default/nodm
   grep -q '^NODM_USER=' /etc/default/nodm || echo "NODM_USER=$user" >> /etc/default/nodm
-  found="$found nodm"
+  grep -q '^NODM_USER=' /etc/default/nodm && found="$found nodm"
 fi
 for gc in "$etcdir/greetd/config.toml" "$etcdir/greetd/greetd.toml"; do
   [ -f "$gc" ] && break
@@ -640,40 +762,105 @@ if [ -f "$gc" ] || command -v greetd >/dev/null 2>&1; then
   sessf=$(ls $sharedir/wayland-sessions/*.desktop /usr/share/wayland-sessions/*.desktop 2>/dev/null | head -n 1)
   sesscmd=$(sed -n 's/^Exec=//p' "$sessf" 2>/dev/null | head -n 1 | sed 's/ %[a-zA-Z]//g')
   if [ -n "$sesscmd" ]; then
-    mkdir -p "$etcdir/greetd"
-    if grep -q '^\[initial_session\]' "$gc"; then
+    mkdir -p "$etcdir/greetd" 2>/dev/null
+    if grep -q '^\[initial_session\]' "$gc" 2>/dev/null; then
       sedi "/^\[initial_session\]/,/^\[/ s/^command = .*/command = \"$sesscmd\"/" "$gc"
       sedi "/^\[initial_session\]/,/^\[/ s/^user = .*/user = \"$user\"/" "$gc"
     else
-      printf '[initial_session]\ncommand = "%s"\nuser = "%s"\n' "$sesscmd" "$user" >> "$gc"
+      printf '[initial_session]\ncommand = "%s"\nuser = "%s"\n' "$sesscmd" "$user" >> "$gc" 2>/dev/null
     fi
-    found="$found greetd"
+    ok "^user = \"$user\"" "$gc" greetd
   fi
 fi
 if [ -f /etc/X11/xenodm/xenodm-config ] || command -v xenodm >/dev/null 2>&1; then
   xc=/etc/X11/xenodm/xenodm-config
-  mkdir -p /etc/X11/xenodm; touch "$xc"
+  mkdir -p /etc/X11/xenodm 2>/dev/null; touch "$xc" 2>/dev/null
   sedi '/autoLogin:/d' "$xc"
-  printf 'DisplayManager.*.autoLogin: %s\n' "$user" >> "$xc"
-  found="$found xenodm"
+  printf 'DisplayManager.*.autoLogin: %s\n' "$user" >> "$xc" 2>/dev/null
+  ok 'autoLogin: ' "$xc" xenodm
 fi
 if [ -f /etc/slim.conf ] || command -v slim >/dev/null 2>&1; then
-  conf=/etc/slim.conf; touch "$conf"
+  conf=/etc/slim.conf; touch "$conf" 2>/dev/null
   sedi "s/^#\?[[:space:]]*default_user.*/default_user $user/" "$conf"
   sedi 's/^#\?[[:space:]]*auto_login.*/auto_login yes/' "$conf"
   grep -q '^default_user' "$conf" || echo "default_user $user" >> "$conf"
   grep -q '^auto_login' "$conf" || echo 'auto_login yes' >> "$conf"
-  found="$found slim"
+  ok '^auto_login yes' "$conf" slim
 fi
 if [ -f /etc/emptty/conf ] || command -v emptty >/dev/null 2>&1; then
-  conf=/etc/emptty/conf; mkdir -p /etc/emptty; touch "$conf"
+  conf=/etc/emptty/conf; mkdir -p /etc/emptty 2>/dev/null; touch "$conf" 2>/dev/null
   for kv in "DEFAULT_USER=$user" "AUTOLOGIN=true"; do
     k=${kv%%=*}
     if grep -q "^$k=" "$conf"; then sedi "s|^$k=.*|$kv|" "$conf"; else echo "$kv" >> "$conf"; fi
   done
-  groupadd -f nopasswdlogin 2>/dev/null
-  usermod -aG nopasswdlogin "$user" 2>/dev/null
-  found="$found emptty"
+  { command -v groupadd >/dev/null && groupadd -f nopasswdlogin; } 2>/dev/null
+  { command -v usermod >/dev/null && usermod -aG nopasswdlogin "$user"; } 2>/dev/null
+  { command -v pw >/dev/null && { pw groupadd nopasswdlogin -q; pw groupmod nopasswdlogin -m "$user"; }; } 2>/dev/null
+  ok '^AUTOLOGIN=true' "$conf" emptty
+fi
+# ly — INI keys under /etc/ly/config.ini; BOTH user and session must
+# be set for the feature to engage.
+if [ -f /etc/ly/config.ini ] || command -v ly >/dev/null 2>&1; then
+  sess=$(basename "$(ls $sharedir/wayland-sessions/*.desktop $sharedir/xsessions/*.desktop \
+    /usr/share/wayland-sessions/*.desktop /usr/share/xsessions/*.desktop 2>/dev/null | head -n 1)" .desktop)
+  if [ -n "$sess" ]; then
+    conf=/etc/ly/config.ini; mkdir -p /etc/ly 2>/dev/null; touch "$conf" 2>/dev/null
+    for kv in "auto_login_user=$user" "auto_login_session=$sess" "auto_login_service=ly-autologin"; do
+      k=${kv%%=*}
+      if grep -q "^$k" "$conf"; then sedi "s|^$k.*|$kv|" "$conf"; else echo "$kv" >> "$conf"; fi
+    done
+    ok "^auto_login_user=$user" "$conf" ly
+    [ -f /etc/pam.d/ly-autologin ] || echo "QP-LYNOPAM:1"
+  fi
+fi
+# Gentoo's OpenRC wraps every DM behind the generic display-manager
+# service — DISPLAYMANAGER picks which one it launches.
+if [ -f /etc/conf.d/display-manager ] && [ -n "$found" ]; then
+  pm_dm=${found# }
+  pm_dm=${pm_dm%% *}
+  sedi "s|^DISPLAYMANAGER=.*|DISPLAYMANAGER=\"$pm_dm\"|" /etc/conf.d/display-manager
+fi
+# No DM at all but a desktop session installed: the DM-less path to
+# "opens on a desktop" is getty autologin on tty1 + a profile hook
+# that execs the session — the same model Pi OS/minimal installs use.
+# systemd-only (the drop-in contract is stable); needs the session's
+# Exec= line, and the hook only fires on the console tty.
+if [ -z "$found" ] && [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+  sessf=$(ls $sharedir/wayland-sessions/*.desktop /usr/share/wayland-sessions/*.desktop 2>/dev/null | head -n 1)
+  sesskind=wayland
+  [ -z "$sessf" ] && { sessf=$(ls $sharedir/xsessions/*.desktop /usr/share/xsessions/*.desktop 2>/dev/null | head -n 1); sesskind=x11; }
+  sesscmd=$(sed -n 's/^Exec=//p' "$sessf" 2>/dev/null | head -n 1 | sed 's/ %[a-zA-Z]//g')
+  eval "hdir=~$user"
+  if [ -n "$sesscmd" ] && [ -d "$hdir" ]; then
+    mkdir -p /etc/systemd/system/getty@tty1.service.d 2>/dev/null
+    printf '[Service]\nExecStart=\nExecStart=-/sbin/agetty --autologin %s --noclear %%I $TERM\n' \
+      "$user" > /etc/systemd/system/getty@tty1.service.d/autologin.conf 2>/dev/null
+    if [ "$sesskind" = wayland ]; then
+      hook="exec dbus-run-session -- $sesscmd 2>/dev/null || exec $sesscmd"
+    else
+      hook="exec startx $sesscmd"
+    fi
+    line="[ -z \"\$DISPLAY\" ] && [ -z \"\$WAYLAND_DISPLAY\" ] && [ \"\$(tty)\" = /dev/tty1 ] && $hook"
+    touch "$hdir/.profile" 2>/dev/null
+    grep -qF "$sesscmd" "$hdir/.profile" 2>/dev/null || echo "$line" >> "$hdir/.profile"
+    if [ -f "$hdir/.bash_profile" ] && ! grep -qF "$sesscmd" "$hdir/.bash_profile" 2>/dev/null; then
+      echo "$line" >> "$hdir/.bash_profile"
+    fi
+    grep -q "autologin $user" /etc/systemd/system/getty@tty1.service.d/autologin.conf 2>/dev/null \
+      && found="$found tty1"
+  fi
+fi
+# Session files: a DM with nothing to log into opens an empty
+# greeter — report it so the run warns instead of claiming a desktop.
+if [ -n "$found" ]; then
+  ls $sharedir/xsessions/*.desktop $sharedir/wayland-sessions/*.desktop \
+    /usr/share/xsessions/*.desktop /usr/share/wayland-sessions/*.desktop \
+    /usr/pkg/share/xsessions/*.desktop 2>/dev/null | grep -q . || echo "QP-NOSESS:1"
+fi
+command -v restorecon >/dev/null 2>&1 && restorecon -R "$etcdir" 2>/dev/null
+if [ -z "$found" ]; then
+  for nd in xdm wdm; do command -v $nd >/dev/null 2>&1 && noauto="$noauto $nd"; done
+  [ -n "$noauto" ] && echo "QP-NOAUTO:$noauto"
 fi
 echo "QP-ALOGIN:${found:-none}"`
 }
@@ -701,6 +888,15 @@ func kcPassword(pw string) []byte {
 // password (key-only accounts still get autoLoginUser — macOS honours
 // it for passwordless logins, which ours are by default).
 func (r *runCtx) provisionDesktopMac(c *ssh.Client, priv, user string) {
+	if _, erc, _ := sshExec(c, "id -u "+shellQ(user)+" >/dev/null 2>&1"); erc != 0 {
+		r.e.emit("provision.desktop", map[string]any{
+			"autologin": true, "user": user, "dm": "none", "rc": 1})
+		r.recordSkip(provisionSkip{Section: "identity", Item: "autologin",
+			Reason: "user " + user + " does not exist on the guest"})
+		r.e.progress("provision",
+			"identity.autologin skipped — user "+user+" does not exist on the guest")
+		return
+	}
 	out, rc, _ := sshExec(c, priv+"defaults write /Library/Preferences/com.apple.loginwindow "+
 		"autoLoginUser -string "+shellQ(user)+" 2>&1")
 	if rc != 0 {
@@ -717,6 +913,13 @@ func (r *runCtx) provisionDesktopMac(c *ssh.Client, priv, user string) {
 	r.e.emit("provision.desktop", map[string]any{
 		"autologin": true, "user": user, "dm": "macos-autoLoginUser", "rc": 0})
 	r.e.progress("provision", "autologin configured for "+user+" (macOS autoLoginUser)")
+	// FileVault gates the pre-boot unlock with a password loginwindow
+	// can never see — an autologin that stops there is a surprise, so
+	// the run says so instead of letting it look configured.
+	if out, _, _ := sshExec(c, "fdesetup status 2>/dev/null"); strings.Contains(out, "FileVault is On") {
+		r.e.progress("provision",
+			"FileVault is On — autologin cannot bypass the pre-boot unlock")
+	}
 }
 
 func tailLines(s string, n int) string {

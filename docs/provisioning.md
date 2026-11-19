@@ -212,19 +212,22 @@ agente para darwin).
 **Capa "entrar al escritorio"** (ortogonal a la matriz — la aplica el
 paso `provision`, no el installer): `identity.autologin = true`
 configura el display manager detectado (gdm/gdm3, sddm, lightdm,
-lxdm, nodm, greetd, slim, emptty, xenodm en POSIX — rutas bajo el
+lxdm, nodm, greetd, slim, emptty, ly, xenodm en POSIX — rutas bajo el
 prefijo ports del OS: `/usr/local/etc`, `/usr/pkg/etc`;
-`autoLoginUser` + `/etc/kcpassword` en macOS; Winlogon
-`AutoAdminLogon` en Windows — que además ya trae AutoLogon de
-fábrica en el unattend) **y lo habilita+arranca** bajo el init del
-guest (enable --now + graphical.target, rc-update, runsvdir, sysrc,
-rcctl, update-rc.d/chkconfig). `provision.desktop` emite el
-resultado (`dm`, `enabled`); sin DM detectado es `provision.skip`,
-no falso éxito — RouterOS registra el mismo skip. El purpose
-`desktop` verifica post-boot en linux/*bsd (session files + DM
-habilitado + spice-vdagent). El agente SPICE también cubre stacks
-Wayland puros y rutas BSD — la detección antes solo miraba X11 bajo
-/usr.
+`autoLoginUser` + `/etc/kcpassword` en macOS — warning si FileVault
+activo —; Winlogon `AutoAdminLogon` en Windows — que además ya trae
+AutoLogon de fábrica en el unattend; warning en Server Core) **y lo
+habilita+arranca** bajo el init del guest (enable --now +
+graphical.target, rc-update, runsvdir, sysrc, rcctl, svcadm/SMF,
+update-rc.d/chkconfig), reiniciándolo si ya corría. Sin DM pero con
+session files → `getty@tty1` autologin + hook de perfil. Skips
+honestos: distros declarativas (NixOS/Guix), xdm/wdm (sin autologin
+upstream), usuario inexistente — `provision.skip`, nunca falso éxito;
+RouterOS registra el mismo skip. `provision.desktop` emite el
+resultado (`dm`, `enabled`); el purpose `desktop` verifica post-boot
+en linux/*bsd/illumos (session files + DM habilitado/getty override +
+spice-vdagent). El agente SPICE también cubre stacks Wayland puros y
+rutas BSD — la detección antes solo miraba X11 bajo /usr.
 
 Esta matriz es **ejecutable**: `TestProviderConfigCoverage`
 (tools/quickprovision/provider_coverage_test.go) renderiza el payload

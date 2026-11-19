@@ -682,7 +682,7 @@ var purposes = map[string]vmPurpose{
 		// a display manager is enabled, and the SPICE agent runs.
 		// Pair with identity.autologin for a passwordless desktop.
 		desc:      "graphical session — DE + display manager; pair identity.autologin for direct entry",
-		platforms: []string{"linux", "freebsd", "openbsd", "netbsd", "dragonflybsd"},
+		platforms: []string{"linux", "freebsd", "openbsd", "netbsd", "dragonflybsd", "illumos"},
 		minGiB:    4,
 		checks: []VerifyCheck{
 			{Name: "session-files", Type: "command", Severity: "required",
@@ -691,13 +691,15 @@ var purposes = map[string]vmPurpose{
 					" /usr/pkg/share/xsessions/*.desktop /usr/pkg/share/wayland-sessions/*.desktop" +
 					" 2>/dev/null | grep -q ."},
 			{Name: "display-manager", Type: "command", Severity: "warning",
-				Run: "systemctl is-enabled gdm gdm3 sddm lightdm lxdm greetd slim emptty 2>/dev/null | grep -q enabled" +
-					" || rc-update show default 2>/dev/null | grep -qiE 'gdm|sddm|lightdm|lxdm|xdm|greetd|nodm|slim|emptty'" +
-					" || ls /var/service /etc/sv 2>/dev/null | grep -qiE 'gdm|sddm|lightdm|greetd|xdm|slim|emptty'" +
-					" || rcctl ls on 2>/dev/null | grep -qiE 'xenodm|gdm|sddm|lightdm|slim'" +
-					" || grep -qiE '^(gdm|sddm|lightdm|lxdm|nodm|slim|emptty)_enable=\"?YES' /etc/rc.conf 2>/dev/null" +
-					" || ls /etc/rc*.d/S* 2>/dev/null | grep -qiE '(gdm|sddm|lightdm|lxdm|xdm|slim|emptty)$'" +
-					" || command -v gdm sddm lightdm lxdm greetd nodm xenodm slim emptty 2>/dev/null | grep -q ."},
+				Run: "systemctl is-enabled gdm gdm3 sddm lightdm lxdm greetd slim emptty ly 2>/dev/null | grep -q enabled" +
+					" || rc-update show default 2>/dev/null | grep -qiE 'gdm|sddm|lightdm|lxdm|xdm|greetd|nodm|slim|emptty|ly|display-manager'" +
+					" || ls /var/service /etc/sv 2>/dev/null | grep -qiE 'gdm|sddm|lightdm|greetd|xdm|slim|emptty|ly'" +
+					" || rcctl ls on 2>/dev/null | grep -qiE 'xenodm|gdm|sddm|lightdm|slim|ly'" +
+					" || grep -qiE '^(gdm|sddm|lightdm|lxdm|nodm|slim|emptty|ly)_enable=\"?YES' /etc/rc.conf 2>/dev/null" +
+					" || { command -v svcs >/dev/null && svcs -a 2>/dev/null | grep -qiE 'login/(lightdm|gdm)'; }" +
+					" || ls /etc/rc*.d/S* 2>/dev/null | grep -qiE '(gdm|sddm|lightdm|lxdm|xdm|slim|emptty|ly|display-manager)$'" +
+					" || ls /etc/systemd/system/getty@*/autologin.conf 2>/dev/null | grep -q ." +
+					" || command -v gdm sddm lightdm lxdm greetd nodm xenodm slim emptty ly 2>/dev/null | grep -q ."},
 			{Name: "spice-agent", Type: "command", Severity: "warning",
 				Run: "pgrep -x spice-vdagentd >/dev/null || pgrep -x spice-vdagent >/dev/null" +
 					" || systemctl is-enabled spice-vdagentd spice-vdagent 2>/dev/null | grep -q enabled" +

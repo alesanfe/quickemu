@@ -25,6 +25,10 @@ func TestAutologinScriptDMs(t *testing.T) {
 		"xenodm-config", "DisplayManager.*.autoLogin",
 		"/etc/slim.conf", "auto_login", "default_user",
 		"/etc/emptty/conf", "nopasswdlogin",
+		"/etc/ly/config.ini", "auto_login_user", "auto_login_session",
+		"/run/current-system", "declarative",
+		"/etc/conf.d/display-manager", "QP-NOSESS", "QP-NOAUTO",
+		"restorecon",
 		"etcdir=/usr/local/etc", "etcdir=/usr/pkg/etc",
 		"QP-ALOGIN:",
 	} {
@@ -71,6 +75,8 @@ func TestProvisionDesktopLinux(t *testing.T) {
 		switch {
 		case strings.Contains(cmd, "= Darwin"):
 			return "", 1 // not macOS — the uname test fails
+		case strings.Contains(cmd, "id -u"):
+			return "", 0 // user exists
 		case strings.Contains(cmd, "QP-ALOGIN"):
 			return "QP-ALOGIN: gdm\n", 0
 		}
@@ -112,12 +118,16 @@ func TestProvisionDesktopEnablesDM(t *testing.T) {
 		switch {
 		case strings.Contains(cmd, "= Darwin"):
 			return "", 1
+		case strings.Contains(cmd, "QP-ALOGIN"):
+			// the script text itself carries "run/systemd/system" in
+			// the tty1 guard — match the marker before probe strings.
+			return "QP-ALOGIN: gdm sddm\n", 0
 		case strings.Contains(cmd, "run/systemd/system"):
 			return "", 0 // systemd probe hits → mgr "systemd"
-		case strings.Contains(cmd, "QP-ALOGIN"):
-			return "QP-ALOGIN: gdm sddm\n", 0
+		case strings.Contains(cmd, "id -u"):
+			return "", 0
 		case strings.Contains(cmd, "systemctl"):
-			return "", 0 // set-default + enable --now both land
+			return "", 0 // set-default + enable --now + restart land
 		}
 		return "", 1
 	})
@@ -188,6 +198,8 @@ func TestProvisionDesktopNoDM(t *testing.T) {
 		switch {
 		case strings.Contains(cmd, "= Darwin"):
 			return "", 1
+		case strings.Contains(cmd, "id -u"):
+			return "", 0
 		case strings.Contains(cmd, "QP-ALOGIN"):
 			return "QP-ALOGIN:none\n", 0
 		}
@@ -210,6 +222,108 @@ func TestProvisionDesktopNoDM(t *testing.T) {
 
 	if len(r.provSkips) != 1 || r.provSkips[0].Item != "autologin" {
 		t.Fatalf("expected autologin skip, got %+v", r.provSkips)
+	}
+}
+
+// Declarative distros (NixOS/Guix) generate DM config into the store —
+// the skip must name the real path, not pretend a file write worked.
+func TestProvisionDesktopDeclarative(t *testing.T) {
+	srv := startSSHServer(t, func(cmd string) (string, int) {
+		switch {
+		case strings.Contains(cmd, "= Darwin"):
+			return "", 1
+		case strings.Contains(cmd, "id -u"):
+			return "", 0
+		case strings.Contains(cmd, "QP-ALOGIN"):
+			return "QP-ALOGIN:declarative\n", 0
+		}
+		return "", 1
+	})
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	r.sshPort = srv.port()
+	r.p.Identity.Autologin = true
+
+	c, err := r.dialSSH()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	r.provisionDesktop(c, "sudo -n ")
+
+	if len(r.provSkips) != 1 || r.provSkips[0].Item != "autologin" ||
+		!strings.Contains(r.provSkips[0].Reason, "declarative") {
+		t.Fatalf("expected declarative-distro skip, got %+v", r.provSkips)
+	}
+}
+
+// A DM the guest carries but can't autologin (xdm/wdm) gets a precise
+// skip reason — "unsupported upstream", not "no DM detected".
+func TestProvisionDesktopNoAutoDM(t *testing.T) {
+	srv := startSSHServer(t, func(cmd string) (string, int) {
+		switch {
+		case strings.Contains(cmd, "= Darwin"):
+			return "", 1
+		case strings.Contains(cmd, "id -u"):
+			return "", 0
+		case strings.Contains(cmd, "QP-ALOGIN"):
+			return "QP-NOAUTO: xdm\nQP-ALOGIN:none\n", 0
+		}
+		return "", 1
+	})
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	r.sshPort = srv.port()
+	r.p.Identity.Autologin = true
+
+	c, err := r.dialSSH()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	r.provisionDesktop(c, "sudo -n ")
+
+	if len(r.provSkips) != 1 || !strings.Contains(r.provSkips[0].Reason, "unsupported upstream") {
+		t.Fatalf("expected autologin-unsupported skip, got %+v", r.provSkips)
+	}
+}
+
+// The identity user must exist on the guest — autologin pointed at a
+// phantom account is a skip, not a configured DM.
+func TestProvisionDesktopNoUser(t *testing.T) {
+	srv := startSSHServer(t, func(cmd string) (string, int) {
+		switch {
+		case strings.Contains(cmd, "= Darwin"):
+			return "", 1
+		case strings.Contains(cmd, "id -u"):
+			return "", 1 // user does not exist
+		}
+		return "", 1
+	})
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	r.sshPort = srv.port()
+	r.p.Identity.Autologin = true
+	r.p.Identity.Username = "ghost"
+
+	c, err := r.dialSSH()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	r.provisionDesktop(c, "sudo -n ")
+
+	if len(r.provSkips) != 1 || !strings.Contains(r.provSkips[0].Reason, "does not exist") {
+		t.Fatalf("expected missing-user skip, got %+v", r.provSkips)
 	}
 }
 
@@ -300,7 +414,7 @@ func TestDesktopPurposeExpansion(t *testing.T) {
 			session.Name, session.Severity, dm.Name, dm.Severity)
 	}
 	for _, chk := range p.Verify {
-		want := []string{"linux", "freebsd", "openbsd", "netbsd", "dragonflybsd"}
+		want := []string{"linux", "freebsd", "openbsd", "netbsd", "dragonflybsd", "illumos"}
 		if !slices.Equal(chk.Platforms, want) {
 			t.Fatalf("%s platforms %v want %v", chk.Name, chk.Platforms, want)
 		}

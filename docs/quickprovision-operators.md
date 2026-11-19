@@ -283,25 +283,35 @@ Reglas duras:
   escritorio — el runner detecta el display manager y escribe su
   config de autologin (GDM/GDM3 merge en `custom.conf`, drop-ins
   `conf.d` para SDDM y LightDM — timeout 0 incluido —, LXDM,
-  NODM, greetd, SLiM, emptty — con su grupo `nopasswdlogin` — y
-  el recurso `DisplayManager.*.autoLogin` de xenodm en Linux/BSD;
-  `autoLoginUser` + `/etc/kcpassword` en macOS cuando hay
-  `identity.password`; `AutoAdminLogon`/`DefaultUserName` —
-  `DefaultPassword` solo si hay password — en Windows). Las rutas
+  NODM, greetd, SLiM, emptty — con su grupo `nopasswdlogin` —,
+  ly — `auto_login_user`/`auto_login_session` + PAM
+  `ly-autologin` — y el recurso `DisplayManager.*.autoLogin` de
+  xenodm en Linux/BSD; `autoLoginUser` + `/etc/kcpassword` en
+  macOS cuando hay `identity.password` — con warning si
+  FileVault está activo, el autologin no salta el unlock
+  pre-boot —; `AutoAdminLogon`/`DefaultUserName` —
+  `DefaultPassword` solo si hay password — en Windows, con
+  warning en Server Core, que no tiene shell gráfica). Las rutas
   siguen el prefijo ports del OS (`/usr/local/etc` en
   FreeBSD/DragonFly, `/usr/pkg/etc` en NetBSD). Configurar no
   basta: cada DM configurado se habilita+arranca bajo el init
   detectado (`systemctl enable --now` + `set-default
   graphical.target`, `rc-update`, symlinks runsvdir de runit,
-  `sysrc <dm>_enable=YES`, `rcctl`, `update-rc.d`/`chkconfig` en
-  sysv) — un DM instalado pero deshabilitado aterrizaría en
-  consola igualmente. Resultado en el evento `provision.desktop`
-  (`autologin`, `user`, `dm`, `enabled`, `rc`); pedirlo en un
-  guest sin DM produce `provision.skip` (`identity`/`autologin`),
-  nunca un "configurado" fingido — RouterOS registra el mismo
-  skip. El purpose `desktop` aporta la evidencia post-boot
-  (session files, DM habilitado, spice-vdagent corriendo) en
-  linux/freebsd/openbsd/netbsd/dragonflybsd. **Seguridad**: quita
+  `sysrc <dm>_enable=YES`, `rcctl`, `svcadm` en SMF,
+  `update-rc.d`/`chkconfig` en sysv) y se reinicia si ya estaba
+  corriendo para aplicar en este boot. Sin DM pero con session
+  files, cae a un drop-in `getty@tty1` + hook de perfil que
+  lanza la sesión directamente. Rechazos honestos: distros
+  declarativas (NixOS/Guix hornean la config — skip con la vía
+  declarativa), xdm/wdm (sin autologin upstream — skip) y
+  usuario identidad inexistente (skip). Resultado en el evento
+  `provision.desktop` (`autologin`, `user`, `dm`, `enabled`,
+  `rc`); pedirlo en un guest sin DM produce `provision.skip`
+  (`identity`/`autologin`), nunca un "configurado" fingido —
+  RouterOS registra el mismo skip. El purpose `desktop` aporta
+  la evidencia post-boot (session files, DM habilitado — o el
+  getty override —, spice-vdagent corriendo) en
+  linux/*bsd/illumos. **Seguridad**: quita
   la barrera del login — cualquiera con acceso a la consola/SPICE
   entra en la sesión; correcto en VMs dev/kiosco, incorrecto en
   cualquier cosa expuesta. El agente `spice-vdagent` se instala
