@@ -396,10 +396,16 @@ func userProvisionCmd(u ProvUser) string {
 		"echo " + qn + ":x:$U: >> /etc/group && mkdir -p " + shellQ("/home/"+u.Name) + "; }")
 
 	if u.Sudo {
-		b.WriteString(" && { command -v sudo >/dev/null || [ -d /etc/sudoers.d ]; } && { mkdir -p /etc/sudoers.d; echo " +
+		// The privilege alternative must not poison the &&-chain: on a
+		// guest with neither sudo/sudoers.d NOR doas both branches
+		// evaluate false and everything after (authorized_keys!) would
+		// be skipped — seen on a real Alpine live guest. || true keeps
+		// the chain honest without hiding creation failures, which
+		// still surface via the outer || alternatives.
+		b.WriteString(" && { { command -v sudo >/dev/null || [ -d /etc/sudoers.d ]; } && { mkdir -p /etc/sudoers.d; echo " +
 			shellQ(u.Name+" ALL=(ALL) NOPASSWD:ALL") + " > /etc/sudoers.d/" + qn +
 			" && chmod 440 /etc/sudoers.d/" + qn + "; } || { command -v doas >/dev/null && { mkdir -p /etc/doas.d; echo " +
-			shellQ("permit nopass "+u.Name) + " > /etc/doas.d/" + qn + ".conf && chmod 600 /etc/doas.d/" + qn + ".conf; }; }")
+			shellQ("permit nopass "+u.Name) + " > /etc/doas.d/" + qn + ".conf && chmod 600 /etc/doas.d/" + qn + ".conf; }; } || true; }")
 	}
 	if u.Key != "" {
 		// ~NAME resolves to the real home on every unix (macOS →
@@ -454,20 +460,21 @@ func (r *runCtx) installDesktopAgent(c *ssh.Client, priv string) {
 		return
 	}
 	mgr := r.svcMgr(c)
-	// systemd names the daemon unit spice-vdagentd; openrc/BSD package
-	// the service as spice-vdagent. No detected init → report the
-	// package landed without claiming an enable.
-	svc := "spice-vdagent"
-	if mgr == "systemd" {
-		svc = "spice-vdagentd"
-	}
+	// The daemon unit is spice-vdagentd on systemd AND on Alpine's
+	// openrc package (proven on the real guest — service named
+	// spice-vdagentd, not spice-vdagent); some openrc/BSD ports use
+	// spice-vdagent. Try both — the first enable that lands wins.
+	// No detected init → report the package landed without claiming
+	// an enable.
 	if mgr == "" {
 		r.e.progress("provision", "spice-vdagent installed (no svc manager detected)")
 		return
 	}
-	if _, rc, _ := sshExec(c, svcEnableCmd(mgr, svc, priv)+" >/dev/null 2>&1"); rc == 0 {
-		r.e.progress("provision", "spice-vdagent installed + enabled ("+mgr+")")
-		return
+	for _, svc := range []string{"spice-vdagentd", "spice-vdagent"} {
+		if _, rc, _ := sshExec(c, svcEnableCmd(mgr, svc, priv)+" >/dev/null 2>&1"); rc == 0 {
+			r.e.progress("provision", "spice-vdagent installed + enabled ("+mgr+")")
+			return
+		}
 	}
 	r.e.progress("provision", "spice-vdagent installed (no svc manager matched)")
 }
@@ -534,34 +541,38 @@ func (r *runCtx) provisionDesktop(c *ssh.Client, priv string) {
 		r.provisionDesktopMac(c, priv, user)
 		return
 	}
-	// Autologin against an account that doesn't exist is a greeter
-	// that can never log in — the identity user is created earlier in
-	// the run, but attach runs against foreign VMs can declare a name
-	// the guest doesn't have.
-	if _, erc, _ := sshExec(c, "id -u "+shellQ(user)+" >/dev/null 2>&1"); erc != 0 {
+	// Autologin is declared *together with* the identity — if the
+	// account doesn't exist (attach against a foreign VM, an installer
+	// that named it differently) provision creates it with everything
+	// a desktop session needs, then converges password/groups either
+	// way. A user that still can't be materialised is the only skip.
+	if !r.provisionDesktopUser(c, priv, user) {
 		r.e.emit("provision.desktop", map[string]any{
 			"autologin": true, "user": user, "dm": "none", "rc": 1})
 		r.recordSkip(provisionSkip{Section: "identity", Item: "autologin",
-			Reason: "user " + user + " does not exist on the guest"})
+			Reason: "user " + user + " does not exist on the guest and could not be created"})
 		r.e.progress("provision",
-			"identity.autologin skipped — user "+user+" does not exist on the guest")
+			"identity.autologin skipped — user "+user+" does not exist and could not be created")
 		return
 	}
-	out, rc, _ := sshExec(c, priv+"sh -c "+shellQ(autologinScript(user))+" 2>&1")
-	dm, noSess, noAuto, lyNoPam := "none", false, "", false
-	for _, line := range strings.Split(out, "\n") {
-		line = strings.TrimSpace(line)
-		if m, ok := strings.CutPrefix(line, "QP-ALOGIN:"); ok {
-			dm = strings.TrimSpace(m)
-		}
-		if line == "QP-NOSESS:1" {
-			noSess = true
-		}
-		if line == "QP-LYNOPAM:1" {
-			lyNoPam = true
-		}
-		if m, ok := strings.CutPrefix(line, "QP-NOAUTO:"); ok {
-			noAuto = strings.TrimSpace(m)
+	probe := r.probeDesktop(c, priv, user)
+	dm, noSess, noAuto, lyNoPam := probe.dm, probe.noSess, probe.noAuto, probe.lyNoPam
+	sawMarker, rc := probe.sawMarker, probe.rc
+	dmProvided, sessProvided := "", ""
+	// A guest with no greeter at all can't meet "opens on a
+	// desktop" by config alone — but "the machine must end ready"
+	// is still reachable: install a default DM (and later a minimal
+	// session) from the guest's own package manager, then re-probe.
+	// Only when the probe actually ran (sawMarker) is "none" a fact
+	// about the guest and not about our access to it. xdm/wdm are
+	// autologin-unsupported — treat them as absent: a real DM
+	// alongside them delivers the declared intent where they can't.
+	if dm == "none" && sawMarker {
+		if name := r.ensureDesktopDM(c, priv); name != "" {
+			dmProvided = name
+			probe = r.probeDesktop(c, priv, user)
+			dm, noSess, noAuto, lyNoPam = probe.dm, probe.noSess, probe.noAuto, probe.lyNoPam
+			sawMarker, rc = probe.sawMarker, probe.rc
 		}
 	}
 	switch dm {
@@ -577,8 +588,20 @@ func (r *runCtx) provisionDesktop(c *ssh.Client, priv string) {
 		return
 	case "none":
 		reason := "no display manager detected (gdm/sddm/lightdm/lxdm/nodm/greetd/xenodm/slim/emptty/ly)"
+		if sawMarker {
+			reason += " — default lightdm install attempted but failed"
+		}
 		if noAuto != "" {
-			reason = "display manager present but autologin-unsupported upstream:" + noAuto
+			reason = "display manager present but autologin-unsupported upstream:" + noAuto +
+				" — default lightdm install attempted but failed"
+		}
+		if !sawMarker {
+			// The probe emitted nothing at all — the script couldn't
+			// run (rc reflects it: 127 sudo-missing, 126 denied…).
+			// "No DM" would be a lie: the guest's DM layout was never
+			// inspected.
+			reason = fmt.Sprintf("autologin probe did not run (rc=%d): %s",
+				rc, tailLines(probe.out, 1))
 		}
 		r.e.emit("provision.desktop", map[string]any{
 			"autologin": true, "user": user, "dm": dm, "rc": rc})
@@ -589,14 +612,42 @@ func (r *runCtx) provisionDesktop(c *ssh.Client, priv string) {
 			Reason: reason})
 		return
 	}
+	// A DM with zero session files opens an empty greeter — install
+	// a minimal real session (icewm ships an xsession entry on every
+	// pm family) and re-probe so the DM config also picks up the
+	// fresh autologin-session. tty1 needs no DM but does need the
+	// session file it already found, so it's excluded on purpose.
+	if noSess && dm != "tty1" {
+		if name := r.ensureDesktopSession(c, priv); name != "" {
+			sessProvided = name
+			probe = r.probeDesktop(c, priv, user)
+			dm, noSess, noAuto, lyNoPam = probe.dm, probe.noSess, probe.noAuto, probe.lyNoPam
+			sawMarker, rc = probe.sawMarker, probe.rc
+			if dm == "none" || dm == "declarative" {
+				r.e.emit("provision.desktop", map[string]any{
+					"autologin": true, "user": user, "dm": dm, "rc": rc})
+				r.recordSkip(provisionSkip{Section: "identity", Item: "autologin",
+					Reason: "installed session " + sessProvided + " but the display manager probe now reports " + dm})
+				return
+			}
+		}
+	}
 	// Config written ≠ desktop reached: a DM that isn't enabled at
-	// boot still lands the guest on a console login. Enable+start each
-	// configured DM under the detected init (FreeBSD rc.conf, OpenBSD
-	// rcctl, runit symlinks — packages there don't self-enable), and
-	// on systemd pull the boot target up to graphical so a
-	// multi-user.target server image honours the declared intent too.
-	var enabled []string
+	// boot still lands the guest on a console login, and a DM missing
+	// its session stack (no X server, no seat manager, no udev
+	// tagging, no bus) sits at a greeter-or-nothing forever. Converge
+	// the stack first — the restarted DM only honours autologin once
+	// the seat exists — then enable+start each configured DM under
+	// the detected init (FreeBSD rc.conf, OpenBSD rcctl, runit
+	// symlinks — packages there don't self-enable), and on systemd
+	// pull the boot target up to graphical so a multi-user.target
+	// server image honours the declared intent too.
 	mgr := r.svcMgr(c)
+	var landed, depsMissing []string
+	if !noSess {
+		landed, depsMissing = r.convergeDesktopDeps(c, priv, mgr)
+	}
+	var enabled []string
 	if mgr != "" {
 		if mgr == "systemd" {
 			// daemon-reload registers the drop-ins this script just
@@ -625,7 +676,16 @@ func (r *runCtx) provisionDesktop(c *ssh.Client, priv string) {
 	}
 	r.e.emit("provision.desktop", map[string]any{
 		"autologin": true, "user": user, "dm": dm, "rc": rc,
-		"enabled": strings.Join(enabled, " ")})
+		"enabled":       strings.Join(enabled, " "),
+		"dm_provided":   dmProvided,
+		"sess_provided": sessProvided,
+		"deps":          strings.Join(landed, " "),
+		"deps_missing":  strings.Join(depsMissing, " ")})
+	if len(depsMissing) > 0 {
+		r.e.progress("provision",
+			"desktop stack incomplete — could not provide: "+strings.Join(depsMissing, ", ")+
+				" (install manually and re-run, or the greeter/session may never start)")
+	}
 	if noSess {
 		r.e.progress("provision",
 			"autologin configured for "+user+" ("+dm+") but no desktop sessions "+
@@ -651,6 +711,85 @@ func (r *runCtx) provisionDesktop(c *ssh.Client, priv string) {
 		"autologin configured for "+user+" ("+dm+", enabled "+strings.Join(enabled, " ")+")")
 }
 
+// provisionDesktopUser makes the autologin account real and
+// desktop-ready: it creates the user when absent (dispatching on the
+// guest's own tooling like provision.users does — useradd, busybox
+// adduser, BSD pw, dscl, bare /etc/passwd — with the house sudoers
+// entry and the profile's authorized keys), sets the identity
+// password when the profile carries one, and joins every
+// session-hardware group the guest actually has — video/input/audio/
+// render/seat matter on non-logind inits (openrc, BSD) where no
+// pam_elogind grants the seat, and nopasswdlogin is created+joined so
+// PAM greeters that gate passwordless entry on it accept the account.
+// Returns false when the account still doesn't exist after trying.
+func (r *runCtx) provisionDesktopUser(c *ssh.Client, priv, user string) bool {
+	if _, erc, _ := sshExec(c, "id -u "+shellQ(user)+" >/dev/null 2>&1"); erc == 0 {
+		r.desktopUserConverge(c, priv, user)
+		return true
+	}
+	u := ProvUser{
+		Name:  user,
+		Shell: "/bin/sh",
+		Sudo:  true,
+		Key:   strings.Join(r.p.Identity.SSHAuthorizedKeys, "\n"),
+	}
+	out, _, _ := sshExec(c, priv+"sh -c "+shellQ(userProvisionCmd(u))+" 2>&1")
+	if _, erc2, _ := sshExec(c, "id -u "+shellQ(user)+" >/dev/null 2>&1"); erc2 != 0 {
+		r.e.progress("provision",
+			"identity user "+user+" creation failed: "+tailLines(out, 1))
+		return false
+	}
+	r.e.progress("provision", "identity user "+user+" created (autologin)")
+	r.desktopUserConverge(c, priv, user)
+	return true
+}
+
+// desktopUserConverge applies the state a graphical session expects
+// the account to be in — password from the profile and membership of
+// the desktop groups present on the guest. Idempotent; converges on
+// every run so reconfigure converges too.
+func (r *runCtx) desktopUserConverge(c *ssh.Client, priv, user string) {
+	if _, erc, _ := sshExec(c, priv+"sh -c "+
+		shellQ(desktopConvergeScript(user, r.p.Identity.Password))+" >/dev/null 2>&1"); erc != 0 {
+		r.e.progress("provision", "desktop account convergence for "+user+" hit errors (best-effort)")
+	}
+}
+
+// desktopConvergeScript builds the POSIX fragment desktopUserConverge
+// runs: set the password when the profile supplies one (every
+// platform's own mechanism — chpasswd, BSD pw -h 0, dscl, OpenBSD
+// encrypt, NetBSD pwhash, util-linux passwd --stdin) then join each
+// session-hardware group present. grep /etc/group is the membership
+// probe — getent is absent on busybox/BSD/macOS. nopasswdlogin is
+// created when nothing provides it: gdm-password/lightdm PAM stacks
+// on Debian-family guests consult it for passwordless entry.
+func desktopConvergeScript(user, password string) string {
+	qu := shellQ(user)
+	var b strings.Builder
+	b.WriteString("user=" + qu + "; ")
+	if password != "" {
+		qp := shellQ(password)
+		b.WriteString("{ command -v chpasswd >/dev/null && printf '%s:%s\\n' " +
+			qu + " " + qp + " | chpasswd; } || " +
+			"{ command -v pw >/dev/null && printf '%s\\n' " + qp + " | pw mod user " + qu + " -h 0; } || " +
+			"{ command -v dscl >/dev/null && dscl . -passwd /Users/" + qu + " " + qp + " >/dev/null; } || " +
+			"{ command -v encrypt >/dev/null && usermod -p \"$(encrypt " + qp + ")\" " + qu + "; } || " +
+			"{ command -v pwhash >/dev/null && usermod -p \"$(pwhash " + qp + ")\" " + qu + "; } || " +
+			"{ echo " + qp + " | passwd " + qu + " --stdin >/dev/null 2>&1; }; ")
+	}
+	b.WriteString("for g in video input audio render seat netdev plugdev nopasswdlogin admin; do ")
+	b.WriteString("grep -q \"^$g:\" /etc/group 2>/dev/null || { [ \"$g\" = nopasswdlogin ] && ")
+	b.WriteString("{ { command -v groupadd >/dev/null && groupadd -f \"$g\"; } || ")
+	b.WriteString("{ command -v addgroup >/dev/null && addgroup \"$g\"; } || ")
+	b.WriteString("{ command -v pw >/dev/null && pw groupadd \"$g\" -q; }; } 2>/dev/null; } || continue; ")
+	b.WriteString("{ command -v usermod >/dev/null && usermod -aG \"$g\" \"$user\"; } || ")
+	b.WriteString("{ command -v adduser >/dev/null && adduser \"$user\" \"$g\"; } || ")
+	b.WriteString("{ command -v pw >/dev/null && pw groupmod \"$g\" -m \"$user\"; } || ")
+	b.WriteString("{ command -v dseditgroup >/dev/null && dseditgroup -o edit -a \"$user\" -t user \"$g\"; } ")
+	b.WriteString(">/dev/null 2>&1; done")
+	return b.String()
+}
+
 // dmServices maps a display-manager name reported by autologinScript
 // to the service names inits know it by — Debian ships gdm's unit as
 // both gdm and gdm3 depending on release, so candidates are tried in
@@ -664,6 +803,393 @@ func dmServices(dm string) []string {
 	default:
 		return []string{dm}
 	}
+}
+
+// desktopProbe is the parsed outcome of one autologinScript run —
+// extracted so the provision flow can re-probe after installing the
+// pieces a bare guest was missing.
+type desktopProbe struct {
+	out       string
+	rc        int
+	dm        string
+	noSess    bool
+	noAuto    string
+	lyNoPam   bool
+	sawMarker bool
+}
+
+func (r *runCtx) probeDesktop(c *ssh.Client, priv, user string) desktopProbe {
+	p := desktopProbe{dm: "none"}
+	p.out, p.rc, _ = sshExec(c, priv+"sh -c "+shellQ(autologinScript(user))+" 2>&1")
+	for _, line := range strings.Split(p.out, "\n") {
+		line = strings.TrimSpace(line)
+		if m, ok := strings.CutPrefix(line, "QP-ALOGIN:"); ok {
+			p.dm = strings.TrimSpace(m)
+			p.sawMarker = true
+		}
+		if line == "QP-NOSESS:1" {
+			p.noSess = true
+		}
+		if line == "QP-LYNOPAM:1" {
+			p.lyNoPam = true
+		}
+		if m, ok := strings.CutPrefix(line, "QP-NOAUTO:"); ok {
+			p.noAuto = strings.TrimSpace(m)
+		}
+	}
+	return p
+}
+
+// desktopDMSets are the display-manager package sets tried in order
+// when a guest declares autologin but ships no DM at all. LightDM is
+// the default: it runs on X11, needs no compositor choices, and its
+// autologin skips the greeter entirely — so a bare "lightdm" install
+// is already desktop-capable; the greeter packages are best-effort
+// extras for the manual-login fallback and live in the same set
+// because a missing name fails the whole pm invocation anyway. An
+// empty list means the pm has no sane default — honest skip.
+func desktopDMSets(pm string) [][]string {
+	switch pm {
+	case "apk", "apt", "zypper", "pkg":
+		return [][]string{{"lightdm", "lightdm-gtk-greeter"}, {"lightdm"}}
+	case "dnf":
+		return [][]string{{"lightdm", "lightdm-gtk"}, {"lightdm"}}
+	case "pacman", "xbps":
+		return [][]string{{"lightdm", "lightdm-gtk-greeter"},
+			{"lightdm", "lightdm-gtk3-greeter"}, {"lightdm"}}
+	}
+	return nil
+}
+
+// ensureDesktopDM installs the first DM set the guest's package
+// manager accepts and returns its name ("" when none landed). The
+// caller re-probes — the set landing says nothing about detection.
+func (r *runCtx) ensureDesktopDM(c *ssh.Client, priv string) string {
+	pm := r.pkgMgr(c)
+	for _, set := range desktopDMSets(pm) {
+		ok := true
+		for _, pkg := range set {
+			cmd, err := pkgInstallCmd(pm, pkg, priv)
+			if err != nil {
+				ok = false
+				break
+			}
+			if _, irc, _ := sshExec(c, cmd+" >/dev/null 2>&1"); irc != 0 {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			return set[0]
+		}
+	}
+	return ""
+}
+
+// desktopSessionCandidates are the minimal real sessions installed
+// when a DM exists but no session files do — a DM that opens a
+// greeter with nothing to log into is not "ready for the desktop".
+// icewm is the pick: one package, an xsession entry everywhere, no
+// compositor/GPU requirements, and a usable panel+WM out of the box.
+func desktopSessionCandidates(pm string) []string {
+	switch pm {
+	case "apk", "apt", "dnf", "zypper", "pacman", "xbps", "pkg", "pkg_add", "pkgin":
+		return []string{"icewm"}
+	}
+	return nil
+}
+
+func (r *runCtx) ensureDesktopSession(c *ssh.Client, priv string) string {
+	pm := r.pkgMgr(c)
+	for _, pkg := range desktopSessionCandidates(pm) {
+		cmd, err := pkgInstallCmd(pm, pkg, priv)
+		if err != nil {
+			break
+		}
+		if _, irc, _ := sshExec(c, cmd+" >/dev/null 2>&1"); irc == 0 {
+			return pkg
+		}
+	}
+	return ""
+}
+
+// desktopDepsScript probes the session stack a display manager needs
+// to actually open a desktop — the config landing is necessary, not
+// sufficient. A real Alpine run proved the failure shape: lightdm
+// running, autologin file read, seat0 present… and no session ever
+// started, because xorg-server was absent, udevd had never tagged the
+// GPU (seat CanGraphical=no), elogind was stopped and polkit wasn't
+// installed. Each gap echoes a token the runner maps to packages:
+//
+//	xserver — X session files exist but no Xorg/X binary runs them
+//	seatmgr — no loginctl AND no seatd (Linux non-systemd → elogind;
+//	          BSDs → seatd/consolekit)
+//	devmgr  — no udevd (Linux non-systemd → eudev; busybox mdev
+//	          creates /dev nodes but never tags seat devices, so
+//	          logind reports CanGraphical=no and the DM waits forever)
+//	dbus    — no dbus-daemon (every freedesktop DM needs the bus)
+//	polkit  — no polkit policy dir/binary (seat & session auth)
+//
+// systemd guests skip seatmgr/devmgr — logind+udev are inherent.
+func desktopDepsScript() string {
+	return `need=""
+sharedir=/usr/share
+case "$(uname -s)" in
+  FreeBSD|DragonFly) sharedir=/usr/local/share ;;
+  NetBSD)          sharedir=/usr/pkg/share ;;
+esac
+# Unmatched globs stay literal under POSIX sh — ls exits non-zero on
+# any missing operand, so the file-existence test must grep ls's
+# output, not trust its rc. (Caught on the real Alpine guest: X was
+# absent but the need never emitted because a BSD dir glob missed.)
+if ls $sharedir/xsessions/*.desktop /usr/share/xsessions/*.desktop \
+    /usr/local/share/xsessions/*.desktop /usr/pkg/share/xsessions/*.desktop \
+    2>/dev/null | grep -q . \
+  && ! command -v Xorg >/dev/null 2>&1 && ! command -v X >/dev/null 2>&1; then
+  need="$need xserver"
+fi
+case "$(uname -s)" in
+  Linux)
+    if [ ! -d /run/systemd/system ]; then
+      { command -v loginctl >/dev/null 2>&1 || command -v seatd >/dev/null 2>&1; } \
+        || need="$need seatmgr"
+      { command -v udevd >/dev/null 2>&1 || command -v systemd-udevd >/dev/null 2>&1 \
+        || pgrep -x udevd >/dev/null 2>&1; } || need="$need devmgr"
+    fi ;;
+  FreeBSD|DragonFly|NetBSD)
+    { command -v seatd >/dev/null 2>&1 || command -v ck-launch-session >/dev/null 2>&1 \
+      || command -v console-kit-daemon >/dev/null 2>&1; } || need="$need seatmgr" ;;
+esac
+command -v dbus-daemon >/dev/null 2>&1 || need="$need dbus"
+# polkit's *rules* dirs (/usr/share/polkit-1) ship with packages that
+# merely declare policies — accountsservice pulls one — so a dir
+# proves nothing. Only the daemon binary or pkcheck counts.
+{ command -v polkitd >/dev/null 2>&1 || command -v pkcheck >/dev/null 2>&1 \
+  || ls /usr/lib/polkit-1/polkitd /usr/lib64/polkit-1/polkitd \
+      /usr/libexec/polkitd /usr/libexec/polkit-1/polkitd \
+      /usr/local/libexec/polkitd 2>/dev/null | grep -q .; } \
+  || need="$need polkit"
+echo "QP-DEPS-NEED:${need:-none}"`
+}
+
+// desktopPkgCandidates maps a session-stack need to the package names
+// each package manager knows it by, most-specific first. An empty
+// list means the pm has no sensible package — the need is reported
+// missing, never silently dropped.
+func desktopPkgCandidates(pm, need string) []string {
+	shared := map[string][]string{
+		"dbus":   {"dbus"},
+		"polkit": {"polkit"},
+	}
+	switch pm {
+	case "apk":
+		shared["xserver"] = []string{"xorg-server"}
+		shared["seatmgr"] = []string{"elogind"}
+		shared["devmgr"] = []string{"eudev"}
+	case "xbps":
+		shared["xserver"] = []string{"xorg-server", "xorg"}
+		shared["seatmgr"] = []string{"elogind"}
+		shared["devmgr"] = []string{"eudev"}
+	case "apt":
+		shared["xserver"] = []string{"xserver-xorg"}
+		shared["seatmgr"] = []string{"elogind"}
+		shared["devmgr"] = []string{"eudev"}
+		shared["polkit"] = []string{"policykit-1", "polkitd"}
+	case "pacman":
+		shared["xserver"] = []string{"xorg-server"}
+	case "dnf":
+		shared["xserver"] = []string{"xorg-x11-server-Xorg"}
+	case "zypper":
+		shared["xserver"] = []string{"xorg-x11-server"}
+	case "emerge":
+		shared["xserver"] = []string{"xorg-server"}
+		shared["seatmgr"] = []string{"elogind", "seatd"}
+		shared["devmgr"] = []string{"eudev", "udev"}
+	case "pkg":
+		shared["xserver"] = []string{"xorg"}
+		shared["seatmgr"] = []string{"seatd"}
+	case "pkgin":
+		shared["xserver"] = []string{"modular-xorg-server"}
+		shared["seatmgr"] = []string{"seatd", "consolekit"}
+	case "pkg_add":
+		// OpenBSD's own xenodm needs nothing; ports DMs want dbus.
+		shared["xserver"] = nil // base xenocara — absent means no X ports at all
+	case "slackpkg":
+		shared["xserver"] = []string{"xorg-server"}
+		shared["seatmgr"] = []string{"elogind"}
+		shared["devmgr"] = []string{"eudev"}
+	case "urpmi", "tdnf":
+		shared["xserver"] = []string{"xorg-x11-server-Xorg"}
+	}
+	return shared[need]
+}
+
+// depSvc is one service a converged need wants running under the
+// guest's init — runlevel matters for OpenRC: Alpine's setup-devd
+// stages udev/udev-trigger/udev-settle into sysinit (device tagging
+// must finish before anything in default runs) and udev-postmount
+// into default. Other managers ignore the field.
+type depSvc struct{ name, runlevel string }
+
+// desktopDepServices returns the service groups a need requires
+// under the detected init — each group is a list of alternative
+// names where ONE successful enable is enough, and EVERY group must
+// produce one for the need to count as converged. Needs not listed
+// carry no service: polkit is dbus-activated everywhere and the X
+// server runs as a child of the DM, not as a daemon.
+func desktopDepServices(mgr, need string) [][]depSvc {
+	switch need {
+	case "seatmgr":
+		switch mgr {
+		case "openrc", "runit", "sysv":
+			return [][]depSvc{{{name: "elogind"}}}
+		case "rc.d":
+			return [][]depSvc{{{name: "seatd"}, {name: "consolekit"}}}
+		case "rcctl":
+			return nil // OpenBSD: xenodm self-manages, no seat service
+		}
+	case "devmgr":
+		switch mgr {
+		case "openrc":
+			return [][]depSvc{
+				{{name: "udev", runlevel: "sysinit"}},
+				{{name: "udev-trigger", runlevel: "sysinit"}},
+			}
+		case "runit":
+			return [][]depSvc{{{name: "udevd"}}}
+		case "sysv":
+			return [][]depSvc{{{name: "eudev"}, {name: "udev"}}}
+		}
+	case "dbus":
+		switch mgr {
+		case "rcctl":
+			return [][]depSvc{{{name: "messagebus"}}} // OpenBSD names it messagebus
+		default:
+			return [][]depSvc{{{name: "dbus"}}}
+		}
+	}
+	return nil
+}
+
+// desktopDepOptional lists services that improve persistence but are
+// not load-bearing for the desktop reaching the glass on this boot —
+// enabled fire-and-forget after the required groups.
+func desktopDepOptional(mgr, need string) []depSvc {
+	if need == "devmgr" && mgr == "openrc" {
+		return []depSvc{{name: "udev-settle", runlevel: "sysinit"}, {name: "udev-postmount", runlevel: "default"}}
+	}
+	return nil
+}
+
+// desktopDepEnableCmd enables one dep service — sysinit-runlevel
+// entries go through rc-update's explicit runlevel (svcEnableCmd
+// always stages into default), everything else uses the generic
+// per-init builder.
+func desktopDepEnableCmd(mgr string, s depSvc, priv string) string {
+	if mgr == "openrc" && s.runlevel != "" {
+		return priv + "rc-update add " + shellQ(s.name) + " " + s.runlevel + "; " +
+			priv + "rc-service " + shellQ(s.name) + " start"
+	}
+	return svcEnableCmd(mgr, s.name, priv)
+}
+
+// convergeDesktopDeps installs and starts the session-stack pieces
+// the guest is missing so a configured DM can really open a desktop.
+// Runs between autologin config and DM restart — a DM restarted
+// before elogind/udev exist never sees the seat it was configured
+// for. Returns the need tokens that are still missing afterwards so
+// the event evidence is precise about what couldn't be provided.
+func (r *runCtx) convergeDesktopDeps(c *ssh.Client, priv, mgr string) (landed, missing []string) {
+	out, rc, _ := sshExec(c, priv+"sh -c "+shellQ(desktopDepsScript())+" 2>&1")
+	var needs string
+	for _, line := range strings.Split(out, "\n") {
+		if m, ok := strings.CutPrefix(strings.TrimSpace(line), "QP-DEPS-NEED:"); ok {
+			needs = strings.TrimSpace(m)
+		}
+	}
+	if needs == "" {
+		if rc != 0 {
+			r.e.progress("provision", "desktop stack probe failed (rc="+
+				fmt.Sprint(rc)+") — dependency gaps may be unreported")
+		}
+		return nil, nil
+	}
+	if needs == "none" {
+		return nil, nil
+	}
+	pm := r.pkgMgr(c)
+	// Activation order on a live guest: the bus first, then device
+	// tagging, then the seat manager — logind only grants the seat
+	// once udev has tagged the GPU/input. polkit's slot between them
+	// is not load-bearing; xserver has no service at all.
+	for _, need := range []string{"dbus", "devmgr", "seatmgr", "polkit", "xserver"} {
+		if !strings.Contains(" "+needs+" ", " "+need+" ") {
+			continue
+		}
+		cands := desktopPkgCandidates(pm, need)
+		installed := false
+		for _, pkg := range cands {
+			cmd, err := pkgInstallCmd(pm, pkg, priv)
+			if err != nil {
+				break
+			}
+			if _, irc, _ := sshExec(c, cmd+" >/dev/null 2>&1"); irc == 0 {
+				installed = true
+				break
+			}
+		}
+		if !installed && len(cands) > 0 {
+			r.e.progress("provision",
+				"desktop dep "+need+": package install failed ("+pm+") — trying services anyway")
+		}
+		// A service already on the guest converges even when no
+		// package could be installed — try every alternative in every
+		// group; the need lands only when every group yields one.
+		groups := desktopDepServices(mgr, need)
+		svcOk := true
+		for _, grp := range groups {
+			ok := false
+			for _, s := range grp {
+				if _, erc, _ := sshExec(c, desktopDepEnableCmd(mgr, s, priv)+" >/dev/null 2>&1"); erc == 0 {
+					ok = true
+					break
+				}
+			}
+			if !ok {
+				svcOk = false
+			}
+		}
+		for _, s := range desktopDepOptional(mgr, need) {
+			_, _, _ = sshExec(c, desktopDepEnableCmd(mgr, s, priv)+" >/dev/null 2>&1")
+		}
+		if need == "devmgr" {
+			// Proven on the real Alpine guest: services start under
+			// supervise-daemon, so enable returns before udevd owns
+			// its socket — udev-trigger racing right behind tags
+			// nothing and seat0 stays CanGraphical=no forever. A
+			// second explicit coldplug + settle AFTER everything is
+			// up fixes the race deterministically. udevadm exists
+			// only where a udev landed, so guard it.
+			_, _, _ = sshExec(c, "{ command -v udevadm >/dev/null 2>&1 && "+priv+
+				"udevadm trigger --action=add --type=devices && "+priv+
+				"udevadm settle --timeout=15; } >/dev/null 2>&1")
+		}
+		if len(groups) > 0 {
+			// Service-backed needs: a running service is the proof —
+			// a package that installed but never started does not
+			// put a desktop on the glass.
+			if svcOk {
+				landed = append(landed, need)
+			} else {
+				missing = append(missing, need)
+			}
+		} else if installed {
+			landed = append(landed, need)
+		} else {
+			missing = append(missing, need)
+		}
+	}
+	return landed, missing
 }
 
 // autologinScript returns the guest-side sh program that configures
@@ -731,10 +1257,19 @@ if command -v sddm >/dev/null 2>&1 || [ -d "$etcdir/sddm.conf.d" ] || [ -f "$etc
   ok "^User=$user" "$dropin" sddm
 fi
 if command -v lightdm >/dev/null 2>&1 || [ -d "$etcdir/lightdm" ]; then
+  # autologin-session is not optional: lightdm resolves the session
+  # name 'default' when nothing pins it, and guests whose DE installs
+  # only e.g. xfce.desktop answer "Can't find session 'default'" and
+  # fall back to the greeter — proven on a real Alpine run. The first
+  # session file on disk is the honest pin.
+  sess=$(basename "$(ls $sharedir/xsessions/*.desktop /usr/share/xsessions/*.desktop \
+    $sharedir/wayland-sessions/*.desktop /usr/share/wayland-sessions/*.desktop \
+    2>/dev/null | head -n 1)" .desktop)
   mkdir -p "$etcdir/lightdm/lightdm.conf.d" 2>/dev/null
   dropin="$etcdir/lightdm/lightdm.conf.d/99-quickprovision-autologin.conf"
   printf '[Seat:*]\nautologin-user=%s\nautologin-user-timeout=0\n' "$user" \
     > "$dropin" 2>/dev/null
+  [ -n "$sess" ] && printf 'autologin-session=%s\n' "$sess" >> "$dropin" 2>/dev/null
   ok "^autologin-user=$user" "$dropin" lightdm
 fi
 if [ -f "$etcdir/lxdm/lxdm.conf" ]; then
@@ -888,13 +1423,13 @@ func kcPassword(pw string) []byte {
 // password (key-only accounts still get autoLoginUser — macOS honours
 // it for passwordless logins, which ours are by default).
 func (r *runCtx) provisionDesktopMac(c *ssh.Client, priv, user string) {
-	if _, erc, _ := sshExec(c, "id -u "+shellQ(user)+" >/dev/null 2>&1"); erc != 0 {
+	if !r.provisionDesktopUser(c, priv, user) {
 		r.e.emit("provision.desktop", map[string]any{
 			"autologin": true, "user": user, "dm": "none", "rc": 1})
 		r.recordSkip(provisionSkip{Section: "identity", Item: "autologin",
-			Reason: "user " + user + " does not exist on the guest"})
+			Reason: "user " + user + " does not exist on the guest and could not be created"})
 		r.e.progress("provision",
-			"identity.autologin skipped — user "+user+" does not exist on the guest")
+			"identity.autologin skipped — user "+user+" does not exist and could not be created")
 		return
 	}
 	out, rc, _ := sshExec(c, priv+"defaults write /Library/Preferences/com.apple.loginwindow "+

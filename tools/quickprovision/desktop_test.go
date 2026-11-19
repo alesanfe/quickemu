@@ -19,8 +19,7 @@ func TestAutologinScriptDMs(t *testing.T) {
 	s := autologinScript("dev")
 	for _, want := range []string{
 		"gdm", "gdm3", "AutomaticLoginEnable=true",
-		"sddm.conf.d", "lightdm", "autologin-user=",
-		"lxdm/lxdm.conf", "/etc/default/nodm", "NODM_USER=",
+		"sddm.conf.d", "lightdm", "autologin-user=", "autologin-session=",
 		"greetd/config.toml", "greetd.toml", "initial_session",
 		"xenodm-config", "DisplayManager.*.autoLogin",
 		"/etc/slim.conf", "auto_login", "default_user",
@@ -79,6 +78,8 @@ func TestProvisionDesktopLinux(t *testing.T) {
 			return "", 0 // user exists
 		case strings.Contains(cmd, "QP-ALOGIN"):
 			return "QP-ALOGIN: gdm\n", 0
+		case strings.Contains(cmd, "QP-DEPS-NEED"):
+			return "QP-DEPS-NEED:none\n", 0
 		}
 		return "", 1
 	})
@@ -122,6 +123,8 @@ func TestProvisionDesktopEnablesDM(t *testing.T) {
 			// the script text itself carries "run/systemd/system" in
 			// the tty1 guard — match the marker before probe strings.
 			return "QP-ALOGIN: gdm sddm\n", 0
+		case strings.Contains(cmd, "QP-DEPS-NEED"):
+			return "QP-DEPS-NEED:none\n", 0
 		case strings.Contains(cmd, "run/systemd/system"):
 			return "", 0 // systemd probe hits → mgr "systemd"
 		case strings.Contains(cmd, "id -u"):
@@ -164,6 +167,105 @@ func TestProvisionDesktopEnablesDM(t *testing.T) {
 	}
 }
 
+// A configured DM with a missing session stack (no bus, no udev,
+// no seat manager, no X server — the real Alpine failure shape)
+// gets every piece installed and enabled under the guest's own
+// managers before the DM restarts, and the event says what landed.
+func TestProvisionDesktopConvergesDeps(t *testing.T) {
+	var ran []string
+	srv := startSSHServer(t, func(cmd string) (string, int) {
+		ran = append(ran, cmd)
+		switch {
+		case strings.Contains(cmd, "= Darwin"):
+			return "", 1
+		case strings.Contains(cmd, "id -u"):
+			return "", 0
+		case strings.Contains(cmd, "QP-DEPS-NEED"):
+			return "QP-DEPS-NEED: dbus devmgr seatmgr polkit xserver\n", 0
+		case strings.Contains(cmd, "QP-ALOGIN"):
+			return "QP-ALOGIN: lightdm\n", 0
+		case strings.Contains(cmd, "apt-get:apt"):
+			return "pm:apk svc:openrc esc:doas\n", 0 // caps one-shot probe
+		case strings.Contains(cmd, "apk add"):
+			return "", 0
+		case strings.Contains(cmd, "rc-update"), strings.Contains(cmd, "rc-service"):
+			return "", 0
+		}
+		return "", 1
+	})
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	r.sshPort = srv.port()
+	r.p.Identity.Autologin = true
+	r.p.Identity.Username = "dev"
+
+	c, err := r.dialSSH()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	r.provisionDesktop(c, "doas ")
+
+	joined := strings.Join(ran, "|")
+	for _, want := range []string{
+		"apk add 'dbus'", "apk add 'eudev'", "apk add 'elogind'",
+		"apk add 'polkit'", "apk add 'xorg-server'",
+		"rc-update add 'udev' sysinit", "rc-update add 'udev-trigger' sysinit",
+		"rc-update add 'elogind' default", "rc-update add 'lightdm' default",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("expected %q in executed commands", want)
+		}
+	}
+	ev, _ := os.ReadFile(filepath.Join(r.artDir, "events.jsonl"))
+	if !strings.Contains(string(ev), `"deps":"dbus devmgr seatmgr polkit xserver"`) {
+		t.Fatalf("converged deps missing from event:\n%s", ev)
+	}
+}
+
+// When the pm can't provide a stack piece the run must say so —
+// deps_missing in the event, never a silent success.
+func TestProvisionDesktopDepsMissing(t *testing.T) {
+	srv := startSSHServer(t, func(cmd string) (string, int) {
+		switch {
+		case strings.Contains(cmd, "= Darwin"):
+			return "", 1
+		case strings.Contains(cmd, "id -u"):
+			return "", 0
+		case strings.Contains(cmd, "QP-DEPS-NEED"):
+			return "QP-DEPS-NEED: seatmgr xserver\n", 0
+		case strings.Contains(cmd, "QP-ALOGIN"):
+			return "QP-ALOGIN: lightdm\n", 0
+		case strings.Contains(cmd, "apt-get:apt"):
+			return "pm:pacman svc:systemd esc:sudo\n", 0
+		}
+		return "", 1 // every install + enable fails
+	})
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	r.sshPort = srv.port()
+	r.p.Identity.Autologin = true
+	r.p.Identity.Username = "dev"
+
+	c, err := r.dialSSH()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	r.provisionDesktop(c, "sudo ")
+
+	ev, _ := os.ReadFile(filepath.Join(r.artDir, "events.jsonl"))
+	if !strings.Contains(string(ev), `"deps_missing":"seatmgr xserver"`) {
+		t.Fatalf("missing deps not reported:\n%s", ev)
+	}
+}
+
 // A declared autologin on a RouterOS guest records evidence — the
 // headless appliance can never reach a desktop, but the skip must
 // not be silent.
@@ -190,6 +292,123 @@ func TestProvisionRouterOSAutologinSkip(t *testing.T) {
 	if len(r.provSkips) != 1 || r.provSkips[0].Item != "autologin" ||
 		r.provSkips[0].Dialect != "routeros" {
 		t.Fatalf("expected routeros autologin skip, got %+v", r.provSkips)
+	}
+}
+
+// A bare guest that declares autologin gets the default DM installed,
+// not a skip — the second probe is what proves detection landed.
+func TestProvisionDesktopInstallsDM(t *testing.T) {
+	var ran []string
+	probes := 0
+	srv := startSSHServer(t, func(cmd string) (string, int) {
+		ran = append(ran, cmd)
+		switch {
+		case strings.Contains(cmd, "= Darwin"):
+			return "", 1
+		case strings.Contains(cmd, "id -u"):
+			return "", 0
+		case strings.Contains(cmd, "QP-DEPS-NEED"):
+			return "QP-DEPS-NEED:none\n", 0
+		case strings.Contains(cmd, "apt-get:apt"):
+			return "pm:apk svc:openrc esc:doas\n", 0
+		case strings.Contains(cmd, "apk add"):
+			return "", 0
+		case strings.Contains(cmd, "QP-ALOGIN"):
+			probes++
+			if probes == 1 {
+				return "QP-ALOGIN:none\n", 0
+			}
+			return "QP-ALOGIN: lightdm\n", 0
+		case strings.Contains(cmd, "rc-update"), strings.Contains(cmd, "rc-service"):
+			return "", 0
+		}
+		return "", 1
+	})
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	r.sshPort = srv.port()
+	r.p.Identity.Autologin = true
+	r.p.Identity.Username = "dev"
+
+	c, err := r.dialSSH()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	r.provisionDesktop(c, "doas ")
+
+	joined := strings.Join(ran, "|")
+	for _, want := range []string{
+		"apk add 'lightdm'", "apk add 'lightdm-gtk-greeter'",
+		"rc-update add 'lightdm' default",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("expected %q in executed commands", want)
+		}
+	}
+	ev, _ := os.ReadFile(filepath.Join(r.artDir, "events.jsonl"))
+	if !strings.Contains(string(ev), `"dm_provided":"lightdm"`) {
+		t.Fatalf("installed DM missing from event:\n%s", ev)
+	}
+	if len(r.provSkips) != 0 {
+		t.Fatalf("unexpected skips: %+v", r.provSkips)
+	}
+}
+
+// DM present but zero sessions → a minimal session is installed so
+// the greeter has something to log into; the re-probe clears NOSESS.
+func TestProvisionDesktopInstallsSession(t *testing.T) {
+	var ran []string
+	probes := 0
+	srv := startSSHServer(t, func(cmd string) (string, int) {
+		ran = append(ran, cmd)
+		switch {
+		case strings.Contains(cmd, "= Darwin"):
+			return "", 1
+		case strings.Contains(cmd, "id -u"):
+			return "", 0
+		case strings.Contains(cmd, "QP-DEPS-NEED"):
+			return "QP-DEPS-NEED:none\n", 0
+		case strings.Contains(cmd, "apt-get:apt"):
+			return "pm:apk svc:openrc esc:doas\n", 0
+		case strings.Contains(cmd, "apk add"):
+			return "", 0
+		case strings.Contains(cmd, "QP-ALOGIN"):
+			probes++
+			if probes == 1 {
+				return "QP-NOSESS:1\nQP-ALOGIN: lightdm\n", 0
+			}
+			return "QP-ALOGIN: lightdm\n", 0
+		case strings.Contains(cmd, "rc-update"), strings.Contains(cmd, "rc-service"):
+			return "", 0
+		}
+		return "", 1
+	})
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	r.sshPort = srv.port()
+	r.p.Identity.Autologin = true
+	r.p.Identity.Username = "dev"
+
+	c, err := r.dialSSH()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	r.provisionDesktop(c, "doas ")
+
+	if !strings.Contains(strings.Join(ran, "|"), "apk add 'icewm'") {
+		t.Fatalf("expected icewm install in executed commands")
+	}
+	ev, _ := os.ReadFile(filepath.Join(r.artDir, "events.jsonl"))
+	if !strings.Contains(string(ev), `"sess_provided":"icewm"`) {
+		t.Fatalf("installed session missing from event:\n%s", ev)
 	}
 }
 
@@ -297,12 +516,14 @@ func TestProvisionDesktopNoAutoDM(t *testing.T) {
 // The identity user must exist on the guest — autologin pointed at a
 // phantom account is a skip, not a configured DM.
 func TestProvisionDesktopNoUser(t *testing.T) {
+	var ran []string
 	srv := startSSHServer(t, func(cmd string) (string, int) {
+		ran = append(ran, cmd)
 		switch {
 		case strings.Contains(cmd, "= Darwin"):
 			return "", 1
 		case strings.Contains(cmd, "id -u"):
-			return "", 1 // user does not exist
+			return "", 1 // user does not exist, and never materialises
 		}
 		return "", 1
 	})
@@ -322,8 +543,79 @@ func TestProvisionDesktopNoUser(t *testing.T) {
 	defer c.Close()
 	r.provisionDesktop(c, "sudo -n ")
 
-	if len(r.provSkips) != 1 || !strings.Contains(r.provSkips[0].Reason, "does not exist") {
-		t.Fatalf("expected missing-user skip, got %+v", r.provSkips)
+	if len(r.provSkips) != 1 || !strings.Contains(r.provSkips[0].Reason, "could not be created") {
+		t.Fatalf("expected uncreated-user skip, got %+v", r.provSkips)
+	}
+	// A creation attempt must have run — the skip is for a creation
+	// FAILURE, not for skipping creation outright.
+	joined := strings.Join(ran, "\n")
+	if !strings.Contains(joined, "useradd") && !strings.Contains(joined, "adduser") &&
+		!strings.Contains(joined, "pw useradd") {
+		t.Fatalf("no account-creation fragment ran:\n%s", joined)
+	}
+}
+
+// The autologin declaration implies the account: a missing identity
+// user is created (useradd + sudoers + keys + groups) and the DM
+// configured — no skip.
+func TestProvisionDesktopCreatesUser(t *testing.T) {
+	var ran []string
+	idCalls := 0
+	srv := startSSHServer(t, func(cmd string) (string, int) {
+		ran = append(ran, cmd)
+		// The wrapped script bodies get the marker first — the
+		// autologin script itself mentions run/systemd/system (its
+		// tty1 fallback guard), so capability probes must not win
+		// over it.
+		if strings.Contains(cmd, "sh -c") && strings.Contains(cmd, "QP-DEPS-NEED") {
+			return "QP-DEPS-NEED:none\n", 0
+		}
+		if strings.Contains(cmd, "sh -c") {
+			return "QP-ALOGIN:gdm\n", 0
+		}
+		switch {
+		case strings.Contains(cmd, "= Darwin"):
+			return "", 1
+		case strings.Contains(cmd, "id -u"):
+			idCalls++
+			if idCalls == 1 {
+				return "", 1 // absent at first probe
+			}
+			return "", 0 // present after creation
+		case strings.Contains(cmd, "useradd"):
+			return "", 0
+		case strings.Contains(cmd, "run/systemd/system"):
+			return "", 0
+		}
+		return "", 0
+	})
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	r.sshPort = srv.port()
+	r.p.Identity.Autologin = true
+	r.p.Identity.Username = "dev"
+	r.p.Identity.Password = "secret-pw"
+	r.p.Identity.SSHAuthorizedKeys = []string{"ssh-ed25519 AAAA test"}
+
+	c, err := r.dialSSH()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	r.provisionDesktop(c, "sudo -n ")
+
+	if len(r.provSkips) != 0 {
+		t.Fatalf("unexpected skips: %+v", r.provSkips)
+	}
+	joined := strings.Join(ran, "\n")
+	for _, want := range []string{"useradd", "sudoers.d", "authorized_keys",
+		"chpasswd", "nopasswdlogin", "usermod -aG"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("expected %q in executed commands:\n%s", want, joined)
+		}
 	}
 }
 
@@ -394,24 +686,28 @@ func TestDesktopPurposeExpansion(t *testing.T) {
 	var p Profile
 	p.Provision.Purposes = []string{"desktop"}
 	expandPurposes(&p)
-	if len(p.Verify) != 3 {
-		t.Fatalf("desktop purpose wants 3 checks, got %d", len(p.Verify))
+	if len(p.Verify) != 4 {
+		t.Fatalf("desktop purpose wants 4 checks, got %d", len(p.Verify))
 	}
-	var session, dm *VerifyCheck
+	var session, dm, active *VerifyCheck
 	for i := range p.Verify {
 		switch p.Verify[i].Name {
 		case "desktop-session-files":
 			session = &p.Verify[i]
 		case "desktop-display-manager":
 			dm = &p.Verify[i]
+		case "desktop-active-session":
+			active = &p.Verify[i]
 		}
 	}
-	if session == nil || dm == nil {
+	if session == nil || dm == nil || active == nil {
 		t.Fatalf("purpose checks not prefixed: %+v", p.Verify)
 	}
-	if session.Severity != "required" || dm.Severity != "warning" {
-		t.Fatalf("severities off: %s=%s %s=%s",
-			session.Name, session.Severity, dm.Name, dm.Severity)
+	if session.Severity != "required" || dm.Severity != "warning" ||
+		active.Severity != "warning" {
+		t.Fatalf("severities off: %s=%s %s=%s %s=%s",
+			session.Name, session.Severity, dm.Name, dm.Severity,
+			active.Name, active.Severity)
 	}
 	for _, chk := range p.Verify {
 		want := []string{"linux", "freebsd", "openbsd", "netbsd", "dragonflybsd", "illumos"}

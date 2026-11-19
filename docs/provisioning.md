@@ -211,6 +211,10 @@ agente para darwin).
 
 **Capa "entrar al escritorio"** (ortogonal a la matriz — la aplica el
 paso `provision`, no el installer): `identity.autologin = true`
+primero materializa la cuenta identidad si no existe (useradd /
+busybox adduser / pw / dscl, con home, password del profile,
+authorized_keys, grupos de sesión — video/input/audio/render/seat —
+y `nopasswdlogin` para los greeters PAM que lo exigen), después
 configura el display manager detectado (gdm/gdm3, sddm, lightdm,
 lxdm, nodm, greetd, slim, emptty, ly, xenodm en POSIX — rutas bajo el
 prefijo ports del OS: `/usr/local/etc`, `/usr/pkg/etc`;
@@ -219,15 +223,30 @@ activo —; Winlogon `AutoAdminLogon` en Windows — que además ya trae
 AutoLogon de fábrica en el unattend; warning en Server Core) **y lo
 habilita+arranca** bajo el init del guest (enable --now +
 graphical.target, rc-update, runsvdir, sysrc, rcctl, svcadm/SMF,
-update-rc.d/chkconfig), reiniciándolo si ya corría. Sin DM pero con
+update-rc.d/chkconfig), reiniciándolo si ya corría. Un guest sin DM
+no se reporta y se abandona: se instala `lightdm`(+greeter) por el
+gestor de paquetes propio (`dm_provided` en el evento) y, si tampoco
+hay session files, `icewm` como sesión mínima real (`sess_provided`)
+— verificado end-to-end en un Alpine instalado limpio: lightdm+icewm+
+xorg+elogind+eudev+polkit instalados, sesión activa y escritorio
+visible en screendump, persiste tras reboot. La convergencia de
+dependencias instala también lo que el DM necesita para pintar
+(xserver, elogind/seatd, eudev/udev con coldplug+settle, dbus,
+polkit — el probe exige binario de polkitd/pkcheck: los dirs de
+rules los traen paquetes que solo declaran policies). Sin DM pero con
 session files → `getty@tty1` autologin + hook de perfil. Skips
 honestos: distros declarativas (NixOS/Guix), xdm/wdm (sin autologin
-upstream), usuario inexistente — `provision.skip`, nunca falso éxito;
+upstream — aun así se intenta lightdm antes de rendirse), usuario
+inexistente e incréable — `provision.skip`, nunca falso éxito;
 RouterOS registra el mismo skip. `provision.desktop` emite el
-resultado (`dm`, `enabled`); el purpose `desktop` verifica post-boot
-en linux/*bsd/illumos (session files + DM habilitado/getty override +
-spice-vdagent). El agente SPICE también cubre stacks Wayland puros y
-rutas BSD — la detección antes solo miraba X11 bajo /usr.
+resultado (`dm`, `enabled`, `dm_provided`, `sess_provided`, `deps`,
+`deps_missing`); el purpose `desktop` verifica post-boot en
+linux/*bsd/illumos (session files + DM habilitado/getty override +
+spice-vdagent + sesión activa). El agente SPICE se instala **tras**
+provisionDesktop (su probe de stack gráfico exige que el DM ya
+exista) y habilita el servicio `spice-vdagentd`/`spice-vdagent` según
+lo nombre el init; la detección cubre stacks Wayland puros y rutas
+BSD — antes solo miraba X11 bajo /usr.
 
 Esta matriz es **ejecutable**: `TestProviderConfigCoverage`
 (tools/quickprovision/provider_coverage_test.go) renderiza el payload

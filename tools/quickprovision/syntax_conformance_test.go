@@ -78,6 +78,17 @@ func posixCommands(t *testing.T) map[string]string {
 	// still leave a parseable script.
 	add("autologin-script", autologinScript("dev"))
 	add("autologin-script-hostile-user", autologinScript("u 'x"))
+	// The desktop-user ensure/converge fragments the autologin step
+	// runs ahead of the DM config — creation dispatch, password set
+	// chain and the group-join loop, all POSIX.
+	add("desktop-user-create", userProvisionCmd(ProvUser{
+		Name: "dev", Shell: "/bin/sh", Sudo: true,
+		Key: "ssh-ed25519 AAAAC3NzaC fake"}))
+	add("desktop-user-create-hostile", userProvisionCmd(ProvUser{
+		Name: "u 'x", Shell: "/bin/sh"}))
+	add("desktop-user-converge", desktopConvergeScript("dev", "p'w0rd"))
+	add("desktop-user-converge-nopw", desktopConvergeScript("u 'x", ""))
+	add("desktop-deps-probe", desktopDepsScript())
 	if len(cmds) < 100 {
 		t.Fatalf("only %d commands collected — expansion must produce more", len(cmds))
 	}

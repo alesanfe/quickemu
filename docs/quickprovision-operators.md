@@ -299,25 +299,35 @@ Reglas duras:
   graphical.target`, `rc-update`, symlinks runsvdir de runit,
   `sysrc <dm>_enable=YES`, `rcctl`, `svcadm` en SMF,
   `update-rc.d`/`chkconfig` en sysv) y se reinicia si ya estaba
-  corriendo para aplicar en este boot. Sin DM pero con session
-  files, cae a un drop-in `getty@tty1` + hook de perfil que
-  lanza la sesión directamente. Rechazos honestos: distros
-  declarativas (NixOS/Guix hornean la config — skip con la vía
-  declarativa), xdm/wdm (sin autologin upstream — skip) y
-  usuario identidad inexistente (skip). Resultado en el evento
+  corriendo para aplicar en este boot. Antes de nada
+  materializa la cuenta identidad si falta (useradd/adduser/
+  pw/dscl + home + password + keys + grupos de sesión +
+  `nopasswdlogin`). Un guest **sin** DM no se abandona:
+  instala el set lightdm del gestor propio (`dm_provided`),
+  instala `icewm` si tampoco hay session files (`sess_provided`)
+  y converge el stack necesario para pintar — xserver,
+  elogind/seatd, eudev/udev (con coldplug+settle post-start
+  para que el seat sea gráfico), dbus, polkitd (probe por
+  binario, no por dirs de rules) — todo reportado en `deps`/
+  `deps_missing`. Si aún no hay DM pero sí session files, cae
+  a un drop-in `getty@tty1` + hook de perfil. Rechazos
+  honestos: distros declarativas (skip con la vía declarativa),
+  DM que no pudo instalarse (reportado) y usuario identidad
+  que no pudo crearse (skip). Resultado en el evento
   `provision.desktop` (`autologin`, `user`, `dm`, `enabled`,
-  `rc`); pedirlo en un guest sin DM produce `provision.skip`
+  `dm_provided`, `sess_provided`, `deps`, `deps_missing`,
+  `rc`); lo que siga sin autologin produce `provision.skip`
   (`identity`/`autologin`), nunca un "configurado" fingido —
   RouterOS registra el mismo skip. El purpose `desktop` aporta
   la evidencia post-boot (session files, DM habilitado — o el
-  getty override —, spice-vdagent corriendo) en
-  linux/*bsd/illumos. **Seguridad**: quita
+  getty override —, sesión gráfica activa, spice-vdagent
+  corriendo) en linux/*bsd/illumos. **Seguridad**: quita
   la barrera del login — cualquiera con acceso a la consola/SPICE
   entra en la sesión; correcto en VMs dev/kiosco, incorrecto en
   cualquier cosa expuesta. El agente `spice-vdagent` se instala
-  también en stacks Wayland puros y BSD (dirs `wayland-sessions`
-  bajo `/usr{/local,/pkg}/share` o compositor en PATH), no solo
-  X11.
+  tras provisionDesktop (su probe de stack exige un DM ya
+  presente), cubre stacks Wayland puros y BSD, y habilita el
+  servicio `spice-vdagentd`/`spice-vdagent` según el init.
 - Verify `type = "preset"` + `name = "basic"|"full"|"production"`:
   el loader expande el grafo del catálogo in-place antes de validar
   (basic = 15 checks anclados en vm-running→ssh-port-open→ssh-alive;

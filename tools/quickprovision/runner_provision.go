@@ -124,7 +124,6 @@ func (r *runCtx) provision(ctx context.Context) error {
 		return err
 	}
 	r.installGuestAgent(c, priv)
-	r.installDesktopAgent(c, priv)
 	r.provisionServices(c, priv)
 	if err := r.provisionUsers(c, priv); err != nil {
 		return err
@@ -136,6 +135,11 @@ func (r *runCtx) provision(ctx context.Context) error {
 		return err
 	}
 	r.provisionDesktop(c, priv)
+	// After provisionDesktop, not before: on a bare guest its
+	// graphical-stack probe finds no xsessions until the DM/session
+	// install lands — running earlier skipped spice-vdagent on the
+	// exact guests that needed it (proven on the Alpine install).
+	r.installDesktopAgent(c, priv)
 	return r.provisionCommands(ctx, c, priv)
 }
 
@@ -154,11 +158,14 @@ func (r *runCtx) waitCloudInit(c *ssh.Client, priv string) {
 			"else exec cloud-init status --wait; fi",
 		cloudInitWaitMax)
 	for i := 0; i < 30 && priv != ""; i++ {
-		if _, rc, _ := sshExec(c, "command -v sudo >/dev/null"); rc == 0 {
+		// Wait for whichever escalation the guest offers — a
+		// doas-only guest (Alpine stock) otherwise burns the whole
+		// poll window probing a binary it will never have.
+		if _, rc, _ := sshExec(c, "command -v sudo >/dev/null || command -v doas >/dev/null"); rc == 0 {
 			break
 		}
 		if i == 29 {
-			r.e.progress("provision", "sudo still absent after cloud-init — installs may fail")
+			r.e.progress("provision", "sudo/doas still absent after cloud-init — installs may fail")
 		}
 		time.Sleep(sudoPollInterval)
 	}
@@ -2492,6 +2499,27 @@ func (r *runCtx) provisionWindows(ctx context.Context, c *ssh.Client) error {
 	if r.p.Identity.Autologin {
 		// The unattend already seeds AutoLogon on fresh installs — this
 		// keeps attach/reconfigure runs and hand-built images in parity.
+		// The identity user is ensured, not assumed: an attach profile
+		// can name an account the image never had, and autologon to a
+		// missing user is a failed-logon loop. New-LocalUser with the
+		// profile password (-NoPassword otherwise) + Administrators
+		// mirrors the install-time identity.
+		usr := r.p.Identity.Username
+		pw := r.p.Identity.Password
+		var mk strings.Builder
+		mk.WriteString(`powershell -NoProfile -Command "if (-not (Get-LocalUser -Name '` + usr +
+			`' -ErrorAction SilentlyContinue)) { `)
+		if pw != "" {
+			mk.WriteString(`New-LocalUser -Name '` + usr + `' -Password (ConvertTo-SecureString '` +
+				pw + `' -AsPlainText -Force) -FullName '` + usr + `'`)
+		} else {
+			mk.WriteString(`New-LocalUser -Name '` + usr + `' -NoPassword`)
+		}
+		mk.WriteString(` | Out-Null; Add-LocalGroupMember -Group 'Administrators' -Member '` + usr + `'; ` +
+			`Write-Output 'created' } else { Write-Output 'exists' }"`)
+		if out, _, _ := sshExec(c, mk.String()+" 2>NUL"); strings.Contains(out, "created") {
+			r.e.progress("provision", "identity user "+usr+" created (autologin)")
+		}
 		// DefaultPassword only when the profile carries one: a blank
 		// value would lock the account into a failed-logon loop.
 		wl := `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon`

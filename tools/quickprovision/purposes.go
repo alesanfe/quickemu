@@ -705,6 +705,23 @@ var purposes = map[string]vmPurpose{
 					" || systemctl is-enabled spice-vdagentd spice-vdagent 2>/dev/null | grep -q enabled" +
 					" || rc-update show default 2>/dev/null | grep -qi spice" +
 					" || grep -qiE '^spice.*_enable=\"?YES' /etc/rc.conf 2>/dev/null"},
+			// A greeter is not a desktop: lightdm can run, read the
+			// autologin drop-in and still open nothing (missing seat,
+			// no session named 'default' — seen on real Alpine). The
+			// proof of "opens on a desktop" is a non-DM user session:
+			// loginctl where a seat manager exists (systemd or
+			// elogind both ship it), else a session-manager process
+			// owned by someone other than root/DM users.
+			{Name: "active-session", Type: "command", Severity: "warning", Retries: 20,
+				Run: "{ command -v loginctl >/dev/null 2>&1 && " +
+					"loginctl list-sessions 2>/dev/null | " +
+					"awk '$1 ~ /^c?[0-9]+$/ && $3 != \"\" && " +
+					"$3 !~ /^(gdm|lightdm|sddm|lxdm|sddm-helper|greetd|xdm)$/ {ok=1} " +
+					"END{exit !ok}'; }" +
+					" || ps -eo user=,comm= 2>/dev/null | " +
+					"grep -vE '^(root|gdm|lightdm|sddm|greetd|xdm|colord|rtkit|geoclue) ' | " +
+					"grep -qE '(xfce4-session|gnome-session|startplasma|lxsession|mate-session|" +
+					"cinnamon-|budgie|sway|niri|labwc|wayfire|Hyprland|river|openbox|icewm|i3|startx)'"},
 		},
 	},
 
