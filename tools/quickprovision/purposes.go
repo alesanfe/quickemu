@@ -740,7 +740,7 @@ var purposes = map[string]vmPurpose{
 					"while read -r qs; do " +
 					"loginctl show-session \"$qs\" -p Type 2>/dev/null; done | " +
 					"grep -qE '^Type=(x11|wayland|mir)$'; }" +
-					" || ps -eo user=,comm= 2>/dev/null | " +
+					" || ps -Ao user,comm 2>/dev/null | awk 'NR>1' | " +
 					"grep -vE '^(root|gdm|lightdm|sddm|greetd|xdm|colord|rtkit|geoclue) ' | " +
 					"grep -qE '(xfce4-session|gnome-session|startplasma|lxsession|mate-session|" +
 					"cinnamon-|budgie|sway|niri|labwc|wayfire|Hyprland|river|openbox|icewm|i3|startx)'"},

@@ -358,6 +358,78 @@ func TestProvisionDesktopInstallsDM(t *testing.T) {
 	}
 }
 
+// RHEL-family DMs live in EPEL, not base — when the first install
+// round fails the guest bootstraps epel-release and retries, which is
+// the documented way to reach lightdm on Rocky/Alma. Fedora never
+// reaches the retry because its own repos carry lightdm.
+func TestProvisionDesktopDnfEPELRetry(t *testing.T) {
+	var ran []string
+	probes, epel := 0, false
+	srv := startSSHServer(t, func(cmd string) (string, int) {
+		ran = append(ran, cmd)
+		switch {
+		case strings.Contains(cmd, "= Darwin"):
+			return "", 1
+		case strings.Contains(cmd, "id -u"):
+			return "", 0
+		case strings.Contains(cmd, "QP-DEPS-NEED"):
+			return "QP-DEPS-NEED:none\n", 0
+		case strings.Contains(cmd, "apt-get:apt"):
+			return "pm:dnf svc:systemd esc:sudo\n", 0
+		case strings.Contains(cmd, "rpm -q epel-release"):
+			if epel {
+				return "", 0
+			}
+			return "", 1
+		case strings.Contains(cmd, "epel-release"):
+			epel = true
+			return "", 0
+		case strings.Contains(cmd, "dnf -y makecache"):
+			return "", 0
+		case strings.Contains(cmd, "dnf install"):
+			if !epel {
+				return "No match for argument: lightdm", 1
+			}
+			return "", 0
+		case strings.Contains(cmd, "QP-ALOGIN"):
+			probes++
+			if probes == 1 {
+				return "QP-ALOGIN:none\n", 0
+			}
+			return "QP-ALOGIN: lightdm\n", 0
+		case strings.Contains(cmd, "systemctl"):
+			return "", 0
+		}
+		return "", 1
+	})
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	r.sshPort = srv.port()
+	r.p.Identity.Autologin = true
+	r.p.Identity.Username = "dev"
+
+	c, err := r.dialSSH()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	r.provisionDesktop(c, "sudo ")
+
+	joined := strings.Join(ran, "|")
+	epelIdx := strings.Index(joined, "epel-release")
+	lmIdx := strings.LastIndex(joined, "dnf install -y 'lightdm'")
+	if epelIdx < 0 || lmIdx < 0 || lmIdx < epelIdx {
+		t.Fatalf("expected epel-release before a successful lightdm install:\n%s", joined)
+	}
+	ev, _ := os.ReadFile(filepath.Join(r.artDir, "events.jsonl"))
+	if !strings.Contains(string(ev), `"dm_provided":"lightdm"`) {
+		t.Fatalf("installed DM missing from event:\n%s", ev)
+	}
+}
+
 // DM present but zero sessions → a minimal session is installed so
 // the greeter has something to log into; the re-probe clears NOSESS.
 func TestProvisionDesktopInstallsSession(t *testing.T) {

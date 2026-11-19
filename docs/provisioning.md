@@ -268,6 +268,23 @@ exista) y habilita el servicio `spice-vdagentd`/`spice-vdagent` según
 lo nombre el init; la detección cubre stacks Wayland puros y rutas
 BSD — antes solo miraba X11 bajo /usr.
 
+Validado E2E también en FreeBSD 14 (`rc.d`): `pw useradd`/`pw
+groupmod` preceden al `adduser` interactivo de base (colgaba el run
+al 97% CPU — el `</dev/null` además blinda cualquier adduser no
+busybox); `qemu-guest-agent` es el nombre real del rc script de
+ports y `service status` acepta "ya corre" como éxito de enable;
+los probes `dbus`/`seatd` exigen daemon **corriendo** (lightdm moría
+en "Failed to get system bus" con dbus instalado pero parado — ports
+no auto-habilita); `fbbind` escribe el fragmento `scfb` con el BusID
+de `pciconf` cuando no hay DRM (X moría con "Cannot run in
+framebuffer mode"); y `ps -Ao user,comm` sustituye al GNU-only
+`ps -eo user=,comm=` (en FreeBSD `-e` muestra el entorno). En RHEL/
+Rocky el primer intento de `lightdm`/`icewm` falla sin repo —
+`ensureEPEL` instala `epel-release`, refresca metadata y reintenta
+(la vía documentada; validado en Rocky 9 con autologin x11 real).
+`spice-vdagent` no existe en ports de FreeBSD — el check queda como
+warning honesto, nunca falso éxito.
+
 Esta matriz es **ejecutable**: `TestProviderConfigCoverage`
 (tools/quickprovision/provider_coverage_test.go) renderiza el payload
 de cada provider y exige un token por cada ● — y verifica ausencia en

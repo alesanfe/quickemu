@@ -244,8 +244,13 @@ func svcEnableCmd(mgr, svc, priv string) string {
 			priv + "sv start " + q + " || true"
 	case "rc.d":
 		v := strings.ReplaceAll(svc, "-", "_") + "_enable"
-		return priv + "sysrc " + shellQ(v+"=YES") + " && " +
-			priv + "service " + q + " start"
+		// service start exits 1 when the daemon already runs — an
+		// earlier boot or run started it, not a failure. Accept
+		// "status says running" as success (seen on the real fbsd
+		// run: qemu_guest_agent enabled+running reported unmatched).
+		return priv + "sysrc " + shellQ(v+"=YES") + " && { " +
+			priv + "service " + q + " start || " +
+			priv + "service " + q + " status >/dev/null 2>&1; }"
 	case "rcctl":
 		return priv + "rcctl enable " + q + " && " +
 			priv + "rcctl start " + q
@@ -345,20 +350,9 @@ func userProvisionCmd(u ProvUser) string {
 	}
 	b.WriteString(" " + qn + ";")
 
-	// busybox adduser (Alpine) — different flag shape: -D skips the
-	// password prompt, groups join one at a time.
-	b.WriteString(" } || { command -v adduser >/dev/null && { adduser -D")
-	if shell != "" {
-		b.WriteString(" -s " + shellQ(shell))
-	}
-	b.WriteString(" " + qn)
-	for _, g := range u.Groups {
-		b.WriteString(" && adduser " + qn + " " + shellQ(g))
-	}
-	b.WriteString("; };")
-
-	// BSD pw (FreeBSD/HardenedBSD/DragonFly) — native useradd exists
-	// on OpenBSD/NetBSD too, so pw only sees guests without it.
+	// BSD pw (FreeBSD/HardenedBSD/DragonFly) — runs before adduser:
+	// FreeBSD base ships an INTERACTIVE adduser script that hangs on
+	// stdin forever, so pw must win where both exist.
 	b.WriteString(" } || { command -v pw >/dev/null && pw useradd -n " + qn + " -m")
 	if shell != "" {
 		b.WriteString(" -s " + shellQ(shell))
@@ -367,6 +361,20 @@ func userProvisionCmd(u ProvUser) string {
 		b.WriteString(" -G " + shellQ(groups))
 	}
 	b.WriteString(";")
+
+	// busybox adduser (Alpine) — different flag shape: -D skips the
+	// password prompt, groups join one at a time. </dev/null guards
+	// against non-busybox adduser variants (Debian perl, FreeBSD
+	// script) that prompt and would otherwise hang on EOF.
+	b.WriteString(" } || { command -v adduser >/dev/null && { adduser -D")
+	if shell != "" {
+		b.WriteString(" -s " + shellQ(shell))
+	}
+	b.WriteString(" " + qn + " </dev/null")
+	for _, g := range u.Groups {
+		b.WriteString(" && adduser " + qn + " " + shellQ(g) + " </dev/null")
+	}
+	b.WriteString("; };")
 
 	// macOS dscl — no useradd exists; allocate the next uid ≥501 and
 	// register a real home under /Users.
@@ -509,21 +517,19 @@ func (r *runCtx) installGuestAgent(c *ssh.Client, priv string) {
 			"qemu-guest-agent not installable — skipping: "+tailLines(out, 1))
 		return
 	}
-	// Enable+start under whatever init the guest runs — the BSD ports
-	// name the rc script qemu_guest_agent (underscore), so the manager
-	// picks the right service name.
+	// Enable+start under whatever init the guest runs. The FreeBSD
+	// port ships the rc script as qemu-guest-agent (dashes — the
+	// rc.conf var still underscores), so both spellings are tried.
 	mgr := r.svcMgr(c)
-	svc := "qemu-guest-agent"
-	if mgr == "rc.d" || mgr == "rcctl" {
-		svc = "qemu_guest_agent"
-	}
 	if mgr == "" {
 		r.e.progress("provision", "qemu-guest-agent installed (no svc manager detected)")
 		return
 	}
-	if _, rc, _ := sshExec(c, svcEnableCmd(mgr, svc, priv)+" >/dev/null 2>&1"); rc == 0 {
-		r.e.progress("provision", "qemu-guest-agent installed + enabled ("+mgr+")")
-		return
+	for _, svc := range []string{"qemu-guest-agent", "qemu_guest_agent"} {
+		if _, rc, _ := sshExec(c, svcEnableCmd(mgr, svc, priv)+" >/dev/null 2>&1"); rc == 0 {
+			r.e.progress("provision", "qemu-guest-agent installed + enabled ("+mgr+")")
+			return
+		}
 	}
 	r.e.progress("provision", "qemu-guest-agent installed (no svc manager matched)")
 }
@@ -808,8 +814,8 @@ func desktopConvergeScript(user, password string) string {
 	b.WriteString("{ command -v addgroup >/dev/null && addgroup \"$g\"; } || ")
 	b.WriteString("{ command -v pw >/dev/null && pw groupadd \"$g\" -q; }; } 2>/dev/null; } || continue; ")
 	b.WriteString("{ command -v usermod >/dev/null && usermod -aG \"$g\" \"$user\"; } || ")
-	b.WriteString("{ command -v adduser >/dev/null && adduser \"$user\" \"$g\"; } || ")
 	b.WriteString("{ command -v pw >/dev/null && pw groupmod \"$g\" -m \"$user\"; } || ")
+	b.WriteString("{ command -v adduser >/dev/null && adduser \"$user\" \"$g\" </dev/null; } || ")
 	b.WriteString("{ command -v dseditgroup >/dev/null && dseditgroup -o edit -a \"$user\" -t user \"$g\"; } ")
 	b.WriteString(">/dev/null 2>&1; done")
 	return b.String()
@@ -891,7 +897,24 @@ func desktopDMSets(pm string) [][]string {
 // caller re-probes — the set landing says nothing about detection.
 func (r *runCtx) ensureDesktopDM(c *ssh.Client, priv string) string {
 	pm := r.pkgMgr(c)
-	for _, set := range desktopDMSets(pm) {
+	if name := r.installPkgSet(c, priv, pm, desktopDMSets(pm)); name != "" {
+		return name
+	}
+	// RHEL-family: lightdm only ships in EPEL, never in the base
+	// repos — a Rocky/Alma cloud guest fails every set until the
+	// repo exists. Bootstrap it once, then retry the same sets.
+	// Fedora carries lightdm natively so it never reaches this.
+	if pm == "dnf" && r.ensureEPEL(c, priv) {
+		return r.installPkgSet(c, priv, pm, desktopDMSets(pm))
+	}
+	return ""
+}
+
+// installPkgSet tries each package set in order, installing every
+// member of a set before accepting it (a missing name fails the
+// whole pm invocation anyway), and returns the set's first name.
+func (r *runCtx) installPkgSet(c *ssh.Client, priv, pm string, sets [][]string) string {
+	for _, set := range sets {
 		ok := true
 		for _, pkg := range set {
 			cmd, err := pkgInstallCmd(pm, pkg, priv)
@@ -911,6 +934,28 @@ func (r *runCtx) ensureDesktopDM(c *ssh.Client, priv string) string {
 	return ""
 }
 
+// ensureEPEL lands epel-release on a dnf guest — the documented way
+// to reach the desktop packages RHEL-likes exclude from base. It is
+// a no-op when the repo already exists; a clean false when it can't
+// be installed (then the run skips honestly instead of pretending).
+func (r *runCtx) ensureEPEL(c *ssh.Client, priv string) bool {
+	if _, rc, _ := sshExec(c, "rpm -q epel-release >/dev/null 2>&1"); rc == 0 {
+		return true
+	}
+	cmd, err := pkgInstallCmd("dnf", "epel-release", priv)
+	if err != nil {
+		return false
+	}
+	if _, rc, _ := sshExec(c, cmd+" >/dev/null 2>&1"); rc != 0 {
+		return false
+	}
+	// The new repo's metadata must be fetched before its packages
+	// resolve — dnf does it lazily, but an explicit makecache keeps
+	// the retry set deterministic.
+	_, _, _ = sshExec(c, priv+"dnf -y makecache >/dev/null 2>&1")
+	return true
+}
+
 // desktopSessionCandidates are the minimal real sessions installed
 // when a DM exists but no session files do — a DM that opens a
 // greeter with nothing to log into is not "ready for the desktop".
@@ -926,13 +971,19 @@ func desktopSessionCandidates(pm string) []string {
 
 func (r *runCtx) ensureDesktopSession(c *ssh.Client, priv string) string {
 	pm := r.pkgMgr(c)
-	for _, pkg := range desktopSessionCandidates(pm) {
-		cmd, err := pkgInstallCmd(pm, pkg, priv)
-		if err != nil {
-			break
+	for round := 0; round < 2; round++ {
+		for _, pkg := range desktopSessionCandidates(pm) {
+			cmd, err := pkgInstallCmd(pm, pkg, priv)
+			if err != nil {
+				break
+			}
+			if _, irc, _ := sshExec(c, cmd+" >/dev/null 2>&1"); irc == 0 {
+				return pkg
+			}
 		}
-		if _, irc, _ := sshExec(c, cmd+" >/dev/null 2>&1"); irc == 0 {
-			return pkg
+		// icewm is EPEL-only on RHEL-likes — same bootstrap as the DM.
+		if pm != "dnf" || !r.ensureEPEL(c, priv) {
+			break
 		}
 	}
 	return ""
@@ -1009,10 +1060,19 @@ case "$(uname -s)" in
         || pgrep -x udevd >/dev/null 2>&1; } || need="$need devmgr"
     fi ;;
   FreeBSD|DragonFly|NetBSD)
-    { command -v seatd >/dev/null 2>&1 || command -v ck-launch-session >/dev/null 2>&1 \
-      || command -v console-kit-daemon >/dev/null 2>&1; } || need="$need seatmgr" ;;
+    # Binary presence is not enough on package-managed inits: ports
+    # install the rc script but nothing starts it, so probe the
+    # RUNNING daemon (pgrep) or its session helper, not the file.
+    { pgrep -x seatd >/dev/null 2>&1 || command -v ck-launch-session >/dev/null 2>&1 \
+      || pgrep -x console-kit-daemon >/dev/null 2>&1; } || need="$need seatmgr" ;;
 esac
-command -v dbus-daemon >/dev/null 2>&1 || need="$need dbus"
+# DMs die on "Failed to get system bus" without a RUNNING bus — the
+# dbus-daemon binary installed-but-stopped is the rc.d failure shape
+# (seen on the real fbsd run: lightdm enabled, dead on a missing bus).
+{ command -v dbus-daemon >/dev/null 2>&1 \
+  && { pgrep -x dbus-daemon >/dev/null 2>&1 \
+    || ls /run/dbus/system_bus_socket /var/run/dbus/system_bus_socket \
+      2>/dev/null | grep -q .; }; } || need="$need dbus"
 # polkit's *rules* dirs (/usr/share/polkit-1) ship with packages that
 # merely declare policies — accountsservice pulls one — so a dir
 # proves nothing. Only the daemon binary or pkcheck counts.
@@ -1033,6 +1093,20 @@ case "$(uname -s)" in
       && ! ls /sys/bus/virtio/drivers/virtio_gpu 2>/dev/null | grep -q . \
       && ! ls /lib/modules/$(uname -r)/kernel/drivers/gpu/drm 2>/dev/null | grep -q .; then
       need="$need dispdrv"
+    fi ;;
+  FreeBSD|DragonFly)
+    # No drm-kmod drives virtio/std VGA on FreeBSD — X needs the scfb
+    # driver pinned to the VGA's PCI address or it dies with "Cannot
+    # run in framebuffer mode. Please specify busIDs" (seen on the
+    # real fbsd run). A skippable Device fragment fixes it, so emit
+    # the need only when X exists, no DRM does, and no scfb config
+    # already binds a bus.
+    if qbin Xorg \
+      && ! ls /dev/dri/card* 2>/dev/null | grep -q . \
+      && ! grep -rls 'Driver.*"scfb"' \
+        /usr/local/etc/X11/xorg.conf.d /etc/X11/xorg.conf.d \
+        /usr/local/share/X11/xorg.conf.d /etc/X11 2>/dev/null | grep -q .; then
+      need="$need fbbind"
     fi ;;
 esac
 # Debian's lightdm exits 1 when org.freedesktop.Accounts is not on the
@@ -1218,8 +1292,25 @@ func (r *runCtx) convergeDesktopDeps(c *ssh.Client, priv, mgr string) (landed, m
 	// tagging, then the seat manager — logind only grants the seat
 	// once udev has tagged the GPU/input. polkit's slot between them
 	// is not load-bearing; xserver has no service at all.
-	for _, need := range []string{"dbus", "acctsvc", "devmgr", "seatmgr", "polkit", "xserver", "xinit", "dispdrv"} {
+	for _, need := range []string{"dbus", "acctsvc", "devmgr", "seatmgr", "polkit", "xserver", "xinit", "fbbind", "dispdrv"} {
 		if !strings.Contains(" "+needs+" ", " "+need+" ") {
+			continue
+		}
+		if need == "fbbind" {
+			// Not a package — the FreeBSD scfb X driver only binds a
+			// framebuffer when a Device section names the VGA's PCI
+			// slot ("Cannot run in framebuffer mode. Please specify
+			// busIDs" otherwise; seen on the real fbsd run). pciconf
+			// reports the slot the X server must be pointed at.
+			if _, frc, _ := sshExec(c, priv+"sh -c "+shellQ(
+				`sel=$(pciconf -lv 2>/dev/null | sed -n 's/^vgapci[0-9]*@\(pci[0-9:]*\):.*/\1/p' | head -n 1)
+[ -n "$sel" ] && mkdir -p /usr/local/etc/X11/xorg.conf.d && \
+printf 'Section "Device"\n\tIdentifier "fb0"\n\tDriver "scfb"\n\tBusID "%s"\nEndSection\n' "$sel" \
+  > /usr/local/etc/X11/xorg.conf.d/10-quickprovision-scfb.conf`)+" >/dev/null 2>&1"); frc == 0 {
+				landed = append(landed, need)
+			} else {
+				missing = append(missing, need)
+			}
 			continue
 		}
 		cands := desktopPkgCandidates(pm, need)
