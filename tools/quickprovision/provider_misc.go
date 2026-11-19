@@ -166,7 +166,13 @@ func (o *openbsdAutoinstall) postInstallFiles() []string { return nil }
 func (o *openbsdAutoinstall) dropConfKeys() []string {
 	return []string{"iso", "fixed_iso", "extra_args"}
 }
-func (o *openbsdAutoinstall) sshUser(p *Profile) string { return p.Identity.Username }
+
+// sshUser is root: the install.conf authorises root's run key, and a
+// stock OpenBSD install ships no /etc/doas.conf — the identity user
+// would have no privilege escalation path at all (doas(8) needs a
+// rule file nothing writes). Provisioning still converges the
+// profile's identity account; it just doesn't depend on it for SSH.
+func (o *openbsdAutoinstall) sshUser(p *Profile) string { return "root" }
 
 func (o *openbsdAutoinstall) prepare(r *runCtx) error {
 	if confGet(r.confPath, "iso") == "" {

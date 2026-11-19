@@ -52,7 +52,37 @@ func dirMatch(discName, dirPrefix string) bool {
 // prefix beats a same-named file elsewhere on the disc (the gtk
 // installer's initrd.gz must not shadow the text installer's).
 // Returns basename→dest map.
-func extractBootfiles(isoPath, dirPrefix, outDir string, want []string) (map[string]string, error) {
+// isoPanicGuard recovers a panic raised by the vendored iso9660
+// reader and reports it as a normal read failure. The reader indexes
+// directory-entry and SystemUse fields without bounds checks, so
+// malformed media — El Torito blobs read as directories, directory
+// entries shorter than the 34-byte fixed header, truncated Rock
+// Ridge NM/PX payloads (guix's install ISO trips several) — crashes
+// instead of erroring. Every caller already degrades on read
+// errors (try the next candidate / report "not found"); a panic
+// must degrade identically rather than kill the run.
+func isoPanicGuard(isoPath string, err *error) {
+	if r := recover(); r != nil {
+		*err = fmt.Errorf("malformed ISO9660 in %s: %v", isoPath, r)
+	}
+}
+
+// isoChildren lists a directory's entries, degrading a reader panic
+// on a malformed record to the same skip-subtree error the walks
+// already swallow — one corrupt subtree must not sink the whole
+// extraction (guix's ISO carries an El Torito blob that parses as
+// a directory full of truncated records).
+func isoChildren(dir *iso9660.File) (kids []*iso9660.File, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			kids, err = nil, fmt.Errorf("malformed directory record: %v", r)
+		}
+	}()
+	return dir.GetChildren()
+}
+
+func extractBootfiles(isoPath, dirPrefix, outDir string, want []string) (got map[string]string, err error) {
+	defer isoPanicGuard(isoPath, &err)
 	f, err := os.Open(isoPath)
 	if err != nil {
 		return nil, err
@@ -77,7 +107,7 @@ func extractBootfiles(isoPath, dirPrefix, outDir string, want []string) (map[str
 	cands := map[string][]cand{}
 	var walk func(dir *iso9660.File, parentMatch bool) error
 	walk = func(dir *iso9660.File, parentMatch bool) error {
-		kids, err := dir.GetChildren()
+		kids, err := isoChildren(dir)
 		if err != nil {
 			// A malformed dir record (non-canonical LSB/MSB field,
 			// an El Torito blob read as a dir — guix's ISO hit this)
@@ -124,7 +154,7 @@ func extractBootfiles(isoPath, dirPrefix, outDir string, want []string) (map[str
 	if err := walk(root, dirPrefix == ""); err != nil {
 		return nil, err
 	}
-	got := map[string]string{}
+	got = map[string]string{}
 	for _, w := range want {
 		cs := cands[strings.ToLower(w)]
 		if len(cs) == 0 {
@@ -143,7 +173,8 @@ func extractBootfiles(isoPath, dirPrefix, outDir string, want []string) (map[str
 // …I6R.4 for 7.3.4). Picking basenames independently could pair an LTS
 // kernel with the bleeding-edge initrd and unbootably split modules —
 // group by that extension and take the first complete pair.
-func extractNixosBootfiles(isoPath, outDir string) (map[string]string, error) {
+func extractNixosBootfiles(isoPath, outDir string) (got map[string]string, err error) {
+	defer isoPanicGuard(isoPath, &err)
 	f, err := os.Open(isoPath)
 	if err != nil {
 		return nil, err
@@ -164,7 +195,7 @@ func extractNixosBootfiles(isoPath, outDir string) (map[string]string, error) {
 	var files []file
 	var walk func(dir *iso9660.File) error
 	walk = func(dir *iso9660.File) error {
-		kids, err := dir.GetChildren()
+		kids, err := isoChildren(dir)
 		if err != nil {
 			return nil // malformed dir record — skip subtree (see extractBootfiles)
 		}
@@ -214,7 +245,7 @@ func extractNixosBootfiles(isoPath, outDir string) (map[string]string, error) {
 			m[name] = fl.node
 		}
 	}
-	got := map[string]string{}
+	got = map[string]string{}
 	for _, ext := range order {
 		m := byExt[ext]
 		if m["bzimage"] == nil || m["initrd"] == nil {
@@ -247,7 +278,12 @@ func extractNixosBootfiles(isoPath, outDir string) (map[string]string, error) {
 // so serial-boot providers inherit the live-media params (root=live,
 // store-path init=, labels) that differ per build and cannot be
 // guessed. ok=false when no cfg or arg line is found.
-func isoAppendArgs(isoPath string) (string, bool) {
+func isoAppendArgs(isoPath string) (args string, ok bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			args, ok = "", false
+		}
+	}()
 	f, err := os.Open(isoPath)
 	if err != nil {
 		return "", false
@@ -264,7 +300,7 @@ func isoAppendArgs(isoPath string) (string, bool) {
 	var cfg *iso9660.File
 	var walk func(dir *iso9660.File) error
 	walk = func(dir *iso9660.File) error {
-		kids, err := dir.GetChildren()
+		kids, err := isoChildren(dir)
 		if err != nil {
 			return nil // malformed dir record — skip subtree (see extractBootfiles)
 		}
@@ -329,7 +365,8 @@ func nixosBootArgs(isoPath string) string {
 // listISODir returns the basenames of regular files whose parent dir
 // normalises to dirPrefix — the read side of extractBootfiles' walk,
 // used to discover which kernel flavour an installer image ships.
-func listISODir(isoPath, dirPrefix string) ([]string, error) {
+func listISODir(isoPath, dirPrefix string) (out []string, err error) {
+	defer isoPanicGuard(isoPath, &err)
 	f, err := os.Open(isoPath)
 	if err != nil {
 		return nil, err
@@ -346,7 +383,7 @@ func listISODir(isoPath, dirPrefix string) ([]string, error) {
 	var names []string
 	var walk func(dir *iso9660.File, parentMatch bool) error
 	walk = func(dir *iso9660.File, parentMatch bool) error {
-		kids, err := dir.GetChildren()
+		kids, err := isoChildren(dir)
 		if err != nil {
 			return nil // malformed dir record — skip subtree (see extractBootfiles)
 		}
@@ -431,17 +468,21 @@ type initramfsCodec int
 const (
 	codecGzip initramfsCodec = iota
 	codecZstd
+	// codecNone is an already-uncompressed cpio stream — Mageia 10's
+	// all.rdz ships as bare newc, no compression wrapper at all.
+	codecNone
 )
 
 // initramfsMagic sniffs the compression from the first bytes of the
-// file — gzip 1f 8b, zstd 28 b5 2f fd.
+// file — gzip 1f 8b, zstd 28 b5 2f fd, or a plain newc/crc cpio
+// (ASCII magic 070701 / 070702) that needs no decoding at all.
 func initramfsMagic(path string) (initramfsCodec, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return 0, err
 	}
 	defer f.Close()
-	var magic [4]byte
+	var magic [6]byte
 	if _, err := io.ReadFull(f, magic[:]); err != nil {
 		return 0, err
 	}
@@ -450,6 +491,8 @@ func initramfsMagic(path string) (initramfsCodec, error) {
 		return codecGzip, nil
 	case magic[0] == 0x28 && magic[1] == 0xb5 && magic[2] == 0x2f && magic[3] == 0xfd:
 		return codecZstd, nil
+	case string(magic[:]) == "070701" || string(magic[:]) == "070702":
+		return codecNone, nil
 	}
 	return 0, fmt.Errorf("initramfs %s: unrecognised compression magic %x", path, magic)
 }
@@ -478,6 +521,8 @@ func decodeInitramfs(path string, codec initramfsCodec) ([]byte, error) {
 		}
 		defer zr.Close()
 		r = zr.IOReadCloser()
+	case codecNone:
+		r = f
 	}
 	raw, err := io.ReadAll(r)
 	if err != nil {
@@ -519,6 +564,10 @@ func encodeInitramfs(path string, codec initramfsCodec, raw []byte) error {
 		if err := zw.Close(); err != nil {
 			return fail(err)
 		}
+	case codecNone:
+		if _, err := out.Write(raw); err != nil {
+			return fail(err)
+		}
 	}
 	if err := out.Close(); err != nil {
 		os.Remove(tmp)
@@ -528,7 +577,7 @@ func encodeInitramfs(path string, codec initramfsCodec, raw []byte) error {
 }
 
 // injectInitramfsFile appends a file to a compressed initramfs cpio
-// (gzip or zstd). The kernel unpacks concatenated archives, so the
+// (gzip or zstd) or a plain uncompressed one. The kernel unpacks concatenated archives, so the
 // payload is added as a second newc archive after the original stream
 // — no walk or rewrite of the existing entries needed.
 func injectInitramfsFile(initrd, name string, data []byte, mode int64) error {
@@ -609,4 +658,42 @@ func isoVolumeID(isoPath string) (string, error) {
 		return "", fmt.Errorf("empty volume identifier")
 	}
 	return id, nil
+}
+
+// extractCasperBootfiles pulls the casper/ kernel+initrd pair from a
+// live-ISO and returns them keyed "vmlinuz"/"initrd". Respins rename
+// the initrd across initrd, initrd.gz, initrd.lz and further variants
+// (Zorin 17 ships none of those spellings) — when the fixed candidates
+// miss, take whatever vmlinuz*/initrd* the casper dir carries.
+func extractCasperBootfiles(isoPath, vmDir string) (map[string]string, error) {
+	got, err := extractCandidates(isoPath, vmDir, [][]string{
+		{"casper", "vmlinuz", "initrd"},
+		{"casper", "vmlinuz", "initrd.gz"},
+		{"casper", "vmlinuz", "initrd.lz"},
+	})
+	if err == nil {
+		return got, nil
+	}
+	names, lerr := listISODir(isoPath, "casper")
+	if lerr != nil {
+		return nil, err
+	}
+	var kern, init string
+	for _, n := range names {
+		if kern == "" && strings.HasPrefix(n, "vmlinuz") {
+			kern = n
+		}
+		if init == "" && strings.HasPrefix(n, "initrd") {
+			init = n
+		}
+	}
+	if kern == "" || init == "" {
+		return nil, err
+	}
+	got, err = extractBootfiles(isoPath, "casper", vmDir,
+		[]string{kern, init})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{"vmlinuz": got[kern], "initrd": got[init]}, nil
 }

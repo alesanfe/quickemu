@@ -113,6 +113,18 @@ func (r *runCtx) acquire(ctx context.Context) error {
 	if r.p.Machine.DiskSize != "" {
 		_ = confSet(r.confPath, map[string]string{"disk_size": r.p.Machine.DiskSize})
 	}
+	// machine.ram/cpu_cores must reach the conf or the launch ignores
+	// them entirely — a profile that says ram="2G" still spawned 4G
+	// guests and died on RAM-starved hosts (seen on the obsd/nbsd/
+	// gento batch: every launch-install failed "ram=4G exceeds
+	// available memory" with the profile's 2G never consulted).
+	if r.p.Machine.RAM != "" {
+		_ = confSet(r.confPath, map[string]string{"ram": r.p.Machine.RAM})
+	}
+	if r.p.Machine.CPUs > 0 {
+		_ = confSet(r.confPath, map[string]string{
+			"cpu_cores": fmt.Sprintf("%d", r.p.Machine.CPUs)})
+	}
 	return nil
 }
 

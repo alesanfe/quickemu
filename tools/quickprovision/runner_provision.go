@@ -1453,7 +1453,11 @@ func pkgQueryCmd(pm, pkg string) string {
 	case "xbps":
 		return "xbps-query -p pkgver " + q + " 2>/dev/null"
 	case "pkg":
-		return "pkg info -q " + q + " 2>/dev/null"
+		// Same ambiguity as the install path: `pkg info -q` is FreeBSD
+		// pkg(8); illumos IPS answers `pkg list` instead.
+		return "if [ \"$(uname -s)\" = SunOS ]; then " +
+			"pkg list " + q + " 2>/dev/null | grep -m1 .; " +
+			"else pkg info -q " + q + " 2>/dev/null; fi"
 	case "pkgin", "pkg_add":
 		return "pkg_info -q 2>/dev/null | grep -m1 " + shellQ("^"+pkg+"-[0-9]")
 	case "brew":

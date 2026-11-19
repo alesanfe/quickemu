@@ -19,7 +19,7 @@ import (
 // Any value may be empty; a guest whose shell can't parse the loop
 // (RouterOS console) just yields garbage and callers fall back to
 // the sequential detectors.
-const guestCapsProbe = `PM=""; for p in "apt-get:apt" "apk:apk" "dnf:dnf" "zypper:zypper" "pacman:pacman" "xbps-install:xbps" "pkg:pkg" "pkgin:pkgin" "pkg_add:pkg_add" "brew:brew" "opkg:opkg" "eopkg:eopkg" "emerge:emerge" "nix-env:nix-env" "guix:guix" "slackpkg:slackpkg" "urpmi:urpmi" "tdnf:tdnf" "swupd:swupd"; do b=${p%%:*}; command -v "$b" >/dev/null 2>&1 && { PM=${p##*:}; break; }; done; echo -n "pm:${PM:--} svc:"; if command -v systemctl >/dev/null 2>&1 && test -d /run/systemd/system; then echo -n systemd; elif command -v rc-service >/dev/null 2>&1; then echo -n openrc; elif test -d /etc/sv && command -v sv >/dev/null 2>&1; then echo -n runit; elif command -v sysrc >/dev/null 2>&1; then echo -n rc.d; elif command -v rcctl >/dev/null 2>&1; then echo -n rcctl; elif test -x /sbin/procd; then echo -n procd; elif command -v launchctl >/dev/null 2>&1; then echo -n launchd; elif command -v herd >/dev/null 2>&1; then echo -n shepherd; elif command -v svcadm >/dev/null 2>&1; then echo -n smf; elif command -v service >/dev/null 2>&1; then echo -n sysv; else echo -n "-"; fi; echo -n " esc:"; if command -v sudo >/dev/null 2>&1; then echo -n sudo; elif command -v doas >/dev/null 2>&1; then echo -n doas; else echo -n "-"; fi; echo`
+const guestCapsProbe = `export PATH=/usr/local/sbin:/usr/sbin:/sbin:$PATH; PM=""; for p in "apt-get:apt" "apk:apk" "dnf:dnf" "zypper:zypper" "pacman:pacman" "xbps-install:xbps" "pkg:pkg" "pkgin:pkgin" "pkg_add:pkg_add" "brew:brew" "opkg:opkg" "eopkg:eopkg" "emerge:emerge" "nix-env:nix-env" "guix:guix" "slackpkg:slackpkg" "urpmi:urpmi" "tdnf:tdnf" "swupd:swupd"; do b=${p%%:*}; command -v "$b" >/dev/null 2>&1 && { PM=${p##*:}; break; }; done; echo -n "pm:${PM:--} svc:"; if command -v systemctl >/dev/null 2>&1 && test -d /run/systemd/system; then echo -n systemd; elif command -v rc-service >/dev/null 2>&1; then echo -n openrc; elif test -d /etc/sv && command -v sv >/dev/null 2>&1; then echo -n runit; elif command -v sysrc >/dev/null 2>&1; then echo -n rc.d; elif command -v rcctl >/dev/null 2>&1; then echo -n rcctl; elif test -x /sbin/procd; then echo -n procd; elif command -v launchctl >/dev/null 2>&1; then echo -n launchd; elif command -v herd >/dev/null 2>&1; then echo -n shepherd; elif command -v svcadm >/dev/null 2>&1; then echo -n smf; elif command -v service >/dev/null 2>&1; then echo -n sysv; else echo -n "-"; fi; echo -n " esc:"; if command -v sudo >/dev/null 2>&1; then echo -n sudo; elif command -v doas >/dev/null 2>&1; then echo -n doas; else echo -n "-"; fi; echo`
 
 // probeGuestCaps runs the one-shot probe and fills the run cache;
 // returns false when the output doesn't parse as caps (foreign
@@ -169,9 +169,14 @@ func pkgInstallCmd(pm, pkg, priv string) (string, error) {
 		return priv + "xbps-install -yu xbps >/dev/null 2>&1; " +
 			priv + "xbps-install -Sy " + q, nil
 	case "pkg":
-		// ASSUME_ALWAYS_YES keeps pkg non-interactive without -y on
-		// every subcommand.
-		return priv + "env ASSUME_ALWAYS_YES=yes pkg install -y " + q, nil
+		// `pkg` is ambiguous: FreeBSD pkg(8) and illumos IPS share the
+		// binary name but not the CLI — IPS `pkg install` has no -y
+		// (it's already non-interactive) and rc=2s on it. Discriminate
+		// on uname; ASSUME_ALWAYS_YES keeps FreeBSD non-interactive
+		// without -y on every subcommand.
+		return priv + "sh -c 'if [ \"$(uname -s)\" = SunOS ]; then " +
+			"pkg install " + q + "; else " +
+			"env ASSUME_ALWAYS_YES=yes pkg install -y " + q + "; fi'", nil
 	case "pkg_add":
 		return priv + "pkg_add -I " + q, nil
 	case "pkgin":
