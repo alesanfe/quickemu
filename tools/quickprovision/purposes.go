@@ -688,9 +688,16 @@ var purposes = map[string]vmPurpose{
 			{Name: "session-files", Type: "command", Severity: "required",
 				// lightdm-xsession is Exec=default — a wrapper lightdm
 				// itself ships, not a session that opens a desktop.
+				// Declarative guests keep sessions in the system profile
+				// (NixOS /run/current-system/sw, Guix /run/current-system/profile)
+				// — probing only /usr* claimed "no desktop" on a live GNOME.
 				Run: "ls /usr/share/xsessions/*.desktop /usr/share/wayland-sessions/*.desktop" +
 					" /usr/local/share/xsessions/*.desktop /usr/local/share/wayland-sessions/*.desktop" +
 					" /usr/pkg/share/xsessions/*.desktop /usr/pkg/share/wayland-sessions/*.desktop" +
+					" /run/current-system/sw/share/xsessions/*.desktop" +
+					" /run/current-system/sw/share/wayland-sessions/*.desktop" +
+					" /run/current-system/profile/share/xsessions/*.desktop" +
+					" /run/current-system/profile/share/wayland-sessions/*.desktop" +
 					" 2>/dev/null | grep -v '/lightdm-xsession\\.desktop$' | grep -q ."},
 			{Name: "display-manager", Type: "command", Severity: "warning",
 				// enabled alone is not a desktop: debdesk's lightdm was

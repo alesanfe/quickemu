@@ -841,7 +841,7 @@ func desktopConvergeScript(user, password string) string {
 	b.WriteString("grep -q \"^$g:\" /etc/group 2>/dev/null || { [ \"$g\" = nopasswdlogin ] || [ \"$g\" = autologin ]; } && ")
 	b.WriteString("{ { command -v groupadd >/dev/null && groupadd -f \"$g\"; } || ")
 	b.WriteString("{ command -v addgroup >/dev/null && addgroup \"$g\"; } || ")
-	b.WriteString("{ command -v pw >/dev/null && pw groupadd \"$g\" -q; }; } 2>/dev/null; } || continue; ")
+	b.WriteString("{ command -v pw >/dev/null && pw groupadd \"$g\" -q; }; } 2>/dev/null || continue; ")
 	b.WriteString("{ command -v usermod >/dev/null && usermod -aG \"$g\" \"$user\"; } || ")
 	b.WriteString("{ command -v pw >/dev/null && pw groupmod \"$g\" -m \"$user\"; } || ")
 	b.WriteString("{ command -v adduser >/dev/null && adduser \"$user\" \"$g\" </dev/null; } || ")
