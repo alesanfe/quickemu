@@ -697,7 +697,12 @@ var purposes = map[string]vmPurpose{
 				// enabled and dead (no accountsservice). Require the
 				// unit actually running on systemd; other inits keep
 				// their enable/presence probes plus the DM binary as
-				// the weakest fallback.
+				// the weakest fallback. The SysV rc*.d fallback only
+				// counts without systemd — Debian keeps S* symlinks for
+				// removed-but-not-purged packages (is-enabled says
+				// "enabled" via sysv-install with the binary already
+				// gone — seen on the real debdesk tty1 test), so on a
+				// systemd guest they must not rescue the check.
 				Run: "{ systemctl is-enabled gdm gdm3 sddm lightdm lxdm greetd slim emptty ly display-manager.service 2>/dev/null | grep -q enabled" +
 					" && systemctl is-active gdm gdm3 sddm lightdm lxdm greetd slim emptty ly display-manager.service 2>/dev/null | grep -qE '^activat'; }" +
 					" || rc-update show default 2>/dev/null | grep -qiE 'gdm|sddm|lightdm|lxdm|xdm|greetd|nodm|slim|emptty|ly|display-manager'" +
@@ -705,10 +710,12 @@ var purposes = map[string]vmPurpose{
 					" || rcctl ls on 2>/dev/null | grep -qiE 'xenodm|gdm|sddm|lightdm|slim|ly'" +
 					" || grep -qiE '^(gdm|sddm|lightdm|lxdm|nodm|slim|emptty|ly)_enable=\"?YES' /etc/rc.conf 2>/dev/null" +
 					" || { command -v svcs >/dev/null && svcs -a 2>/dev/null | grep -qiE 'login/(lightdm|gdm)'; }" +
-					" || ls /etc/rc*.d/S* 2>/dev/null | grep -qiE '(gdm|sddm|lightdm|lxdm|xdm|slim|emptty|ly|display-manager)$'" +
+					" || { [ ! -d /run/systemd/system ] && ls /etc/rc*.d/S* 2>/dev/null | grep -qiE '(gdm|sddm|lightdm|lxdm|xdm|slim|emptty|ly|display-manager)$'; }" +
 					" || ls /etc/systemd/system/getty@*/autologin.conf 2>/dev/null | grep -q ." +
 					" || pgrep -x lightdm >/dev/null || pgrep -x gdm >/dev/null || pgrep -x sddm >/dev/null" +
-					" || command -v gdm sddm lightdm lxdm greetd nodm xenodm slim emptty ly 2>/dev/null | grep -q ."},
+					" || { for dmb in gdm gdm3 sddm lightdm lxdm greetd nodm xenodm slim emptty ly; do" +
+					" ls /usr/sbin/$dmb /usr/local/sbin/$dmb /usr/bin/$dmb /usr/local/bin/$dmb" +
+					" /usr/pkg/sbin/$dmb 2>/dev/null; done | grep -q .; }"},
 			{Name: "spice-agent", Type: "command", Severity: "warning",
 				Run: "pgrep -x spice-vdagentd >/dev/null || pgrep -x spice-vdagent >/dev/null" +
 					" || systemctl is-enabled spice-vdagentd spice-vdagent 2>/dev/null | grep -q enabled" +

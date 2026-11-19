@@ -239,20 +239,29 @@ de Debian muere con exit 1 cuando `org.freedesktop.Accounts` no está
 en el bus, y `dispdrv`, cuando el kernel no puede pintar nada —
 linux-image-cloud-amd64 no lleva drivers/gpu/drm; se instala el
 kernel completo y se elimina el sabor cloud para que GRUB arranque
-en él, con evidencia de reboot pendiente). Las pseudo-sesiones
+en él, con evidencia de reboot pendiente — `reboot:dispdrv` en el
+evento). Las pseudo-sesiones
 (`lightdm-xsession.desktop`, `Exec=default`) nunca cuentan como
-sesión — enmascaraban `noSess` en Debian. Sin DM pero con
-session files → `getty@tty1` autologin + hook de perfil. Skips
+sesión — enmascaraban `noSess` en Debian. Un DM solo cuenta si su
+**binario** existe: un `apt-get remove lightdm` deja `/etc/lightdm`
+(y rc-links sysv) sin el daemon, y detectar por directorio hacía
+pasar por instalado lo que no lo estaba. Sin DM pero con
+session files → `getty@tty1` autologin + hook de perfil, **solo como
+último recurso**: el primer probe lo suprime para que un DM real
+instalable gane siempre; cuando un DM vuelve, el drop-in getty
+obsoleto se elimina y el getty se reinicia. Skips
 honestos: distros declarativas (NixOS/Guix), xdm/wdm (sin autologin
 upstream — aun así se intenta lightdm antes de rendirse), usuario
 inexistente e incréable — `provision.skip`, nunca falso éxito;
 RouterOS registra el mismo skip. `provision.desktop` emite el
 resultado (`dm`, `enabled`, `dm_provided`, `sess_provided`, `deps`,
-`deps_missing`); el purpose `desktop` verifica post-boot en
+`deps_missing`, `reboot`); el purpose `desktop` verifica post-boot en
 linux/*bsd/illumos (session files reales + DM habilitado **y activo**
 /getty override + spice-vdagent + sesión gráfica — el check exige
 `Type=x11|wayland` vía loginctl: una sesión SSH no tiene seat ni tipo
-gráfico y false-positivó en la primera pasada Debian). El agente
+gráfico y false-positivó en la primera pasada Debian; el fallback
+SysV de rc*.d solo cuenta sin systemd, porque Debian conserva
+enlaces S* de paquetes remove-dos-sin-purge). El agente
 SPICE se instala **tras**
 provisionDesktop (su probe de stack gráfico exige que el DM ya
 exista) y habilita el servicio `spice-vdagentd`/`spice-vdagent` según

@@ -560,7 +560,7 @@ func (r *runCtx) provisionDesktop(c *ssh.Client, priv string) {
 			"identity.autologin skipped — user "+user+" does not exist and could not be created")
 		return
 	}
-	probe := r.probeDesktop(c, priv, user)
+	probe := r.probeDesktop(c, priv, user, false)
 	dm, noSess, noAuto, lyNoPam := probe.dm, probe.noSess, probe.noAuto, probe.lyNoPam
 	sawMarker, rc := probe.sawMarker, probe.rc
 	dmProvided, sessProvided := "", ""
@@ -572,13 +572,15 @@ func (r *runCtx) provisionDesktop(c *ssh.Client, priv string) {
 	// about the guest and not about our access to it. xdm/wdm are
 	// autologin-unsupported — treat them as absent: a real DM
 	// alongside them delivers the declared intent where they can't.
+	// The re-probe runs whether or not a DM landed: the tty1 getty
+	// fallback is the last resort for "no DM could be installed".
 	if dm == "none" && sawMarker {
 		if name := r.ensureDesktopDM(c, priv); name != "" {
 			dmProvided = name
-			probe = r.probeDesktop(c, priv, user)
-			dm, noSess, noAuto, lyNoPam = probe.dm, probe.noSess, probe.noAuto, probe.lyNoPam
-			sawMarker, rc = probe.sawMarker, probe.rc
 		}
+		probe = r.probeDesktop(c, priv, user, true)
+		dm, noSess, noAuto, lyNoPam = probe.dm, probe.noSess, probe.noAuto, probe.lyNoPam
+		sawMarker, rc = probe.sawMarker, probe.rc
 	}
 	switch dm {
 	case "declarative":
@@ -625,7 +627,7 @@ func (r *runCtx) provisionDesktop(c *ssh.Client, priv string) {
 	if noSess && dm != "tty1" {
 		if name := r.ensureDesktopSession(c, priv); name != "" {
 			sessProvided = name
-			probe = r.probeDesktop(c, priv, user)
+			probe = r.probeDesktop(c, priv, user, true)
 			dm, noSess, noAuto, lyNoPam = probe.dm, probe.noSess, probe.noAuto, probe.lyNoPam
 			sawMarker, rc = probe.sawMarker, probe.rc
 			if dm == "none" || dm == "declarative" {
@@ -679,13 +681,24 @@ func (r *runCtx) provisionDesktop(c *ssh.Client, priv string) {
 			}
 		}
 	}
+	var rebootNeeds []string
+	for _, need := range landed {
+		// Installing a display-capable kernel does not change the
+		// running one — the new drivers only appear after a boot
+		// into it, so consumers get structured evidence instead of
+		// hunting the progress log.
+		if need == "dispdrv" {
+			rebootNeeds = append(rebootNeeds, need)
+		}
+	}
 	r.e.emit("provision.desktop", map[string]any{
 		"autologin": true, "user": user, "dm": dm, "rc": rc,
 		"enabled":       strings.Join(enabled, " "),
 		"dm_provided":   dmProvided,
 		"sess_provided": sessProvided,
 		"deps":          strings.Join(landed, " "),
-		"deps_missing":  strings.Join(depsMissing, " ")})
+		"deps_missing":  strings.Join(depsMissing, " "),
+		"reboot":        strings.Join(rebootNeeds, " ")})
 	if len(depsMissing) > 0 {
 		r.e.progress("provision",
 			"desktop stack incomplete — could not provide: "+strings.Join(depsMissing, ", ")+
@@ -830,9 +843,9 @@ type desktopProbe struct {
 	sawMarker bool
 }
 
-func (r *runCtx) probeDesktop(c *ssh.Client, priv, user string) desktopProbe {
+func (r *runCtx) probeDesktop(c *ssh.Client, priv, user string, tty1 bool) desktopProbe {
 	p := desktopProbe{dm: "none"}
-	p.out, p.rc, _ = sshExec(c, priv+"sh -c "+shellQ(autologinScript(user))+" 2>&1")
+	p.out, p.rc, _ = sshExec(c, priv+"sh -c "+shellQ(autologinScript(user, tty1))+" 2>&1")
 	for _, line := range strings.Split(p.out, "\n") {
 		line = strings.TrimSpace(line)
 		if m, ok := strings.CutPrefix(line, "QP-ALOGIN:"); ok {
@@ -959,18 +972,25 @@ esac
 # counts as "sessions present" while opening nothing (seen on the
 # real debdesk run). It never qualifies anywhere sessions are probed.
 qpreal() { grep -v '/lightdm-xsession\.desktop$'; }
+# DM binaries live in sbin — a plain user's PATH hides them, and a
+# leftover config dir proves nothing after a package remove. Probe
+# the binary in every prefix family.
+qbin() { command -v "$1" >/dev/null 2>&1 || [ -x "/usr/sbin/$1" ] || \
+  [ -x "/usr/local/sbin/$1" ] || [ -x "/usr/pkg/sbin/$1" ] || \
+  [ -x "/sbin/$1" ] || [ -x "/usr/bin/$1" ] || [ -x "/usr/local/bin/$1" ] || \
+  [ -x "/usr/pkg/bin/$1" ]; }
 if ls $sharedir/xsessions/*.desktop /usr/share/xsessions/*.desktop \
     /usr/local/share/xsessions/*.desktop /usr/pkg/share/xsessions/*.desktop \
     2>/dev/null | qpreal | grep -q . \
-  && ! command -v Xorg >/dev/null 2>&1 && ! command -v X >/dev/null 2>&1; then
+  && ! qbin Xorg && ! qbin X; then
   need="$need xserver"
 fi
 # The DM-less tty1 path launches X via "exec startx <sess>" — sessions
 # present but no DM binary and no startx still can't open a desktop.
-if ! command -v startx >/dev/null 2>&1; then
+if ! qbin startx; then
   dmseen=""
   for d in gdm gdm3 sddm lightdm lxdm nodm greetd xenodm slim emptty ly; do
-    command -v "$d" >/dev/null 2>&1 && dmseen=1 && break
+    qbin "$d" && dmseen=1 && break
   done
   if [ -z "$dmseen" ] && ls $sharedir/xsessions/*.desktop \
       /usr/share/xsessions/*.desktop /usr/local/share/xsessions/*.desktop \
@@ -983,7 +1003,9 @@ case "$(uname -s)" in
     if [ ! -d /run/systemd/system ]; then
       { command -v loginctl >/dev/null 2>&1 || command -v seatd >/dev/null 2>&1; } \
         || need="$need seatmgr"
-      { command -v udevd >/dev/null 2>&1 || command -v systemd-udevd >/dev/null 2>&1 \
+      { qbin udevd || qbin systemd-udevd \
+        || ls /lib/systemd/systemd-udevd /usr/lib/systemd/systemd-udevd \
+          /lib/udev/udevd /usr/lib/udev/udevd 2>/dev/null | grep -q . \
         || pgrep -x udevd >/dev/null 2>&1; } || need="$need devmgr"
     fi ;;
   FreeBSD|DragonFly|NetBSD)
@@ -1296,8 +1318,19 @@ func (r *runCtx) convergeDesktopDeps(c *ssh.Client, priv, mgr string) (landed, m
 //	xenodm   — DisplayManager.*.autoLogin resource (OpenBSD base DM)
 //	slim     — default_user + auto_login in slim.conf
 //	emptty   — AUTOLOGIN/DEFAULT_USER in conf + nopasswdlogin group
-func autologinScript(user string) string {
+//
+// tty1 permits the getty/startx fallback inside the probe. The first
+// probe runs with it disabled: on a guest where a real DM could be
+// installed the getty override would otherwise win and the DM install
+// would never be attempted. It is enabled on the re-probe after the
+// DM install was tried (success or failure) — last resort, not first.
+func autologinScript(user string, tty1 bool) string {
+	t1 := "0"
+	if tty1 {
+		t1 = "1"
+	}
 	return `user=` + shellQ(user) + `
+tty1ok=` + t1 + `
 found=""
 case "$(uname -s)" in
   FreeBSD|DragonFly) etcdir=/usr/local/etc; sharedir=/usr/local/share ;;
@@ -1325,8 +1358,21 @@ ok() { grep -q "$1" "$2" 2>/dev/null && found="$found $3"; }
 # installed, no DE, probe reported sessions present). It never
 # qualifies as "a session exists" nor as the pinned autologin target.
 qpreal() { grep -v '/lightdm-xsession\.desktop$'; }
-for d in "$etcdir/gdm" "$etcdir/gdm3"; do
-  if [ -d "$d" ] || command -v gdm >/dev/null 2>&1; then
+# A leftover config dir is not a DM: apt-get remove lightdm leaves
+# /etc/lightdm behind while the binary is gone (seen on the real
+# debdesk run — the probe claimed lightdm while ensureDesktopDM was
+# never asked to reinstall it). Detection requires a runnable binary;
+# PATH is checked first, then the sbin/bin roots of every prefix
+# family, so a plain user's PATH (no sbin) can't hide it either.
+qbin() { command -v "$1" >/dev/null 2>&1 || [ -x "/usr/sbin/$1" ] || \
+  [ -x "/usr/local/sbin/$1" ] || [ -x "/usr/pkg/sbin/$1" ] || \
+  [ -x "/sbin/$1" ] || [ -x "/usr/bin/$1" ] || [ -x "/usr/local/bin/$1" ] || \
+  [ -x "/usr/pkg/bin/$1" ]; }
+gdmdir=""
+qbin gdm && gdmdir="$etcdir/gdm"
+qbin gdm3 && gdmdir="$etcdir/gdm3"
+for d in $gdmdir; do
+  if [ -n "$d" ]; then
     mkdir -p "$d" 2>/dev/null; conf="$d/custom.conf"; touch "$conf" 2>/dev/null
     if grep -q '^\[daemon\]' "$conf" 2>/dev/null; then
       sedi 's/^#\?[[:space:]]*AutomaticLoginEnable=.*/AutomaticLoginEnable=true/' "$conf"
@@ -1339,7 +1385,7 @@ for d in "$etcdir/gdm" "$etcdir/gdm3"; do
     ok '^AutomaticLoginEnable=true' "$conf" gdm && break
   fi
 done
-if command -v sddm >/dev/null 2>&1 || [ -d "$etcdir/sddm.conf.d" ] || [ -f "$etcdir/sddm.conf" ]; then
+if qbin sddm; then
   sess=$(basename "$(ls $sharedir/wayland-sessions/*.desktop $sharedir/xsessions/*.desktop \
     /usr/share/wayland-sessions/*.desktop /usr/share/xsessions/*.desktop 2>/dev/null | qpreal | head -n 1)")
   mkdir -p "$etcdir/sddm.conf.d" 2>/dev/null
@@ -1348,7 +1394,7 @@ if command -v sddm >/dev/null 2>&1 || [ -d "$etcdir/sddm.conf.d" ] || [ -f "$etc
     > "$dropin" 2>/dev/null
   ok "^User=$user" "$dropin" sddm
 fi
-if command -v lightdm >/dev/null 2>&1 || [ -d "$etcdir/lightdm" ]; then
+if qbin lightdm; then
   # autologin-session is not optional: lightdm resolves the session
   # name 'default' when nothing pins it, and guests whose DE installs
   # only e.g. xfce.desktop answer "Can't find session 'default'" and
@@ -1364,8 +1410,9 @@ if command -v lightdm >/dev/null 2>&1 || [ -d "$etcdir/lightdm" ]; then
   [ -n "$sess" ] && printf 'autologin-session=%s\n' "$sess" >> "$dropin" 2>/dev/null
   ok "^autologin-user=$user" "$dropin" lightdm
 fi
-if [ -f "$etcdir/lxdm/lxdm.conf" ]; then
+if qbin lxdm; then
   conf="$etcdir/lxdm/lxdm.conf"
+  mkdir -p "$etcdir/lxdm" 2>/dev/null; touch "$conf" 2>/dev/null
   if grep -q '^autologin=' "$conf"; then
     sedi "s/^autologin=.*/autologin=$user/" "$conf"
   else
@@ -1374,7 +1421,8 @@ if [ -f "$etcdir/lxdm/lxdm.conf" ]; then
   grep -q '^autologin=' "$conf" || echo "autologin=$user" >> "$conf"
   ok "^autologin=$user" "$conf" lxdm
 fi
-if [ -f /etc/default/nodm ]; then
+if qbin nodm; then
+  touch /etc/default/nodm 2>/dev/null
   sedi 's/^NODM_ENABLED=.*/NODM_ENABLED=true/' /etc/default/nodm
   sedi "s/^NODM_USER=.*/NODM_USER=$user/" /etc/default/nodm
   grep -q '^NODM_ENABLED=' /etc/default/nodm || echo 'NODM_ENABLED=true' >> /etc/default/nodm
@@ -1384,7 +1432,7 @@ fi
 for gc in "$etcdir/greetd/config.toml" "$etcdir/greetd/greetd.toml"; do
   [ -f "$gc" ] && break
 done
-if [ -f "$gc" ] || command -v greetd >/dev/null 2>&1; then
+if qbin greetd; then
   [ -f "$gc" ] || gc="$etcdir/greetd/config.toml"
   sessf=$(ls $sharedir/wayland-sessions/*.desktop /usr/share/wayland-sessions/*.desktop 2>/dev/null | head -n 1)
   sesscmd=$(sed -n 's/^Exec=//p' "$sessf" 2>/dev/null | head -n 1 | sed 's/ %[a-zA-Z]//g')
@@ -1399,14 +1447,14 @@ if [ -f "$gc" ] || command -v greetd >/dev/null 2>&1; then
     ok "^user = \"$user\"" "$gc" greetd
   fi
 fi
-if [ -f /etc/X11/xenodm/xenodm-config ] || command -v xenodm >/dev/null 2>&1; then
+if qbin xenodm; then
   xc=/etc/X11/xenodm/xenodm-config
   mkdir -p /etc/X11/xenodm 2>/dev/null; touch "$xc" 2>/dev/null
   sedi '/autoLogin:/d' "$xc"
   printf 'DisplayManager.*.autoLogin: %s\n' "$user" >> "$xc" 2>/dev/null
   ok 'autoLogin: ' "$xc" xenodm
 fi
-if [ -f /etc/slim.conf ] || command -v slim >/dev/null 2>&1; then
+if qbin slim; then
   conf=/etc/slim.conf; touch "$conf" 2>/dev/null
   sedi "s/^#\?[[:space:]]*default_user.*/default_user $user/" "$conf"
   sedi 's/^#\?[[:space:]]*auto_login.*/auto_login yes/' "$conf"
@@ -1414,7 +1462,7 @@ if [ -f /etc/slim.conf ] || command -v slim >/dev/null 2>&1; then
   grep -q '^auto_login' "$conf" || echo 'auto_login yes' >> "$conf"
   ok '^auto_login yes' "$conf" slim
 fi
-if [ -f /etc/emptty/conf ] || command -v emptty >/dev/null 2>&1; then
+if qbin emptty; then
   conf=/etc/emptty/conf; mkdir -p /etc/emptty 2>/dev/null; touch "$conf" 2>/dev/null
   for kv in "DEFAULT_USER=$user" "AUTOLOGIN=true"; do
     k=${kv%%=*}
@@ -1427,7 +1475,7 @@ if [ -f /etc/emptty/conf ] || command -v emptty >/dev/null 2>&1; then
 fi
 # ly — INI keys under /etc/ly/config.ini; BOTH user and session must
 # be set for the feature to engage.
-if [ -f /etc/ly/config.ini ] || command -v ly >/dev/null 2>&1; then
+if qbin ly; then
   sess=$(basename "$(ls $sharedir/wayland-sessions/*.desktop $sharedir/xsessions/*.desktop \
     /usr/share/wayland-sessions/*.desktop /usr/share/xsessions/*.desktop 2>/dev/null | qpreal | head -n 1)" .desktop)
   if [ -n "$sess" ]; then
@@ -1452,7 +1500,7 @@ fi
 # that execs the session — the same model Pi OS/minimal installs use.
 # systemd-only (the drop-in contract is stable); needs the session's
 # Exec= line, and the hook only fires on the console tty.
-if [ -z "$found" ] && [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+if [ "$tty1ok" = 1 ] && [ -z "$found" ] && [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
   sessf=$(ls $sharedir/wayland-sessions/*.desktop /usr/share/wayland-sessions/*.desktop 2>/dev/null | head -n 1)
   sesskind=wayland
   [ -z "$sessf" ] && { sessf=$(ls $sharedir/xsessions/*.desktop /usr/share/xsessions/*.desktop 2>/dev/null | qpreal | head -n 1); sesskind=x11; }
@@ -1477,6 +1525,17 @@ if [ -z "$found" ] && [ -d /run/systemd/system ] && command -v systemctl >/dev/n
       && found="$found tty1"
   fi
 fi
+# A real DM supersedes a getty override from an earlier run: our own
+# drop-in (identifiable by this user's autologin line) is removed and
+# the getty restarted, or tty1 would keep racing the DM for the seat.
+if [ -n "$found" ] && [ "$found" != " tty1" ]; then
+  qp_tty1=/etc/systemd/system/getty@tty1.service.d/autologin.conf
+  if grep -q "autologin $user" "$qp_tty1" 2>/dev/null; then
+    rm -f "$qp_tty1"
+    command -v systemctl >/dev/null 2>&1 && \
+      { systemctl daemon-reload >/dev/null 2>&1; systemctl try-restart getty@tty1 >/dev/null 2>&1; }
+  fi
+fi
 # Session files: a DM with nothing to log into opens an empty
 # greeter — report it so the run warns instead of claiming a desktop.
 if [ -n "$found" ]; then
@@ -1486,7 +1545,7 @@ if [ -n "$found" ]; then
 fi
 command -v restorecon >/dev/null 2>&1 && restorecon -R "$etcdir" 2>/dev/null
 if [ -z "$found" ]; then
-  for nd in xdm wdm; do command -v $nd >/dev/null 2>&1 && noauto="$noauto $nd"; done
+  for nd in xdm wdm; do qbin $nd && noauto="$noauto $nd"; done
   [ -n "$noauto" ] && echo "QP-NOAUTO:$noauto"
 fi
 echo "QP-ALOGIN:${found:-none}"`

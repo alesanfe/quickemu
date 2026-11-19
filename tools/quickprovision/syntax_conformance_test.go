@@ -76,8 +76,9 @@ func posixCommands(t *testing.T) map[string]string {
 	}
 	// identity.autologin guest program — a hostile-ish username must
 	// still leave a parseable script.
-	add("autologin-script", autologinScript("dev"))
-	add("autologin-script-hostile-user", autologinScript("u 'x"))
+	add("autologin-script", autologinScript("dev", true))
+	add("autologin-script-no-tty1", autologinScript("dev", false))
+	add("autologin-script-hostile-user", autologinScript("u 'x", true))
 	// The desktop-user ensure/converge fragments the autologin step
 	// runs ahead of the DM config — creation dispatch, password set
 	// chain and the group-join loop, all POSIX.

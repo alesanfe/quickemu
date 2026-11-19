@@ -16,7 +16,7 @@ import (
 // inject the user as a shell-quoted literal — a hostile username can
 // never smuggle shell into the guest program.
 func TestAutologinScriptDMs(t *testing.T) {
-	s := autologinScript("dev")
+	s := autologinScript("dev", true)
 	for _, want := range []string{
 		"gdm", "gdm3", "AutomaticLoginEnable=true",
 		"sddm.conf.d", "lightdm", "autologin-user=", "autologin-session=",
@@ -36,7 +36,7 @@ func TestAutologinScriptDMs(t *testing.T) {
 		}
 	}
 	// shell-quoted user → spaces/quotes in the name can't break out.
-	sq := autologinScript("u 'x")
+	sq := autologinScript("u 'x", true)
 	if !strings.Contains(sq, "user='u '\"'\"'x'\"'\"''") && !strings.Contains(sq, "user=\"u 'x\"") && !strings.Contains(sq, `user='u '\''x'`) {
 		t.Fatalf("hostile username not safely quoted:\n%s", sq[:120])
 	}
