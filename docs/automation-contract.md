@@ -424,19 +424,31 @@ silently.
 direct desktop entry: the runner detects the guest's display
 manager and writes its autologin configuration — GDM/GDM3
 (`custom.conf` merge), SDDM and LightDM (`conf.d` drop-ins),
-LXDM, NODM and greetd on Linux/BSD; `autoLoginUser` +
-`/etc/kcpassword` on macOS when `identity.password` is set;
-`AutoAdminLogon`/`DefaultUserName` (and `DefaultPassword` when a
-password exists) on Windows. The outcome lands as a
-`provision.desktop` event (`autologin`, `user`, `dm`, `rc`); a
-profile asking for autologin on a guest with no display manager
-is reported through `provision.skip` (`section: identity`,
-`item: autologin`) — never silently "configured". Pair it with
-the `desktop` purpose for post-boot evidence: session files
-present, a display manager enabled, the SPICE agent running.
-Autologin trades the login gate for convenience — anyone with
-console/SPICE access reaches the session, which is exactly the
-point for kiosk/dev VMs and exactly wrong for anything exposed.
+LXDM, NODM, greetd, SLiM, emptty (plus the `nopasswdlogin`
+group it requires) and xenodm's `DisplayManager.*.autoLogin`
+resource on Linux/BSD; `autoLoginUser` + `/etc/kcpassword` on
+macOS when `identity.password` is set; `AutoAdminLogon`/
+`DefaultUserName` (and `DefaultPassword` when a password
+exists) on Windows. Config roots follow the OS's ports prefix
+(`/usr/local/etc` on FreeBSD/DragonFly, `/usr/pkg/etc` on
+NetBSD) so the written file is the one the DM actually reads.
+Config alone is not the guarantee: each configured DM is then
+enabled+started under the detected init (`systemctl enable
+--now` plus `set-default graphical.target`, `rc-update`,
+runit runsvdir links, `sysrc <dm>_enable=YES`, `rcctl`,
+`update-rc.d`/`chkconfig` on sysv) — a package-installed but
+boot-disabled DM would still land on a console login. The
+outcome lands as a `provision.desktop` event (`autologin`,
+`user`, `dm`, `enabled`, `rc`); a profile asking for autologin
+on a guest with no display manager is reported through
+`provision.skip` (`section: identity`, `item: autologin`) —
+never silently "configured" (RouterOS gets the same skip).
+Pair it with the `desktop` purpose for post-boot evidence:
+session files present, a display manager enabled, the SPICE
+agent running. Autologin trades the login gate for
+convenience — anyone with console/SPICE access reaches the
+session, which is exactly the point for kiosk/dev VMs and
+exactly wrong for anything exposed.
 
 Windows provisioning installs packages via `winget`, falling back to
 `choco` on images without App Installer (Server Core, LTSC);

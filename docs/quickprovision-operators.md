@@ -282,20 +282,32 @@ Reglas duras:
 - `identity.autologin = true`: la VM arranca directo en el
   escritorio — el runner detecta el display manager y escribe su
   config de autologin (GDM/GDM3 merge en `custom.conf`, drop-ins
-  `conf.d` para SDDM y LightDM, LXDM, NODM, greetd en Linux/BSD;
+  `conf.d` para SDDM y LightDM — timeout 0 incluido —, LXDM,
+  NODM, greetd, SLiM, emptty — con su grupo `nopasswdlogin` — y
+  el recurso `DisplayManager.*.autoLogin` de xenodm en Linux/BSD;
   `autoLoginUser` + `/etc/kcpassword` en macOS cuando hay
   `identity.password`; `AutoAdminLogon`/`DefaultUserName` —
-  `DefaultPassword` solo si hay password — en Windows). Resultado
-  en el evento `provision.desktop` (`autologin`, `user`, `dm`,
-  `rc`); pedirlo en un guest sin DM produce `provision.skip`
-  (`identity`/`autologin`), nunca un "configurado" fingido. El
-  purpose `desktop` aporta la evidencia post-boot (session files,
-  DM habilitado, spice-vdagent corriendo). **Seguridad**: quita la
-  barrera del login — cualquiera con acceso a la consola/SPICE
+  `DefaultPassword` solo si hay password — en Windows). Las rutas
+  siguen el prefijo ports del OS (`/usr/local/etc` en
+  FreeBSD/DragonFly, `/usr/pkg/etc` en NetBSD). Configurar no
+  basta: cada DM configurado se habilita+arranca bajo el init
+  detectado (`systemctl enable --now` + `set-default
+  graphical.target`, `rc-update`, symlinks runsvdir de runit,
+  `sysrc <dm>_enable=YES`, `rcctl`, `update-rc.d`/`chkconfig` en
+  sysv) — un DM instalado pero deshabilitado aterrizaría en
+  consola igualmente. Resultado en el evento `provision.desktop`
+  (`autologin`, `user`, `dm`, `enabled`, `rc`); pedirlo en un
+  guest sin DM produce `provision.skip` (`identity`/`autologin`),
+  nunca un "configurado" fingido — RouterOS registra el mismo
+  skip. El purpose `desktop` aporta la evidencia post-boot
+  (session files, DM habilitado, spice-vdagent corriendo) en
+  linux/freebsd/openbsd/netbsd/dragonflybsd. **Seguridad**: quita
+  la barrera del login — cualquiera con acceso a la consola/SPICE
   entra en la sesión; correcto en VMs dev/kiosco, incorrecto en
-  cualquier cosa expuesta. El agente `spice-vdagent` ahora se
-  instala también en stacks Wayland puros (dirs
-  `wayland-sessions` o compositor en PATH), no solo X11.
+  cualquier cosa expuesta. El agente `spice-vdagent` se instala
+  también en stacks Wayland puros y BSD (dirs `wayland-sessions`
+  bajo `/usr{/local,/pkg}/share` o compositor en PATH), no solo
+  X11.
 - Verify `type = "preset"` + `name = "basic"|"full"|"production"`:
   el loader expande el grafo del catálogo in-place antes de validar
   (basic = 15 checks anclados en vm-running→ssh-port-open→ssh-alive;

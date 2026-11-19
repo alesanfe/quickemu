@@ -2561,6 +2561,12 @@ func rosQ(s string) string {
 // destinations land by basename in flash), and commands run as raw
 // RouterOS syntax with env/as reported ignored.
 func (r *runCtx) provisionRouterOS(ctx context.Context, c *ssh.Client) error {
+	if r.p.Identity.Autologin {
+		r.e.progress("provision",
+			"identity.autologin declared but RouterOS has no desktop — console/Winbox only")
+		r.recordSkip(provisionSkip{Section: "identity", Item: "autologin",
+			Dialect: "routeros", Reason: "RouterOS guests are headless appliances — no display manager"})
+	}
 	if len(r.p.Provision.Packages) > 0 {
 		r.e.progress("provision", "RouterOS bundles features — no package manager, skipping packages")
 		r.recordSkip(provisionSkip{Section: "packages", Items: len(r.p.Provision.Packages),

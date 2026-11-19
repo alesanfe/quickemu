@@ -18,10 +18,14 @@ import (
 func TestAutologinScriptDMs(t *testing.T) {
 	s := autologinScript("dev")
 	for _, want := range []string{
-		"/etc/gdm", "/etc/gdm3", "AutomaticLoginEnable=true",
-		"/etc/sddm.conf.d", "/etc/lightdm", "autologin-user=",
-		"/etc/lxdm/lxdm.conf", "/etc/default/nodm", "NODM_USER=",
-		"/etc/greetd/config.toml", "initial_session",
+		"gdm", "gdm3", "AutomaticLoginEnable=true",
+		"sddm.conf.d", "lightdm", "autologin-user=",
+		"lxdm/lxdm.conf", "/etc/default/nodm", "NODM_USER=",
+		"greetd/config.toml", "greetd.toml", "initial_session",
+		"xenodm-config", "DisplayManager.*.autoLogin",
+		"/etc/slim.conf", "auto_login", "default_user",
+		"/etc/emptty/conf", "nopasswdlogin",
+		"etcdir=/usr/local/etc", "etcdir=/usr/pkg/etc",
 		"QP-ALOGIN:",
 	} {
 		if !strings.Contains(s, want) {
@@ -90,11 +94,92 @@ func TestProvisionDesktopLinux(t *testing.T) {
 
 	ev, _ := os.ReadFile(filepath.Join(r.artDir, "events.jsonl"))
 	if !strings.Contains(string(ev), "provision.desktop") ||
-		!strings.Contains(string(ev), `"dm":" gdm"`) {
+		!strings.Contains(string(ev), `"dm":"gdm"`) {
 		t.Fatalf("missing provision.desktop evidence:\n%s", ev)
 	}
 	if len(r.provSkips) != 0 {
 		t.Fatalf("skip recorded for a configured DM: %+v", r.provSkips)
+	}
+}
+
+// Config written ≠ desktop reached: the runner enables+starts each
+// configured DM under the detected init and pulls systemd guests up
+// to graphical.target — a disabled DM would land on a console login.
+func TestProvisionDesktopEnablesDM(t *testing.T) {
+	var ran []string
+	srv := startSSHServer(t, func(cmd string) (string, int) {
+		ran = append(ran, cmd)
+		switch {
+		case strings.Contains(cmd, "= Darwin"):
+			return "", 1
+		case strings.Contains(cmd, "run/systemd/system"):
+			return "", 0 // systemd probe hits → mgr "systemd"
+		case strings.Contains(cmd, "QP-ALOGIN"):
+			return "QP-ALOGIN: gdm sddm\n", 0
+		case strings.Contains(cmd, "systemctl"):
+			return "", 0 // set-default + enable --now both land
+		}
+		return "", 1
+	})
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	r.sshPort = srv.port()
+	r.p.Identity.Autologin = true
+	r.p.Identity.Username = "dev"
+
+	c, err := r.dialSSH()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	r.provisionDesktop(c, "sudo -n ")
+
+	joined := strings.Join(ran, "|")
+	if !strings.Contains(joined, "systemctl set-default graphical.target") {
+		t.Fatalf("graphical target not set as default:\n%s", joined)
+	}
+	if !strings.Contains(joined, "systemctl enable --now 'gdm'") ||
+		!strings.Contains(joined, "systemctl enable --now 'sddm'") {
+		t.Fatalf("found DMs not enabled+started:\n%s", joined)
+	}
+	if strings.Contains(joined, "'gdm3'") {
+		t.Fatalf("gdm3 fallback must not run after gdm enables:\n%s", joined)
+	}
+	ev, _ := os.ReadFile(filepath.Join(r.artDir, "events.jsonl"))
+	if !strings.Contains(string(ev), `"enabled":"gdm sddm"`) {
+		t.Fatalf("enabled DM list missing from event:\n%s", ev)
+	}
+}
+
+// A declared autologin on a RouterOS guest records evidence — the
+// headless appliance can never reach a desktop, but the skip must
+// not be silent.
+func TestProvisionRouterOSAutologinSkip(t *testing.T) {
+	srv := startSSHServer(t, func(cmd string) (string, int) {
+		return "", 0
+	})
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	r.sshPort = srv.port()
+	r.p.Identity.Autologin = true
+
+	c, err := r.dialSSH()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if err := r.provisionRouterOS(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.provSkips) != 1 || r.provSkips[0].Item != "autologin" ||
+		r.provSkips[0].Dialect != "routeros" {
+		t.Fatalf("expected routeros autologin skip, got %+v", r.provSkips)
 	}
 }
 
@@ -215,9 +300,9 @@ func TestDesktopPurposeExpansion(t *testing.T) {
 			session.Name, session.Severity, dm.Name, dm.Severity)
 	}
 	for _, chk := range p.Verify {
-		if !slices.Equal(chk.Platforms, []string{"linux", "freebsd"}) {
-			t.Fatalf("%s platforms %v want [linux freebsd]",
-				chk.Name, chk.Platforms)
+		want := []string{"linux", "freebsd", "openbsd", "netbsd", "dragonflybsd"}
+		if !slices.Equal(chk.Platforms, want) {
+			t.Fatalf("%s platforms %v want %v", chk.Name, chk.Platforms, want)
 		}
 	}
 }

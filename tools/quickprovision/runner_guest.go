@@ -265,7 +265,13 @@ func svcEnableCmd(mgr, svc, priv string) string {
 		return priv + "herd enable " + q + " 2>/dev/null; " +
 			priv + "herd start " + q
 	case "sysv":
-		return priv + "service " + q + " start || true"
+		// Boot persistence first: Debian-family update-rc.d links the
+		// rc*.d entries, RHEL-family chkconfig flips the runlevel
+		// flags — then start now. Without the first half an "enabled"
+		// service is gone again after the next reboot.
+		return "{ command -v update-rc.d >/dev/null && " + priv + "update-rc.d " + q + " defaults; } || " +
+			"{ command -v chkconfig >/dev/null && " + priv + "chkconfig " + q + " on; } || true; " +
+			priv + "service " + q + " start || true"
 	}
 	return "true"
 }
@@ -390,7 +396,9 @@ func (r *runCtx) installDesktopAgent(c *ssh.Client, priv string) {
 	if _, rc, _ := sshExec(c,
 		"command -v Xorg >/dev/null || test -d /etc/X11 || command -v startx >/dev/null"+
 			" || test -d /usr/share/xsessions || test -d /usr/share/wayland-sessions"+
-			" || for b in gnome-shell plasmashell sway labwc weston hyprland; do command -v $b >/dev/null 2>&1 && break; done"); rc != 0 {
+			" || test -d /usr/local/share/xsessions || test -d /usr/local/share/wayland-sessions"+
+			" || test -d /usr/pkg/share/xsessions || test -d /usr/pkg/share/wayland-sessions"+
+			" || for b in gnome-shell plasmashell sway labwc weston hyprland kwin_wayland mutter wayfire niri river; do command -v $b >/dev/null 2>&1 && break; done"); rc != 0 {
 		return
 	}
 	pm := r.pkgMgr(c)
@@ -491,92 +499,181 @@ func (r *runCtx) provisionDesktop(c *ssh.Client, priv string) {
 	dm := "none"
 	for _, line := range strings.Split(out, "\n") {
 		if m, ok := strings.CutPrefix(strings.TrimSpace(line), "QP-ALOGIN:"); ok {
-			dm = m
+			dm = strings.TrimSpace(m)
 		}
 	}
-	r.e.emit("provision.desktop", map[string]any{
-		"autologin": true, "user": user, "dm": dm, "rc": rc})
 	if dm == "none" {
+		r.e.emit("provision.desktop", map[string]any{
+			"autologin": true, "user": user, "dm": dm, "rc": rc})
 		r.e.progress("provision",
 			"identity.autologin declared but no display manager found — "+
 				"guest lands on a console login, not a desktop")
 		r.recordSkip(provisionSkip{Section: "identity", Item: "autologin",
-			Reason: "no display manager detected (gdm/sddm/lightdm/lxdm/nodm/greetd)"})
+			Reason: "no display manager detected (gdm/sddm/lightdm/lxdm/nodm/greetd/xenodm/slim/emptty)"})
 		return
 	}
-	r.e.progress("provision", "autologin configured for "+user+" ("+strings.TrimSpace(dm)+")")
+	// Config written ≠ desktop reached: a DM that isn't enabled at
+	// boot still lands the guest on a console login. Enable+start each
+	// configured DM under the detected init (FreeBSD rc.conf, OpenBSD
+	// rcctl, runit symlinks — packages there don't self-enable), and
+	// on systemd pull the boot target up to graphical so a
+	// multi-user.target server image honours the declared intent too.
+	var enabled []string
+	if mgr := r.svcMgr(c); mgr != "" {
+		if mgr == "systemd" {
+			_, _, _ = sshExec(c, priv+"systemctl set-default graphical.target >/dev/null 2>&1")
+		}
+		for _, dm := range strings.Fields(dm) {
+			for _, svc := range dmServices(dm) {
+				if _, erc, _ := sshExec(c, svcEnableCmd(mgr, svc, priv)+" >/dev/null 2>&1"); erc == 0 {
+					enabled = append(enabled, svc)
+					break
+				}
+			}
+		}
+	}
+	r.e.emit("provision.desktop", map[string]any{
+		"autologin": true, "user": user, "dm": dm, "rc": rc,
+		"enabled": strings.Join(enabled, " ")})
+	if len(enabled) == 0 {
+		r.e.progress("provision",
+			"autologin configured for "+user+" ("+dm+") — display manager could "+
+				"not be enabled/started; it may still come up at the greeter on next boot")
+		return
+	}
+	r.e.progress("provision",
+		"autologin configured for "+user+" ("+dm+", enabled "+strings.Join(enabled, " ")+")")
+}
+
+// dmServices maps a display-manager name reported by autologinScript
+// to the service names inits know it by — Debian ships gdm's unit as
+// both gdm and gdm3 depending on release, so candidates are tried in
+// order and the first enable that lands wins.
+func dmServices(dm string) []string {
+	switch dm {
+	case "gdm":
+		return []string{"gdm", "gdm3"}
+	default:
+		return []string{dm}
+	}
 }
 
 // autologinScript returns the guest-side sh program that configures
 // whichever display manager the guest carries. Each branch is guarded
 // by the DM's own footprint so a headless guest touches nothing; the
 // script echoes QP-ALOGIN:<dm list> as the outcome marker the runner
-// turns into evidence. Config style per DM:
+// turns into evidence. Config roots follow the OS's ports prefix —
+// FreeBSD/DragonFly packages keep configs under /usr/local/etc and
+// NetBSD under /usr/pkg/etc, so a literal /etc path would write
+// config the DM never reads. Config style per DM:
 //
 //	gdm/gdm3 — merge [daemon] keys into the existing custom.conf
 //	sddm     — conf.d drop-in (Session= from the first session file)
 //	lightdm  — conf.d drop-in, [Seat:*] autologin-user
 //	lxdm     — sed the [base] autologin key
-//	nodm     — /etc/default/nodm NODM_USER/NODM_ENABLED
+//	nodm     — /etc/default/nodm NODM_USER/NODM_ENABLED (Debian-only)
 //	greetd   — [initial_session] from the first wayland-session Exec=
+//	xenodm   — DisplayManager.*.autoLogin resource (OpenBSD base DM)
+//	slim     — default_user + auto_login in slim.conf
+//	emptty   — AUTOLOGIN/DEFAULT_USER in conf + nopasswdlogin group
 func autologinScript(user string) string {
 	return `user=` + shellQ(user) + `
 found=""
-for d in /etc/gdm /etc/gdm3; do
+case "$(uname -s)" in
+  FreeBSD|DragonFly) etcdir=/usr/local/etc; sharedir=/usr/local/share ;;
+  NetBSD)          etcdir=/usr/pkg/etc;   sharedir=/usr/pkg/share ;;
+  OpenBSD)         etcdir=/etc;           sharedir=/usr/local/share ;;
+  *)               etcdir=/etc;           sharedir=/usr/share ;;
+esac
+# GNU and BSD sed disagree on bare -i; -i.qp works on both and the
+# backup is removed after each edit.
+sedi() { eval "qp_f=\${$#}"; sed -i.qp "$@"; qp_rc=$?; rm -f "$qp_f.qp"; return $qp_rc; }
+for d in "$etcdir/gdm" "$etcdir/gdm3"; do
   if [ -d "$d" ] || command -v gdm >/dev/null 2>&1; then
     mkdir -p "$d"; conf="$d/custom.conf"; touch "$conf"
     if grep -q '^\[daemon\]' "$conf"; then
-      sed -i 's/^#\?[[:space:]]*AutomaticLoginEnable=.*/AutomaticLoginEnable=true/' "$conf"
-      sed -i "s/^#\?[[:space:]]*AutomaticLogin=.*/AutomaticLogin=$user/" "$conf"
-      grep -q '^AutomaticLoginEnable=' "$conf" || sed -i '/^\[daemon\]/a AutomaticLoginEnable=true' "$conf"
-      grep -q '^AutomaticLogin=' "$conf" || sed -i "/^\[daemon\]/a AutomaticLogin=$user" "$conf"
+      sedi 's/^#\?[[:space:]]*AutomaticLoginEnable=.*/AutomaticLoginEnable=true/' "$conf"
+      sedi "s/^#\?[[:space:]]*AutomaticLogin=.*/AutomaticLogin=$user/" "$conf"
+      grep -q '^AutomaticLoginEnable=' "$conf" || sedi '/^\[daemon\]/a AutomaticLoginEnable=true' "$conf"
+      grep -q '^AutomaticLogin=' "$conf" || sedi "/^\[daemon\]/a AutomaticLogin=$user" "$conf"
     else
       printf '\n[daemon]\nAutomaticLoginEnable=true\nAutomaticLogin=%s\n' "$user" >> "$conf"
     fi
     found="$found gdm"
   fi
 done
-if command -v sddm >/dev/null 2>&1 || [ -d /etc/sddm.conf.d ] || [ -f /etc/sddm.conf ]; then
-  sess=$(basename "$(ls /usr/share/wayland-sessions/*.desktop /usr/share/xsessions/*.desktop 2>/dev/null | head -n 1)")
-  mkdir -p /etc/sddm.conf.d
+if command -v sddm >/dev/null 2>&1 || [ -d "$etcdir/sddm.conf.d" ] || [ -f "$etcdir/sddm.conf" ]; then
+  sess=$(basename "$(ls $sharedir/wayland-sessions/*.desktop $sharedir/xsessions/*.desktop \
+    /usr/share/wayland-sessions/*.desktop /usr/share/xsessions/*.desktop 2>/dev/null | head -n 1)")
+  mkdir -p "$etcdir/sddm.conf.d"
   { echo '[Autologin]'; echo "User=$user"; [ -n "$sess" ] && echo "Session=$sess"; } \
-    > /etc/sddm.conf.d/99-quickprovision-autologin.conf
+    > "$etcdir/sddm.conf.d/99-quickprovision-autologin.conf"
   found="$found sddm"
 fi
-if command -v lightdm >/dev/null 2>&1 || [ -d /etc/lightdm ]; then
-  mkdir -p /etc/lightdm/lightdm.conf.d
-  printf '[Seat:*]\nautologin-user=%s\n' "$user" \
-    > /etc/lightdm/lightdm.conf.d/99-quickprovision-autologin.conf
+if command -v lightdm >/dev/null 2>&1 || [ -d "$etcdir/lightdm" ]; then
+  mkdir -p "$etcdir/lightdm/lightdm.conf.d"
+  printf '[Seat:*]\nautologin-user=%s\nautologin-user-timeout=0\n' "$user" \
+    > "$etcdir/lightdm/lightdm.conf.d/99-quickprovision-autologin.conf"
   found="$found lightdm"
 fi
-if [ -f /etc/lxdm/lxdm.conf ]; then
-  if grep -q '^autologin=' /etc/lxdm/lxdm.conf; then
-    sed -i "s/^autologin=.*/autologin=$user/" /etc/lxdm/lxdm.conf
+if [ -f "$etcdir/lxdm/lxdm.conf" ]; then
+  if grep -q '^autologin=' "$etcdir/lxdm/lxdm.conf"; then
+    sedi "s/^autologin=.*/autologin=$user/" "$etcdir/lxdm/lxdm.conf"
   else
-    sed -i "s/^\[base\]/[base]\nautologin=$user/" /etc/lxdm/lxdm.conf
+    sedi "s/^\[base\]/[base]\nautologin=$user/" "$etcdir/lxdm/lxdm.conf"
   fi
-  grep -q '^autologin=' /etc/lxdm/lxdm.conf || echo "autologin=$user" >> /etc/lxdm/lxdm.conf
+  grep -q '^autologin=' "$etcdir/lxdm/lxdm.conf" || echo "autologin=$user" >> "$etcdir/lxdm/lxdm.conf"
   found="$found lxdm"
 fi
 if [ -f /etc/default/nodm ]; then
-  sed -i 's/^NODM_ENABLED=.*/NODM_ENABLED=true/' /etc/default/nodm
-  sed -i "s/^NODM_USER=.*/NODM_USER=$user/" /etc/default/nodm
+  sedi 's/^NODM_ENABLED=.*/NODM_ENABLED=true/' /etc/default/nodm
+  sedi "s/^NODM_USER=.*/NODM_USER=$user/" /etc/default/nodm
   grep -q '^NODM_ENABLED=' /etc/default/nodm || echo 'NODM_ENABLED=true' >> /etc/default/nodm
   grep -q '^NODM_USER=' /etc/default/nodm || echo "NODM_USER=$user" >> /etc/default/nodm
   found="$found nodm"
 fi
-if [ -f /etc/greetd/config.toml ]; then
-  sessf=$(ls /usr/share/wayland-sessions/*.desktop 2>/dev/null | head -n 1)
+for gc in "$etcdir/greetd/config.toml" "$etcdir/greetd/greetd.toml"; do
+  [ -f "$gc" ] && break
+done
+if [ -f "$gc" ] || command -v greetd >/dev/null 2>&1; then
+  [ -f "$gc" ] || gc="$etcdir/greetd/config.toml"
+  sessf=$(ls $sharedir/wayland-sessions/*.desktop /usr/share/wayland-sessions/*.desktop 2>/dev/null | head -n 1)
   sesscmd=$(sed -n 's/^Exec=//p' "$sessf" 2>/dev/null | head -n 1 | sed 's/ %[a-zA-Z]//g')
   if [ -n "$sesscmd" ]; then
-    if grep -q '^\[initial_session\]' /etc/greetd/config.toml; then
-      sed -i '/^\[initial_session\]/,/^\[/ s/^command = .*/command = "'"'"'$sesscmd'"'"'"/' /etc/greetd/config.toml
-      sed -i '/^\[initial_session\]/,/^\[/ s/^user = .*/user = "'"'"'$user'"'"'"/' /etc/greetd/config.toml
+    mkdir -p "$etcdir/greetd"
+    if grep -q '^\[initial_session\]' "$gc"; then
+      sedi "/^\[initial_session\]/,/^\[/ s/^command = .*/command = \"$sesscmd\"/" "$gc"
+      sedi "/^\[initial_session\]/,/^\[/ s/^user = .*/user = \"$user\"/" "$gc"
     else
-      printf '[initial_session]\ncommand = "%s"\nuser = "%s"\n' "$sesscmd" "$user" >> /etc/greetd/config.toml
+      printf '[initial_session]\ncommand = "%s"\nuser = "%s"\n' "$sesscmd" "$user" >> "$gc"
     fi
     found="$found greetd"
   fi
+fi
+if [ -f /etc/X11/xenodm/xenodm-config ] || command -v xenodm >/dev/null 2>&1; then
+  xc=/etc/X11/xenodm/xenodm-config
+  mkdir -p /etc/X11/xenodm; touch "$xc"
+  sedi '/autoLogin:/d' "$xc"
+  printf 'DisplayManager.*.autoLogin: %s\n' "$user" >> "$xc"
+  found="$found xenodm"
+fi
+if [ -f /etc/slim.conf ] || command -v slim >/dev/null 2>&1; then
+  conf=/etc/slim.conf; touch "$conf"
+  sedi "s/^#\?[[:space:]]*default_user.*/default_user $user/" "$conf"
+  sedi 's/^#\?[[:space:]]*auto_login.*/auto_login yes/' "$conf"
+  grep -q '^default_user' "$conf" || echo "default_user $user" >> "$conf"
+  grep -q '^auto_login' "$conf" || echo 'auto_login yes' >> "$conf"
+  found="$found slim"
+fi
+if [ -f /etc/emptty/conf ] || command -v emptty >/dev/null 2>&1; then
+  conf=/etc/emptty/conf; mkdir -p /etc/emptty; touch "$conf"
+  for kv in "DEFAULT_USER=$user" "AUTOLOGIN=true"; do
+    k=${kv%%=*}
+    if grep -q "^$k=" "$conf"; then sedi "s|^$k=.*|$kv|" "$conf"; else echo "$kv" >> "$conf"; fi
+  done
+  groupadd -f nopasswdlogin 2>/dev/null
+  usermod -aG nopasswdlogin "$user" 2>/dev/null
+  found="$found emptty"
 fi
 echo "QP-ALOGIN:${found:-none}"`
 }
