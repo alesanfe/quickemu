@@ -6937,7 +6937,7 @@
    "arch": [
     "amd64"
    ],
-   "url": "https://downloads.getsol.us/isos/%RELEASE%",
+   "url": "https://cdn.getsol.us/isos/%RELEASE%",
    "iso": "Solus-%EDITION%-Release-%RELEASE%.iso",
    "hash_url": "${URL}/%ISO%.sha256sum",
    "status": "active",
