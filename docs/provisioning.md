@@ -233,7 +233,15 @@ visible en screendump, persiste tras reboot. La convergencia de
 dependencias instala también lo que el DM necesita para pintar
 (xserver, elogind/seatd, eudev/udev con coldplug+settle, dbus,
 polkit — el probe exige binario de polkitd/pkcheck: los dirs de
-rules los traen paquetes que solo declaran policies). Sin DM pero con
+rules los traen paquetes que solo declaran policies — y dos
+necesidades descubiertas en Debian real: `acctsvc`, porque el lightdm
+de Debian muere con exit 1 cuando `org.freedesktop.Accounts` no está
+en el bus, y `dispdrv`, cuando el kernel no puede pintar nada —
+linux-image-cloud-amd64 no lleva drivers/gpu/drm; se instala el
+kernel completo y se elimina el sabor cloud para que GRUB arranque
+en él, con evidencia de reboot pendiente). Las pseudo-sesiones
+(`lightdm-xsession.desktop`, `Exec=default`) nunca cuentan como
+sesión — enmascaraban `noSess` en Debian. Sin DM pero con
 session files → `getty@tty1` autologin + hook de perfil. Skips
 honestos: distros declarativas (NixOS/Guix), xdm/wdm (sin autologin
 upstream — aun así se intenta lightdm antes de rendirse), usuario
@@ -241,8 +249,11 @@ inexistente e incréable — `provision.skip`, nunca falso éxito;
 RouterOS registra el mismo skip. `provision.desktop` emite el
 resultado (`dm`, `enabled`, `dm_provided`, `sess_provided`, `deps`,
 `deps_missing`); el purpose `desktop` verifica post-boot en
-linux/*bsd/illumos (session files + DM habilitado/getty override +
-spice-vdagent + sesión activa). El agente SPICE se instala **tras**
+linux/*bsd/illumos (session files reales + DM habilitado **y activo**
+/getty override + spice-vdagent + sesión gráfica — el check exige
+`Type=x11|wayland` vía loginctl: una sesión SSH no tiene seat ni tipo
+gráfico y false-positivó en la primera pasada Debian). El agente
+SPICE se instala **tras**
 provisionDesktop (su probe de stack gráfico exige que el DM ya
 exista) y habilita el servicio `spice-vdagentd`/`spice-vdagent` según
 lo nombre el init; la detección cubre stacks Wayland puros y rutas

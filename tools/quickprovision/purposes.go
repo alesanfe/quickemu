@@ -686,12 +686,20 @@ var purposes = map[string]vmPurpose{
 		minGiB:    4,
 		checks: []VerifyCheck{
 			{Name: "session-files", Type: "command", Severity: "required",
+				// lightdm-xsession is Exec=default — a wrapper lightdm
+				// itself ships, not a session that opens a desktop.
 				Run: "ls /usr/share/xsessions/*.desktop /usr/share/wayland-sessions/*.desktop" +
 					" /usr/local/share/xsessions/*.desktop /usr/local/share/wayland-sessions/*.desktop" +
 					" /usr/pkg/share/xsessions/*.desktop /usr/pkg/share/wayland-sessions/*.desktop" +
-					" 2>/dev/null | grep -q ."},
+					" 2>/dev/null | grep -v '/lightdm-xsession\\.desktop$' | grep -q ."},
 			{Name: "display-manager", Type: "command", Severity: "warning",
-				Run: "systemctl is-enabled gdm gdm3 sddm lightdm lxdm greetd slim emptty ly 2>/dev/null | grep -q enabled" +
+				// enabled alone is not a desktop: debdesk's lightdm was
+				// enabled and dead (no accountsservice). Require the
+				// unit actually running on systemd; other inits keep
+				// their enable/presence probes plus the DM binary as
+				// the weakest fallback.
+				Run: "{ systemctl is-enabled gdm gdm3 sddm lightdm lxdm greetd slim emptty ly display-manager.service 2>/dev/null | grep -q enabled" +
+					" && systemctl is-active gdm gdm3 sddm lightdm lxdm greetd slim emptty ly display-manager.service 2>/dev/null | grep -qE '^activat'; }" +
 					" || rc-update show default 2>/dev/null | grep -qiE 'gdm|sddm|lightdm|lxdm|xdm|greetd|nodm|slim|emptty|ly|display-manager'" +
 					" || ls /var/service /etc/sv 2>/dev/null | grep -qiE 'gdm|sddm|lightdm|greetd|xdm|slim|emptty|ly'" +
 					" || rcctl ls on 2>/dev/null | grep -qiE 'xenodm|gdm|sddm|lightdm|slim|ly'" +
@@ -699,6 +707,7 @@ var purposes = map[string]vmPurpose{
 					" || { command -v svcs >/dev/null && svcs -a 2>/dev/null | grep -qiE 'login/(lightdm|gdm)'; }" +
 					" || ls /etc/rc*.d/S* 2>/dev/null | grep -qiE '(gdm|sddm|lightdm|lxdm|xdm|slim|emptty|ly|display-manager)$'" +
 					" || ls /etc/systemd/system/getty@*/autologin.conf 2>/dev/null | grep -q ." +
+					" || pgrep -x lightdm >/dev/null || pgrep -x gdm >/dev/null || pgrep -x sddm >/dev/null" +
 					" || command -v gdm sddm lightdm lxdm greetd nodm xenodm slim emptty ly 2>/dev/null | grep -q ."},
 			{Name: "spice-agent", Type: "command", Severity: "warning",
 				Run: "pgrep -x spice-vdagentd >/dev/null || pgrep -x spice-vdagent >/dev/null" +
@@ -707,17 +716,23 @@ var purposes = map[string]vmPurpose{
 					" || grep -qiE '^spice.*_enable=\"?YES' /etc/rc.conf 2>/dev/null"},
 			// A greeter is not a desktop: lightdm can run, read the
 			// autologin drop-in and still open nothing (missing seat,
-			// no session named 'default' — seen on real Alpine). The
-			// proof of "opens on a desktop" is a non-DM user session:
-			// loginctl where a seat manager exists (systemd or
-			// elogind both ship it), else a session-manager process
-			// owned by someone other than root/DM users.
+			// no session named 'default' — seen on real Alpine). And a
+			// session is not a desktop either: SSH logins register a
+			// loginctl session (Type=tty/unspecified, no seat) — the
+			// provisioner's own connection false-passed the check on
+			// the real debdesk run. The proof of "opens on a desktop"
+			// is a non-DM user session whose Type is graphical;
+			// loginctl where a seat manager exists (systemd or elogind
+			// both ship it), else a session-manager process owned by
+			// someone other than root/DM users.
 			{Name: "active-session", Type: "command", Severity: "warning", Retries: 20,
 				Run: "{ command -v loginctl >/dev/null 2>&1 && " +
 					"loginctl list-sessions 2>/dev/null | " +
 					"awk '$1 ~ /^c?[0-9]+$/ && $3 != \"\" && " +
-					"$3 !~ /^(gdm|lightdm|sddm|lxdm|sddm-helper|greetd|xdm)$/ {ok=1} " +
-					"END{exit !ok}'; }" +
+					"$3 !~ /^(gdm|lightdm|sddm|lxdm|sddm-helper|greetd|xdm)$/ {print $1}' | " +
+					"while read -r qs; do " +
+					"loginctl show-session \"$qs\" -p Type 2>/dev/null; done | " +
+					"grep -qE '^Type=(x11|wayland|mir)$'; }" +
 					" || ps -eo user=,comm= 2>/dev/null | " +
 					"grep -vE '^(root|gdm|lightdm|sddm|greetd|xdm|colord|rtkit|geoclue) ' | " +
 					"grep -qE '(xfce4-session|gnome-session|startplasma|lxsession|mate-session|" +

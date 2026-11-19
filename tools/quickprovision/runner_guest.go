@@ -285,14 +285,19 @@ func svcEnableCmd(mgr, svc, priv string) string {
 // already-running DM/getty ignores enable --now, so autologin would
 // only take effect at the next boot. try-restart on systemd skips
 // cleanly when the unit wasn't running (the earlier enable --now
-// started it instead); other inits restart unconditionally, which is
+// started it instead) — but it also skips a FAILED unit, leaving an
+// enabled-but-dead DM dead forever (seen on debdesk: lightdm enable
+// --now failed pre-accountsservice, try-restart no-oped). Restart
+// those explicitly. Other inits restart unconditionally, which is
 // harmless for a service that just got enabled. (svcRestartCmd in
 // profile.go is the repairs-side builder — different signature.)
 func svcRestartByMgr(mgr, svc, priv string) string {
 	q := shellQ(svc)
 	switch mgr {
 	case "systemd":
-		return priv + "systemctl try-restart " + q
+		return "{ " + priv + "systemctl try-restart " + q + " || true; }; " +
+			"{ " + priv + "systemctl is-failed --quiet " + q + " && " +
+			priv + "systemctl restart " + q + " || true; }"
 	case "openrc":
 		return priv + "rc-service " + q + " restart"
 	case "runit":
@@ -686,6 +691,13 @@ func (r *runCtx) provisionDesktop(c *ssh.Client, priv string) {
 			"desktop stack incomplete — could not provide: "+strings.Join(depsMissing, ", ")+
 				" (install manually and re-run, or the greeter/session may never start)")
 	}
+	for _, need := range landed {
+		if need == "dispdrv" {
+			r.e.progress("provision",
+				"display-capable kernel installed — the running kernel has no DRM/fb "+
+					"drivers; the graphical session appears after a reboot into it")
+		}
+	}
 	if noSess {
 		r.e.progress("provision",
 			"autologin configured for "+user+" ("+dm+") but no desktop sessions "+
@@ -942,11 +954,29 @@ esac
 # any missing operand, so the file-existence test must grep ls's
 # output, not trust its rc. (Caught on the real Alpine guest: X was
 # absent but the need never emitted because a BSD dir glob missed.)
+# lightdm-xsession.desktop is Exec=default — a wrapper the lightdm
+# package itself ships, not a real session. With no DE installed it
+# counts as "sessions present" while opening nothing (seen on the
+# real debdesk run). It never qualifies anywhere sessions are probed.
+qpreal() { grep -v '/lightdm-xsession\.desktop$'; }
 if ls $sharedir/xsessions/*.desktop /usr/share/xsessions/*.desktop \
     /usr/local/share/xsessions/*.desktop /usr/pkg/share/xsessions/*.desktop \
-    2>/dev/null | grep -q . \
+    2>/dev/null | qpreal | grep -q . \
   && ! command -v Xorg >/dev/null 2>&1 && ! command -v X >/dev/null 2>&1; then
   need="$need xserver"
+fi
+# The DM-less tty1 path launches X via "exec startx <sess>" — sessions
+# present but no DM binary and no startx still can't open a desktop.
+if ! command -v startx >/dev/null 2>&1; then
+  dmseen=""
+  for d in gdm gdm3 sddm lightdm lxdm nodm greetd xenodm slim emptty ly; do
+    command -v "$d" >/dev/null 2>&1 && dmseen=1 && break
+  done
+  if [ -z "$dmseen" ] && ls $sharedir/xsessions/*.desktop \
+      /usr/share/xsessions/*.desktop /usr/local/share/xsessions/*.desktop \
+      2>/dev/null | qpreal | grep -q .; then
+    need="$need xinit"
+  fi
 fi
 case "$(uname -s)" in
   Linux)
@@ -969,6 +999,32 @@ command -v dbus-daemon >/dev/null 2>&1 || need="$need dbus"
       /usr/libexec/polkitd /usr/libexec/polkit-1/polkitd \
       /usr/local/libexec/polkitd 2>/dev/null | grep -q .; } \
   || need="$need polkit"
+# A kernel without display drivers can never open a desktop — Debian
+# cloud kernels (linux-image-cloud-amd64) ship no drivers/gpu/drm at
+# all, so X dies with "no screens found" no matter what userspace is
+# installed (seen on the real debdesk run). Capability-probe, not
+# flavour-name-probe: a device node or the module tree both count as
+# "the kernel can drive a console".
+case "$(uname -s)" in
+  Linux)
+    if ! ls /dev/dri/card* /dev/fb* 2>/dev/null | grep -q . \
+      && ! ls /sys/bus/virtio/drivers/virtio_gpu 2>/dev/null | grep -q . \
+      && ! ls /lib/modules/$(uname -r)/kernel/drivers/gpu/drm 2>/dev/null | grep -q .; then
+      need="$need dispdrv"
+    fi ;;
+esac
+# Debian's lightdm exits 1 when org.freedesktop.Accounts is not on the
+# system bus — observed on the real debdesk run: lightdm enabled and
+# configured, dead with "The name org.freedesktop.Accounts was not
+# provided". Other builds log and continue, so probe the daemon
+# binary, not the distro.
+if command -v lightdm >/dev/null 2>&1 \
+  && ! command -v accounts-daemon >/dev/null 2>&1 \
+  && ! ls /usr/lib/accountsservice/accounts-daemon \
+      /usr/libexec/accounts-daemon /usr/local/libexec/accounts-daemon \
+      /usr/lib/accounts-daemon 2>/dev/null | grep -q .; then
+  need="$need acctsvc"
+fi
 echo "QP-DEPS-NEED:${need:-none}"`
 }
 
@@ -978,39 +1034,55 @@ echo "QP-DEPS-NEED:${need:-none}"`
 // missing, never silently dropped.
 func desktopPkgCandidates(pm, need string) []string {
 	shared := map[string][]string{
-		"dbus":   {"dbus"},
-		"polkit": {"polkit"},
+		"dbus":    {"dbus"},
+		"polkit":  {"polkit"},
+		"acctsvc": {"accountsservice"},
 	}
 	switch pm {
 	case "apk":
 		shared["xserver"] = []string{"xorg-server"}
 		shared["seatmgr"] = []string{"elogind"}
 		shared["devmgr"] = []string{"eudev"}
+		shared["xinit"] = []string{"xinit"}
 	case "xbps":
 		shared["xserver"] = []string{"xorg-server", "xorg"}
 		shared["seatmgr"] = []string{"elogind"}
 		shared["devmgr"] = []string{"eudev"}
+		shared["xinit"] = []string{"xinit"}
 	case "apt":
 		shared["xserver"] = []string{"xserver-xorg"}
 		shared["seatmgr"] = []string{"elogind"}
 		shared["devmgr"] = []string{"eudev"}
 		shared["polkit"] = []string{"policykit-1", "polkitd"}
+		shared["xinit"] = []string{"xinit"}
+		// The fix for a display-driverless kernel is the full kernel —
+		// Debian metapackage first, Ubuntu's flavour name after it.
+		shared["dispdrv"] = []string{"linux-image-amd64", "linux-image-generic"}
 	case "pacman":
 		shared["xserver"] = []string{"xorg-server"}
+		shared["xinit"] = []string{"xorg-xinit"}
+		shared["dispdrv"] = []string{"linux"}
 	case "dnf":
 		shared["xserver"] = []string{"xorg-x11-server-Xorg"}
+		shared["xinit"] = []string{"xorg-x11-xinit"}
+		shared["dispdrv"] = []string{"kernel"}
 	case "zypper":
 		shared["xserver"] = []string{"xorg-x11-server"}
+		shared["xinit"] = []string{"xinit"}
+		shared["dispdrv"] = []string{"kernel-default"}
 	case "emerge":
 		shared["xserver"] = []string{"xorg-server"}
 		shared["seatmgr"] = []string{"elogind", "seatd"}
 		shared["devmgr"] = []string{"eudev", "udev"}
+		shared["xinit"] = []string{"x11-apps/xinit"}
 	case "pkg":
 		shared["xserver"] = []string{"xorg"}
 		shared["seatmgr"] = []string{"seatd"}
+		shared["xinit"] = []string{"xinit"}
 	case "pkgin":
 		shared["xserver"] = []string{"modular-xorg-server"}
 		shared["seatmgr"] = []string{"seatd", "consolekit"}
+		shared["xinit"] = []string{"xinit"}
 	case "pkg_add":
 		// OpenBSD's own xenodm needs nothing; ports DMs want dbus.
 		shared["xserver"] = nil // base xenocara — absent means no X ports at all
@@ -1018,8 +1090,10 @@ func desktopPkgCandidates(pm, need string) []string {
 		shared["xserver"] = []string{"xorg-server"}
 		shared["seatmgr"] = []string{"elogind"}
 		shared["devmgr"] = []string{"eudev"}
+		shared["xinit"] = []string{"xinit"}
 	case "urpmi", "tdnf":
 		shared["xserver"] = []string{"xorg-x11-server-Xorg"}
+		shared["xinit"] = []string{"xorg-x11-xinit"}
 	}
 	return shared[need]
 }
@@ -1122,7 +1196,7 @@ func (r *runCtx) convergeDesktopDeps(c *ssh.Client, priv, mgr string) (landed, m
 	// tagging, then the seat manager — logind only grants the seat
 	// once udev has tagged the GPU/input. polkit's slot between them
 	// is not load-bearing; xserver has no service at all.
-	for _, need := range []string{"dbus", "devmgr", "seatmgr", "polkit", "xserver"} {
+	for _, need := range []string{"dbus", "acctsvc", "devmgr", "seatmgr", "polkit", "xserver", "xinit", "dispdrv"} {
 		if !strings.Contains(" "+needs+" ", " "+need+" ") {
 			continue
 		}
@@ -1161,6 +1235,18 @@ func (r *runCtx) convergeDesktopDeps(c *ssh.Client, priv, mgr string) (landed, m
 		}
 		for _, s := range desktopDepOptional(mgr, need) {
 			_, _, _ = sshExec(c, desktopDepEnableCmd(mgr, s, priv)+" >/dev/null 2>&1")
+		}
+		if need == "dispdrv" && installed && pm == "apt" {
+			// The full kernel only helps once booted — and Debian/Ubuntu
+			// cloud images pin GRUB's default entry to the driverless
+			// cloud flavour, so a plain reboot lands on the same wrong
+			// kernel again (seen on debdesk). Removing the cloud flavour
+			// regenerates grub.cfg against the only kernel left: the
+			// display-capable one.
+			_, _, _ = sshExec(c, "dpkg -l 'linux-image-*' 2>/dev/null | "+
+				"awk '$1==\"ii\" && $2 ~ /-(cloud|kvm|aws|azure|gcp|oracle|ibm)/ {print $2}' | "+
+				"xargs -r "+priv+"DEBIAN_FRONTEND=noninteractive "+
+				"apt-get -o DPkg::Lock::Timeout=600 -y remove >/dev/null 2>&1")
 		}
 		if need == "devmgr" {
 			// Proven on the real Alpine guest: services start under
@@ -1233,6 +1319,12 @@ sedi() { eval "qp_f=\${$#}"; sed -i.qp "$@"; qp_rc=$?; rm -f "$qp_f.qp"; return 
 # store) is exactly the fake-success this evidence stream exists to
 # prevent.
 ok() { grep -q "$1" "$2" 2>/dev/null && found="$found $3"; }
+# lightdm-xsession.desktop is Exec=default — a wrapper lightdm itself
+# ships, not a real session. With no DE installed it counts as a
+# session that opens nothing (seen on the real debdesk run: lightdm
+# installed, no DE, probe reported sessions present). It never
+# qualifies as "a session exists" nor as the pinned autologin target.
+qpreal() { grep -v '/lightdm-xsession\.desktop$'; }
 for d in "$etcdir/gdm" "$etcdir/gdm3"; do
   if [ -d "$d" ] || command -v gdm >/dev/null 2>&1; then
     mkdir -p "$d" 2>/dev/null; conf="$d/custom.conf"; touch "$conf" 2>/dev/null
@@ -1249,7 +1341,7 @@ for d in "$etcdir/gdm" "$etcdir/gdm3"; do
 done
 if command -v sddm >/dev/null 2>&1 || [ -d "$etcdir/sddm.conf.d" ] || [ -f "$etcdir/sddm.conf" ]; then
   sess=$(basename "$(ls $sharedir/wayland-sessions/*.desktop $sharedir/xsessions/*.desktop \
-    /usr/share/wayland-sessions/*.desktop /usr/share/xsessions/*.desktop 2>/dev/null | head -n 1)")
+    /usr/share/wayland-sessions/*.desktop /usr/share/xsessions/*.desktop 2>/dev/null | qpreal | head -n 1)")
   mkdir -p "$etcdir/sddm.conf.d" 2>/dev/null
   dropin="$etcdir/sddm.conf.d/99-quickprovision-autologin.conf"
   { echo '[Autologin]'; echo "User=$user"; [ -n "$sess" ] && echo "Session=$sess"; } \
@@ -1264,7 +1356,7 @@ if command -v lightdm >/dev/null 2>&1 || [ -d "$etcdir/lightdm" ]; then
   # session file on disk is the honest pin.
   sess=$(basename "$(ls $sharedir/xsessions/*.desktop /usr/share/xsessions/*.desktop \
     $sharedir/wayland-sessions/*.desktop /usr/share/wayland-sessions/*.desktop \
-    2>/dev/null | head -n 1)" .desktop)
+    2>/dev/null | qpreal | head -n 1)" .desktop)
   mkdir -p "$etcdir/lightdm/lightdm.conf.d" 2>/dev/null
   dropin="$etcdir/lightdm/lightdm.conf.d/99-quickprovision-autologin.conf"
   printf '[Seat:*]\nautologin-user=%s\nautologin-user-timeout=0\n' "$user" \
@@ -1337,7 +1429,7 @@ fi
 # be set for the feature to engage.
 if [ -f /etc/ly/config.ini ] || command -v ly >/dev/null 2>&1; then
   sess=$(basename "$(ls $sharedir/wayland-sessions/*.desktop $sharedir/xsessions/*.desktop \
-    /usr/share/wayland-sessions/*.desktop /usr/share/xsessions/*.desktop 2>/dev/null | head -n 1)" .desktop)
+    /usr/share/wayland-sessions/*.desktop /usr/share/xsessions/*.desktop 2>/dev/null | qpreal | head -n 1)" .desktop)
   if [ -n "$sess" ]; then
     conf=/etc/ly/config.ini; mkdir -p /etc/ly 2>/dev/null; touch "$conf" 2>/dev/null
     for kv in "auto_login_user=$user" "auto_login_session=$sess" "auto_login_service=ly-autologin"; do
@@ -1363,7 +1455,7 @@ fi
 if [ -z "$found" ] && [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
   sessf=$(ls $sharedir/wayland-sessions/*.desktop /usr/share/wayland-sessions/*.desktop 2>/dev/null | head -n 1)
   sesskind=wayland
-  [ -z "$sessf" ] && { sessf=$(ls $sharedir/xsessions/*.desktop /usr/share/xsessions/*.desktop 2>/dev/null | head -n 1); sesskind=x11; }
+  [ -z "$sessf" ] && { sessf=$(ls $sharedir/xsessions/*.desktop /usr/share/xsessions/*.desktop 2>/dev/null | qpreal | head -n 1); sesskind=x11; }
   sesscmd=$(sed -n 's/^Exec=//p' "$sessf" 2>/dev/null | head -n 1 | sed 's/ %[a-zA-Z]//g')
   eval "hdir=~$user"
   if [ -n "$sesscmd" ] && [ -d "$hdir" ]; then
@@ -1390,7 +1482,7 @@ fi
 if [ -n "$found" ]; then
   ls $sharedir/xsessions/*.desktop $sharedir/wayland-sessions/*.desktop \
     /usr/share/xsessions/*.desktop /usr/share/wayland-sessions/*.desktop \
-    /usr/pkg/share/xsessions/*.desktop 2>/dev/null | grep -q . || echo "QP-NOSESS:1"
+    /usr/pkg/share/xsessions/*.desktop 2>/dev/null | qpreal | grep -q . || echo "QP-NOSESS:1"
 fi
 command -v restorecon >/dev/null 2>&1 && restorecon -R "$etcdir" 2>/dev/null
 if [ -z "$found" ]; then
