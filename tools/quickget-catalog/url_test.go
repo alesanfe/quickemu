@@ -50,6 +50,29 @@ func TestResolveURLTemplate(t *testing.T) {
 	}
 }
 
+func TestResolveURLArtifactISO(t *testing.T) {
+	e := &Entry{URL: "https://cdn/%RELEASE%", ISO: "Solus-%EDITION%-Release-%RELEASE%.iso",
+		Metadata: map[string]any{"artifacts": []any{
+			map[string]any{"release": "4.4", "edition": "Budgie", "iso": "Solus-4.4-Budgie.iso"},
+			map[string]any{"release": "2026-04-18", "edition": "Budgie"},
+		}}}
+	// Pinned artifact overrides the template.
+	full, _ := resolveURL(e, "4.4", "Budgie", "amd64")
+	if full != "https://cdn/4.4/Solus-4.4-Budgie.iso" {
+		t.Fatalf("override %q", full)
+	}
+	// Artifact without "iso" falls back to the template.
+	full, _ = resolveURL(e, "2026-04-18", "Budgie", "amd64")
+	if full != "https://cdn/2026-04-18/Solus-Budgie-Release-2026-04-18.iso" {
+		t.Fatalf("template %q", full)
+	}
+	// No matching artifact → template.
+	full, _ = resolveURL(e, "4.5", "Budgie", "amd64")
+	if full != "https://cdn/4.5/Solus-Budgie-Release-4.5.iso" {
+		t.Fatalf("miss %q", full)
+	}
+}
+
 func TestResolveURLHash(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("img-1.iso  deadbeef" + strings.Repeat("0", 56) + "\n"))

@@ -120,6 +120,12 @@ func resolveURL(e *Entry, release, edition, arch string) (string, string) {
 		// fallback (e.g. OpenBSD's BOOTIA32.EFI row).
 		iso = expandVars(iso, base, iso, release, edition)
 	}
+	// Per-artifact override: when the (release,edition) artifact pins an
+	// "iso" filename it wins over the template — upstreams occasionally
+	// rename their scheme for a subset of releases.
+	if ov := artifactISO(e, release, edition); ov != "" {
+		iso = ov
+	}
 	hash := ""
 	if e.HashURL != "" {
 		// %ISO% expands to the resolved ISO filename; ${URL}/${BASE} to
@@ -141,6 +147,23 @@ func resolveURL(e *Entry, release, edition, arch string) (string, string) {
 		full = base + iso
 	}
 	return full, hash
+}
+
+// artifactISO looks up the metadata.artifacts row matching
+// (release,edition) and returns its pinned "iso" filename, if any.
+// The artifacts list is optional metadata; absent or malformed rows
+// simply yield no override.
+func artifactISO(e *Entry, release, edition string) string {
+	arts, _ := e.Metadata["artifacts"].([]any)
+	for _, a := range arts {
+		m, _ := a.(map[string]any)
+		if m["release"] == release && m["edition"] == edition {
+			if s, _ := m["iso"].(string); s != "" {
+				return s
+			}
+		}
+	}
+	return ""
 }
 
 // expandVars resolves the residual ${VAR}/parameter-expansion tokens

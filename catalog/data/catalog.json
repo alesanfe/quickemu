@@ -6937,7 +6937,7 @@
    "arch": [
     "amd64"
    ],
-   "url": "https://cdn.getsol.us/isos/%RELEASE%",
+   "url": "https://downloads.getsol.us/isos/%RELEASE%",
    "iso": "Solus-%EDITION%-Release-%RELEASE%.iso",
    "hash_url": "${URL}/%ISO%.sha256sum",
    "status": "active",
@@ -6945,7 +6945,151 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "4.4",
+      "edition": "Budgie",
+      "tags": [
+       "budgie"
+      ],
+      "iso": "Solus-4.4-Budgie.iso"
+     },
+     {
+      "release": "4.5",
+      "edition": "Budgie",
+      "tags": [
+       "budgie"
+      ],
+      "iso": "Solus-4.5-Budgie.iso"
+     },
+     {
+      "release": "2024-10-14",
+      "edition": "Budgie",
+      "tags": [
+       "budgie"
+      ]
+     },
+     {
+      "release": "2025-01-26",
+      "edition": "Budgie",
+      "tags": [
+       "budgie"
+      ]
+     },
+     {
+      "release": "2025-11-29",
+      "edition": "Budgie",
+      "tags": [
+       "budgie"
+      ]
+     },
+     {
+      "release": "2026-04-18",
+      "edition": "Budgie",
+      "tags": [
+       "budgie"
+      ]
+     },
+     {
+      "release": "4.4",
+      "edition": "GNOME",
+      "tags": [
+       "gnome"
+      ],
+      "iso": "Solus-4.4-GNOME.iso"
+     },
+     {
+      "release": "4.5",
+      "edition": "GNOME",
+      "tags": [
+       "gnome"
+      ],
+      "iso": "Solus-4.5-GNOME.iso"
+     },
+     {
+      "release": "2024-10-14",
+      "edition": "GNOME",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "2025-01-26",
+      "edition": "GNOME",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "2025-11-29",
+      "edition": "GNOME",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "2026-04-18",
+      "edition": "GNOME",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "4.4",
+      "edition": "Plasma",
+      "tags": [
+       "kde-plasma"
+      ],
+      "iso": "Solus-4.4-Plasma.iso"
+     },
+     {
+      "release": "4.5",
+      "edition": "Plasma",
+      "tags": [
+       "kde-plasma"
+      ],
+      "iso": "Solus-4.5-Plasma.iso"
+     },
+     {
+      "release": "2024-10-14",
+      "edition": "Plasma",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "2025-01-26",
+      "edition": "Plasma",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "2025-11-29",
+      "edition": "Plasma",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "2026-04-18",
+      "edition": "Plasma",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "4.5",
+      "edition": "Xfce",
+      "tags": [
+       "xfce"
+      ],
+      "iso": "Solus-4.5-XFCE-Beta.iso"
+     }
+    ]
+   }
   },
   {
    "os": "solydxk",

@@ -44,6 +44,12 @@ type Entry struct {
 	License      string `json:"license,omitempty"`       // redistributable|restricted|unknown
 	BootMode     string `json:"boot_mode,omitempty"`     // bios|uefi|both|custom
 	SupportLevel string `json:"support_level,omitempty"` // stable|community|experimental
+
+	// Metadata carries the catalog metadata block; its "artifacts"
+	// list may pin a per-(release,edition) "iso" filename when
+	// upstream renamed the scheme between releases (Solus 4.4/4.5
+	// vs dated snapshots).
+	Metadata map[string]any `json:"metadata,omitempty"`
 }
 
 // Meta is the classification view of an Entry returned by `meta`.
