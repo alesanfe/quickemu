@@ -19,7 +19,7 @@ import (
 // Any value may be empty; a guest whose shell can't parse the loop
 // (RouterOS console) just yields garbage and callers fall back to
 // the sequential detectors.
-const guestCapsProbe = `export PATH=/usr/local/sbin:/usr/sbin:/sbin:$PATH; PM=""; for p in "apt-get:apt" "apk:apk" "dnf:dnf" "zypper:zypper" "pacman:pacman" "xbps-install:xbps" "pkg:pkg" "pkgin:pkgin" "pkg_add:pkg_add" "brew:brew" "opkg:opkg" "eopkg:eopkg" "emerge:emerge" "nix-env:nix-env" "guix:guix" "slackpkg:slackpkg" "urpmi:urpmi" "tdnf:tdnf" "swupd:swupd"; do b=${p%%:*}; command -v "$b" >/dev/null 2>&1 && { PM=${p##*:}; break; }; done; echo -n "pm:${PM:--} svc:"; if command -v systemctl >/dev/null 2>&1 && test -d /run/systemd/system; then echo -n systemd; elif command -v rc-service >/dev/null 2>&1; then echo -n openrc; elif test -d /etc/sv && command -v sv >/dev/null 2>&1; then echo -n runit; elif command -v sysrc >/dev/null 2>&1; then echo -n rc.d; elif [ "$(uname -s)" = NetBSD ] && [ -d /etc/rc.d ] && [ -f /etc/rc.conf ]; then echo -n rc.d; elif command -v rcctl >/dev/null 2>&1; then echo -n rcctl; elif test -x /sbin/procd; then echo -n procd; elif command -v launchctl >/dev/null 2>&1; then echo -n launchd; elif command -v herd >/dev/null 2>&1; then echo -n shepherd; elif command -v svcadm >/dev/null 2>&1; then echo -n smf; elif command -v service >/dev/null 2>&1; then echo -n sysv; else echo -n "-"; fi; echo -n " esc:"; if command -v sudo >/dev/null 2>&1; then echo -n sudo; elif command -v doas >/dev/null 2>&1; then echo -n doas; else echo -n "-"; fi; echo`
+const guestCapsProbe = `export PATH=/usr/local/sbin:/usr/sbin:/sbin:$PATH; PM=""; for p in "apt-get:apt" "apk:apk" "dnf:dnf" "zypper:zypper" "pacman:pacman" "xbps-install:xbps" "pkg:pkg" "pkgin:pkgin" "pkg_add:pkg_add" "brew:brew" "opkg:opkg" "eopkg:eopkg" "emerge:emerge" "nix-env:nix-env" "guix:guix" "slackpkg:slackpkg" "urpmi:urpmi" "tdnf:tdnf" "swupd:swupd"; do b=${p%%:*}; command -v "$b" >/dev/null 2>&1 && { PM=${p##*:}; break; }; done; echo -n "pm:${PM:--} svc:"; if command -v systemctl >/dev/null 2>&1 && test -d /run/systemd/system; then echo -n systemd; elif command -v rc-service >/dev/null 2>&1; then echo -n openrc; elif test -d /etc/sv && command -v sv >/dev/null 2>&1; then echo -n runit; elif command -v dinitctl >/dev/null 2>&1; then echo -n dinit; elif command -v sysrc >/dev/null 2>&1; then echo -n rc.d; elif [ "$(uname -s)" = NetBSD ] && [ -d /etc/rc.d ] && [ -f /etc/rc.conf ]; then echo -n rc.d; elif command -v rcctl >/dev/null 2>&1; then echo -n rcctl; elif test -x /sbin/procd; then echo -n procd; elif command -v launchctl >/dev/null 2>&1; then echo -n launchd; elif command -v herd >/dev/null 2>&1; then echo -n shepherd; elif command -v svcadm >/dev/null 2>&1; then echo -n smf; elif command -v service >/dev/null 2>&1; then echo -n sysv; else echo -n "-"; fi; echo -n " esc:"; if command -v sudo >/dev/null 2>&1; then echo -n sudo; elif command -v doas >/dev/null 2>&1; then echo -n doas; else echo -n "-"; fi; echo`
 
 // probeGuestCaps runs the one-shot probe and fills the run cache;
 // returns false when the output doesn't parse as caps (foreign
@@ -240,6 +240,7 @@ func detectSvcMgr(c *ssh.Client) string {
 		{"systemd", "command -v systemctl >/dev/null && test -d /run/systemd/system"},
 		{"openrc", "command -v rc-service"},
 		{"runit", "test -d /etc/sv && command -v sv"},
+		{"dinit", "command -v dinitctl"},
 		{"rc.d", "command -v sysrc"},
 		{"rcctl", "command -v rcctl"},
 		{"procd", "test -x /sbin/procd"},
@@ -277,6 +278,11 @@ func svcEnableCmd(mgr, svc, priv string) string {
 		return priv + "ln -sf /etc/sv/" + q + " /var/service/ 2>/dev/null || " +
 			priv + "ln -sf /etc/sv/" + q + " /run/runit/service/; " +
 			priv + "sv start " + q + " || true"
+	case "dinit":
+		// dinitctl enable lands the boot.d entry and starts the
+		// service in one shot (chimera/artix-dinit documented path).
+		return priv + "dinitctl enable " + q + " 2>/dev/null || " +
+			priv + "dinitctl start " + q
 	case "rc.d":
 		base := strings.ReplaceAll(svc, "-", "_")
 		// service start exits 1 when the daemon already runs — an
@@ -358,6 +364,8 @@ func svcRestartByMgr(mgr, svc, priv string) string {
 		return priv + "rc-service " + q + " restart"
 	case "runit":
 		return priv + "sv restart " + q
+	case "dinit":
+		return priv + "dinitctl restart " + q
 	case "rc.d":
 		return priv + "service " + q + " restart"
 	case "rcctl":
