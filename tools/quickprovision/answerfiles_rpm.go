@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -567,4 +568,73 @@ systemctl enable serial-getty@ttyS0.service 2>/dev/null || true
   </scripts>
 </profile>
 `
+}
+
+// --- Photon OS kickstart (photon-5.0) -----------------------------------
+//
+// renderPhotonKS emits the JSON kickstart photon-os-installer reads
+// from ks=<url>: fixed-layout disk + a root key, the minimal package
+// preset, and a postinstall that materialises the identity user (the
+// JSON schema has no user section — only root's password/public_key),
+// enables sshd+networkd for the second boot and finally signals the
+// seed webhook. Photon reboots on success rather than powering off,
+// so the /done POST is the completion contract; the wget and
+// /dev/console lines are the fallback path through the same chroot.
+func renderPhotonKS(p *Profile, hash string, keys []string, artPort int) string {
+	user := p.Identity.Username
+	if user == "" {
+		user = "quickemu"
+	}
+	host := p.Identity.Hostname
+	if host == "" {
+		host = "photon"
+	}
+	var kb strings.Builder
+	for _, k := range keys {
+		fmt.Fprintf(&kb, "%s\n", strings.TrimSpace(k))
+	}
+	done := fmt.Sprintf("http://10.0.2.2:%d/done", artPort)
+	post := []string{
+		// photon's postinstall is a script list — the shebang is the
+		// first element (documented in the kickstart guide sample).
+		"#!/bin/sh",
+		"useradd -m -G wheel -s /bin/bash " + user + " 2>/dev/null || true",
+		"echo " + shellQ(user+":"+hash) + " | chpasswd -e",
+		"mkdir -p /home/" + user + "/.ssh && printf %s " + shellQ(kb.String()) +
+			"> /home/" + user + "/.ssh/authorized_keys",
+		"chmod 700 /home/" + user + "/.ssh; chmod 600 /home/" + user +
+			"/.ssh/authorized_keys; chown -R " + user + ":" + user + " /home/" + user + "/.ssh",
+		"echo " + shellQ(user+" ALL=(ALL) NOPASSWD:ALL") + " > /etc/sudoers.d/90-" + user +
+			"; chmod 440 /etc/sudoers.d/90-" + user,
+		// networkd+resolved carry DHCP into the installed boot; sshd
+		// is the wait-ssh gate. Idempotent — photon minimal already
+		// ships openssh, but enable is cheap insurance either way.
+		"printf '[Match]\\nName=e*\\n\\n[Network]\\nDHCP=yes\\n' > /etc/systemd/network/99-qp-dhcp.network",
+		"systemctl enable sshd systemd-networkd systemd-resolved qemu-guest-agent 2>/dev/null || true",
+		"curl -s -o /dev/null -X POST -d done " + done +
+			" || wget -q -O /dev/null --post-data=done " + done +
+			" || echo QP-PHOTON-DONE > /dev/console",
+	}
+	ks := map[string]any{
+		"hostname": host,
+		"password": map[string]any{"crypted": true, "text": hash},
+		"disk":     "/dev/vda",
+		"partitions": []map[string]any{
+			{"mountpoint": "/boot", "size": 512, "filesystem": "ext4"},
+			{"mountpoint": "/", "size": 0, "filesystem": "ext4"},
+		},
+		// packagelist_file names one of the ISO's preset manifests
+		// (packages_minimal.json = minimal+linux+initramfs);
+		// additional_packages is the documented top-up list.
+		"packagelist_file":    "packages_minimal.json",
+		"additional_packages": []string{"openssh", "sudo", "curl", "qemu-guest-agent"},
+		"network":             map[string]string{"type": "dhcp"},
+		"public_key":          strings.TrimSpace(keys[0]),
+		"postinstall":         post,
+		"eject_cdrom":         true,
+		"bootmode":            "dualmode",
+		"linux_flavor":        "linux",
+	}
+	b, _ := json.MarshalIndent(ks, "", "  ")
+	return string(b)
 }

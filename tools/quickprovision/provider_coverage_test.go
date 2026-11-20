@@ -65,6 +65,7 @@ func renderAll(p *Profile, hash string, keys []string) map[string]string {
 			renderKickstartISO(p, hash, keys, "fedora.iso"),
 		"arch-pacstrap":       renderArchInstall(p, hash, keys),
 		"artix-basestrap":     renderArtixInstall(p, hash, keys),
+		"photon-kickstart":    renderPhotonKS(p, hash, keys, 8080),
 		"calculate-clinstall": renderCalculateInstall(p, hash, keys),
 		"casper-clone":        renderCasperInstall(p, hash, keys),
 		"combustion":          renderCombustion(p, hash, keys),
@@ -73,7 +74,7 @@ func renderAll(p *Profile, hash string, keys []string) map[string]string {
 		"flatcar-ignition": renderFlatcarIgnition(p, hash, keys) +
 			renderFlatcarInstall(8080),
 		"freebsd-shell":       renderFreeBSDInstall(p, hash, keys),
-		"gentoo-stage3":       renderGentooInstall(p, hash, keys),
+		"gentoo-stage3":       renderGentooInstall(p, hash, keys, "https://distfiles.gentoo.org/releases/amd64/autobuilds/current-stage3-amd64-systemd/stage3-amd64-systemd-20261115T170104Z.tar.xz"),
 		"guix-serial":         renderGuixConfig(p, hash, true) + renderGuixInstall(8080),
 		"hardenedbsd-shell":   renderHardenedBSDInstall(p, keys),
 		"harvester-configurl": renderHarvesterConfig(p, hash, keys),
@@ -81,12 +82,12 @@ func renderAll(p *Profile, hash string, keys []string) map[string]string {
 		"macos-golden":        renderMacSetup(p, pub),
 		"macos-recovery":      renderMacSetup(p, pub),
 		"mageia-autoinst":     renderAutoInst(p, hash, keys),
-		"netbsd-sets":         renderNetbsdInstall(p, hash, keys),
+		"netbsd-sets":         renderNetbsdInstall(p, hash, keys, 40167),
 		"nixos-serial": renderNixosConfig(p, hash, keys, false) +
 			renderNixosConfig(p, hash, keys, true) +
 			renderNixosInstall(p, 8080),
 		"nocloud-image":       renderNoCloudUserData(p, hash, keys),
-		"openbsd-autoinstall": renderOpenBSDConf(p, keys),
+		"openbsd-autoinstall": renderOpenBSDConf(p, keys, 40123),
 		"opensuse-autoyast":   renderAutoyast(p, hash, keys),
 		"openwrt-serial":      renderOpenwrtConfig(p, hash, keys),
 		"parrot-live":         renderParrotInstall(p, hash, keys),
@@ -197,6 +198,11 @@ func TestProviderConfigCoverage(t *testing.T) {
 			"user": {"user --name"}, "sudo": anySudo, "sshd": ssh, "keys": anyKey,
 			"host": {"hostname"}, "net": {"bootproto=dhcp"}, "serial": {"console=ttyS0"},
 			"boot": {"bootloader"}, "agent": anyAgent}, nil},
+		"photon-kickstart": {payloads["photon-kickstart"], map[string][]string{
+			"user": {"useradd"}, "sudo": {"sudoers", "NOPASSWD"}, "sshd": {"sshd"},
+			"keys": {"public_key", "authorized_keys"}, "host": {"hostname"},
+			"net": {"DHCP", "networkd"}, "serial": {"console"},
+			"boot": {"bootmode", "partitions"}, "agent": {"qemu-guest-agent"}}, nil},
 		"attach": {"", nil, map[string]string{
 			"user":   "existing install is the contract — attach only provisions",
 			"sudo":   "existing install is the contract",
@@ -287,10 +293,12 @@ func TestProviderConfigCoverage(t *testing.T) {
 		"netbsd-sets": {payloads["netbsd-sets"], map[string][]string{
 			"user": {"useradd"}, "sshd": {"sshd"}, "keys": anyKey,
 			"host": {"hostname"}, "net": {"dhcpcd", "dhcp"}, "serial": {"com0"},
-			"boot": {"installboot", "boot"}},
+			"boot": {"installboot", "boot"},
+			// PKG_PATH persisted into pkg_install.conf — post-boot
+			// pkg_add/pkgin can now actually resolve qemu-guest-agent.
+			"agent": {"PKG_PATH", "pkg_install.conf"}},
 			map[string]string{
-				"sudo":  "base ships no sudo — wheel only",
-				"agent": "qemu-guest-agent lives in pkgsrc — needs post-boot net"}},
+				"sudo": "base ships no sudo — wheel only"}},
 		"nixos-serial": {payloads["nixos-serial"], map[string][]string{
 			"user": {"users"}, "sudo": anySudo, "sshd": {"openssh", "sshd"},
 			"keys": {"authorizedKeys", "authorized_keys"}, "host": {"hostName"},

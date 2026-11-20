@@ -27,7 +27,7 @@ var seedPublicFiles = map[string]bool{
 	"config.yaml": true, "firstboot.sh": true,
 	"ignition.json": true, "install.conf": true, "install.sh": true,
 	"install.toml": true, "inst.rsc": true, "keys.pub": true,
-	"ks.cfg": true, "preseed.cfg": true, "qp.pub": true,
+	"ks.cfg": true, "ks.json": true, "preseed.cfg": true, "qp.pub": true,
 	"setup.apkovl": true, "user-data": true, "meta-data": true,
 	"vendor-data": true, "network-config": true,
 }

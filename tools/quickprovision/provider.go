@@ -96,6 +96,7 @@ var providerCtors = map[string]func() provider{
 	"debian-preseed":             func() provider { return &debianPreseed{} },
 	"windows-autounattend":       func() provider { return &windowsAutounattend{} },
 	"anaconda-kickstart":         func() provider { return &anacondaKickstart{} },
+	"photon-kickstart":           func() provider { return &photonKickstart{} },
 	"opensuse-autoyast":          func() provider { return &opensuseAutoyast{} },
 	"mageia-autoinst":            func() provider { return &mageiaAutoinst{} },
 	"alpine-unattended":          func() provider { return &alpineUnattended{} },

@@ -894,8 +894,12 @@ var staticProviders = map[string]string{
 	// flavours instead; the provider's firmware-aware bootloader
 	// covers its BIOS-only media.
 	"mythbuntu": "casper-clone",
-	"backbox":   "ubiquity-preseed",
-	"hamonikr":  "ubiquity-preseed",
+	// Photon OS ships photon-os-installer, which reads a JSON
+	// kickstart off the ks= kernel parameter — the same seed-boot
+	// mechanism as anaconda's inst.ks=.
+	"photonos": "photon-kickstart",
+	"backbox":  "ubiquity-preseed",
+	"hamonikr": "ubiquity-preseed",
 	// Linux Lite 7.x ships Calamares on casper live media — the
 	// automatic-ubiquity args are dead text there (the real lane
 	// reached a getty and stalled). Same clone path lubuntu takes.
