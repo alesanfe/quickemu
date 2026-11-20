@@ -1097,8 +1097,12 @@ func (r *runCtx) ensureEPEL(c *ssh.Client, priv string) bool {
 // compositor/GPU requirements, and a usable panel+WM out of the box.
 func desktopSessionCandidates(pm string) []string {
 	switch pm {
-	case "apk", "apt", "dnf", "zypper", "pacman", "xbps", "pkg", "pkg_add", "pkgin":
+	case "apk", "apt", "dnf", "zypper", "pacman", "xbps", "pkg", "pkg_add", "pkgin",
+		"urpmi", "tdnf", "eopkg":
 		return []string{"icewm"}
+	case "emerge":
+		// Gentoo atoms need the category — bare "icewm" doesn't resolve.
+		return []string{"x11-wm/icewm"}
 	}
 	return nil
 }

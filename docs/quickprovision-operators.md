@@ -61,7 +61,7 @@ La mayoría de providers sigue el mismo patrón:
 - Debian preseed: el payload es un fichero preseed clásico servido por
   HTTP y referenciado con `auto url=` en los boot args. La detección de
   layout (`/preseed.cfg` vs estructuras alternativas) está cubierta por
-  fixtures en `providers_epic567_test.go`.
+  fixtures en `providers_epic5_7_test.go`.
 - Ubiquity: variante del preseed para el instalador de escritorio
   Ubuntu; sus 14 casos de matriz cubren releases y layouts distintos.
 
@@ -355,7 +355,7 @@ Antes de integrar un provider nuevo:
    (o suite propia), incluyendo escaping de campos de usuario.
 4. **Drive**: `driveInstall` — reutilizar `driveSerialScript` si el
    flujo encaja; si no, driver propio con corpus de prompts en
-   `providers_epic89_test.go` (fragmentación, CRLF, backspaces,
+   `providers_epic8_9_test.go` (fragmentación, CRLF, backspaces,
    resume sin reenvío del comando).
 5. **Completion**: elegir el kind correcto; si es serial, el regex debe
    ser específico (nada que coincida con ruido de boot); si es webhook,
@@ -373,7 +373,7 @@ Antes de integrar un provider nuevo:
 |---|---|
 | Instalador no arranca | `serial.log` cola + `events.jsonl` `run.started` (boot args reales); comparar con `wantSteps` de la matriz |
 | Seed no llega | `http.log`: ¿llegó petición? ¿404 = basename fuera de allowlist o fichero no escrito? ¿conexión rechazada = server muerto antes de tiempo? |
-| Prompt detectado tarde | prompts fragmentados: el matcher tolera fragmentos, pero un prompt radicalmente distinto necesita entrada en el corpus (`providers_epic89_test.go`) |
+| Prompt detectado tarde | prompts fragmentados: el matcher tolera fragmentos, pero un prompt radicalmente distinto necesita entrada en el corpus (`providers_epic8_9_test.go`) |
 | Falso "install completado" | `completePoweroff` con poweroff prematuro → revisar dwell; `completeSerial` con regex amplio → el match consume hasta fin de línea, afinar el patrón |
 | Webhook no dispara | `POST /done` debe ser JSON no vacío; comprobar en `http.log` si el guest llamó y con qué status |
 | Poweroff inmediato | boot failure o kernel/initrd mal extraídos — QP-COMP-003 lo reporta como error, no como éxito |
@@ -441,6 +441,51 @@ KVM/WAN real; no debe citarse como verificado de extremo a extremo:
   `/sys/class/block/*/dev`). turnkey-live (19+) tiene su propia
   evidencia en la corrida batch del 2026-11-16 (`TKL_RC=0`, install
   unattended completo en ~40s sobre ISO real).
+- **netbsd-sets está verificado end-to-end en KVM real**
+  (NetBSD-11.0-amd64, 2026-11-19/20): sets extraídos → MAKEDEV en el
+  target → chroot fixups → 2º boot → slim+icewm con sesión X real
+  visible en screendump; verify 3/4 con `desktop-active-session`
+  PASS (únicamente `spice-vdagent` es skip honesto — no existe en
+  pkgsrc). La campaña destapó: `/dev/null` creado como fichero por
+  un redirect de chroot pre-MAKEDEV (MAKEDEV ahora corre tras
+  extraer los sets), `slim.conf` vacío cuando `pkg_add -I` salta el
+  +INSTALL (ahora se siembra desde el ejemplo de pkgsrc), `.xsession`
+  ausente en la rama slim (Xsession cae al fallback ctwm), y el poll
+  de escalado sudo/doas quemando 5 min con `sshUser=root`.
+- **artix-basestrap está verificado end-to-end en KVM real**
+  (artix-base-openrc-20261102, 2026-11-20): el live ISO no expone
+  getty en ttyS0 y el typing VGA por sendkey perdía carreras contra
+  los campos del getty, así que el driver bootea el kernel extraído
+  con `init=/bin/sh` — shell root en serial que levanta slirp estático
+  (10.0.2.15/24 vía 10.0.2.2), exporta PATH, pre-crea `/dev/pts` y
+  `/dev/shm` en el devtmpfs vivo para que el chroot de basestrap
+  monte, descarga install.sh del seed HTTP y reporta
+  `QP-ARTIX-DONE`/`QP-ARTIX-FAILED` por el failMarker serial.
+  `label=<volid>` alimenta el hook mkinitcpio y el shell de emergencia
+  `[rootfs ~]#` reintenta el label poll con `exit`. Desktop: 4/4 —
+  session-files, display-manager, spice-vdagent y active-session
+  PASS tras el fix split-init (`lightdm-openrc`, `spice-vdagent-openrc`,
+  `qemu-guest-agent-openrc` en world; sin ellos rc-update no tiene
+  /etc/init.d que habilitar).
+- **gentoo-stage3: install verificado; provision.desktop converge
+  lento por naturaleza** (gentoo-latest-minimal, 2026-11-19/20):
+  stage3+chroot instala y bootea; el attach provisiona
+  qemu-guest-agent + spice-vdagent + lightdm correctamente pero
+  `emerge icewm` desde fuente excede la ventana de verify (~30-60
+  min de build real). lightdm queda instalado+enabled+corriendo;
+  el resto converge en el siguiente attach una vez emerge termina
+  (los paquetes merged persisten). No es un fallo del mecanismo —
+  es el coste intrínseco de compilar el desktop.
+- **Familias sin provider automatizado (limitación honesta)**:
+  photonos (tdnf), solus (eopkg), clearlinux (swupd), chimera
+  (apk+dinit), dragonflybsd, q4os, antix, pclinuxos resuelven a
+  `visual` — quickprovision adquiere la imagen, construye el conf y
+  la lanza, pero la instalación es manual y provision/verify solo
+  llegan vía `--attach` una vez el guest tiene SSH. easyos
+  (image_type=raw) usa appliance-image: el disco pre-imagen arranca
+  sin instalador; sin sshd nativo el provision reporta skip honesto.
+  Los sets `desktopDMSets` ya cubren urpmi/tdnf/eopkg por si un
+  attach futuro los ejercita.
 
 Cada limitación tiene tarea de cierre en el registro de deuda de
 `provisioning.md` §4; cuando una Ejecución real exista, mover el estado
