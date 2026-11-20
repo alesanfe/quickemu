@@ -652,6 +652,13 @@ var provisionMatrix = []provisionCase{
 		notes: "basestrap over serial; ISO boot-file layout is the risk",
 	},
 	{
+		name: "photonos", os: "photonos", release: "5.0",
+		wantProvide: "photon-kickstart",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  90, sshMin: 20,
+		notes: "JSON ks= over seed HTTP; completes via /done webhook (installer reboots)",
+	},
+	{
 		name: "calculate-linux", os: "calculate-linux", release: "latest",
 		wantProvide: "calculate-clinstall",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
@@ -742,10 +749,10 @@ var provisionMatrix = []provisionCase{
 	},
 	{
 		name: "mythbuntu", os: "mythbuntu", release: "16.04",
-		wantProvide: "ubiquity-preseed",
+		wantProvide: "casper-clone",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  60, sshMin: 30,
-		notes: "frozen at 16.04 — old ubiquity, still preseedable",
+		notes: "frozen at 16.04 — ubiquity hangs headless; squashfs clone",
 	},
 	{
 		name: "hamonikr", os: "hamonikr", release: "7.0", edition: "lts",
@@ -1874,18 +1881,20 @@ func stdoutTail(out string, n int) string {
 
 // provisionFamilyTotals is the reconciled case inventory (QEM-040):
 // every matrix case resolves to exactly one primary provider, and
-// these per-provider totals are the auditable sum — 103 cases. The
+// these per-provider totals are the auditable sum — 126 cases. The
 // evaluation's "~75" was a stale approximation; this table is the
 // canonical count. Adding or removing a case fails here until the
 // totals are consciously re-pinned.
 var provisionFamilyTotals = map[string]int{
 	"alpine-unattended":          1,
-	"anaconda-kickstart":         23,
+	"anaconda-kickstart":         21,
+	"appliance-image":            1,
 	"arch-pacstrap":              2,
 	"artix-basestrap":            1,
 	"calculate-clinstall":        1,
+	"casper-clone":               3,
 	"coreos-ignition":            1,
-	"debian-preseed":             9,
+	"debian-preseed":             11,
 	"flatcar-ignition":           1,
 	"freebsd-shell":              1,
 	"gentoo-stage3":              1,
@@ -1894,7 +1903,7 @@ var provisionFamilyTotals = map[string]int{
 	"harvester-configurl":        1,
 	"kairos-configurl":           1,
 	"macos-golden":               2,
-	"macos-recovery":             2,
+	"macos-recovery":             15,
 	"mageia-autoinst":            1,
 	"netbsd-sets":                1,
 	"nixos-serial":               1,
@@ -1903,6 +1912,7 @@ var provisionFamilyTotals = map[string]int{
 	"opensuse-autoyast":          2,
 	"openwrt-serial":             1,
 	"parrot-live":                1,
+	"photon-kickstart":           1,
 	"proxmox-autoinstall":        4,
 	"routeros-chr":               1,
 	"slackware-live":             1,
@@ -1910,11 +1920,12 @@ var provisionFamilyTotals = map[string]int{
 	"turnkey-live":               1,
 	"ubuntu-autoinstall":         1,
 	"ubuntu-desktop-autoinstall": 7,
-	"ubiquity-preseed":           14,
+	"ubiquity-preseed":           12,
 	"ultramarine-live":           2,
+	"visual":                     1,
 	"void-xbps":                  1,
 	"vyos-live":                  1,
-	"windows-autounattend":       2,
+	"windows-autounattend":       6,
 }
 
 // TestProvisionMatrixInventory pins the reconciled inventory: unique
@@ -2076,8 +2087,15 @@ func TestProvisionMatrixGatingCoherence(t *testing.T) {
 				t.Errorf("minDisk %q ≥64G requires minFreeGB host floor", tc.minDisk)
 			}
 			if tc.minFreeGB > 0 {
+				// Launch-ended cases (appliance-image, visual) never
+				// provision a guest disk — their minFreeGB is a pure
+				// host floor for the downloaded image, nothing to
+				// compare against.
+				launchEnded := tc.interactive || tc.selfCompletes
 				if !hasDisk {
-					t.Errorf("minFreeGB set but minDisk %q unset/unparseable", tc.minDisk)
+					if !launchEnded {
+						t.Errorf("minFreeGB set but minDisk %q unset/unparseable", tc.minDisk)
+					}
 				} else if float64(tc.minFreeGB) > disk {
 					t.Errorf("minFreeGB %d exceeds guest disk %.0fG", tc.minFreeGB, disk)
 				}
