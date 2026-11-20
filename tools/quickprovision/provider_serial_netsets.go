@@ -43,7 +43,11 @@ func (n *netbsdSets) postInstallFiles() []string { return nil }
 func (n *netbsdSets) dropConfKeys() []string {
 	return []string{"iso", "fixed_iso"}
 }
-func (n *netbsdSets) sshUser(p *Profile) string { return p.Identity.Username }
+
+// NetBSD base carries no sudo/doas — the provision channel logs in
+// as root over the key install.sh wrote (PermitRootLogin
+// prohibit-password permits keys), same model as openbsdAutoinstall.
+func (n *netbsdSets) sshUser(p *Profile) string { return "root" }
 
 func (n *netbsdSets) prepare(r *runCtx) error {
 	iso := confGet(r.confPath, "iso")
@@ -68,17 +72,52 @@ func (n *netbsdSets) prepare(r *runCtx) error {
 		}
 	}
 	// boot-com.iso is only the serial installer env — it carries no
-	// binary sets. Keep the catalog ISO attached as the second cdrom
-	// (cd1) so the script can untar sets straight off the media.
+	// binary sets. The catalog ISO stays attached as the payload
+	// media so the script can untar sets straight off the CD.
+	// The launcher puts iso= at ide index=2 (guest cd1) and
+	// fixed_iso= at index=1 (guest cd0) — and SeaBIOS boots index=1
+	// first, so boot-com must ride fixed_iso to be the boot device
+	// (verified live: iso=boot-com at index=2 leaves the guest on the
+	// main ISO's VGA console with a dead serial).
 	mainISO := resolveConfPath(r.confPath, iso)
+	if filepath.Base(mainISO) == filepath.Base(com) {
+		if fixed := confGet(r.confPath, "fixed_iso"); fixed != "" {
+			mainISO = resolveConfPath(r.confPath, fixed)
+		}
+	}
+	if filepath.Base(mainISO) == filepath.Base(com) {
+		// Both pointers corrupted to boot-com by an older prepare —
+		// recover the payload by filename convention (the catalog
+		// ISO lives next to boot-com in the vm dir).
+		if m, _ := filepath.Glob(filepath.Join(r.vmDir, "NetBSD-*.iso")); len(m) > 0 {
+			mainISO = m[0]
+		}
+	}
 	hash, err := pwHash(r.p)
 	if err != nil {
 		return fmt.Errorf("password hash: %w", err)
 	}
-	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
-	if err := os.WriteFile(filepath.Join(r.artDir, "install.sh"),
-		[]byte(renderNetbsdInstall(r.p, hash, keys)), 0o644); err != nil {
-		return err
+	// HTTP fallback for the sets payload: the guest's mount_cd9660 of
+	// the second cdrom is not guaranteed (seen on 11.0 where every cd
+	// probe failed silently and the install produced an unbootable
+	// disk with no sets extracted). Extracting the sets here keeps a
+	// working path inside the same run — the script prefers the CD
+	// and only pulls over slirp when the media won't yield them.
+	var setNames []string
+	if ns, serr := extractISODir(mainISO, "sets",
+		filepath.Join(r.artDir, "sets")); serr == nil {
+		setNames = ns
+	} else {
+		r.e.progress("prepare",
+			"could not stage sets from the install ISO — CD mount is the only path left: "+serr.Error())
+	}
+	if len(setNames) > 0 {
+		_ = os.WriteFile(filepath.Join(r.artDir, "sets.list"),
+			[]byte(strings.Join(setNames, "\n")+"\n"), 0o644)
+	} else {
+		r.e.progress("prepare",
+			"no binary sets extracted from "+filepath.Base(mainISO)+
+				" — guest HTTP fallback will 404")
 	}
 	port, srv, err := startSeedHTTPServer(r.artDir)
 	if err != nil {
@@ -86,12 +125,19 @@ func (n *netbsdSets) prepare(r *runCtx) error {
 	}
 	r.seedSrv = srv
 	r.artPort = port
+	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	if err := os.WriteFile(filepath.Join(r.artDir, "install.sh"),
+		[]byte(renderNetbsdInstall(r.p, hash, keys, port)), 0o644); err != nil {
+		return err
+	}
 	r.e.progress("prepare",
 		fmt.Sprintf("install script at http://10.0.2.2:%d/install.sh", port))
 	edits := commonConfEdits(r)
 	delete(edits, "seed")
-	edits["iso"] = com // the serial build replaces the VGA media for this boot
-	edits["fixed_iso"] = mainISO
+	// index=2 iso: payload media the guest mounts as cd1 for sets.
+	// index=1 fixed_iso: boot-com — the slot SeaBIOS boots first.
+	edits["iso"] = mainISO
+	edits["fixed_iso"] = com
 	return confSet(r.confPath, edits)
 }
 

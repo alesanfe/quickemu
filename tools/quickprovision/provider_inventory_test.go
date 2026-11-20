@@ -129,7 +129,7 @@ func TestProviderSerialDriverCensus(t *testing.T) {
 // count is pinned so a silent delegation change fails here.
 func TestDriveSerialScriptCallers(t *testing.T) {
 	want := map[string]bool{
-		"arch-pacstrap": true, "artix-basestrap": true,
+		"arch-pacstrap":       true,
 		"calculate-clinstall": true, "flatcar-ignition": true,
 		"gentoo-stage3": true, "guix-serial": true,
 		"nixos-serial": true, "slackware-live": true,
@@ -159,7 +159,10 @@ func TestDriveSerialScriptCallers(t *testing.T) {
 		}
 	}
 	// Nine call sites — flatcar-ignition lives in provider_misc.go and
-	// was missed by the original "eight providers" census.
+	// was missed by the original "eight providers" census; artix is
+	// back on the serial channel via init=/bin/sh (its live media
+	// exposes no ttyS0 getty, and the VGA sendkey path raced the
+	// getty login fields).
 	if total != 9 {
 		t.Fatalf("driveSerialScript call sites = %d, want 9", total)
 	}

@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+	"golang.org/x/crypto/ssh"
 )
 
 // Profile is the apiVersion-1 machine automation profile. Field names
@@ -31,6 +32,19 @@ type Profile struct {
 		Release string `toml:"release"`
 		Edition string `toml:"edition"`
 		Arch    string `toml:"arch"`
+		// DebianSuite is runtime-only (toml:"-"): debianPreseed.prepare
+		// stamps the codename read off the ISO's own /dists/ tree when
+		// a respin rebased d-i onto a newer Debian than the release
+		// pin implies (OMV 8.3.1 ships trixie; earlier 8.x were
+		// bookworm). renderPreseed prefers it over the static pins.
+		DebianSuite string `toml:"-"`
+		// DebianDiskDev is runtime-only (toml:"-"): debianPreseed.
+		// prepare stamps the guest block device of the system disk
+		// (derived from the conf's storage= key) so the preseed can
+		// answer partman-auto/disk and grub-installer/bootdev —
+		// both prompts otherwise stall the install on a device
+		// question even fully unattended.
+		DebianDiskDev string `toml:"-"`
 	} `toml:"system"`
 	Machine struct {
 		CPUs     int    `toml:"cpus"`
@@ -367,6 +381,30 @@ func parseProfileMode(path string, attach bool) (*Profile, error) {
 	// guest's authorized_keys. Keep only the strict
 	// "type base64 [comment]" shape (QP-SEC-004).
 	p.Identity.SSHAuthorizedKeys = cleanSSHKeys(p.Identity.SSHAuthorizedKeys)
+	// ssh_key_file is the host-side credential the runner connects
+	// with — but nothing wrote its public half into the guest's
+	// authorized_keys, so the declared identity lost SSH access as
+	// soon as the ephemeral run key disappeared (seen live on
+	// NetBSD: dev ended with only the run key). Derive the pubkey
+	// here so every renderer converges it without per-provider
+	// wiring; a missing/unparseable file stays non-fatal — the
+	// credential check at run start reports it.
+	if p.Identity.SSHKeyFile != "" {
+		kf := p.Identity.SSHKeyFile
+		if !filepath.IsAbs(kf) {
+			kf = filepath.Join(filepath.Dir(path), kf)
+		}
+		if b, err := os.ReadFile(kf); err == nil {
+			if signer, err := ssh.ParsePrivateKey(b); err == nil {
+				pub := strings.TrimSpace(
+					string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
+				if !slices.Contains(p.Identity.SSHAuthorizedKeys, pub) {
+					p.Identity.SSHAuthorizedKeys = append(
+						p.Identity.SSHAuthorizedKeys, pub)
+				}
+			}
+		}
+	}
 	// GUEST-06: password_env keeps secrets out of the TOML — the
 	// value is resolved from the process environment at load time so
 	// answer-file rendering stays unchanged.
@@ -849,9 +887,15 @@ var staticProviders = map[string]string{
 	"zorin":          "ubiquity-preseed",
 	"bodhi":          "ubiquity-preseed",
 	"ubuntucinnamon": "ubiquity-preseed",
-	"mythbuntu":      "ubiquity-preseed",
-	"backbox":        "ubiquity-preseed",
-	"hamonikr":       "ubiquity-preseed",
+	// mythbuntu is Ubuntu 16.04-era ubiquity — its live-CD-installer
+	// service never completes headless (verified live: the systemd
+	// job spins >1h waiting on a display ubiquity can't get on
+	// serial). Clone the casper squashfs like the Calamares
+	// flavours instead; the provider's firmware-aware bootloader
+	// covers its BIOS-only media.
+	"mythbuntu": "casper-clone",
+	"backbox":   "ubiquity-preseed",
+	"hamonikr":  "ubiquity-preseed",
 	// Linux Lite 7.x ships Calamares on casper live media — the
 	// automatic-ubiquity args are dead text there (the real lane
 	// reached a getty and stalled). Same clone path lubuntu takes.

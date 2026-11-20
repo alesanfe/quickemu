@@ -359,7 +359,7 @@ func itoa(n int) string { return fmt.Sprintf("%d", n) }
 // the documented autoinstall(8) format. Keys land via the "Public
 // ssh key" answers; root password is left locked (bcrypt $2b$ hashes
 // aren't what we generate, and sshd only takes keys for root anyway).
-func renderOpenBSDConf(p *Profile, keys []string) string {
+func renderOpenBSDConf(p *Profile, keys []string, keysPort int) string {
 	user := p.Identity.Username
 	tz := p.Locale.Timezone
 	if tz == "" {
@@ -377,10 +377,19 @@ func renderOpenBSDConf(p *Profile, keys []string) string {
 	sb.WriteString("Change the default console to com0 = yes\n")
 	fmt.Fprintf(&sb, "Setup a user = %s\n", user)
 	fmt.Fprintf(&sb, "Password for user %s = %s\n", user, strings.Repeat("*", 13))
-	for _, k := range keys {
-		fmt.Fprintf(&sb, "Public ssh key for user %s = %s\n", user, strings.TrimSpace(k))
-	}
+	// The installer takes the first matching answer only — one line
+	// can't list several keys, so the user's key answer is the URL of
+	// the combined authorized_keys the prepare step serves (run key +
+	// every profile key). Root stays a literal line: the run SSHes in
+	// as root and a URL fetch failure would lose the whole channel.
+	fmt.Fprintf(&sb, "Public ssh key for user %s = http://10.0.2.2:%d/authorized_keys\n",
+		user, keysPort)
 	fmt.Fprintf(&sb, "Public ssh key for root = %s\n", strings.TrimSpace(keys[0]))
+	// OpenBSD ≥8.0 asks this and defaults to "no" — without an answer
+	// the installed sshd_config hardcodes PermitRootLogin no and the
+	// run's root SSH (the only escalation-free path, since no
+	// /etc/doas.conf exists either) is refused at auth time.
+	sb.WriteString("Allow root ssh login = prohibit-password\n")
 	fmt.Fprintf(&sb, "What timezone = %s\n", tz)
 	sb.WriteString("Which disk is the root disk = sd0\n")
 	sb.WriteString("Use (W)hole disk or (E)dit the MBR = whole\n")
@@ -634,7 +643,7 @@ poweroff
 // renderGentooInstall writes the manual-install script: partition,
 // stage3 tarball fetch from the distfiles mirror, chroot with binary
 // kernel + grub. emerge --getbinpkg keeps it minutes not hours.
-func renderGentooInstall(p *Profile, hash string, keys []string) string {
+func renderGentooInstall(p *Profile, hash string, keys []string, stage3URL string) string {
 	user := p.Identity.Username
 	host := p.Identity.Hostname
 	tz := p.Locale.Timezone
@@ -647,7 +656,7 @@ func renderGentooInstall(p *Profile, hash string, keys []string) string {
 	}
 	return `#!/bin/sh
 set -e
-STAGE3=https://distfiles.gentoo.org/releases/amd64/autobuilds/current-stage3-amd64-systemd/stage3-amd64-systemd-latest.tar.xz
+STAGE3=` + stage3URL + `
 # EF fat32 + ext4 — OVMF only boots the ESP (nixos's bare-ext4 disk
 # was unbootable); BIOS grub ignores the FAT partition.
 printf 'label: dos\n,512M,EF,*\n,,L\n' | sfdisk /dev/vda
@@ -674,7 +683,14 @@ else
   echo 'GRUB_PLATFORMS="pc"' >> /etc/portage/make.conf
 fi
 echo 'USE="getbinpkg"' >> /etc/portage/make.conf
-emerge --getbinpkg -q sys-kernel/gentoo-kernel-bin sys-boot/grub net-misc/openssh app-admin/sudo net-misc/dhcpcd app-emulation/qemu-guest-agent
+# autounmask: portage pauses for keyword/use changes interactively —
+# write them and continue instead (seen on the real gento run:
+# installkernel-70-r1 wanted a dracut unmask and emerge dropped to
+# the live prompt, hanging wait-poweroff forever).
+emerge --getbinpkg -q --autounmask-write --autounmask-continue \
+  sys-kernel/gentoo-kernel-bin sys-boot/grub net-misc/openssh \
+  app-admin/sudo net-misc/dhcpcd app-emulation/qemu-guest-agent || \
+  { echo INSTALL-FAILED; poweroff; }
 useradd -m -G wheel -s /bin/bash ` + user + `
 usermod -p '` + hash + `' ` + user + `
 mkdir -p /etc/sudoers.d /home/` + user + `/.ssh
@@ -814,6 +830,30 @@ func renderArtixInstall(p *Profile, hash string, keys []string) string {
 	}
 	return `#!/bin/sh
 set -ex
+# Runs as PID1-child sh under init=/bin/sh: env -i leaves no PATH,
+# openrc never ran (no mounts, no dhcp), and any early exit returns
+# to the PID1 prompt — trace FAILED so the driver aborts instead of
+# waiting out the timeout on a dead install.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+trap 'echo QP-ARTIX-FAILED rc=$?' EXIT
+[ "$(id -u)" = 0 ] || { echo 'install needs root'; exit 1; }
+mount -t proc proc /proc 2>/dev/null || true
+mount -t sysfs sys /sys 2>/dev/null || true
+mount -t devtmpfs dev /dev 2>/dev/null || true
+mount -t tmpfs tmp /run 2>/dev/null || true
+# devtmpfs mounts share one backing fs but ship WITHOUT pts/shm
+# dirs — basestrap's chroot_setup mounts a fresh devtmpfs at
+# $mnt/dev then needs pts+shm inside it; create them once here and
+# every later devtmpfs mount exposes them.
+mkdir -p /dev/pts /dev/shm
+# slirp user-net is deterministic: guest .15, host .2, dns .3 —
+# no dhcpcd exists to bring the link up in this boot mode.
+for qpif in eth0 ens3 enp0s3 enp1s0; do
+	ip link set "$qpif" up 2>/dev/null && break
+done
+ip addr add 10.0.2.15/24 dev "$qpif" 2>/dev/null || true
+ip route add default via 10.0.2.2 dev "$qpif" 2>/dev/null || true
+rm -f /etc/resolv.conf; echo 'nameserver 10.0.2.3' > /etc/resolv.conf || true
 # EF fat32 + ext4 — the efi grub-install below needs a real ESP;
 # a bare ext4 disk is unbootable under OVMF (nixos, real KVM).
 printf 'label: dos\n,512M,EF,*\n,,L\n' | sfdisk /dev/vda
@@ -825,12 +865,16 @@ mkfs.ext4 -F /dev/vda2
 i=0; until mount /dev/vda2 /mnt; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
 mkdir -p /mnt/boot
 i=0; until mount /dev/vda1 /mnt/boot; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
+# The other api-fs mountpoints live on the fresh ext4 itself —
+# same "dir must pre-exist" rule, but there is no shared fs to
+# seed them from, so create them on the target directly.
+mkdir -p /mnt/dev /mnt/proc /mnt/sys /mnt/run /mnt/tmp
 pacman-key --init 2>/dev/null || true
 pacman-key --populate artix 2>/dev/null || true
-basestrap /mnt base base-devel openrc elogind-openrc linux linux-firmware \
+yes "" | basestrap /mnt base base-devel openrc elogind-openrc linux linux-firmware \
   openssh openssh-openrc dhcpcd dhcpcd-openrc sudo grub os-prober \
   qemu-guest-agent qemu-guest-agent-openrc 2>/dev/null || \
-basestrap /mnt base base-devel openrc elogind-openrc linux linux-firmware \
+yes "" | basestrap /mnt base base-devel openrc elogind-openrc linux linux-firmware \
   openssh openssh-openrc dhcpcd dhcpcd-openrc sudo grub os-prober qemu-guest-agent
 # basestrap skips openssh's host-key generation — sshd dies at boot
 # without them (same real-KVM failure as arch-pacstrap).
@@ -869,7 +913,10 @@ GRUBEOF
 artix-chroot /mnt grub-mkconfig -o /boot/grub/grub.cfg
 # unconditional poweroff — see renderArchInstall: set -e must not be
 # able to skip the fallbacks, and reboot -f restarts instead of
-# powering off (wrong completion signal).
+# powering off (wrong completion signal). The DONE marker must print
+# before the trap disarms so an early poweroff never fakes success.
+trap - EXIT
+echo QP-ARTIX-DONE
 sync; sleep 1
 poweroff -f 2>/dev/null || true
 sleep 2
@@ -911,7 +958,8 @@ chroot /mnt rc-update add dhcpcd default 2>/dev/null || true
 # Guest agent — calculate's binhost usually carries it; never let a
 # missing binary package fail the install (the || guard above is for
 # the rc-update call only).
-chroot /mnt emerge -q --getbinpkg app-emulation/qemu-guest-agent 2>/dev/null \
+chroot /mnt emerge -q --getbinpkg --autounmask-write --autounmask-continue \
+  app-emulation/qemu-guest-agent 2>/dev/null \
   && chroot /mnt rc-update add qemu-guest-agent default 2>/dev/null \
   || true
 # cl-install's grub.cfg defaults to gfxterm — same headless hang as

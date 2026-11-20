@@ -142,6 +142,14 @@ type serialPrompt struct {
 	// bare-poweroff wait. Providers whose install script can fail
 	// AND still power off (EXIT traps, unconditional shutdowns)
 	// need this or a half-install reads as complete.
+	// failMarker is matched alongside doneMarker: if IT fires
+	// instead (e.g. the PID1-shell prompt returning after the
+	// install child exits early, or an explicit FAILED trace), the
+	// wait aborts immediately instead of burning the full install
+	// timeout on a guest that will never power off. Only output
+	// past the last consumed marker is scanned, so a prompt that
+	// preceded the command cannot false-positive.
+	failMarker string
 	// elevate + rootPrompt handle media that autologin an
 	// UNPRIVILEGED user instead of root (NixOS ≥26 boots straight to
 	// `[nixos@nixos ~]$`): when the first prompt regex matched a
@@ -188,7 +196,7 @@ func driveSerialScript(ctx context.Context, r *runCtx, sp serialPrompt) error {
 		strings.Contains(squashWS(string(b)), "install.sh|sh") &&
 		seedFetchedInstall(r.artDir) {
 		r.e.progress("await-install", "install already started — waiting for poweroff")
-		return r.awaitSerialDone(ctx, sp.doneMarker, sp.doneReboots, timeout)
+		return r.awaitSerialDone(ctx, sp, timeout)
 	}
 	if err := r.waitSerialPattern(ctx, sp.loginHint+`|`+sp.prompt,
 		15*time.Minute); err != nil {
@@ -256,7 +264,7 @@ func driveSerialScript(ctx context.Context, r *runCtx, sp serialPrompt) error {
 				"serial input lost or guest has no network route to the seed")
 		}
 	}
-	return r.awaitSerialDone(ctx, sp.doneMarker, sp.doneReboots, timeout)
+	return r.awaitSerialDone(ctx, sp, timeout)
 }
 
 // seedFetchGrace is how long the guest gets to pull install.sh after
@@ -297,14 +305,23 @@ func (r *runCtx) awaitSeedFetch(ctx context.Context, d time.Duration) bool {
 // the installer was about to reboot the SAME qemu back into the
 // live media (-kernel/-append are process args) while holding the
 // pidfile launch-installed needs.
-func (r *runCtx) awaitSerialDone(ctx context.Context, doneMarker string, doneReboots bool, timeout time.Duration) error {
+func (r *runCtx) awaitSerialDone(ctx context.Context, sp serialPrompt, timeout time.Duration) error {
+	doneMarker := sp.doneMarker
 	if doneMarker == "" {
 		return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout)
 	}
-	if _, err := r.waitSerialMatch(ctx, doneMarker, timeout); err != nil {
+	pat := doneMarker
+	if sp.failMarker != "" {
+		pat = doneMarker + "|" + sp.failMarker
+	}
+	line, err := r.waitSerialMatch(ctx, pat, timeout)
+	if err != nil {
 		return err
 	}
-	if doneReboots {
+	if sp.failMarker != "" && regexp.MustCompile(sp.failMarker).MatchString(line) {
+		return fmt.Errorf("install exited early — serial shows %q before %q", line, doneMarker)
+	}
+	if sp.doneReboots {
 		r.e.progress("await-install", "serial marker matched — installer reboots; stopping guest")
 		r.shutdownVM()
 		return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, 3*time.Minute)

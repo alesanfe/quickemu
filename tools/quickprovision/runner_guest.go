@@ -19,7 +19,7 @@ import (
 // Any value may be empty; a guest whose shell can't parse the loop
 // (RouterOS console) just yields garbage and callers fall back to
 // the sequential detectors.
-const guestCapsProbe = `export PATH=/usr/local/sbin:/usr/sbin:/sbin:$PATH; PM=""; for p in "apt-get:apt" "apk:apk" "dnf:dnf" "zypper:zypper" "pacman:pacman" "xbps-install:xbps" "pkg:pkg" "pkgin:pkgin" "pkg_add:pkg_add" "brew:brew" "opkg:opkg" "eopkg:eopkg" "emerge:emerge" "nix-env:nix-env" "guix:guix" "slackpkg:slackpkg" "urpmi:urpmi" "tdnf:tdnf" "swupd:swupd"; do b=${p%%:*}; command -v "$b" >/dev/null 2>&1 && { PM=${p##*:}; break; }; done; echo -n "pm:${PM:--} svc:"; if command -v systemctl >/dev/null 2>&1 && test -d /run/systemd/system; then echo -n systemd; elif command -v rc-service >/dev/null 2>&1; then echo -n openrc; elif test -d /etc/sv && command -v sv >/dev/null 2>&1; then echo -n runit; elif command -v sysrc >/dev/null 2>&1; then echo -n rc.d; elif command -v rcctl >/dev/null 2>&1; then echo -n rcctl; elif test -x /sbin/procd; then echo -n procd; elif command -v launchctl >/dev/null 2>&1; then echo -n launchd; elif command -v herd >/dev/null 2>&1; then echo -n shepherd; elif command -v svcadm >/dev/null 2>&1; then echo -n smf; elif command -v service >/dev/null 2>&1; then echo -n sysv; else echo -n "-"; fi; echo -n " esc:"; if command -v sudo >/dev/null 2>&1; then echo -n sudo; elif command -v doas >/dev/null 2>&1; then echo -n doas; else echo -n "-"; fi; echo`
+const guestCapsProbe = `export PATH=/usr/local/sbin:/usr/sbin:/sbin:$PATH; PM=""; for p in "apt-get:apt" "apk:apk" "dnf:dnf" "zypper:zypper" "pacman:pacman" "xbps-install:xbps" "pkg:pkg" "pkgin:pkgin" "pkg_add:pkg_add" "brew:brew" "opkg:opkg" "eopkg:eopkg" "emerge:emerge" "nix-env:nix-env" "guix:guix" "slackpkg:slackpkg" "urpmi:urpmi" "tdnf:tdnf" "swupd:swupd"; do b=${p%%:*}; command -v "$b" >/dev/null 2>&1 && { PM=${p##*:}; break; }; done; echo -n "pm:${PM:--} svc:"; if command -v systemctl >/dev/null 2>&1 && test -d /run/systemd/system; then echo -n systemd; elif command -v rc-service >/dev/null 2>&1; then echo -n openrc; elif test -d /etc/sv && command -v sv >/dev/null 2>&1; then echo -n runit; elif command -v sysrc >/dev/null 2>&1; then echo -n rc.d; elif [ "$(uname -s)" = NetBSD ] && [ -d /etc/rc.d ] && [ -f /etc/rc.conf ]; then echo -n rc.d; elif command -v rcctl >/dev/null 2>&1; then echo -n rcctl; elif test -x /sbin/procd; then echo -n procd; elif command -v launchctl >/dev/null 2>&1; then echo -n launchd; elif command -v herd >/dev/null 2>&1; then echo -n shepherd; elif command -v svcadm >/dev/null 2>&1; then echo -n smf; elif command -v service >/dev/null 2>&1; then echo -n sysv; else echo -n "-"; fi; echo -n " esc:"; if command -v sudo >/dev/null 2>&1; then echo -n sudo; elif command -v doas >/dev/null 2>&1; then echo -n doas; else echo -n "-"; fi; echo`
 
 // probeGuestCaps runs the one-shot probe and fills the run cache;
 // returns false when the output doesn't parse as caps (foreign
@@ -178,7 +178,20 @@ func pkgInstallCmd(pm, pkg, priv string) (string, error) {
 			"pkg install " + q + "; else " +
 			"env ASSUME_ALWAYS_YES=yes pkg install -y " + q + "; fi'", nil
 	case "pkg_add":
-		return priv + "pkg_add -I " + q, nil
+		// pkg_add reports "Can't find <pkg>" yet still exits 0 —
+		// seen on a real OpenBSD 8.0 guest where qemu-guest-agent
+		// isn't in the repo. pkg_info is the honest post-check.
+		// The PATH prefix covers NetBSD's sbin-less ssh-exec default
+		// (pkg_add/pkg_info live in /usr/sbin — "not found" otherwise).
+		return "export PATH=/usr/local/sbin:/usr/pkg/sbin:/usr/sbin:/sbin:$PATH; " +
+			// -I differs by flavour: OpenBSD needs it for noninteractive
+			// (it prompts otherwise) while on NetBSD it means "don't run
+			// +INSTALL scripts" — the dbus package then never creates its
+			// user or /var/lib/dbus and the service can't start (seen
+			// live: dbus=YES in rc.conf, daemon dead at provision).
+			"flag=-I; [ \"$(uname -s)\" = NetBSD ] && flag=; " +
+			priv + "pkg_add $flag " + q + " >/dev/null 2>&1 && " +
+			priv + "pkg_info " + q + " >/dev/null 2>&1", nil
 	case "pkgin":
 		// A cold pkgsrc db makes install report "no packages found" —
 		// update runs every time, cheap and idempotent.
@@ -191,8 +204,12 @@ func pkgInstallCmd(pm, pkg, priv string) (string, error) {
 	case "eopkg":
 		return priv + "eopkg -y install " + q, nil
 	case "emerge":
-		// --noreplace makes a re-run converge instead of rebuilding.
-		return priv + "emerge --quiet --noreplace " + q, nil
+		// --noreplace converges on re-run. --autounmask-continue
+		// applies keyword/USE changes in the same invocation —
+		// --autounmask-write alone writes the config then still
+		// fails asking for a re-run (live gento lightdm: needed
+		// freetype-harfbuzz + systemd-policykit USE flips).
+		return priv + "emerge --quiet --noreplace --autounmask-continue=y " + q, nil
 	case "nix-env":
 		// Top-level channel attrs — nix-env -iA needs the attr path,
 		// plain -i resolves the name against the active channel.
@@ -261,12 +278,28 @@ func svcEnableCmd(mgr, svc, priv string) string {
 			priv + "ln -sf /etc/sv/" + q + " /run/runit/service/; " +
 			priv + "sv start " + q + " || true"
 	case "rc.d":
-		v := strings.ReplaceAll(svc, "-", "_") + "_enable"
+		base := strings.ReplaceAll(svc, "-", "_")
 		// service start exits 1 when the daemon already runs — an
 		// earlier boot or run started it, not a failure. Accept
 		// "status says running" as success (seen on the real fbsd
 		// run: qemu_guest_agent enabled+running reported unmatched).
-		return priv + "sysrc " + shellQ(v+"=YES") + " && { " +
+		// PATH prefix: NetBSD ssh-exec lacks /usr/sbin (service).
+		// pkgsrc rc scripts ship under share/examples/rc.d and nothing
+		// copies them — PKG_RCD_SCRIPTS is a build-time mk.conf knob,
+		// not pkg_install.conf (verified against the 11.0 man page) —
+		// copy it into /etc/rc.d first or the service can't run.
+		// Enable knob differs by flavour: FreeBSD sysrc writes
+		// svc_enable=YES while NetBSD rc.conf keys are bare svc=YES
+		// (sshd=YES, dhcpcd=YES — no _enable suffix, no sysrc binary).
+		return "export PATH=/usr/local/sbin:/usr/pkg/sbin:/usr/sbin:/sbin:$PATH; " +
+			"for d in /usr/pkg/share/examples/rc.d /usr/local/share/examples/rc.d; do " +
+			"[ -f /etc/rc.d/" + svc + " ] || " +
+			"{ [ -f $d/" + svc + " ] && cp $d/" + svc + " /etc/rc.d/" + svc + "; }; done; " +
+			"if command -v sysrc >/dev/null 2>&1; then " +
+			priv + "sysrc " + shellQ(base+"_enable=YES") + "; else " +
+			"v=" + base + "; grep -q \"^$v=\" /etc/rc.conf 2>/dev/null && " +
+			"sed -i.bak \"s|^$v=.*|$v=YES|\" /etc/rc.conf || " +
+			"echo $v=YES >> /etc/rc.conf; fi; { " +
 			priv + "service " + q + " start || " +
 			priv + "service " + q + " status >/dev/null 2>&1; }"
 	case "rcctl":
@@ -356,6 +389,9 @@ func userProvisionCmd(u ProvUser) string {
 	shell := u.Shell
 
 	var b strings.Builder
+	// NetBSD's ssh-exec default PATH lacks /usr/sbin — useradd/pw/
+	// sysrc all "not found" without the prefix (seen on real run).
+	b.WriteString("export PATH=/usr/local/sbin:/usr/pkg/sbin:/usr/sbin:/sbin:$PATH\n")
 	b.WriteString("id " + qn + " >/dev/null 2>&1 || {")
 
 	// Linux shadow-utils — the reference path.
@@ -501,7 +537,10 @@ func (r *runCtx) installDesktopAgent(c *ssh.Client, priv string) {
 		r.e.progress("provision", "spice-vdagent installed (no svc manager detected)")
 		return
 	}
-	for _, svc := range []string{"spice-vdagentd", "spice-vdagent"} {
+	// Artix ships the openrc init script as a separate package —
+	// without it rc-update has no /etc/init.d entry to enable.
+	r.ensureSplitInitScript(c, priv, pm, mgr, "spice-vdagent")
+	for _, svc := range []string{"spice-vdagentd", "spice-vdagent", "spice_vdagentd"} {
 		if _, rc, _ := sshExec(c, svcEnableCmd(mgr, svc, priv)+" >/dev/null 2>&1"); rc == 0 {
 			r.e.progress("provision", "spice-vdagent installed + enabled ("+mgr+")")
 			return
@@ -550,7 +589,8 @@ func (r *runCtx) installGuestAgent(c *ssh.Client, priv string) {
 		r.e.progress("provision", "qemu-guest-agent installed (no svc manager detected)")
 		return
 	}
-	for _, svc := range []string{"qemu-guest-agent", "qemu_guest_agent", "qemu-ga"} {
+	r.ensureSplitInitScript(c, priv, pm, mgr, "qemu-guest-agent")
+	for _, svc := range []string{"qemu-guest-agent", "qemu_guest_agent", "qemu-ga", "qemu_ga"} {
 		if _, rc, _ := sshExec(c, svcEnableCmd(mgr, svc, priv)+" >/dev/null 2>&1"); rc == 0 {
 			r.e.progress("provision", "qemu-guest-agent installed + enabled ("+mgr+")")
 			return
@@ -562,6 +602,21 @@ func (r *runCtx) installGuestAgent(c *ssh.Client, priv string) {
 	// "matched" wording used to hide.
 	r.e.progress("provision", "qemu-guest-agent installed ("+mgr+" enable failed — "+
 		"missing virtio agent channel or unit?)")
+}
+
+// ensureSplitInitScript lands the service-manager init script for a
+// daemon on distros that split it out of the app package — artix
+// ships <pkg>-<init> (lightdm-openrc, spice-vdagent-openrc) in its
+// world repo; without it rc-update has no /etc/init.d entry to add.
+// Best-effort: a missing variant just leaves the app installed.
+func (r *runCtx) ensureSplitInitScript(c *ssh.Client, priv, pm, mgr, svc string) {
+	if pm != "pacman" || (mgr != "openrc" && mgr != "runit" &&
+		mgr != "dinit" && mgr != "s6") {
+		return
+	}
+	if cmd, err := pkgInstallCmd(pm, svc+"-"+mgr, priv); err == nil {
+		sshExec(c, cmd+" >/dev/null 2>&1")
+	}
 }
 
 // provisionDesktop makes a desktop-capable VM reachable at the glass:
@@ -699,6 +754,10 @@ func (r *runCtx) provisionDesktop(c *ssh.Client, priv string) {
 				priv+"systemctl set-default graphical.target >/dev/null 2>&1")
 		}
 		for _, dm := range strings.Fields(dm) {
+			// Split-init distros (artix) ship the service script in
+			// <pkg>-<init> — a detected DM can still have no
+			// /etc/init.d entry for rc-update to add.
+			r.ensureSplitInitScript(c, priv, r.pkgMgr(c), mgr, dm)
 			cands := dmServices(dm)
 			if mgr == "openrc" {
 				// Gentoo wraps all DMs behind the generic
@@ -811,7 +870,8 @@ func (r *runCtx) provisionDesktopUser(c *ssh.Client, priv, user string) bool {
 // every run so reconfigure converges too.
 func (r *runCtx) desktopUserConverge(c *ssh.Client, priv, user string) {
 	if _, erc, _ := sshExec(c, priv+"sh -c "+
-		shellQ(desktopConvergeScript(user, r.p.Identity.Password))+" >/dev/null 2>&1"); erc != 0 {
+		shellQ(desktopConvergeScript(user, r.p.Identity.Password,
+			r.p.Identity.SSHAuthorizedKeys))+" >/dev/null 2>&1"); erc != 0 {
 		r.e.progress("provision", "desktop account convergence for "+user+" hit errors (best-effort)")
 	}
 }
@@ -824,7 +884,7 @@ func (r *runCtx) desktopUserConverge(c *ssh.Client, priv, user string) {
 // probe — getent is absent on busybox/BSD/macOS. nopasswdlogin is
 // created when nothing provides it: gdm-password/lightdm PAM stacks
 // on Debian-family guests consult it for passwordless entry.
-func desktopConvergeScript(user, password string) string {
+func desktopConvergeScript(user, password string, keys []string) string {
 	qu := shellQ(user)
 	var b strings.Builder
 	b.WriteString("user=" + qu + "; ")
@@ -852,6 +912,21 @@ func desktopConvergeScript(user, password string) string {
 	b.WriteString("{ command -v adduser >/dev/null && adduser \"$user\" \"$g\" </dev/null; } || ")
 	b.WriteString("{ command -v dseditgroup >/dev/null && dseditgroup -o edit -a \"$user\" -t user \"$g\"; } ")
 	b.WriteString(">/dev/null 2>&1; done")
+	// Installers that pre-create the identity user don't always land
+	// the profile's keys (OpenBSD's autoinstall consumes only the
+	// first repeated answer) — append-miss each into authorized_keys
+	// so the converged account authenticates with what the profile
+	// declared. Append, never truncate: the run's own ephemeral key
+	// may already sit there and must survive.
+	if len(keys) > 0 {
+		b.WriteString("; H=$(eval echo ~" + qu + ") && install -d -m 700 -o " + qu +
+			" $H/.ssh && touch $H/.ssh/authorized_keys && chmod 600 $H/.ssh/authorized_keys")
+		for _, k := range keys {
+			b.WriteString(" && { grep -qF " + shellQ(k) +
+				" $H/.ssh/authorized_keys || echo " + shellQ(k) + " >> $H/.ssh/authorized_keys; }")
+		}
+		b.WriteString(" && chown " + qu + " $H/.ssh/authorized_keys")
+	}
 	return b.String()
 }
 
@@ -913,15 +988,40 @@ func (r *runCtx) probeDesktop(c *ssh.Client, priv, user string, tty1 bool) deskt
 // extras for the manual-login fallback and live in the same set
 // because a missing name fails the whole pm invocation anyway. An
 // empty list means the pm has no sane default — honest skip.
-func desktopDMSets(pm string) [][]string {
+func desktopDMSets(pm, svcMgr string) [][]string {
 	switch pm {
 	case "apk", "apt", "zypper", "pkg":
 		return [][]string{{"lightdm", "lightdm-gtk-greeter"}, {"lightdm"}}
 	case "dnf":
 		return [][]string{{"lightdm", "lightdm-gtk"}, {"lightdm"}}
 	case "pacman", "xbps":
-		return [][]string{{"lightdm", "lightdm-gtk-greeter"},
+		sets := [][]string{{"lightdm", "lightdm-gtk-greeter"},
 			{"lightdm", "lightdm-gtk3-greeter"}, {"lightdm"}}
+		if pm == "pacman" && (svcMgr == "openrc" || svcMgr == "runit" ||
+			svcMgr == "dinit" || svcMgr == "s6") {
+			// Artix splits daemon init scripts into <pkg>-<init>
+			// packages (world repo) — without lightdm-openrc there is
+			// no /etc/init.d/lightdm for rc-update to enable. The
+			// init-aware set goes first; Arch (systemd, and artix if
+			// the variant is absent) falls through to the plain sets.
+			sets = append([][]string{
+				{"lightdm", "lightdm-gtk-greeter", "lightdm-" + svcMgr}}, sets...)
+		}
+		return sets
+	case "urpmi", "tdnf":
+		return [][]string{{"lightdm"}, {"sddm"}}
+	case "eopkg":
+		// Solus ships lightdm + gtk greeter in the main repo.
+		return [][]string{{"lightdm", "lightdm-gtk-greeter"}, {"lightdm"}}
+	case "emerge":
+		// x11-misc/lightdm + the gtk greeter — both in ::gentoo.
+		return [][]string{{"x11-misc/lightdm", "x11-misc/lightdm-gtk-greeter"},
+			{"x11-misc/lightdm"}}
+	case "pkg_add", "pkgin":
+		// pkgsrc carries no lightdm — slim (light, X11, conf-file
+		// autologin) then sddm (heavier Qt stack). OpenBSD never
+		// reaches this: its base xenodm wins the probe first.
+		return [][]string{{"slim"}, {"sddm"}}
 	}
 	return nil
 }
@@ -930,8 +1030,8 @@ func desktopDMSets(pm string) [][]string {
 // manager accepts and returns its name ("" when none landed). The
 // caller re-probes — the set landing says nothing about detection.
 func (r *runCtx) ensureDesktopDM(c *ssh.Client, priv string) string {
-	pm := r.pkgMgr(c)
-	if name := r.installPkgSet(c, priv, pm, desktopDMSets(pm)); name != "" {
+	pm, mgr := r.pkgMgr(c), r.svcMgr(c)
+	if name := r.installPkgSet(c, priv, pm, desktopDMSets(pm, mgr)); name != "" {
 		return name
 	}
 	// RHEL-family: lightdm only ships in EPEL, never in the base
@@ -939,7 +1039,7 @@ func (r *runCtx) ensureDesktopDM(c *ssh.Client, priv string) string {
 	// repo exists. Bootstrap it once, then retry the same sets.
 	// Fedora carries lightdm natively so it never reaches this.
 	if pm == "dnf" && r.ensureEPEL(c, priv) {
-		return r.installPkgSet(c, priv, pm, desktopDMSets(pm))
+		return r.installPkgSet(c, priv, pm, desktopDMSets(pm, mgr))
 	}
 	return ""
 }
@@ -1063,7 +1163,8 @@ qpreal() { grep -v '/lightdm-xsession\.desktop$'; }
 qbin() { command -v "$1" >/dev/null 2>&1 || [ -x "/usr/sbin/$1" ] || \
   [ -x "/usr/local/sbin/$1" ] || [ -x "/usr/pkg/sbin/$1" ] || \
   [ -x "/sbin/$1" ] || [ -x "/usr/bin/$1" ] || [ -x "/usr/local/bin/$1" ] || \
-  [ -x "/usr/pkg/bin/$1" ]; }
+  [ -x "/usr/pkg/bin/$1" ] || [ -x "/usr/X11R7/bin/$1" ] || \
+  [ -x "/usr/X11R6/bin/$1" ]; }
 if ls $sharedir/xsessions/*.desktop /usr/share/xsessions/*.desktop \
     /usr/local/share/xsessions/*.desktop /usr/pkg/share/xsessions/*.desktop \
     2>/dev/null | qpreal | grep -q . \
@@ -1218,6 +1319,11 @@ func desktopPkgCandidates(pm, need string) []string {
 	case "pkg_add":
 		// OpenBSD's own xenodm needs nothing; ports DMs want dbus.
 		shared["xserver"] = nil // base xenocara — absent means no X ports at all
+		// NetBSD (the other pkg_add guest): pkgsrc binary packages —
+		// seatd/consolekit exist there; unreachable on OpenBSD whose
+		// seatmgr probe never fires (not in the BSD case arm).
+		shared["seatmgr"] = []string{"seatd", "consolekit"}
+		shared["xinit"] = []string{"xinit"}
 	case "slackpkg":
 		shared["xserver"] = []string{"xorg-server"}
 		shared["seatmgr"] = []string{"elogind"}
@@ -1226,6 +1332,9 @@ func desktopPkgCandidates(pm, need string) []string {
 	case "urpmi", "tdnf":
 		shared["xserver"] = []string{"xorg-x11-server-Xorg"}
 		shared["xinit"] = []string{"xorg-x11-xinit"}
+	case "eopkg":
+		shared["xserver"] = []string{"xorg-server"}
+		shared["xinit"] = []string{"xinit"}
 	}
 	return shared[need]
 }
@@ -1458,6 +1567,7 @@ func autologinScript(user string, tty1 bool) string {
 	}
 	return `user=` + shellQ(user) + `
 tty1ok=` + t1 + `
+export PATH=/usr/local/sbin:/usr/pkg/sbin:/usr/sbin:/sbin:$PATH
 found=""
 case "$(uname -s)" in
   FreeBSD|DragonFly) etcdir=/usr/local/etc; sharedir=/usr/local/share ;;
@@ -1494,7 +1604,8 @@ qpreal() { grep -v '/lightdm-xsession\.desktop$'; }
 qbin() { command -v "$1" >/dev/null 2>&1 || [ -x "/usr/sbin/$1" ] || \
   [ -x "/usr/local/sbin/$1" ] || [ -x "/usr/pkg/sbin/$1" ] || \
   [ -x "/sbin/$1" ] || [ -x "/usr/bin/$1" ] || [ -x "/usr/local/bin/$1" ] || \
-  [ -x "/usr/pkg/bin/$1" ]; }
+  [ -x "/usr/pkg/bin/$1" ] || [ -x "/usr/X11R7/bin/$1" ] || \
+  [ -x "/usr/X11R6/bin/$1" ]; }
 gdmdir=""
 qbin gdm && gdmdir="$etcdir/gdm"
 qbin gdm3 && gdmdir="$etcdir/gdm3"
@@ -1580,14 +1691,59 @@ if qbin xenodm; then
   sedi '/autoLogin:/d' "$xc"
   printf 'DisplayManager.*.autoLogin: %s\n' "$user" >> "$xc" 2>/dev/null
   ok 'autoLogin: ' "$xc" xenodm
+  # xenodm ignores freedesktop session files entirely — its Xsession
+  # execs ~/.xsession, and OpenBSD ports like icewm ship no .desktop.
+  # Without the hook the autologin lands on the stock Xsession
+  # fallback, not the session the run installed.
+  if ! ls $sharedir/xsessions/*.desktop $sharedir/wayland-sessions/*.desktop \
+      /usr/share/xsessions/*.desktop /usr/local/share/xsessions/*.desktop \
+      2>/dev/null | qpreal | grep -q .; then
+    xwmcmd=
+    for xwm in icewm-session icewm startxfce4 mate-session cwm fvwm; do
+      command -v "$xwm" >/dev/null 2>&1 && { xwmcmd=$xwm; break; }
+    done
+    eval "xhome=~$user"
+    if [ -n "$xwmcmd" ] && [ -d "$xhome" ]; then
+      printf 'exec %s\n' "$xwmcmd" > "$xhome/.xsession"
+      chmod 755 "$xhome/.xsession"
+      chown "$user" "$xhome/.xsession" 2>/dev/null || true
+    fi
+  fi
 fi
 if qbin slim; then
-  conf=/etc/slim.conf; touch "$conf" 2>/dev/null
+  conf=$etcdir/slim.conf; mkdir -p "$etcdir" 2>/dev/null
+  # pkgsrc materialises slim.conf through +INSTALL/CONF_FILES — a
+  # package added with install scripts skipped (pkg_add -I) leaves it
+  # empty, which loses the xserver path/login_cmd the DM needs. Seed
+  # it from the shipped example before touching autologin fields.
+  if [ ! -s "$conf" ]; then
+    for sx in "$etcdir/../share/examples/slim/slim.conf" /usr/pkg/share/examples/slim/slim.conf /usr/local/share/examples/slim/slim.conf; do
+      [ -f "$sx" ] && cp "$sx" "$conf" 2>/dev/null && break
+    done
+  fi
+  touch "$conf" 2>/dev/null
   sedi "s/^#\?[[:space:]]*default_user.*/default_user $user/" "$conf"
   sedi 's/^#\?[[:space:]]*auto_login.*/auto_login yes/' "$conf"
   grep -q '^default_user' "$conf" || echo "default_user $user" >> "$conf"
   grep -q '^auto_login' "$conf" || echo 'auto_login yes' >> "$conf"
   ok '^auto_login yes' "$conf" slim
+  # On *BSD slim's login_cmd runs the xdm Xsession contract — it
+  # execs ~/.xsession and ignores freedesktop .desktop entries, so an
+  # installed WM never launches without the same hook xenodm gets.
+  case $(uname -s) in
+    NetBSD|OpenBSD|FreeBSD|DragonFly)
+      eval "xhome=~$user"
+      if [ -d "$xhome" ] && ! grep -q '^[[:space:]]*exec ' "$xhome/.xsession" 2>/dev/null; then
+        xwmcmd=
+        for xwm in icewm-session icewm startxfce4 mate-session cwm fvwm; do
+          command -v "$xwm" >/dev/null 2>&1 && { xwmcmd=$xwm; break; }
+        done
+        if [ -n "$xwmcmd" ]; then
+          printf 'exec %s\n' "$xwmcmd" >> "$xhome/.xsession"
+          chmod 755 "$xhome/.xsession"; chown "$user" "$xhome/.xsession" 2>/dev/null || true
+        fi
+      fi ;;
+  esac
 fi
 if qbin emptty; then
   conf=/etc/emptty/conf; mkdir -p /etc/emptty 2>/dev/null; touch "$conf" 2>/dev/null
@@ -1665,10 +1821,19 @@ if [ -n "$found" ] && [ "$found" != " tty1" ]; then
 fi
 # Session files: a DM with nothing to log into opens an empty
 # greeter — report it so the run warns instead of claiming a desktop.
+# xenodm is the exception: it never reads .desktop files, its
+# session contract is the user's ~/.xsession written above.
 if [ -n "$found" ]; then
+  qp_sess=
   ls $sharedir/xsessions/*.desktop $sharedir/wayland-sessions/*.desktop \
     /usr/share/xsessions/*.desktop /usr/share/wayland-sessions/*.desktop \
-    /usr/pkg/share/xsessions/*.desktop 2>/dev/null | qpreal | grep -q . || echo "QP-NOSESS:1"
+    /usr/pkg/share/xsessions/*.desktop 2>/dev/null | qpreal | grep -q . && qp_sess=1
+  if [ -z "$qp_sess" ]; then
+    case "$found" in
+      *xenodm*) eval "qp_home=~$user"; [ -f "$qp_home/.xsession" ] && qp_sess=1 ;;
+    esac
+  fi
+  [ -n "$qp_sess" ] || echo "QP-NOSESS:1"
 fi
 command -v restorecon >/dev/null 2>&1 && restorecon -R "$etcdir" 2>/dev/null
 if [ -z "$found" ]; then

@@ -165,6 +165,85 @@ func extractBootfiles(isoPath, dirPrefix, outDir string, want []string) (got map
 	return got, nil
 }
 
+// isoLabel reads the Primary Volume Descriptor's volume identifier —
+// live-boot cmdlines key on it (dracut's root=live:CDLABEL=…).
+func isoLabel(isoPath string) (label string, err error) {
+	defer isoPanicGuard(isoPath, &err)
+	f, err := os.Open(isoPath)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	img, err := iso9660.OpenImage(f)
+	if err != nil {
+		return "", err
+	}
+	return img.Label()
+}
+
+// extractISODir copies every file living under a directory named
+// dirName (matched case-insensitively anywhere in the tree) into
+// outDir, returning the extracted basenames. Used to expose an ISO's
+// payload over the seed HTTP server — e.g. NetBSD's binary/sets when
+// the guest cannot mount the second cdrom at all.
+func extractISODir(isoPath, dirName, outDir string) (names []string, err error) {
+	defer isoPanicGuard(isoPath, &err)
+	f, err := os.Open(isoPath)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	img, err := iso9660.OpenImage(f)
+	if err != nil {
+		return nil, err
+	}
+	root, err := img.RootDir()
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return nil, err
+	}
+	want := strings.ToLower(dirName)
+	var walk func(dir *iso9660.File, inWant bool) error
+	walk = func(dir *iso9660.File, inWant bool) error {
+		kids, err := isoChildren(dir)
+		if err != nil {
+			return nil // malformed dir record — skip subtree (see extractBootfiles)
+		}
+		for _, k := range kids {
+			name := strings.ToLower(strings.SplitN(k.Name(), ";", 2)[0])
+			name = strings.TrimSuffix(name, ".")
+			if k.IsDir() {
+				if err := walk(k, inWant || name == want); err != nil {
+					return err
+				}
+				continue
+			}
+			if !inWant {
+				continue
+			}
+			dst := filepath.Join(outDir, name)
+			w, err := os.Create(dst)
+			if err != nil {
+				return err
+			}
+			_, err = io.Copy(w, k.Reader())
+			w.Close()
+			if err != nil {
+				return err
+			}
+			names = append(names, name)
+		}
+		return nil
+	}
+	if err := walk(root, false); err != nil {
+		return nil, err
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
 // extractNixosBootfiles pulls the installer's kernel+initrd out of a
 // NixOS ISO. They live under /boot/nix/store/<store-path>/bzImage and
 // .../initrd, and the ISO ships several kernels (LTS + latest): each
@@ -409,6 +488,27 @@ func listISODir(isoPath, dirPrefix string) (out []string, err error) {
 		return nil, err
 	}
 	return names, nil
+}
+
+// isoDebianSuite reports the codename of the Debian suite carried by
+// the ISO's own /dists/ tree — the authoritative answer when a respin
+// rebases the installer onto a newer Debian without changing the
+// product version (OMV 8.3.1's ISO is trixie while earlier 8.x were
+// bookworm, so no release-keyed pin can track it). Returns "" when no
+// known suite directory is present.
+func isoDebianSuite(isoPath string) string {
+	for _, suite := range []string{
+		"trixie", "forky", "bookworm", "bullseye",
+		"buster", "stretch", "jessie", "wheezy",
+	} {
+		// A real suite dir holds Release/InRelease directly under
+		// it; suite aliases (stable→trixie) are symlinks, which
+		// listISODir does not descend into.
+		if names, err := listISODir(isoPath, "dists/"+suite); err == nil && len(names) > 0 {
+			return suite
+		}
+	}
+	return ""
 }
 
 // alpineKernelFlavor returns the kernel suffix the ISO ships —

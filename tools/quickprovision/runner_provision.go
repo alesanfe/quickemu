@@ -161,7 +161,10 @@ func (r *runCtx) waitCloudInit(c *ssh.Client, priv string) {
 		// Wait for whichever escalation the guest offers — a
 		// doas-only guest (Alpine stock) otherwise burns the whole
 		// poll window probing a binary it will never have.
-		if _, rc, _ := sshExec(c, "command -v sudo >/dev/null || command -v doas >/dev/null"); rc == 0 {
+		// Root login IS the privilege — NetBSD-style sshUser=root
+		// guests burn the whole five-minute window probing for
+		// escalation tools they will never install.
+		if _, rc, _ := sshExec(c, "[ \"$(id -u)\" = 0 ] || command -v sudo >/dev/null || command -v doas >/dev/null"); rc == 0 {
 			break
 		}
 		if i == 29 {
@@ -1459,7 +1462,10 @@ func pkgQueryCmd(pm, pkg string) string {
 			"pkg list " + q + " 2>/dev/null | grep -m1 .; " +
 			"else pkg info -q " + q + " 2>/dev/null; fi"
 	case "pkgin", "pkg_add":
-		return "pkg_info -q 2>/dev/null | grep -m1 " + shellQ("^"+pkg+"-[0-9]")
+		// PATH prefix: NetBSD's ssh-exec default lacks /usr/sbin
+		// where pkg_info lives.
+		return "export PATH=/usr/local/sbin:/usr/pkg/sbin:/usr/sbin:/sbin:$PATH; " +
+			"pkg_info -q 2>/dev/null | grep -m1 " + shellQ("^"+pkg+"-[0-9]")
 	case "brew":
 		return "brew list --versions " + q + " 2>/dev/null | grep -m1 ."
 	case "opkg":
