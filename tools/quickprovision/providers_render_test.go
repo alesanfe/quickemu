@@ -1268,3 +1268,80 @@ func TestRenderCalculateInstall(t *testing.T) {
 		}
 	}
 }
+
+// TestRenderAutounattendBIOS: the MBR variant drops GPT-only
+// partition types and targets the Windows partition (ID 3), while
+// the UEFI variant keeps EFI/MSR and targets ID 4 — a mismatch
+// between answer file and firmware fails Setup at partitioning.
+func TestRenderAutounattendBIOS(t *testing.T) {
+	var p Profile
+	p.System.OS, p.System.Release = "windows-server", "2022"
+	p.Identity.Hostname, p.Identity.Username = "srv", "dev"
+	p.Locale.Lang = "en_US.UTF-8"
+
+	bios := renderAutounattendBIOS(&p, "ssh-ed25519 AAAA")
+	for _, bad := range []string{"<Type>EFI</Type>", "<Type>MSR</Type>",
+		"<TypeID>", "FAT32"} {
+		if strings.Contains(bios, bad) {
+			t.Fatalf("MBR answer file carries GPT/UEFI artifact %q", bad)
+		}
+	}
+	for _, want := range []string{"System Reserved", "<Label>WINRE</Label>",
+		"<Label>Windows</Label>", "<PartitionID>3</PartitionID>",
+		"<Letter>C</Letter>"} {
+		if !strings.Contains(bios, want) {
+			t.Fatalf("MBR answer file missing %q", want)
+		}
+	}
+
+	uefi := renderAutounattend(&p, "ssh-ed25519 AAAA")
+	for _, want := range []string{"<Type>EFI</Type>", "<Type>MSR</Type>",
+		"<PartitionID>4</PartitionID>"} {
+		if !strings.Contains(uefi, want) {
+			t.Fatalf("UEFI answer file missing %q", want)
+		}
+	}
+}
+
+// TestNeedsBIOSFirmware: explicit boot= wins both ways; the auto
+// path fires only for windows-server under emulation — Windows 11
+// requires UEFI and must stay on OVMF.
+func TestNeedsBIOSFirmware(t *testing.T) {
+	dir := t.TempDir()
+	conf := filepath.Join(dir, "vm.conf")
+	write := func(body string) {
+		if err := os.WriteFile(conf, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var p Profile
+	p.System.OS = "windows-server"
+	r := &runCtx{confPath: conf, p: &p}
+	w := &windowsAutounattend{}
+
+	// Explicit boot values always win.
+	write("boot=\"bios\"\n")
+	if !w.needsBIOSFirmware(r) {
+		t.Fatal("explicit boot=bios must select the MBR path")
+	}
+	write("boot=\"efi\"\nqemu_accel=\"tcg\"\n")
+	if w.needsBIOSFirmware(r) {
+		t.Fatal("explicit boot=efi must keep the UEFI path even under TCG")
+	}
+	// windows-server + forced TCG → BIOS fallback.
+	write("qemu_accel=\"tcg\"\n")
+	if !w.needsBIOSFirmware(r) {
+		t.Fatal("windows-server under TCG must select the BIOS path")
+	}
+	// windows-server + KVM → UEFI stays.
+	write("qemu_accel=\"kvm\"\n")
+	if w.needsBIOSFirmware(r) {
+		t.Fatal("windows-server under KVM must keep the UEFI path")
+	}
+	// Windows 11 never auto-falls back — UEFI is mandatory.
+	p.System.OS = "windows"
+	write("qemu_accel=\"tcg\"\n")
+	if w.needsBIOSFirmware(r) {
+		t.Fatal("windows 11 must not auto-select BIOS (UEFI required)")
+	}
+}

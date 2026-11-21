@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -44,7 +45,12 @@ func (w *windowsAutounattend) prepare(r *runCtx) error {
 		}
 	}
 	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
-	xml := renderAutounattend(r.p, strings.Join(keys, "\n"))
+	pub := strings.Join(keys, "\n")
+	bios := w.needsBIOSFirmware(r)
+	xml := renderAutounattend(r.p, pub)
+	if bios {
+		xml = renderAutounattendBIOS(r.p, pub)
+	}
 	ans := filepath.Join(r.artDir, "autounattend.xml")
 	if err := os.WriteFile(ans, []byte(xml), 0o644); err != nil {
 		return err
@@ -64,7 +70,52 @@ func (w *windowsAutounattend) prepare(r *runCtx) error {
 	// which missed whenever the conf's disk dir didn't match the run's
 	// vmDir and left Setup interactive for the whole install timeout.
 	edits["unattended_iso"] = iso
+	if bios {
+		// SeaBIOS for the install boot — OVMF's optical boot times
+		// out under TCG (documented QEMU+OVMF bug), and the MBR
+		// answer file matches the firmware the guest will boot.
+		edits["boot"] = "bios"
+		r.e.progress("prepare",
+			"emulated guest — SeaBIOS + MBR answer file (OVMF optical timeout under TCG)")
+	}
 	return confSet(r.confPath, edits)
+}
+
+// needsBIOSFirmware reports whether this run must boot SeaBIOS and
+// carry the MBR answer file. An explicit boot= conf value always
+// wins — the auto path only fires for windows-server under
+// emulation: Windows Server installs on BIOS officially, while
+// Windows 11 requires UEFI and stays on the OVMF path.
+func (w *windowsAutounattend) needsBIOSFirmware(r *runCtx) bool {
+	if b := strings.ToLower(confGet(r.confPath, "boot")); b != "" {
+		return b == "bios"
+	}
+	if !strings.EqualFold(r.p.System.OS, "windows-server") {
+		return false
+	}
+	return guestEmulates(r.confPath)
+}
+
+// guestEmulates mirrors quickemu-launch's accel resolution closely
+// enough for firmware selection: an explicit qemu_accel conf key or
+// QEMU_ACCEL env wins; otherwise the guest emulates whenever KVM
+// can't be opened (Linux) — macOS always has HVF.
+func guestEmulates(confPath string) bool {
+	for _, v := range []string{
+		confGet(confPath, "qemu_accel"), os.Getenv("QEMU_ACCEL")} {
+		if v != "" {
+			return strings.EqualFold(v, "tcg")
+		}
+	}
+	if runtime.GOOS == "darwin" {
+		return false
+	}
+	f, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0)
+	if err != nil {
+		return true
+	}
+	_ = f.Close()
+	return false
 }
 
 // --- debian-installer preseed (debian, kali) -------------------------
