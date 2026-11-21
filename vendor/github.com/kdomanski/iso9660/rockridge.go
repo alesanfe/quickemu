@@ -28,6 +28,14 @@ type RockRidgeNameEntry struct {
 	Name  string
 }
 
+// rockRidgeIEEEP1282 is the standardized successor identifier for
+// Rock Ridge (IEEE P1282 == Rock Ridge protocol 1.12). Writers such
+// as diskfs/go-diskfs and newer mastering tools advertise it in the
+// ER entry instead of the classic draft ID. The SUSP records that
+// follow (NM/PL/CL/TF/PX) are byte-compatible, so both identifiers
+// enable identical name/mode resolution.
+const rockRidgeIEEEP1282 = "IEEE_P1282"
+
 func suspHasRockRidge(se SystemUseEntrySlice) (bool, error) {
 	extensions, err := se.GetExtensionRecords()
 	if err != nil {
@@ -35,7 +43,11 @@ func suspHasRockRidge(se SystemUseEntrySlice) (bool, error) {
 	}
 
 	for _, entry := range extensions {
-		if entry.Identifier == RockRidgeIdentifier && entry.Version == RockRidgeVersion {
+		if entry.Version != RockRidgeVersion {
+			continue
+		}
+		if entry.Identifier == RockRidgeIdentifier ||
+			entry.Identifier == rockRidgeIEEEP1282 {
 			return true, nil
 		}
 	}

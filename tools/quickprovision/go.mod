@@ -34,3 +34,5 @@ require (
 )
 
 replace github.com/alesanfe/quickemu/tools/qelib => ../qelib
+
+replace github.com/kdomanski/iso9660 => ../../third_party/kdomanski-iso9660

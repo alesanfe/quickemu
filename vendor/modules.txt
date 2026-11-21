@@ -4,7 +4,7 @@
 github.com/BurntSushi/toml
 github.com/BurntSushi/toml/internal
 # github.com/alesanfe/quickemu/tools/qelib v0.0.0 => ./tools/qelib
-## explicit; go 1.22
+## explicit; go 1.25.0
 # github.com/alesanfe/quickemu/tools/quickemu-qga v0.0.0 => ./tools/quickemu-qga
 ## explicit; go 1.22
 # github.com/anchore/go-lzo v0.1.0
@@ -102,7 +102,7 @@ github.com/hashicorp/golang-lru/v2/simplelru
 # github.com/jaypipes/pcidb v1.0.1
 ## explicit; go 1.21
 github.com/jaypipes/pcidb
-# github.com/kdomanski/iso9660 v0.4.0
+# github.com/kdomanski/iso9660 v0.4.0 => ./third_party/kdomanski-iso9660
 ## explicit; go 1.19
 github.com/kdomanski/iso9660
 # github.com/klauspost/compress v1.17.11
@@ -243,3 +243,4 @@ golang.org/x/text/unicode/norm
 # gopkg.in/yaml.v3 v3.0.1
 ## explicit
 gopkg.in/yaml.v3
+# github.com/kdomanski/iso9660 => ./third_party/kdomanski-iso9660

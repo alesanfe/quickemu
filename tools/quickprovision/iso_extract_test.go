@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/kdomanski/iso9660"
 )
 
 // helper: writeFilesISO fixture with {isoPath: content}.
@@ -346,5 +348,62 @@ func TestIsoVolumeIDEdges(t *testing.T) {
 		copy(b[40:72], "PADDED                ")
 	})); err != nil || got != "PADDED" {
 		t.Fatalf("padded id: %q %v", got, err)
+	}
+}
+
+// TestKdomanskiReadsP1282Names is the ISO-R-001 regression: ISOs
+// written by diskfs advertise Rock Ridge as IEEE_P1282 (RRIP 1.12).
+// The vendored kdomanski fork accepts that ER identifier, so
+// File.Name() must return the real Rock Ridge names — not the lossy
+// ISO9660-mangled forms ("user-data" must not surface as "USER_DAT").
+func TestKdomanskiReadsP1282Names(t *testing.T) {
+	iso := isoFixture(t, "CIDATA", map[string]string{
+		"/user-data":      "#cloud-config\n",
+		"/meta-data":      "instance-id: x\n",
+		"/nested/dir":     "x",
+		"/casper/vmlinuz": "k",
+		"/casper/initrd":  "i",
+	})
+	f, err := os.Open(iso)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := iso9660.OpenImage(f)
+	if err != nil {
+		t.Fatalf("OpenImage: %v", err)
+	}
+	var names []string
+	var walk func(dir *iso9660.File) error
+	walk = func(dir *iso9660.File) error {
+		kids, err := dir.GetChildren()
+		if err != nil {
+			return err
+		}
+		for _, k := range kids {
+			names = append(names, k.Name())
+			if k.IsDir() {
+				if err := walk(k); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	root, err := img.RootDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := walk(root); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(names, "\n")
+	for _, want := range []string{"user-data", "meta-data", "nested", "casper", "vmlinuz", "initrd"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("RR name %q missing from kdomanski listing: %v", want, names)
+		}
+	}
+	if strings.Contains(joined, "USER_DAT") || strings.Contains(joined, "META_DAT") {
+		t.Fatalf("mangled ISO9660 names leaked through: %v", names)
 	}
 }

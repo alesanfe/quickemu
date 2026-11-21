@@ -15,12 +15,11 @@ import (
 // seedISOFiles lists a seed ISO's root files as RR-name→content. It
 // parses the ISO9660 directory records + Rock Ridge NM entries
 // directly rather than going through kdomanski/iso9660: the diskfs
-// writer emits Rock Ridge under the IEEE_P1282 identifier (RRIP 1.12),
-// which kdomanski does not recognise (it only honours RRIP_1991A), so
-// File.Name() falls back to the lossy ISO9660 name — "user-data"
-// surfaces truncated as "USER_DAT". The image itself is correct
-// (isoinfo -R / kernel isofs / cloud-init resolve the RR name), so the
-// test reads the NM entries to verify the real on-disk filename.
+// writer emits Rock Ridge under the IEEE_P1282 identifier (RRIP 1.12).
+// The vendored kdomanski fork now accepts P1282 (ISO-R-001), but this
+// low-level reader stays as an independent cross-check of the NM
+// entries themselves — two implementations agreeing is stronger
+// evidence than either alone.
 func seedISOFiles(t *testing.T, iso string) (map[string]string, int) {
 	t.Helper()
 	img, err := os.ReadFile(iso)
