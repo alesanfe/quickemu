@@ -167,7 +167,7 @@ func (r *runCtx) launch(ctx context.Context) error {
 	// wait for the pidfile/sockets to materialise — and remember the
 	// pid WE spawned: a stale quickprovision sharing the VM must never
 	// signal a qemu a newer run just launched under the same pidfile.
-	deadline := time.Now().Add(60 * time.Second)
+	deadline := time.Now().Add(launchWait)
 	for time.Now().Before(deadline) {
 		if _, err := os.Stat(filepath.Join(r.vmDir, r.vmName+".pid")); err == nil {
 			r.qemuPID.Store(int64(readPidFile(r.vmDir, r.vmName)))
@@ -376,6 +376,10 @@ func (r *runCtx) awaitPoweroff(ctx context.Context, timeout time.Duration) error
 // const) so tests can shrink it.
 var minPoweroffDwell = 30 * time.Second
 
+// launchWait bounds the pidfile poll after quickemu returns — a var
+// so tests don't sit out the real minute.
+var launchWait = 60 * time.Second
+
 // serialFailLine returns the first serial.log line matching pattern
 // (provider-declared installer-abort markers), or "" when the log is
 // absent, unreadable, or clean.
@@ -521,12 +525,7 @@ func (r *runCtx) waitSerialMatch(ctx context.Context, pattern string, timeout ti
 	}
 	log := filepath.Join(r.artDir, "serial.log")
 	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		// A guest that already exited can never print the marker —
-		// fail now instead of burning the whole install timeout.
-		if pid := int(r.qemuPID.Load()); pid > 0 && !pidAlive(pid) {
-			return "", fmt.Errorf("guest exited before serial marker %q", pattern)
-		}
+	scan := func() (string, bool) {
 		if b, err := os.ReadFile(log); err == nil && int64(len(b)) > r.serMark {
 			if loc := re.FindIndex(b[r.serMark:]); loc != nil {
 				// report the matching line — a premature marker is
@@ -545,8 +544,31 @@ func (r *runCtx) waitSerialMatch(ctx context.Context, pattern string, timeout ti
 				r.e.progress("await-install",
 					"serial marker matched: "+line)
 				r.serMark = lineEnd
-				return line, nil
+				return line, true
 			}
+		}
+		return "", false
+	}
+	for time.Now().Before(deadline) {
+		// Scan before the liveness check: a marker printed in the
+		// same instant as poweroff still counts — observed on the
+		// Solus clone path, where `poweroff -f` killed qemu within
+		// the same poll tick that delivered QP-SOLUS-DONE.
+		if line, ok := scan(); ok {
+			return line, nil
+		}
+		// A guest that already exited can never print the marker —
+		// but the tailer may still be flushing the last socket
+		// bytes into the log, so give it a short grace and rescan
+		// before declaring the marker missing.
+		if pid := int(r.qemuPID.Load()); pid > 0 && !pidAlive(pid) {
+			for i := 0; i < 30; i++ {
+				if line, ok := scan(); ok {
+					return line, nil
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			return "", fmt.Errorf("guest exited before serial marker %q", pattern)
 		}
 		select {
 		case <-ctx.Done():

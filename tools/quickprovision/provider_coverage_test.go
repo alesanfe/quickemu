@@ -96,6 +96,7 @@ func renderAll(p *Profile, hash string, keys []string) map[string]string {
 		"routeros-chr":               renderRouterosConfig(p),
 		"slackware-live":             renderSlackwareInstall(p, hash, keys),
 		"turnkey-clone":              renderTurnkeyCloneInstall(p, hash, keys),
+		"solus-clone":                renderSolusCloneInstall(p, hash, keys),
 		"turnkey-live":               "", // base64 blob — decoded in the test body
 		"ubiquity-preseed":           renderUbiquityPreseed(p, hash, keys),
 		"ultramarine-live":           renderUltramarineInstall(p, hash, keys, 8080),
@@ -159,6 +160,10 @@ func TestProviderConfigCoverage(t *testing.T) {
 	payloads := renderAll(p, hash, keys)
 	payloads["vyos-live"] = vyosPayload(t)
 	payloads["turnkey-live"] = turnkeyLivePayload(p, hash, keys)
+	// windows-autounattend FirstLogonCommands carry shell CommandLines —
+	// the semantic layer lives in the unescaped command text.
+	payloads["windows-autounattend"] += "\n" +
+		strings.Join(commandLines(t, payloads["windows-autounattend"]), "\n")
 
 	ssh := []string{"sshd", "openssh", "dropbear", "RemoteLogin", "OpenSSH", "set service ssh", "ip service set ssh"}
 	anyKey := []string{"authorized_keys", "ssh_authorized_keys", "authorized-keys", "public-keys", "sshkey", "ssh-key", "ssh-ed25519", "import public-key", "qp.pub"}
@@ -355,6 +360,13 @@ func TestProviderConfigCoverage(t *testing.T) {
 			"agent": anyAgent},
 			map[string]string{
 				"net": "image /etc/network/interfaces provides dhcp — eth0 naming pinned via net.ifnames=0"}},
+		"solus-clone": {payloads["solus-clone"], map[string][]string{
+			"user": anyUser, "sudo": anySudo, "sshd": {"ssh-keygen", "sshd"},
+			"keys": anyKey, "host": anyHost, "serial": {"ttyS0"},
+			"boot": {"clr-boot-manager", "grub"}},
+			map[string]string{
+				"net":   "cloned live rootfs ships NetworkManager — enabled via systemctl",
+				"agent": "qemu-guest-agent installed by the post-boot provision lane (eopkg)"}},
 		"turnkey-live": {payloads["turnkey-live"], map[string][]string{
 			"user": anyUser, "sudo": anySudo, "sshd": {"systemctl enable", "ssh"},
 			"keys": anyKey, "host": anyHost, "net": {"DHCP", "networkd"},

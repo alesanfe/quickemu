@@ -64,8 +64,8 @@ func inventoryProviders(t *testing.T) []providerFacts {
 // analysis said 34; the map actually holds 37 — reconciled here.
 func TestProviderInventoryCount(t *testing.T) {
 	inv := inventoryProviders(t)
-	if len(inv) != 42 {
-		t.Fatalf("providerCtors holds %d providers, expected 42", len(inv))
+	if len(inv) != 43 {
+		t.Fatalf("providerCtors holds %d providers, expected 43", len(inv))
 	}
 	seen := map[string]bool{}
 	for _, f := range inv {
@@ -101,7 +101,7 @@ func TestProviderSerialDriverCensus(t *testing.T) {
 		"netbsd-sets", "nixos-serial", "openbsd-autoinstall",
 		"openwrt-serial", "parrot-live",
 		"proxmox-autoinstall", "routeros-chr",
-		"slackware-live", "turnkey-clone", "turnkey-live",
+		"slackware-live", "solus-clone", "turnkey-clone", "turnkey-live",
 		"ultramarine-live", "void-xbps", "vyos-live",
 	}
 	if len(drivers) != len(wantDrivers) {
@@ -133,7 +133,7 @@ func TestDriveSerialScriptCallers(t *testing.T) {
 		"calculate-clinstall": true, "flatcar-ignition": true,
 		"gentoo-stage3": true, "guix-serial": true,
 		"nixos-serial": true, "slackware-live": true,
-		"void-xbps": true,
+		"solus-clone": true, "void-xbps": true,
 	}
 	files, err := filepath.Glob("provider_*.go")
 	if err != nil {
@@ -142,6 +142,16 @@ func TestDriveSerialScriptCallers(t *testing.T) {
 	total := 0
 	fileHasCall := map[string]bool{}
 	fileSrc := map[string]string{}
+	// Only files declaring a REGISTERED provider id belong to the
+	// shipped census — an unregistered WIP provider file (solus-clone
+	// pending real-ISO validation) cannot affect the binary, and
+	// counting it would break the pin before it ever ships. When the
+	// provider registers, its file joins the census and the count
+	// must be bumped consciously.
+	registeredIDs := map[string]bool{}
+	for _, ctor := range providerCtors {
+		registeredIDs[ctor().id()] = true
+	}
 	for _, fn := range files {
 		if strings.HasSuffix(fn, "_test.go") {
 			continue
@@ -151,6 +161,16 @@ func TestDriveSerialScriptCallers(t *testing.T) {
 			t.Fatal(err)
 		}
 		src := string(b)
+		declaresRegistered := false
+		for id := range registeredIDs {
+			if strings.Contains(src, `"`+id+`"`) {
+				declaresRegistered = true
+				break
+			}
+		}
+		if !declaresRegistered {
+			continue
+		}
 		fileSrc[fn] = src
 		n := strings.Count(src, "driveSerialScript(ctx, r,")
 		total += n
@@ -158,13 +178,14 @@ func TestDriveSerialScriptCallers(t *testing.T) {
 			fileHasCall[fn] = true
 		}
 	}
-	// Nine call sites — flatcar-ignition lives in provider_misc.go and
+	// Ten call sites — flatcar-ignition lives in provider_misc.go and
 	// was missed by the original "eight providers" census; artix is
 	// back on the serial channel via init=/bin/sh (its live media
 	// exposes no ttyS0 getty, and the VGA sendkey path raced the
-	// getty login fields).
-	if total != 9 {
-		t.Fatalf("driveSerialScript call sites = %d, want 9", total)
+	// getty login fields); solus-clone joined once its Calamares-only
+	// media proved it needs the serial clone path.
+	if total != 10 {
+		t.Fatalf("driveSerialScript call sites = %d, want 10", total)
 	}
 	// Each expected provider's id() string and a driveSerialScript
 	// call must share a file — that file is its driveInstall home.

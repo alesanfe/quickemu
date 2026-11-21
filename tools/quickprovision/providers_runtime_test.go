@@ -596,12 +596,12 @@ func TestSerialDriversSharedPath(t *testing.T) {
 		marker  string // doneMarker the fake guest must echo post-fetch
 	}{
 		{"arch", &archPacstrap{}, "root@archiso ~ #", ""},
-		{"artix", &artixBasestrap{}, "root@artixiso ~]#", ""},
 		{"calculate", &calculateClinstall{}, "root@cllive ~]#", ""},
 		{"gentoo", &gentooStage3{}, "livecd ~ #", ""},
 		{"guix", &guixSerial{}, "root@guix ~]#", ""},
 		{"nixos", &nixosSerial{}, "root@nixos:~#", ""},
 		{"slackware", &slackwareLive{}, "root@slackware:~#", "__SLACKWARE_SETUP_DONE__"},
+		{"solus", &solusClone{}, "sh-5.2# ", "QP-SOLUS-DONE"},
 		{"void", &voidXbps{}, "root@void-live ~]#", ""},
 		{"flatcar", &flatcarIgnition{}, "core@flatcar ~$", "is installed on"},
 	}

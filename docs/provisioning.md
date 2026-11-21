@@ -73,7 +73,7 @@ serial.log, o webhook `.install-done`.
 7. **autounattend / visual** — windows-autounattend (XML, poweroff) y
    visual (interactivo por diseño).
 
-## 2. Inventario canónico (41 providers)
+## 2. Inventario canónico (43 providers)
 
 Generado por `TestProviderInventoryDump`; cualquier cambio exige
 actualizar este documento y el test.
@@ -108,9 +108,11 @@ actualizar este documento y el test.
 | opensuse-autoyast | seedBootSpec | no | poweroff | sí | no |
 | openwrt-serial | serial propio | sí | poweroff | sí | no |
 | parrot-live | serial propio | sí | poweroff | sí | no |
+| photon-kickstart | seedBootSpec | no | webhook | sí | no |
 | proxmox-autoinstall | remaster+webhook | no | webhook | sí | no |
 | routeros-chr | serial propio | sí | poweroff | sí | no |
 | slackware-live | serial (shared) | sí | serial `__SLACKWARE_SETUP_DONE__` | sí | no |
+| solus-clone | serial propio | sí | poweroff | sí | no |
 | turnkey-clone | serial propio | sí | poweroff | sí | no |
 | turnkey-live | serial propio | sí | poweroff | sí | no |
 | ubiquity-preseed | preseed HTTP | no | poweroff | sí | no |
@@ -124,15 +126,18 @@ actualizar este documento y el test.
 
 **Recuentos reconciliados** (corrigen el análisis inicial):
 
-- **41 providers** en `providerCtors` (el análisis decía 34 — el mapa
+- **43 providers** en `providerCtors` (el análisis decía 34 — el mapa
   siempre tuvo 35; `TestProviderInventoryCount` lo pinea, y
   macos-recovery lo subió a 36; macos-golden a 37; turnkey-clone a 38;
-  appliance-image a 39; casper-clone a 40; attach a 41).
-- **22 serialDriver** (driveInstall propio o delegado — incluye
+  appliance-image a 39; casper-clone a 40; attach a 41; photon-kickstart
+  a 42; solus-clone a 43).
+- **24 serialDriver** (driveInstall propio o delegado — incluye
   macos-recovery, que conduce recoveryOS por el monitor HMP en vez
   de por puerto serie).
-- **9** comparten `driveSerialScript` — flatcar-ignition vive en
-  `provider_misc.go` y el censo original de "ocho" lo omitió.
+- **10** comparten `driveSerialScript` — flatcar-ignition vive en
+  `provider_misc.go` y el censo original de "ocho" lo omitió;
+  solus-clone es el décimo (init=/bin/sh + clonado del squashfs
+  dmsquash-live, mismo patrón que artix/turnkey).
 - **107 casos** de matriz `qespec` sobre 38 de los 39 providers
   registrados (dietpi y reactos cubren appliance-image y visual —
   los dos shapes launch-ended). El único provider sin lane es
@@ -187,6 +192,7 @@ bootloader (B).
 | proxmox-autoinstall | appliance | | ● | ●² | ● | ● | ● | ● | root+UI web por diseño |
 | routeros-chr | appliance | | ● | · | ● | ● | ● | ● | RouterOS sin qga |
 | slackware-live | ● | ● | ● | · | ● | ● | ● | ● | qga fuera de repos oficiales |
+| solus-clone | ● | ● | ● | ● | ● | ● | ● | ● | qga vía eopkg en provision post-boot; net = NetworkManager del rootfs clonado |
 | turnkey-live | ● | ● | ● | ● | ● | ● | ● | ● | chroot en extra_commands (base64) |
 | turnkey-clone | ● | ● | ● | ● | ●² | ● | ● | ● | qga apt best-effort; net = interfaces de la imagen (eth0 fijado) |
 | ubiquity-preseed | ● | ● | ● | ● | ● | ● | ● | ● | qp-sshd oneshot + grub serial |
@@ -312,10 +318,12 @@ falso negativo).
 Hallazgos del sondeo de catálogo durante la campaña: `netbsd 10.1` y
 `mageia 9` ya no están en el CDN primario (movidos a
 archive.netbsd.org / mirrors históricos — `quickget --check` falla con
-404 honesto; usar 11.0/10), y `solus` apuntaba a un host muerto
-(downloads.getsol.us → corregido a cdn.getsol.us, ISO+sha256 200).
-Los OS sin provider desatendido (photonos, solus, clearndr, omnios)
-resuelven a `visual` por diseño: la instalación es manual y el path
+404 honesto; usar 11.0/10), y `solus` tenía dos bugs: cdn.getsol.us devolvía bodies
+vacíos (200/0B) y las releases 4.4/4.5 usan otro naming
+(Solus-<ver>-<Ed>.iso vs Solus-<Ed>-Release-<fecha>.iso) —
+corregido a downloads.getsol.us + override `iso` por artifact.
+Los OS sin provider desatendido (clearndr, omnios, dragonflybsd,
+chimera) resuelven a `visual` por diseño: la instalación es manual y el path
 automatizable empieza en `--attach` una vez el sistema existe.
 
 Esta matriz es **ejecutable**: `TestProviderConfigCoverage`
@@ -349,7 +357,7 @@ de sus criterios, no la media.
 | D1 | 35 providers, análisis decía 34 | corregido | QP-GOV-001/004 |
 | D2 | driveSerialScript: 9 callers, no 8 (flatcar en provider_misc.go) | corregido | QP-GOV-007 |
 | D3 | Porcentajes del informe usaban denominador mixto | corregido §2 | QP-GOV-005/006 |
-| D4 | harvester/kairos/mageia/parrot/turnkey sin tests directos de render/prepare | corregido — `providers_uncovered_test.go` cubre los 7 (prepare+render+driveInstall+fallos) | QP-HAR/…/QP-KAI, QP-PAR/TUR, QP-MAG |
+| D4 | harvester/kairos/mageia/parrot/turnkey sin tests directos de render/prepare | corregido — `providers_prepare_test.go` cubre los 7 (prepare+render+driveInstall+fallos) | QP-HAR/…/QP-KAI, QP-PAR/TUR, QP-MAG |
 | D5 | combustion: solo render test; sin caso de matriz propio | abierto — gap documentado (imagen MicroOS kvm no dispara firstboot.target en QEMU/KVM) | QP-COM |
 | D6 | guix getty "unverified on real ISO" | parcial — el batch real destapó un panic ISO9660 en `extractBootfiles` (corregido: `isoPanicGuard`+`isoChildren`, test `TestISO9660MalformedNoPanic`); getty sigue sin verificar en guest | QP-GUIX + QP-ACC-004 |
 | D7 | openEuler inst.ks "unverified" | corregido — `TestProvisionRunE2E/openeuler` PASS real (1050 s) | QP-ACC-004 |
@@ -359,6 +367,16 @@ de sus criterios, no la media.
 | D11 | Webhook proxmox nunca ejercitado offline | corregido — `TestSeedServerDoneEndpoint`, `TestAwaitWebhookMarker/GuestPoweroff/PromptsAnswersEULA` ejercitan el endpoint `/done` y el marker `.install-done` contra servidor real en loopback | QP-PVE-004..009 |
 | D12 | 31/34 dependen de poweroff como única señal | abierto — riesgo documentado; mitigado por serial-regex/webhook donde existe alternativa real | QP-COMP |
 | D13 | `desktopConvergeScript` braces desbalanceados — el script entero no parseaba en sh/dash/busybox (nada se ejecutaba: password+grupos+usermod) | corregido — `TestPosixCommandSyntax` verde en los 3 shells | — |
+| D14 | casper-clone solo probaba `vmlinuz`/`initrd` exactos — respins con `initrd.lz` u otras variantes morían en prepare (linuxlite real) | corregido — `extractCasperBootfiles` compartido (candidatos + scan de dir) en casperClone y ubiquityPreseed | — |
+| D15 | d-i media con nombres no estándar (SNGDEB/FAI) — `debian-preseed` solo probaba `vmlinuz`/`linux`+`initrd.gz` fijos | corregido — fallback `pickDIBootnames` escanea cada dir candidato por basename | — |
+| D16 | preseed mirror suite caía a `stable`→trixie para respins Debian — elastix (buster, kernel 4.19) y freepbx17 (bookworm) → "Bad archive mirror" | corregido — pins por OS: elastix→archive/buster, freepbx→bookworm (+test) | — |
+| D17 | proxmox post-installation-webhook puede fallar tras instalar (PBS 4.2: "failed to find installed kernel image path" al 94.6%) → `/done` nunca llega y el run espera 90 min | mitigado — expect `poweroff` al shell del instalador cuando el hook falla; el second boot decide si el disco es booteable | — |
+| D18 | anaconda-kickstart no heredaba los args dracut del ISO — media live-anaconda (nobara, risios) moría en `dracut-emergency` sin `root=` | corregido — merge de tokens `root=`/`rd.live*`/`rd.neednet*` del APPEND del propio ISO | — |
+| D19 | fedoracore (Core 1–6, 2003–2006) es BIOS-only pero arrancaba con firmware efi → "No bootable option", cae a network boot | corregido — `boot="legacy"` en staticTweaks de quickget-vm | — |
+| D20 | openmediavault ISO installer es semi-interactivo por diseño (whiptail: location/language/root password) — `debian-preseed` no lo cubre | corregido — FALSO: `debian-preseed` SÍ lo cubre. Verificado E2E real en ambos firmwares: BIOS (pc/SeaBIOS) e EFI (q35/OVMF, la config real de quickemu). Install→poweroff limpio→boot del disco instalado→`omv-test login:`→sshd en :22. Requería `grub-installer/bootdev=/dev/vda` (ya emitido) + disco ≥~10 GB para la receta `atomic` EFI (ESP+boot+root+swap; default quickemu 16G OK — un disco de 8G da "Unable to satisfy all constraints"). El "media couldn't be mounted" de EFI era artefacto de probar con `-machine pc` bajo OVMF — quickemu usa q35 para EFI, donde `index=2` cae en AHCI y funciona | — |
+| D21 | mythbuntu 16.04: ubiquity headless cuelga >1 h (reproducido en vivo — ni `auto=true priority=critical` lo destraba) | corregido — reroute a `casper-clone` + verificado E2E real con el ISO: `__CASPER_INSTALL_DONE__`, disco bootea en SeaBIOS hasta login, sshd vivo en :22 | — |
+| D22 | windows-server-2016/2019: 2 h sin señal de fin | mitigado — colisión de medios corregida (`unattended.iso` iba a `index=2` igual que el ISO de instalación → ahora `index=3` + clave conf `unattended_iso` explícita + `existingFile` anti-stale); XML autounattend escapado (`&`→`&amp;`); OpenSSH 2016 vía MSI Win32-OpenSSH (sin capability en esa versión); imagen eval server fijada a index 4 sin ProductKey en windowsPE | — |
+| D23 | casper-clone/parrot-live: `unsquashfs -d /mnt/dst` sobre mountpoint → squashfs-tools 4.3 aborta dir_scan con "File exists" y crea 0 ficheros → FAIL nokernel | corregido — extracción a leaf `/mnt/dst/.rootfs` + `mv` del árbol (mismo fs, rename) en ambos providers; verificado en guest real Xenial | — |
 
 ## 5. Política de versiones (QP-GOV-011)
 

@@ -309,14 +309,6 @@ func loadProfileMode(path string, attach bool) (*Profile, error) {
 	return p, nil
 }
 
-// parseProfile loads, normalizes and expands a profile WITHOUT the
-// fail-fast semantic pass — `quickprovision validate` needs the
-// expanded profile to report every coded issue at once instead of
-// stopping at the first error.
-func parseProfile(path string) (*Profile, error) {
-	return parseProfileMode(path, false)
-}
-
 func parseProfileMode(path string, attach bool) (*Profile, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -594,7 +586,10 @@ func validateProfile(p *Profile) error {
 		if seenChk[v.Name] {
 			return fmt.Errorf("verify[%d].name %q is declared twice", i, v.Name)
 		}
-		seenChk[v.Name] = true
+		// NOTE: the name joins seenChk only AFTER the needs/
+		// post_repair_checks validation at the bottom of the loop —
+		// those fields must name an EARLIER check, and marking the
+		// name up front would let a check depend on itself.
 		switch v.Type {
 		case "", "command":
 			if strings.TrimSpace(v.Run) == "" {
@@ -805,6 +800,7 @@ func validateProfile(p *Profile) error {
 					i, v.Name, dep)
 			}
 		}
+		seenChk[v.Name] = true
 	}
 	return nil
 }
@@ -898,6 +894,10 @@ var staticProviders = map[string]string{
 	// kickstart off the ks= kernel parameter — the same seed-boot
 	// mechanism as anaconda's inst.ks=.
 	"photonos": "photon-kickstart",
+	// Solus only ships Calamares live media — clone the dracut
+	// dmsquash-live rootfs exactly like the turnkey/casper lanes
+	// instead of driving a GUI installer.
+	"solus":    "solus-clone",
 	"backbox":  "ubiquity-preseed",
 	"hamonikr": "ubiquity-preseed",
 	// Linux Lite 7.x ships Calamares on casper live media — the

@@ -659,6 +659,13 @@ var provisionMatrix = []provisionCase{
 		notes: "JSON ks= over seed HTTP; completes via /done webhook (installer reboots)",
 	},
 	{
+		name: "solus", os: "solus", release: "4.4", edition: "Budgie",
+		wantProvide: "solus-clone",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  60, sshMin: 20, minRAM: "4G",
+		notes: "dracut dmsquash-live clone; init=/bin/sh PID1 shell, clr-boot-manager/grub",
+	},
+	{
 		name: "calculate-linux", os: "calculate-linux", release: "latest",
 		wantProvide: "calculate-clinstall",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
@@ -1881,7 +1888,7 @@ func stdoutTail(out string, n int) string {
 
 // provisionFamilyTotals is the reconciled case inventory (QEM-040):
 // every matrix case resolves to exactly one primary provider, and
-// these per-provider totals are the auditable sum — 126 cases. The
+// these per-provider totals are the auditable sum — 127 cases. The
 // evaluation's "~75" was a stale approximation; this table is the
 // canonical count. Adding or removing a case fails here until the
 // totals are consciously re-pinned.
@@ -1916,6 +1923,7 @@ var provisionFamilyTotals = map[string]int{
 	"proxmox-autoinstall":        4,
 	"routeros-chr":               1,
 	"slackware-live":             1,
+	"solus-clone":                1,
 	"turnkey-clone":              1,
 	"turnkey-live":               1,
 	"ubuntu-autoinstall":         1,
