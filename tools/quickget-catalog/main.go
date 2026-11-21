@@ -21,7 +21,11 @@ type Entry struct {
 	OS       string   `json:"os"`
 	Releases []string `json:"releases"`
 	Editions []string `json:"editions"`
-	Arch     []string `json:"arch"`
+	// ReleaseEditions overrides Editions per release for OSes whose
+	// upstream spin set varies by channel/version (kdeneon dev only
+	// ships on unstable). Keys absent from the map use Editions.
+	ReleaseEditions map[string][]string `json:"release_editions,omitempty"`
+	Arch            []string            `json:"arch"`
 	// URL is the get_<os> result template with %s placeholders for
 	// release/edition where the Bash function interpolates them.
 	URL     string `json:"url,omitempty"`
@@ -245,17 +249,22 @@ func cmdEditions(cat *Catalog, args []string) int {
 	{
 		// editions <os> [release] — static list, or live scrape for
 		// OSes whose editions_<os>() depends on the release (blackarch).
+		// release_editions narrows the static list per release.
 		e := find(cat, args[1])
 		if e == nil {
 			return 1
 		}
-		if len(e.Editions) > 0 {
-			fmt.Println(strings.Join(e.Editions, " "))
-			return 0
-		}
 		release := ""
 		if len(args) > 2 {
 			release = args[2]
+		}
+		if eds := e.ReleaseEditions[release]; release != "" && len(eds) > 0 {
+			fmt.Println(strings.Join(eds, " "))
+			return 0
+		}
+		if len(e.Editions) > 0 {
+			fmt.Println(strings.Join(e.Editions, " "))
+			return 0
 		}
 		if eds := scrapeEditions(e.OS, release); len(eds) > 0 {
 			fmt.Println(strings.Join(eds, " "))
@@ -459,8 +468,33 @@ func probeCheckArtifact(cat *Catalog, args []string) (checkOutcome, bool) {
 	if kind := artifactKind(b); kind != "" {
 		out.Level = "artifact"
 		out.Artifact = kind
+		// Bridge media (Windows, some BSDs) carries UDF alongside the
+		// ISO9660 stub — relabel when the real descriptor chain
+		// validates. Any failure keeps the iso9660 label.
+		if kind == "iso9660" && probeUDFMedia(out.URL) {
+			out.Artifact = "udf"
+		}
 	}
 	return out, true
+}
+
+// probeUDFMedia validates the UDF volume descriptor chain over HTTP
+// range fetches — the sector-256 anchor plus the declared main VDS
+// extent. Two requests at most; servers ignoring Range yield the
+// file head, which fails the anchor check and stays iso9660.
+func probeUDFMedia(rawurl string) bool {
+	read := func(off, n int64) ([]byte, error) {
+		b, err := fetchRange(rawurl, off, off+n-1)
+		if err != nil {
+			return nil, err
+		}
+		if int64(len(b)) < n {
+			return nil, fmt.Errorf("short range: got %d want %d", len(b), n)
+		}
+		return b[:n], nil
+	}
+	_, err := qelib.ProbeUDF(read)
+	return err == nil
 }
 
 func cmdCheckArtifact(cat *Catalog, args []string) int {

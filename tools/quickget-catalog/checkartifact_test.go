@@ -106,6 +106,48 @@ type errString string
 
 func (e errString) Error() string { return string(e) }
 
+// udfHTTPFixture is a synthetic image serving both probe stages: a
+// PVD head at offset 0 and a valid UDF anchor+VDS chain at sector
+// 256 — mirroring bridge media like the Windows Server ISO.
+func udfHTTPFixture() []byte {
+	img := make([]byte, 600*2048)
+	img[32768] = 0x01
+	copy(img[32769:32774], "CD001")
+	a := img[256*2048:]
+	// Anchor: tag id 2, version 2; main VDS {len, loc} = {6*2048, 257}.
+	a[0], a[1], a[2] = 0x02, 0x00, 0x02
+	put32 := func(off int, v uint32) {
+		a[off] = byte(v)
+		a[off+1] = byte(v >> 8)
+		a[off+2] = byte(v >> 16)
+		a[off+3] = byte(v >> 24)
+	}
+	put32(16, 6*2048)
+	put32(20, 257)
+	for i, tag := range []uint16{1, 6, 5, 7, 4, 8} {
+		h := img[(257+int64(i))*2048:]
+		h[0] = byte(tag)
+		h[2] = 0x02
+	}
+	return img
+}
+
+func TestProbeCheckArtifactUDFRelabel(t *testing.T) {
+	cat := probeFixture(t)
+	stubWebCheck(t, func(string) bool { return true })
+	img := udfHTTPFixture()
+	stubFetchRange(t, func(_ string, s, e int64) ([]byte, error) {
+		if s < 0 || e >= int64(len(img)) {
+			return nil, errStub
+		}
+		return img[s : e+1], nil
+	})
+	out, ok := probeCheckArtifact(cat, probeArgs("alpine", "3.19", "", "amd64"))
+	if !ok || out.Level != "artifact" || out.Artifact != "udf" {
+		t.Fatalf("bridge media must relabel to udf: %+v ok=%v", out, ok)
+	}
+}
+
 func TestProbeCheckLevelReachable(t *testing.T) {
 	cat := probeFixture(t)
 	stubWebCheck(t, func(string) bool { return true })
