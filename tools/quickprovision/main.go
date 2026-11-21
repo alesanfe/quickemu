@@ -183,7 +183,11 @@ func preflightWarnings(p *Profile) []string {
 	return out
 }
 
-func emitErr(code, msg string) {
+// emitErr is a var seam: qelib.Fail ends in os.Exit(1), which makes
+// every cmd* error path untestable in-process. Tests stub it to
+// record the envelope fields; every call site returns right after,
+// so a non-exiting stub preserves control flow exactly.
+var emitErr = func(code, msg string) {
 	qelib.Fail(qelib.CmdName("quickprovision"), "quickprovision/"+version, code, msg)
 }
 
@@ -771,9 +775,17 @@ func runAppearsLive(vmdir string, st *runState) (bool, string) {
 			}
 		}
 	}
-	// No usable journal verdict — fall back to state freshness. A run
-	// killed mid-step leaves state.json at "running" forever, but its
-	// mtime stops moving; only a live runner keeps rewriting it.
+	// state.json's own workerPid is the runner's pid — the authoritative
+	// liveness signal, immune to the quiet-wait problem that plagues
+	// file mtimes (a live run in a long wait writes neither state.json
+	// nor necessarily events.jsonl, but its process is still alive).
+	// quickprovisionPidAlive guards against pid reuse.
+	if st.WorkerPID > 0 && quickprovisionPidAlive(st.WorkerPID) {
+		return true, fmt.Sprintf("state worker pid %d", st.WorkerPID)
+	}
+	// No usable journal/pid verdict — fall back to artifact freshness.
+	// A run killed mid-step leaves state.json at "running" forever,
+	// but its mtime stops moving; only a live runner keeps writing.
 	if st.Status == "running" {
 		matches, _ := filepath.Glob(filepath.Join(vmdir,
 			".quickprovision", "*", "state.json"))
@@ -782,9 +794,23 @@ func runAppearsLive(vmdir string, st *runState) (bool, string) {
 			if b, err := os.ReadFile(m); err == nil &&
 				json.Unmarshal(b, &probe) == nil &&
 				probe.RunID == st.RunID {
-				if fi, err := os.Stat(m); err == nil &&
-					time.Since(fi.ModTime()) < 2*time.Minute {
-					return true, "state.json updated <2m ago"
+				// state.json is a step-boundary checkpoint, NOT a
+				// heartbeat — a live run parked in a multi-hour wait
+				// (await-install, wait-ssh, provision) leaves it
+				// stale and would read as dead. events.jsonl IS the
+				// heartbeat: progress emits on every poll during the
+				// waits, so take the freshest artifact mtime.
+				freshest := time.Time{}
+				for _, f := range []string{m,
+					filepath.Join(filepath.Dir(m), "events.jsonl")} {
+					if fi, err := os.Stat(f); err == nil &&
+						fi.ModTime().After(freshest) {
+						freshest = fi.ModTime()
+					}
+				}
+				if !freshest.IsZero() &&
+					time.Since(freshest) < 2*time.Minute {
+					return true, "run artifacts updated <2m ago"
 				}
 			}
 		}

@@ -117,8 +117,25 @@ func fetchProxmoxAIAssistant(cache string) error {
 		return err
 	}
 	out := filepath.Join(cache, "proxmox-auto-install-assistant")
-	tmp := out + ".tmp"
-	if err := os.WriteFile(tmp, bin, 0o755); err != nil {
+	// Random O_EXCL temp name — a predictable ".tmp" suffix would let
+	// a planted symlink in the cache dir redirect the write.
+	tf, err := os.CreateTemp(cache, ".ai-*")
+	if err != nil {
+		return err
+	}
+	tmp := tf.Name()
+	if _, err := tf.Write(bin); err != nil {
+		tf.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err := tf.Chmod(0o755); err != nil {
+		tf.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err := tf.Close(); err != nil {
+		os.Remove(tmp)
 		return err
 	}
 	return os.Rename(tmp, out)

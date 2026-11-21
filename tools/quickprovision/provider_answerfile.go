@@ -21,7 +21,12 @@ func (w *windowsAutounattend) interactive() bool          { return false }
 func (w *windowsAutounattend) completion() completion     { return completion{kind: completePoweroff} }
 func (w *windowsAutounattend) postInstallFiles() []string { return []string{"unattended.iso"} }
 func (w *windowsAutounattend) dropConfKeys() []string {
-	return []string{"iso", "fixed_iso"}
+	// fixed_iso=virtio-win.iso stays attached — quickget's normal
+	// Windows confs keep the driver CD mounted permanently, and the
+	// second boot's FirstLogonCommands need it to find the QEMU guest
+	// agent MSI (dropping it left qemu-ga uninstallable → dead
+	// virtio-serial channel, verified on the Server 2019 e2e).
+	return []string{"iso", "unattended_iso"}
 }
 func (w *windowsAutounattend) sshUser(p *Profile) string { return p.Identity.Username }
 
@@ -54,6 +59,11 @@ func (w *windowsAutounattend) prepare(r *runCtx) error {
 	}
 	edits := commonConfEdits(r)
 	edits["fixed_iso"] = virtio
+	// unattended_iso= names the answer media explicitly — the launcher
+	// attaches it by conf key instead of stat-probing _vmdir/conf-dir,
+	// which missed whenever the conf's disk dir didn't match the run's
+	// vmDir and left Setup interactive for the whole install timeout.
+	edits["unattended_iso"] = iso
 	return confSet(r.confPath, edits)
 }
 
@@ -83,6 +93,27 @@ func (d *debianPreseed) prepare(r *runCtx) error {
 		return fmt.Errorf("conf %s has no iso= — is this a netinst ISO VM?", r.confPath)
 	}
 	iso = resolveConfPath(r.confPath, iso)
+	// Respins rebase d-i onto a newer Debian without a version bump
+	// (OMV 8.3.1's ISO is trixie; earlier 8.x were bookworm) — the
+	// catalog release can't express that, but the ISO's own /dists/
+	// tree can. The detected suite wins over renderPreseed's static
+	// pins; "" leaves them untouched.
+	if s := isoDebianSuite(iso); s != "" {
+		r.p.System.DebianSuite = s
+	}
+	// The system disk's guest device name follows the conf's
+	// storage= key (quickemu-launch storage.go): default virtio-blk
+	// enumerates as /dev/vdX, ide/sata/scsi as /dev/sdX, nvme as
+	// /dev/nvme0n1. d-i needs the concrete node for partman-auto/disk
+	// and grub-installer/bootdev or it stops on interactive prompts.
+	switch confGet(r.confPath, "storage") {
+	case "ide", "sata", "scsi":
+		r.p.System.DebianDiskDev = "/dev/sda"
+	case "nvme":
+		r.p.System.DebianDiskDev = "/dev/nvme0n1"
+	default:
+		r.p.System.DebianDiskDev = "/dev/vda"
+	}
 	dirs := d.bootDirs
 	if len(dirs) == 0 {
 		dirs = []string{"install.amd", "install", ".install", "install/gtk"}
@@ -104,6 +135,26 @@ func (d *debianPreseed) prepare(r *runCtx) error {
 		for _, dir := range dirs {
 			got, err = extractBootfiles(iso, dir, r.vmDir, names)
 			if err == nil {
+				break
+			}
+		}
+	}
+	if err != nil {
+		// Respins rename or nest the pair (SNGDEB/FAI media ships
+		// neither spelling above) — scan each candidate dir for
+		// kernel/initrd-looking basenames and retry with those.
+		for _, dir := range dirs {
+			listing, lerr := listISODir(iso, dir)
+			if lerr != nil {
+				continue
+			}
+			kern, init := pickDIBootnames(listing)
+			if kern == "" || init == "" {
+				continue
+			}
+			if got, err = extractBootfiles(iso, dir, r.vmDir,
+				[]string{kern, init}); err == nil {
+				names = []string{kern, init}
 				break
 			}
 		}
@@ -214,7 +265,30 @@ func (a *anacondaKickstart) prepare(r *runCtx) error {
 			// starts — media without anaconda's auto-net hook (oVirt,
 			// springdale) otherwise never fetches ks.cfg and aborts on
 			// empty mandatory spokes.
-			return "ip=dhcp inst.ks=" + url + " inst.cmdline inst.stage2=cdrom console=ttyS0"
+			ours := "ip=dhcp inst.ks=" + url +
+				" inst.cmdline inst.stage2=cdrom console=ttyS0"
+			// Live-anaconda media (nobara, risios) boot the pxeboot
+			// pair as a dracut live image — with no root= it dies in
+			// dracut-emergency before anaconda ever starts (real KVM:
+			// "Can't mount root filesystem"). Inherit the ISO's own
+			// bootloader args, keeping only the dracut root/live
+			// tokens — inst.*/quiet/splash from the stock line would
+			// collide with ours.
+			isoPath := resolveConfPath(r.confPath, confGet(r.confPath, "iso"))
+			if args, ok := isoAppendArgs(isoPath); ok {
+				var keep []string
+				for _, tok := range strings.Fields(args) {
+					if strings.HasPrefix(tok, "root=") ||
+						strings.HasPrefix(tok, "rd.live") ||
+						strings.HasPrefix(tok, "rd.neednet") {
+						keep = append(keep, tok)
+					}
+				}
+				if len(keep) > 0 {
+					return strings.Join(keep, " ") + " " + ours
+				}
+			}
+			return ours
 		},
 	})
 }
@@ -485,36 +559,9 @@ func (u *ubiquityPreseed) prepare(r *runCtx) error {
 		return fmt.Errorf("conf %s has no iso= — is this a ubiquity ISO VM?", r.confPath)
 	}
 	iso = resolveConfPath(r.confPath, iso)
-	got, err := extractCandidates(iso, r.vmDir, [][]string{
-		{"casper", "vmlinuz", "initrd"},
-		{"casper", "vmlinuz", "initrd.gz"},
-		{"casper", "vmlinuz", "initrd.lz"},
-	})
+	got, err := extractCasperBootfiles(iso, r.vmDir)
 	if err != nil {
-		// Respins rename the pair (Zorin 17 ships neither initrd*
-		// spelling above) — take whatever vmlinuz*/initrd* the
-		// casper dir actually carries.
-		names, lerr := listISODir(iso, "casper")
-		if lerr != nil {
-			return fmt.Errorf("casper boot files: %w", err)
-		}
-		var kern, init string
-		for _, n := range names {
-			if kern == "" && strings.HasPrefix(n, "vmlinuz") {
-				kern = n
-			}
-			if init == "" && strings.HasPrefix(n, "initrd") {
-				init = n
-			}
-		}
-		if kern == "" || init == "" {
-			return fmt.Errorf("casper boot files: %w", err)
-		}
-		if got, err = extractBootfiles(iso, "casper", r.vmDir,
-			[]string{kern, init}); err != nil {
-			return fmt.Errorf("casper boot files: %w", err)
-		}
-		got = map[string]string{"vmlinuz": got[kern], "initrd": got[init]}
+		return fmt.Errorf("casper boot files: %w", err)
 	}
 	hash, err := pwHash(r.p)
 	if err != nil {
@@ -537,9 +584,63 @@ func (u *ubiquityPreseed) prepare(r *runCtx) error {
 	delete(edits, "seed")
 	edits["kernel"] = firstOf(got, "vmlinuz")
 	edits["initrd"] = firstOf(got, "initrd", "initrd.gz", "initrd.lz")
+	// automatic-ubiquity only launches ubiquity — without debconf's
+	// auto=true + priority=critical it still prompts for every
+	// unanswered question and hangs forever on a serial-only guest
+	// (the "Ubuntu live CD installer" start job that never ends).
+	// noshell keeps casper from dropping to a busybox prompt instead
+	// of running the installer. preseed/url= is the d-i spelling the
+	// installer debconf actually fetches; url= alone only feeds
+	// casper's live-session preseed, not the installer's.
 	edits["boot_args"] = fmt.Sprintf(
-		"boot=casper automatic-ubiquity only-ubiquity noprompt console=ttyS0 "+
-			"hostname=%s url=http://10.0.2.2:%d/preseed.cfg",
-		r.p.Identity.Hostname, port)
+		"boot=casper automatic-ubiquity only-ubiquity noprompt noshell "+
+			"auto=true priority=critical "+
+			"console=ttyS0 hostname=%s "+
+			"preseed/url=http://10.0.2.2:%d/preseed.cfg "+
+			"url=http://10.0.2.2:%d/preseed.cfg",
+		r.p.Identity.Hostname, port, port)
 	return confSet(r.confPath, edits)
+}
+
+// pickDIBootnames chooses the kernel and initrd basenames from a
+// directory listing for d-i media whose pair doesn't use the stock
+// vmlinuz/initrd.gz spellings (SNGDEB/FAI respins). Exact stock names
+// win; versioned/suffixed variants rank below them; unrelated files
+// (firmware blobs, docs) never match the patterns.
+func pickDIBootnames(names []string) (kern, init string) {
+	// Scores rank exact (0..3) above prefixed (4+) — the sentinel
+	// must exceed the WORST rank, not len(names): a 4-entry boot dir
+	// listing "vmlinuz-6.1" scored 4 and lost to a sentinel of 5
+	// only by accident; with ≤4 names it lost outright and the
+	// provider shipped an ISO with no kernel picked.
+	kernScore, initScore := 1<<30, 1<<30
+	score := func(n string, exact, prefs []string) int {
+		for i, p := range exact {
+			if n == p {
+				return i
+			}
+		}
+		for i, p := range prefs {
+			if strings.HasPrefix(n, p) {
+				return len(exact) + i
+			}
+		}
+		return -1
+	}
+	for _, n := range names {
+		if s := score(n,
+			[]string{"vmlinuz", "linux", "kernel", "bzimage"},
+			[]string{"vmlinuz-", "vmlinuz.", "linux-", "linux.",
+				"kernel-", "kernel.", "bzimage-"}); s >= 0 && s < kernScore {
+			kernScore, kern = s, n
+		}
+		if s := score(n,
+			[]string{"initrd.gz", "initrd", "initramfs.img",
+				"initramfs", "initrd.img"},
+			[]string{"initrd-", "initrd.", "initramfs-",
+				"initramfs."}); s >= 0 && s < initScore {
+			initScore, init = s, n
+		}
+	}
+	return kern, init
 }

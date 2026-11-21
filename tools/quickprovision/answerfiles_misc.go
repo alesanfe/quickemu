@@ -221,7 +221,7 @@ func renderGuixConfig(p *Profile, hash string, efi bool) string {
 // mounted install CD (no network needed for payload), bootblocks and
 // rc.conf/fstab/user finish the disk. The NAME=<wedge-label> fstab
 // syntax survives device renumbering.
-func renderNetbsdInstall(p *Profile, hash string, keys []string) string {
+func renderNetbsdInstall(p *Profile, hash string, keys []string, artPort int) string {
 	user := p.Identity.Username
 	host := p.Identity.Hostname
 	return `#!/bin/sh
@@ -233,13 +233,35 @@ trap '[ $? -eq 0 ] || { echo INSTALL-FAILED; poweroff; }' EXIT
 # disk is virtio → ld0 (not wd0); pick the first real disk and the
 # first CD that actually carries the sets tree.
 DISK=$(sysctl -n hw.disknames | tr ' ' '\n' | grep -E '^(ld|sd|wd)[0-9]' | head -1)
+SETS=""
 for cd in cd1 cd2 cd0; do
-  mount_cd9660 /dev/${cd}a /mnt2 2>/dev/null || mount_cd9660 /dev/${cd}d /mnt2 2>/dev/null || continue
-  [ -d /mnt2/amd64/binary/sets ] && break
-  umount /mnt2 2>/dev/null
+  if mount_cd9660 /dev/${cd}a /mnt2 2>/dev/null || mount_cd9660 /dev/${cd}d /mnt2 2>/dev/null; then
+    # The ramdisk's cd9660 mount may expose raw ISO9660 names
+    # (UPPERCASE) instead of the Rock Ridge tree — accept both.
+    SETS=$(for d in /mnt2/amd64/binary/sets /mnt2/AMD64/BINARY/SETS; do
+      [ -d "$d" ] && echo "$d" && break
+    done | head -1)
+    [ -n "$SETS" ] && break
+    echo "cd $cd mounted but carries no sets tree: $(ls /mnt2 2>/dev/null | tr '\n' ' ' | head -c 120)"
+    umount /mnt2 2>/dev/null
+  else
+    echo "cd $cd: mount failed"
+  fi
 done
-SETS=/mnt2/amd64/binary/sets
-[ -d "$SETS" ] || SETS=$(echo /mnt2/*/binary/sets | cut -d' ' -f1)
+# No usable sets media — pull the same payloads off the seed HTTP
+# server the host populated from the install ISO. /tmp is ramdisk
+# tmpfs; the sets fit comfortably under the 4G floor.
+if [ -z "$SETS" ]; then
+  echo "no sets on CD — fetching from seed HTTP"
+  mkdir -p /tmp/sets
+  ( cd /tmp/sets && \
+    ftp -o sets.list http://10.0.2.2:` + fmt.Sprint(artPort) + `/sets.list && \
+    while read -r f; do \
+      [ -n "$f" ] || continue; \
+      ftp -o "$f" "http://10.0.2.2:` + fmt.Sprint(artPort) + `/sets/$f" || exit 1; \
+    done < sets.list )
+  SETS=/tmp/sets
+fi
 gpt destroy $DISK 2>/dev/null || true
 gpt create -f $DISK
 if [ -d /sys/firmware/efi ]; then
@@ -264,17 +286,26 @@ mount /dev/$(basename $RDK) /targetroot
 # but the kernel variants, then GENERIC explicitly.
 for f in $SETS/*.tar.xz $SETS/*.tgz; do
   [ -f "$f" ] || continue
-  case ${f##*/} in kern-*) continue;; esac
+  # HTTP-fetched names carry the ISO9660 spelling (kern_generic);
+  # the mounted RR tree spells kern-GENERIC — match both.
+  case ${f##*/} in kern[-_]*) continue;; esac
   xz -dc "$f" 2>/dev/null | tar -xpf - -C /targetroot || \
     unxz -c "$f" 2>/dev/null | tar -xpf - -C /targetroot || \
     tar -xpf "$f" -C /targetroot || \
     gunzip -c "$f" | tar -xpf - -C /targetroot
 done
-for f in $SETS/kern-GENERIC.tar.xz $SETS/kern-GENERIC.tgz; do
+for f in $SETS/kern-GENERIC.tar.xz $SETS/kern_generic.tar.xz $SETS/kern-GENERIC.tgz; do
   [ -f "$f" ] || continue
   xz -dc "$f" 2>/dev/null | tar -xpf - -C /targetroot || \
     gunzip -c "$f" | tar -xpf - -C /targetroot
 done
+# Populate target /dev before the first chroot — the sets' tar has no
+# device nodes, so a shell redirect inside the chroot turns /dev/null
+# into a REGULAR file that shadows the device on the installed system
+# (live failure: every guest 2>/dev/null aborted "cannot create
+# /dev/null: permission denied" at verify time).
+(cd /targetroot/dev && sh MAKEDEV std) 2>/dev/null || \
+  { [ -c /targetroot/dev/null ] || { rm -f /targetroot/dev/null; mknod /targetroot/dev/null c 2 2; chmod 666 /targetroot/dev/null; }; }
 mkdir -p /targetroot/etc
 {
   echo 'rc_configured=YES'
@@ -301,10 +332,40 @@ else
   gpt biosboot -A -c /targetroot/usr/mdec/gptmbr.bin -L ROOT $DISK 2>/dev/null || \
     gpt biosboot -c /targetroot/usr/mdec/gptmbr.bin -i 1 $DISK || true
 fi
-# bootxx loads /boot (second stage) which reads boot.cfg; consdev=com0
-# keeps the installed system on the serial tap.
+# bootxx loads /boot (second stage) which reads boot.cfg. Do NOT pin
+# consdev=com0 here: with the console on serial the installed kernel
+# attaches no wscons console device and Xorg dies with
+# "xf86OpenConsole: No console driver found" — seen live on the 11.0
+# guest (slim ran, X never opened). Default wscons console is what
+# the desktop path needs; ssh is the provision channel anyway.
 cp /targetroot/usr/mdec/boot /targetroot/boot
-echo 'consdev=com0' > /targetroot/boot.cfg
+# Binary pkgsrc for the installed system: pkg_add resolves remote
+# packages only when PKG_PATH is set — persist it now or every
+# provision-time install reports "can't find" (seen on the real
+# netbsd run: qemu-guest-agent/slim all "not installable" until the
+# repo line landed). uname -r inside the installer env reports the
+# release the ISO itself ships (11.0). pkgsrc rc.d scripts land
+# under share/examples — service enable copies them (see svcEnableCmd).
+printf 'PKG_PATH=https://cdn.netbsd.org/pub/pkgsrc/packages/NetBSD/%s/%s/All\n' \
+  "$(uname -m)" "$(uname -r | sed 's/[_-].*//')" \
+  >> /targetroot/etc/pkg_install.conf
+# TLS anchors: libfetch verifies the CDN cert against
+# /etc/openssl/certs, empty on a fresh install — pkg_add fails
+# "certificate verify failed" over https (and http 302s to https).
+# certctl builds the hashed dir from the base mozilla bundle. The
+# chroot run silently produced no anchors on the real 11.0 install
+# (dev nodes land late in the extracted tree), so rc.local rehashes
+# at first boot too — idempotent, done long before ssh is up.
+chroot /targetroot certctl rehash 2>/dev/null || true
+printf 'certctl rehash\n' >> /targetroot/etc/rc.local
+# PATH: login.conf ships its :path= cap commented — ssh-exec'd
+# commands then get sshd's compiled default /usr/bin:/bin:/usr/pkg/bin,
+# so pkg_add/sysrc/service all report "not found" and every install
+# looks "not installable" (seen live). Uncomment + rebuild the db.
+sed 's|^#	:path=|	:path=|' /targetroot/etc/login.conf \
+  > /targetroot/etc/login.conf.new && \
+  mv /targetroot/etc/login.conf.new /targetroot/etc/login.conf
+chroot /targetroot cap_mkdb /etc/login.conf 2>/dev/null || true
 chroot /targetroot sh -c 'useradd -m -G wheel -s /bin/sh ` + user + `'
 # usermod -p rejects the hash as "invalid password" under NetBSD's
 # own scheme validation — write master.passwd directly and resync
@@ -320,6 +381,14 @@ cat > /targetroot/home/` + user + `/.ssh/authorized_keys <<'KEYS'
 chmod 700 /targetroot/home/` + user + `/.ssh
 chmod 600 /targetroot/home/` + user + `/.ssh/authorized_keys
 chroot /targetroot chown -R ` + user + `:users /home/` + user + `/.ssh
+# Base ships neither sudo nor doas — the run logs in as root over
+# key auth instead (PermitRootLogin default is prohibit-password,
+# which permits keys). Same escalation model as the OpenBSD path.
+mkdir -p /targetroot/root/.ssh
+cat > /targetroot/root/.ssh/authorized_keys <<'KEYS'
+` + joinKeys(keys) + `KEYS
+chmod 700 /targetroot/root/.ssh
+chmod 600 /targetroot/root/.ssh/authorized_keys
 sync
 poweroff 2>/dev/null || reboot 2>/dev/null || halt
 `

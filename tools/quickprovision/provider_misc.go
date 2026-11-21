@@ -88,6 +88,17 @@ func (p *proxmoxAutoInstall) driveInstall(ctx context.Context, r *runCtx) error 
 	return r.awaitWebhookPrompts(ctx, timeout, []serialExpect{
 		{pattern: `I agree`, keys: "\r",
 			settle: 1200 * time.Millisecond},
+		// PBS 4.2's post-install hook can fail AFTER a complete
+		// install — "failed to find installed kernel image path"
+		// fires even though kernel+grub+default-kernel all
+		// configured (real KVM: 94.6% then a root shell, webhook
+		// never POSTs). The hook already ran, so no /done is
+		// coming: answer the installer shell with poweroff and let
+		// the second boot prove the disk is bootable — a genuine
+		// incomplete install fails honestly at wait-ssh instead of
+		// burning the whole webhook timeout.
+		{pattern: `(?s)Post-installation hook failed.*root@[^ ]+:/#`,
+			keys: "poweroff\n", settle: 1500 * time.Millisecond},
 	})
 }
 
@@ -179,9 +190,14 @@ func (o *openbsdAutoinstall) prepare(r *runCtx) error {
 		return fmt.Errorf("conf %s has no iso= — is this an OpenBSD ISO VM?", r.confPath)
 	}
 	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
-	conf := renderOpenBSDConf(r.p, keys)
-	if err := os.WriteFile(filepath.Join(r.artDir, "install.conf"),
-		[]byte(conf), 0o644); err != nil {
+	// The installer consumes only the FIRST occurrence of a repeated
+	// question, so one answer must carry every key: autoinstall(8)
+	// accepts a URL for the "Public ssh key" questions, served from
+	// the same seed HTTP that hosts install.conf. Root keeps a
+	// literal key too — it's the provisioning channel and must not
+	// depend on the URL fetch succeeding.
+	if err := os.WriteFile(filepath.Join(r.artDir, "authorized_keys"),
+		[]byte(strings.Join(keys, "\n")+"\n"), 0o644); err != nil {
 		return err
 	}
 	port, srv, err := startSeedHTTPServer(r.artDir)
@@ -190,6 +206,11 @@ func (o *openbsdAutoinstall) prepare(r *runCtx) error {
 	}
 	r.seedSrv = srv
 	r.artPort = port
+	conf := renderOpenBSDConf(r.p, keys, port)
+	if err := os.WriteFile(filepath.Join(r.artDir, "install.conf"),
+		[]byte(conf), 0o644); err != nil {
+		return err
+	}
 	r.e.progress("prepare",
 		fmt.Sprintf("install.conf at http://10.0.2.2:%d/install.conf", port))
 	edits := commonConfEdits(r)

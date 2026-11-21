@@ -17,6 +17,8 @@ import (
 
 	"github.com/kdomanski/iso9660"
 	"github.com/klauspost/compress/zstd"
+	"github.com/pierrec/lz4/v4"
+	"github.com/ulikunitz/xz"
 )
 
 // dirNorm folds an ISO9660 dir name to alnum lowercase — the base
@@ -112,7 +114,7 @@ func extractBootfiles(isoPath, dirPrefix, outDir string, want []string) (got map
 			// A malformed dir record (non-canonical LSB/MSB field,
 			// an El Torito blob read as a dir — guix's ISO hit this)
 			// must not sink the whole walk: skip the subtree, the
-			// want-set check at the end still validates coverage.
+			// want-set check at the end still catches any lost entry.
 			return nil
 		}
 		for _, k := range kids {
@@ -125,6 +127,18 @@ func extractBootfiles(isoPath, dirPrefix, outDir string, want []string) (got map
 				if err := walk(k, dirMatch(name, dirPrefix)); err != nil {
 					return err
 				}
+				continue
+			}
+			// Rock Ridge symlinks are never materialized — their SL
+			// records aren't parsed, so Reader() would yield extent
+			// bytes that mean nothing as a regular file.
+			if k.Mode()&os.ModeSymlink != 0 {
+				continue
+			}
+			// Only file basenames reach the filesystem — dir names
+			// feed dirMatch alone, and legit media produces odd ones
+			// (d-i's /.install reads back as "").
+			if _, ok := isoEntryName(name); !ok {
 				continue
 			}
 			if !wantSet[name] {
@@ -181,6 +195,19 @@ func isoLabel(isoPath string) (label string, err error) {
 	return img.Label()
 }
 
+// isoEntryName validates an ISO directory-entry name as a single
+// clean path component before it is joined under outDir. A hostile
+// Rock Ridge NM entry can carry "../" or a backslash and would
+// otherwise escape the extraction directory (zip-slip); legitimate
+// media never needs separators inside one entry name.
+func isoEntryName(name string) (string, bool) {
+	if name == "" || name == "." || name == ".." ||
+		strings.ContainsAny(name, "/\\") || strings.ContainsRune(name, 0) {
+		return "", false
+	}
+	return name, true
+}
+
 // extractISODir copies every file living under a directory named
 // dirName (matched case-insensitively anywhere in the tree) into
 // outDir, returning the extracted basenames. Used to expose an ISO's
@@ -220,7 +247,13 @@ func extractISODir(isoPath, dirName, outDir string) (names []string, err error) 
 				}
 				continue
 			}
+			if k.Mode()&os.ModeSymlink != 0 {
+				continue
+			}
 			if !inWant {
+				continue
+			}
+			if _, ok := isoEntryName(name); !ok {
 				continue
 			}
 			dst := filepath.Join(outDir, name)
@@ -285,6 +318,9 @@ func extractNixosBootfiles(isoPath, outDir string) (got map[string]string, err e
 				if err := walk(k); err != nil {
 					return err
 				}
+				continue
+			}
+			if k.Mode()&os.ModeSymlink != 0 {
 				continue
 			}
 			if name == "bzimage" || name == "initrd" {
@@ -392,6 +428,9 @@ func isoAppendArgs(isoPath string) (args string, ok bool) {
 				}
 				continue
 			}
+			if k.Mode()&os.ModeSymlink != 0 {
+				continue
+			}
 			if name == "isolinux.cfg" || name == "grub.cfg" {
 				if cfg == nil {
 					cfg = k
@@ -409,10 +448,18 @@ func isoAppendArgs(isoPath string) (args string, ok bool) {
 	}
 	// isolinux: `APPEND init=... nohibernate root=fstab ...`
 	// grub:     `linux /boot/.../bzImage ${isoboot} init=... ...`
+	// The args land verbatim in conf boot_args="..." — a hostile ISO
+	// could smuggle `"` (breaks the conf quoting for every parser)
+	// or mid-token `$(...)`/backticks (the old filter only caught
+	// tokens STARTING with those, and .conf files are still
+	// sourceable by legacy tooling). sanitizeBootArgs drops any
+	// field carrying shell-active characters; kernel cmdlines never
+	// legitimately contain them.
 	for _, line := range strings.Split(string(body), "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "APPEND ") {
-			return strings.TrimSpace(strings.TrimPrefix(line, "APPEND ")), true
+			return sanitizeBootArgs(
+				strings.TrimSpace(strings.TrimPrefix(line, "APPEND "))), true
 		}
 		if strings.HasPrefix(line, "linux ") {
 			f := strings.Fields(line)
@@ -424,10 +471,29 @@ func isoAppendArgs(isoPath string) (args string, ok bool) {
 				}
 				out = append(out, t)
 			}
-			return strings.Join(out, " "), true
+			return sanitizeBootArgs(strings.Join(out, " ")), true
 		}
 	}
 	return "", false
+}
+
+// bootArgUnsafeChars are the characters that make a kernel-cmdline
+// token dangerous once it lands inside a double-quoted conf value:
+// quoting breakout, command substitution, sequencing and redirection.
+// Kernel parameters are key=value tokens — none of these are ever
+// legitimate.
+const bootArgUnsafeChars = "$`\"';|&<>\\"
+
+// sanitizeBootArgs drops whitespace-separated fields containing any
+// shell-active character and rejoins the survivors.
+func sanitizeBootArgs(s string) string {
+	var keep []string
+	for _, tok := range strings.Fields(s) {
+		if !strings.ContainsAny(tok, bootArgUnsafeChars) {
+			keep = append(keep, tok)
+		}
+	}
+	return strings.Join(keep, " ")
 }
 
 // nixosBootArgs reads the default APPEND line out of the installer
@@ -476,6 +542,9 @@ func listISODir(isoPath, dirPrefix string) (out []string, err error) {
 				if err := walk(k, dirMatch(name, dirPrefix)); err != nil {
 					return err
 				}
+				continue
+			}
+			if k.Mode()&os.ModeSymlink != 0 {
 				continue
 			}
 			if parentMatch {
@@ -562,7 +631,8 @@ func pickAlpineFlavor(names []string, isoBase string) (string, bool) {
 }
 
 // initramfsCodec is the compression wrapper around a cpio archive —
-// gzip for most distro initrds, zstd for drakx all.rdz (Mageia).
+// gzip for most distro initrds, zstd for drakx all.rdz (Mageia),
+// xz/lz4 for the distros that still ship them.
 type initramfsCodec int
 
 const (
@@ -571,11 +641,15 @@ const (
 	// codecNone is an already-uncompressed cpio stream — Mageia 10's
 	// all.rdz ships as bare newc, no compression wrapper at all.
 	codecNone
+	codecXz
+	codecLz4
 )
 
 // initramfsMagic sniffs the compression from the first bytes of the
-// file — gzip 1f 8b, zstd 28 b5 2f fd, or a plain newc/crc cpio
-// (ASCII magic 070701 / 070702) that needs no decoding at all.
+// file — gzip 1f 8b, zstd 28 b5 2f fd, xz fd 37 7a 58 5a 00, lz4 frame
+// 04 22 4d 18, or a plain newc/crc cpio (ASCII magic 070701 / 070702)
+// that needs no decoding at all. lzma-alone has no reliable magic and
+// is intentionally not detected.
 func initramfsMagic(path string) (initramfsCodec, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -591,6 +665,11 @@ func initramfsMagic(path string) (initramfsCodec, error) {
 		return codecGzip, nil
 	case magic[0] == 0x28 && magic[1] == 0xb5 && magic[2] == 0x2f && magic[3] == 0xfd:
 		return codecZstd, nil
+	case magic[0] == 0xfd && magic[1] == '7' && magic[2] == 'z' &&
+		magic[3] == 'X' && magic[4] == 'Z' && magic[5] == 0x00:
+		return codecXz, nil
+	case magic[0] == 0x04 && magic[1] == 0x22 && magic[2] == 0x4d && magic[3] == 0x18:
+		return codecLz4, nil
 	case string(magic[:]) == "070701" || string(magic[:]) == "070702":
 		return codecNone, nil
 	}
@@ -621,8 +700,18 @@ func decodeInitramfs(path string, codec initramfsCodec) ([]byte, error) {
 		}
 		defer zr.Close()
 		r = zr.IOReadCloser()
+	case codecXz:
+		zr, err := xz.NewReader(f)
+		if err != nil {
+			return nil, fmt.Errorf("initramfs %s: %w", path, err)
+		}
+		r = zr
+	case codecLz4:
+		r = lz4.NewReader(f)
 	case codecNone:
 		r = f
+	default:
+		return nil, fmt.Errorf("initramfs %s: unknown codec %d", path, codec)
 	}
 	raw, err := io.ReadAll(r)
 	if err != nil {
@@ -631,13 +720,16 @@ func decodeInitramfs(path string, codec initramfsCodec) ([]byte, error) {
 	return raw, nil
 }
 
-// encodeInitramfs writes raw cpio back out under the same codec.
+// encodeInitramfs writes raw cpio back out under the same codec. The
+// temp file gets a random O_EXCL name in the same directory — a
+// predictable ".inj" suffix would let a planted symlink redirect the
+// write onto an arbitrary host file.
 func encodeInitramfs(path string, codec initramfsCodec, raw []byte) error {
-	tmp := path + ".inj"
-	out, err := os.Create(tmp)
+	out, err := os.CreateTemp(filepath.Dir(path), ".inj-*")
 	if err != nil {
 		return err
 	}
+	tmp := out.Name()
 	fail := func(err error) error {
 		out.Close()
 		os.Remove(tmp)
@@ -657,6 +749,27 @@ func encodeInitramfs(path string, codec initramfsCodec, raw []byte) error {
 		if err != nil {
 			return fail(err)
 		}
+		if _, err := zw.Write(raw); err != nil {
+			zw.Close()
+			return fail(err)
+		}
+		if err := zw.Close(); err != nil {
+			return fail(err)
+		}
+	case codecXz:
+		zw, err := xz.NewWriter(out)
+		if err != nil {
+			return fail(err)
+		}
+		if _, err := zw.Write(raw); err != nil {
+			zw.Close()
+			return fail(err)
+		}
+		if err := zw.Close(); err != nil {
+			return fail(err)
+		}
+	case codecLz4:
+		zw := lz4.NewWriter(out)
 		if _, err := zw.Write(raw); err != nil {
 			zw.Close()
 			return fail(err)
@@ -772,7 +885,15 @@ func extractCasperBootfiles(isoPath, vmDir string) (map[string]string, error) {
 		{"casper", "vmlinuz", "initrd.lz"},
 	})
 	if err == nil {
-		return got, nil
+		// Normalise keys: callers expect "vmlinuz"/"initrd" regardless
+		// of the on-disc initrd flavour — extractCandidates keys the
+		// map by the real filename (initrd.lz etc.).
+		for _, k := range []string{"initrd", "initrd.gz", "initrd.lz"} {
+			if p, ok := got[k]; ok {
+				return map[string]string{
+					"vmlinuz": got["vmlinuz"], "initrd": p}, nil
+			}
+		}
 	}
 	names, lerr := listISODir(isoPath, "casper")
 	if lerr != nil {

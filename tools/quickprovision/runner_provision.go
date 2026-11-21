@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"golang.org/x/crypto/ssh"
 	"io"
 	"maps"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
@@ -660,6 +662,10 @@ type verifyRuns struct {
 	// re-verification — the row is a fresh verdict replacing a stale
 	// failure, not the check's own first run.
 	PostRepairOf string `json:"postRepairOf,omitempty"`
+	// Phase is the verify pass the row belongs to — "install" or
+	// "post-reboot" — so merged evidence stays attributable when a
+	// profile declares persistence checks.
+	Phase string `json:"phase,omitempty"`
 	// Capability groups the check in the readiness rollup/UI.
 	Capability string `json:"capability,omitempty"`
 }
@@ -672,8 +678,39 @@ type verifyRuns struct {
 // failed/timed-out "required" checks fail the run; results are
 // exported to verify-results.json as evidence.
 func (r *runCtx) verify(ctx context.Context) error {
-	if len(r.p.Verify) == 0 {
-		r.e.progress("verify", "no checks declared")
+	return r.verifyPhase(ctx, "")
+}
+
+// verifyPostReboot runs only the checks declared phase="post-reboot"
+// — the persistence pass after guest-reboot → ssh-return. The
+// install pass's final statuses pre-seed the dependency map so a
+// post-reboot check can needs-reference an install-phase check.
+func (r *runCtx) verifyPostReboot(ctx context.Context) error {
+	return r.verifyPhase(ctx, "post-reboot")
+}
+
+// verifyPhaseLabel normalises the phase vocabulary — "" and "install"
+// are the same pass.
+func verifyPhaseLabel(p string) string {
+	if p == "install" {
+		return ""
+	}
+	return p
+}
+
+func (r *runCtx) verifyPhase(ctx context.Context, phase string) error {
+	// In-phase set: the ready loop still iterates r.p.Verify (indices
+	// feed runVerifyCheck) but only counts/runs checks of this phase.
+	inPhase := map[string]bool{}
+	phaseTotal := 0
+	for _, chk := range r.p.Verify {
+		if verifyPhaseLabel(chk.Phase) == phase {
+			inPhase[chk.Name] = true
+			phaseTotal++
+		}
+	}
+	if phaseTotal == 0 {
+		r.e.progress("verify", "no checks declared for phase "+phase)
 		return nil
 	}
 	c, err := r.dialSSH()
@@ -685,6 +722,14 @@ func (r *runCtx) verify(ctx context.Context) error {
 		status  = map[string]string{}
 		results []verifyRuns
 	)
+	if phase == "post-reboot" && r.lastVerifyStatus != nil {
+		// Pre-seed: install-phase checks are already terminal —
+		// dependents of them resolve immediately instead of
+		// deadlocking on a status that will never be re-emitted.
+		for k, v := range r.lastVerifyStatus {
+			status[k] = v
+		}
+	}
 	vs := &verifyShared{status: status, results: &results,
 		index: map[string]int{}, claimed: map[string]bool{}}
 	for i, chk := range r.p.Verify {
@@ -692,7 +737,7 @@ func (r *runCtx) verify(ctx context.Context) error {
 	}
 	r.vs = vs
 	defer func() { r.vs = nil }()
-	remaining := len(r.p.Verify)
+	remaining := phaseTotal
 	for remaining > 0 {
 		// Ready = all needs have a terminal status. Blocked checks
 		// are only FINALISED when nothing else can run — a repair's
@@ -702,6 +747,9 @@ func (r *runCtx) verify(ctx context.Context) error {
 		var batch []int
 		var pendingBlocked []int
 		for i, chk := range r.p.Verify {
+			if !inPhase[chk.Name] {
+				continue
+			}
 			if _, done := status[chk.Name]; done {
 				continue
 			}
@@ -730,7 +778,7 @@ func (r *runCtx) verify(ctx context.Context) error {
 				status[chk.Name] = "notApplicable"
 				results = append(results, verifyRuns{
 					Name: chk.Name, Status: "notApplicable",
-					Severity: sev, RC: -1,
+					Severity: sev, RC: -1, Phase: phaseLabel(phase),
 					Output: "platform " + guestPlatform(r.p.System.OS) +
 						" not in " + strings.Join(chk.Platforms, ",")})
 				r.e.emit("verify.result", map[string]any{
@@ -749,7 +797,8 @@ func (r *runCtx) verify(ctx context.Context) error {
 				status[chk.Name] = "needsManualReview"
 				results = append(results, verifyRuns{
 					Name: chk.Name, Status: "needsManualReview",
-					Severity: sev, RC: -1, Output: r.redact(chk.Run)})
+					Severity: sev, RC: -1, Phase: phaseLabel(phase),
+					Output: r.redact(chk.Run)})
 				r.e.emit("verify.result", map[string]any{
 					"name": chk.Name, "status": "needsManualReview",
 					"pass": false, "type": "manual", "severity": sev,
@@ -789,12 +838,13 @@ func (r *runCtx) verify(ctx context.Context) error {
 				res := verifyRuns{
 					Name: chk.Name, Status: "blocked", Severity: sev,
 					BlockedBy: blockedBy, Attempts: 0, RC: -1, Matched: false,
+					Phase: phaseLabel(phase),
 				}
 				results = append(results, res)
 				r.e.emit("verify.result", map[string]any{
 					"name": chk.Name, "status": "blocked", "pass": false,
 					"severity": sev, "blockedBy": blockedBy,
-					"index": i + 1, "total": len(r.p.Verify)})
+					"index": i + 1, "total": phaseTotal})
 				// Blocked never joins the failure list — the
 				// dependency's own verdict already decides the run;
 				// reporting the dep cascade as failures would hide
@@ -822,17 +872,22 @@ func (r *runCtx) verify(ctx context.Context) error {
 		wg.Wait()
 		remaining -= len(batch)
 	}
-	// Export evidence: one JSON row per check for diagnostics and the
-	// run manifest — written even when checks failed (that's when the
-	// evidence matters most).
-	if b, err := json.MarshalIndent(results, "", "  "); err == nil {
-		_ = os.WriteFile(filepath.Join(r.artDir, "verify-results.json"), b, 0o644)
-	}
+	// Accumulate across phases — the post-reboot pass appends to the
+	// install pass's rows so verify-results.json always carries the
+	// complete evidence set, phase-tagged per row.
+	r.verifyAll = append(r.verifyAll, results...)
+	r.lastVerifyStatus = maps.Clone(status)
+	r.exportVerifyEvidence(phase)
 	// failed/warned derive from the FINAL status map — a post-repair
 	// re-verification can flip an earlier failure to passed, and the
 	// summary must reflect the verdict that stands, not the first.
+	// In-phase only: the post-reboot pass's status map is pre-seeded
+	// with install results, which must not re-fail this pass.
 	var failed, warned []string
 	for _, chk := range r.p.Verify {
+		if !inPhase[chk.Name] {
+			continue
+		}
 		st := status[chk.Name]
 		if st != "failed" && st != "timedOut" {
 			continue
@@ -848,16 +903,211 @@ func (r *runCtx) verify(ctx context.Context) error {
 		}
 	}
 	counts := map[string]int{}
-	for _, s := range status {
-		counts[s]++
+	for name, s := range status {
+		if inPhase[name] {
+			counts[s]++
+		}
 	}
 	r.e.emit("verify.summary", map[string]any{
-		"total": len(r.p.Verify), "counts": counts,
+		"phase": phaseLabel(phase), "total": phaseTotal, "counts": counts,
 		"failed": failed, "warned": warned})
 	if len(failed) > 0 {
 		return fmt.Errorf("checks failed: %s", strings.Join(failed, ", "))
 	}
 	return nil
+}
+
+// phaseLabel is the human-facing phase name for rows/events —
+// "install" reads better than an empty string in evidence files.
+func phaseLabel(phase string) string {
+	if phase == "" {
+		return "install"
+	}
+	return phase
+}
+
+// exportVerifyEvidence writes the verify artifact set after each
+// pass: verify-results.json (merged rows, phase-tagged),
+// verify-graph.dot (needs-graph for Graphviz/GUIs), verify-drift.json
+// (diff vs the previous run of this VM) and verify-report.json (the
+// versioned envelope consumers should parse — results+drift).
+func (r *runCtx) exportVerifyEvidence(phase string) {
+	if len(r.verifyAll) == 0 {
+		return
+	}
+	art := r.artDir
+	if b, err := json.MarshalIndent(r.verifyAll, "", "  "); err == nil {
+		_ = os.WriteFile(filepath.Join(art, "verify-results.json"), b, 0o644)
+	}
+	writeVerifyGraph(filepath.Join(art, "verify-graph.dot"),
+		r.p.Verify, r.verifyAll)
+	drift := computeVerifyDrift(r, r.verifyAll)
+	if b, err := json.MarshalIndent(drift, "", "  "); err == nil {
+		_ = os.WriteFile(filepath.Join(art, "verify-drift.json"), b, 0o644)
+	}
+	report := map[string]any{
+		"version":     1,
+		"runId":       r.runID,
+		"vm":          r.vmName,
+		"generatedAt": time.Now().UTC().Format(time.RFC3339),
+		"phase":       phaseLabel(phase),
+		"results":     r.verifyAll,
+		"drift":       drift,
+	}
+	if b, err := json.MarshalIndent(report, "", "  "); err == nil {
+		_ = os.WriteFile(filepath.Join(art, "verify-report.json"), b, 0o644)
+	}
+	if drift != nil {
+		r.e.emit("verify.drift", drift)
+	}
+}
+
+// verifyStatusFinal folds verifyRuns rows to name→last-status —
+// post-repair re-verification appends a fresh row for the same name
+// and the LAST row is the standing verdict.
+func verifyStatusFinal(rows []verifyRuns) map[string]string {
+	out := map[string]string{}
+	for _, row := range rows {
+		out[row.Name] = row.Status
+	}
+	return out
+}
+
+// writeVerifyGraph emits a Graphviz DOT digraph of the check
+// needs-graph — nodes coloured by final status, edges dep→check.
+// Render with `dot -Tsvg verify-graph.dot`; GUIs can parse the same
+// structure for the blocked-dependency view.
+func writeVerifyGraph(path string, checks []VerifyCheck, rows []verifyRuns) {
+	final := verifyStatusFinal(rows)
+	colors := map[string]string{
+		"passed": "#2e7d32", "failed": "#c62828", "timedOut": "#b71c1c",
+		"blocked": "#ef6c00", "notApplicable": "#9e9e9e",
+		"needsManualReview": "#6a1b9a", "skipped": "#90a4ae",
+	}
+	var b strings.Builder
+	b.WriteString("digraph verify {\n  rankdir=TB;\n  node [shape=box, style=filled];\n")
+	for _, chk := range checks {
+		st := final[chk.Name]
+		if st == "" {
+			st = "pending"
+		}
+		color := colors[st]
+		if color == "" {
+			color = "#eceff1"
+		}
+		label := chk.Name
+		if chk.Severity != "" && chk.Severity != "required" {
+			label += "\\n(" + chk.Severity + ")"
+		}
+		fmt.Fprintf(&b, "  %q [label=%q, fillcolor=%q];\n",
+			chk.Name, label, color)
+		for _, dep := range chk.Needs {
+			fmt.Fprintf(&b, "  %q -> %q;\n", dep, chk.Name)
+		}
+	}
+	b.WriteString("}\n")
+	_ = os.WriteFile(path, []byte(b.String()), 0o644)
+}
+
+// verifyDrift is the run-over-run diff of check verdicts — the
+// "did this VM get better or worse" evidence the history view needs.
+type verifyDrift struct {
+	PreviousRun string           `json:"previousRun,omitempty"`
+	Counts      map[string]int   `json:"counts"`
+	Changes     []verifyDriftRow `json:"changes,omitempty"`
+}
+
+type verifyDriftRow struct {
+	Name string `json:"name"`
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// computeVerifyDrift compares this run's final check statuses against
+// the newest previous run of the same VM. Returns nil when no prior
+// verify-results.json exists (first provision — nothing to diff).
+func computeVerifyDrift(r *runCtx, rows []verifyRuns) *verifyDrift {
+	prev, prevRun := loadPrevVerifyResults(r.vmDir, r.runID)
+	if len(prev) == 0 {
+		return nil
+	}
+	prevStatus := verifyStatusFinal(prev)
+	curStatus := verifyStatusFinal(rows)
+	dr := &verifyDrift{PreviousRun: prevRun,
+		Counts: map[string]int{}}
+	for name, to := range curStatus {
+		from, existed := prevStatus[name]
+		if !existed {
+			dr.Counts["added"]++
+			dr.Changes = append(dr.Changes,
+				verifyDriftRow{Name: name, From: "", To: to})
+			continue
+		}
+		if from == to {
+			dr.Counts["unchanged"]++
+			continue
+		}
+		dr.Changes = append(dr.Changes,
+			verifyDriftRow{Name: name, From: from, To: to})
+		switch {
+		case (from == "failed" || from == "timedOut") && to == "passed":
+			dr.Counts["fixed"]++
+		case from == "passed" && (to == "failed" || to == "timedOut"):
+			dr.Counts["regressed"]++
+		default:
+			dr.Counts["changed"]++
+		}
+	}
+	for name, from := range prevStatus {
+		if _, ok := curStatus[name]; !ok {
+			dr.Counts["removed"]++
+			dr.Changes = append(dr.Changes,
+				verifyDriftRow{Name: name, From: from, To: ""})
+		}
+	}
+	// Deterministic order — evidence diffs must be reproducible.
+	slices.SortFunc(dr.Changes, func(a, b verifyDriftRow) int {
+		return strings.Compare(a.Name, b.Name)
+	})
+	return dr
+}
+
+// loadPrevVerifyResults finds the newest sibling run's
+// verify-results.json under <vmDir>/.quickprovision — excluding the
+// current run — and decodes it. Old files are bare []verifyRuns
+// arrays; the decoder tolerates both that and the report envelope.
+func loadPrevVerifyResults(vmDir, runID string) ([]verifyRuns, string) {
+	base := filepath.Join(vmDir, ".quickprovision")
+	ents, err := os.ReadDir(base)
+	if err != nil {
+		return nil, ""
+	}
+	var best string
+	var bestT time.Time
+	for _, e := range ents {
+		if !e.IsDir() || e.Name() == runID {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(base, e.Name(),
+			"verify-results.json")); err != nil {
+			continue
+		}
+		if t, ok := runIDStart(e.Name()); ok && t.After(bestT) {
+			bestT, best = t, e.Name()
+		}
+	}
+	if best == "" {
+		return nil, ""
+	}
+	b, err := os.ReadFile(filepath.Join(base, best, "verify-results.json"))
+	if err != nil {
+		return nil, ""
+	}
+	var rows []verifyRuns
+	if json.Unmarshal(b, &rows) != nil {
+		return nil, ""
+	}
+	return rows, best
 }
 
 // osFamilies maps catalogue OS codes that are NOT linux to their
@@ -950,6 +1200,21 @@ func metricCmd(name string) string {
 		// /proc/loadavg is Linux; BSD/macOS print "{ 1.23 2.34 3.45 }"
 		// via vm.loadavg (field 2 is the 1-minute average).
 		return `cut -d' ' -f1 /proc/loadavg 2>/dev/null || sysctl -n vm.loadavg 2>/dev/null | awk '{print $2}'`
+	case "load5":
+		return `cut -d' ' -f2 /proc/loadavg 2>/dev/null || sysctl -n vm.loadavg 2>/dev/null | awk '{print $3}'`
+	case "load15":
+		return `cut -d' ' -f3 /proc/loadavg 2>/dev/null || sysctl -n vm.loadavg 2>/dev/null | awk '{print $4}'`
+	case "disk-free-mb":
+		// Absolute free MiB on / — the small-disk threshold the
+		// percentage metrics can't express. df -Pm is POSIX;
+		// busybox df lacks -m, so -k/1024 is the fallback.
+		return `df -Pm / 2>/dev/null | awk 'NR==2 {print $4}' || df -kP / 2>/dev/null | awk 'NR==2 {print int($4/1024)}'`
+	case "mem-psi":
+		// Linux PSI memory pressure: avg10 of the "some" stall line
+		// (0-100). Non-Linux guests have no /proc/pressure — the
+		// empty output fails metricValue honestly rather than
+		// reporting a fake zero.
+		return `awk '/^some/ {for(i=1;i<=NF;i++) if($i ~ /^avg10=/) {sub("avg10=","",$i); print $i; exit}}' /proc/pressure/memory 2>/dev/null`
 	}
 	return ""
 }
@@ -972,6 +1237,34 @@ func cmpOp(v float64, op string, want float64) bool {
 		return v != want
 	}
 	return false
+}
+
+// retryBackoff is the sleep before retry attempt+1: 1s doubling to a
+// 30s cap, jittered ±25% so parallel checks don't retry in lockstep.
+func retryBackoff(failedAttempt int) time.Duration {
+	shift := failedAttempt - 1
+	if shift > 5 {
+		shift = 5
+	}
+	d := time.Second << shift // 1,2,4,8,16,32s
+	if d > 30*time.Second {
+		d = 30 * time.Second
+	}
+	j := 75 + rand.IntN(51) // 75..125 percent
+	return d * time.Duration(j) / 100
+}
+
+// metricValue extracts the leading numeric field a metric probe
+// prints. Empty or non-numeric output yields ok=false — callers must
+// never index Fields()[0] on it: an SSH deadline or session failure
+// returns "" and the bare index panicked the whole run.
+func metricValue(out string) (float64, bool) {
+	f := strings.Fields(strings.TrimSpace(out))
+	if len(f) == 0 {
+		return 0, false
+	}
+	v, err := strconv.ParseFloat(f[0], 64)
+	return v, err == nil
 }
 
 // verifyCmd compiles a typed check into the guest command it maps to.
@@ -1012,6 +1305,35 @@ func verifyCmdFor(chk VerifyCheck, pm, svcMgr string) string {
 				" || { command -v herd >/dev/null && herd status " + s + " 2>/dev/null | grep -qi 'is enabled'; }" +
 				" || { ls /etc/rc*.d/S*" + s + " 2>/dev/null | grep -q .; }"
 		}
+		if st == "failed" {
+			if cmd := svcFailedCmd(svcMgr, chk.Service); cmd != "" {
+				return cmd
+			}
+			// Only init systems with an explicit failed/crashed
+			// state can answer — a merely-stopped service is NOT
+			// failed, so no probe treats "down" as failure.
+			return "{ command -v systemctl >/dev/null && systemctl is-failed --quiet " + s + "; }" +
+				" || { command -v rc-service >/dev/null && rc-service " + s + " status 2>&1 | grep -qiE 'fail|crash'; }" +
+				" || { test -x /etc/init.d/" + s + " && /etc/init.d/" + s + " status 2>&1 | grep -qiE 'fail|crash'; }" +
+				" || { command -v service >/dev/null && service " + s + " status 2>&1 | grep -qiE 'fail|crash'; }" +
+				" || { command -v svcs >/dev/null && svcs -H -o state " + s + " 2>/dev/null | grep -q '^faulted$'; }"
+		}
+		if st == "inactive" {
+			// "Not active under any manager" — the negation of the
+			// whole active probe, so activating/failed/unknown all
+			// read as not-running. Parens keep ||-chains grouped.
+			if cmd := svcActiveCmd(svcMgr, chk.Service); cmd != "" {
+				return "! ( " + cmd + " )"
+			}
+			return "! ( { command -v systemctl >/dev/null && systemctl is-active --quiet " + s + "; }" +
+				" || { command -v rc-service >/dev/null && rc-service " + s + " status 2>/dev/null | grep -qw started; }" +
+				" || { command -v sv >/dev/null && sv status " + s + " 2>/dev/null | grep -q '^run:'; }" +
+				" || { command -v rcctl >/dev/null && rcctl check " + s + "; }" +
+				" || { command -v launchctl >/dev/null && launchctl print system/" + s + " >/dev/null 2>&1; }" +
+				" || { command -v herd >/dev/null && herd status " + s + " 2>/dev/null | grep -qi 'is running'; }" +
+				" || { command -v service >/dev/null && service " + s + " status >/dev/null 2>&1; }" +
+				" || { test -x /etc/init.d/" + s + " && /etc/init.d/" + s + " status >/dev/null 2>&1; } )"
+		}
 		if cmd := svcActiveCmd(svcMgr, chk.Service); cmd != "" {
 			return cmd
 		}
@@ -1024,13 +1346,51 @@ func verifyCmdFor(chk VerifyCheck, pm, svcMgr string) string {
 			" || { command -v service >/dev/null && service " + s + " status >/dev/null 2>&1; }" +
 			" || { test -x /etc/init.d/" + s + " && /etc/init.d/" + s + " status >/dev/null 2>&1; }"
 	case "file":
-		cmd := "test -f " + q(chk.Path)
+		if chk.Absent {
+			// Pure absence probe — content/mode/owner probes are
+			// meaningless on a path that must not exist.
+			return "! test -e " + q(chk.Path)
+		}
+		var cmd string
+		switch chk.Kind {
+		case "", "file":
+			cmd = "test -f " + q(chk.Path)
+		case "dir":
+			cmd = "test -d " + q(chk.Path)
+		case "symlink":
+			cmd = "test -L " + q(chk.Path)
+		case "any":
+			cmd = "test -e " + q(chk.Path)
+		default:
+			// validation rejects unknown kinds; a hand-built check
+			// degrades to the file probe rather than emitting junk.
+			cmd = "test -f " + q(chk.Path)
+		}
 		if chk.Contains != "" {
 			cmd += " && grep -q " + q(chk.Contains) + " " + q(chk.Path)
 		}
 		if chk.Mode != "" {
 			// GNU stat prints %a, BSD/macOS stat prints %Lp.
 			cmd += " && test \"$(stat -c %a " + q(chk.Path) + " 2>/dev/null || stat -f %Lp " + q(chk.Path) + ")\" = " + q(chk.Mode)
+		}
+		if chk.Owner != "" {
+			// %U is the owner NAME on GNU; BSD/macOS stat prints it
+			// via %Su. Names compare literally — a renamed account
+			// with the same uid fails honestly.
+			cmd += " && test \"$(stat -c %U " + q(chk.Path) + " 2>/dev/null || stat -f %Su " + q(chk.Path) + ")\" = " + q(chk.Owner)
+		}
+		if chk.Group != "" {
+			cmd += " && test \"$(stat -c %G " + q(chk.Path) + " 2>/dev/null || stat -f %Sg " + q(chk.Path) + ")\" = " + q(chk.Group)
+		}
+		if chk.SHA256 != "" {
+			// sha256sum (Linux/coreutils) → shasum (perl, macOS/BSD)
+			// → openssl dgst (universal fallback). command -v gates
+			// each link — a bare `tool | awk` pipeline would mask a
+			// missing binary behind awk's rc=0.
+			cmd += " && h=$( { command -v sha256sum >/dev/null && sha256sum " + q(chk.Path) + " 2>/dev/null | awk '{print $1}'; }" +
+				" || { command -v shasum >/dev/null && shasum -a 256 " + q(chk.Path) + " 2>/dev/null | awk '{print $1}'; }" +
+				" || { command -v openssl >/dev/null && openssl dgst -sha256 " + q(chk.Path) + " 2>/dev/null | awk '{print $NF}'; } )" +
+				"; test \"$h\" = " + q(chk.SHA256)
 		}
 		return cmd
 	case "port":
@@ -1051,6 +1411,35 @@ func verifyCmdFor(chk VerifyCheck, pm, svcMgr string) string {
 				host = "127.0.0.1"
 			}
 			url = fmt.Sprintf("http://%s:%d/", host, chk.Port)
+		}
+		// Depth expectations (status/body/header) need a real HTTP
+		// client that reports the status line and can dump headers —
+		// only curl does all three, so the probe is curl-only and a
+		// curl-less guest fails honestly instead of passing blind.
+		if chk.ExpectStatus > 0 || chk.ExpectBody != "" || chk.ExpectHeader != "" {
+			args := "-sS --max-time 15 -o \"$d/b\" -w '%{http_code}'"
+			if chk.ExpectHeader != "" {
+				args += " -D \"$d/h\""
+			}
+			if chk.Insecure {
+				args += " -k"
+			}
+			cmd := "d=$(mktemp -d) && c=$(curl " + args + " " + q(url) + ")"
+			if chk.ExpectStatus > 0 {
+				cmd += " && test \"$c\" = " + strconv.Itoa(chk.ExpectStatus)
+			} else {
+				// No explicit status — still require a transport-
+				// level success (curl rc 0 covers connect+HTTP).
+				cmd += " && test -n \"$c\""
+			}
+			if chk.ExpectBody != "" {
+				cmd += " && grep -q " + q(chk.ExpectBody) + " \"$d/b\""
+			}
+			if chk.ExpectHeader != "" {
+				cmd += " && grep -iq " + q(chk.ExpectHeader) + " \"$d/h\""
+			}
+			cmd += "; rc=$?; rm -rf \"$d\" 2>/dev/null; exit $rc"
+			return cmd
 		}
 		// curl → wget → fetch → ftp: curl-less guests (BSD base,
 		// macOS pre-curl-minimal, busybox) still get a real probe.
@@ -1111,14 +1500,29 @@ func verifyCmdFor(chk VerifyCheck, pm, svcMgr string) string {
 			" || { command -v netstat >/dev/null && netstat -lnt 2>/dev/null | grep -q ':%d '; }",
 			chk.Port, chk.Port, chk.Port)
 	case "dns":
-		// Resolution through whatever resolver the guest has —
-		// getent covers NSS/mDNS, the dns_* tools query directly.
-		// expect can pin a resolved address substring.
-		return "{ command -v getent >/dev/null && getent hosts " + q(chk.Host) + " 2>/dev/null | grep -q .; }" +
-			" || { command -v nslookup >/dev/null && nslookup " + q(chk.Host) + " >/dev/null 2>&1; }" +
-			" || { command -v host >/dev/null && host " + q(chk.Host) + " >/dev/null 2>&1; }" +
-			" || { command -v dig >/dev/null && dig +short " + q(chk.Host) + " 2>/dev/null | grep -q .; }" +
-			" || { command -v drill >/dev/null && drill " + q(chk.Host) + " 2>/dev/null | grep -q .; }"
+		// Resolution through whatever resolver the guest has. The
+		// primary probes PRINT the first resolved answer so expect
+		// can pin an address substring; the rc-only fallbacks cover
+		// guests whose tools can't yield a clean answer line (a
+		// non-empty "resolved" still satisfies an empty expect, but
+		// can't fake-match a pinned IP).
+		h := q(chk.Host)
+		answer := func(tool string) string {
+			return "{ r=$(" + tool + " " + h + " 2>/dev/null | head -1); test -n \"$r\" && echo \"$r\"; }"
+		}
+		if chk.Record != "" {
+			// Explicit record type — dig/drill only; getent/nslookup
+			// don't speak PTR/TXT/SRV.
+			return answer("dig +short -t "+q(chk.Record)) +
+				" || " + answer("drill -t "+q(chk.Record)) +
+				" || exit 1"
+		}
+		return answer("getent hosts") +
+			" || " + answer("dig +short") +
+			" || { command -v nslookup >/dev/null && nslookup " + h + " >/dev/null 2>&1 && echo resolved; }" +
+			" || { command -v host >/dev/null && host " + h + " >/dev/null 2>&1 && echo resolved; }" +
+			" || { command -v drill >/dev/null && drill " + h + " 2>/dev/null | grep -q . && echo resolved; }" +
+			" || exit 1"
 	case "version":
 		// First dotted-version token from `<bin> --version` vs
 		// expect, compared component-wise — sort -t. -k N,n is the
@@ -1406,6 +1810,39 @@ func svcActiveCmd(mgr, svc string) string {
 		return "svcs -H -o state " + q + " 2>/dev/null | grep -q '^online$'"
 	case "sysv":
 		return "service " + q + " status >/dev/null 2>&1"
+	case "dinit":
+		// is-started is the deterministic rc probe — no output parse.
+		return "dinitctl is-started " + q + " 2>/dev/null"
+	case "s6":
+		// svstat's first token is the state word; scanned dirs are
+		// /var/service (s6-svscan) or /run/service (s6-rc layout).
+		return "s6-svstat /var/service/" + q + " 2>/dev/null | grep -q '^up' || " +
+			"s6-svstat /run/service/" + q + " 2>/dev/null | grep -q '^up'"
+	}
+	return ""
+}
+
+// svcFailedCmd emits the failed-state probe for the detected init —
+// "" for managers with no explicit failed state (runit/s6/launchd
+// can't distinguish crashed from stopped), so the caller emits the
+// generic grep-based chain instead. Only systemd and SMF expose a
+// real faulted/failed query; the rc-script managers get a best-
+// effort status-output grep.
+func svcFailedCmd(mgr, svc string) string {
+	q := shellQ(svc)
+	switch mgr {
+	case "systemd":
+		return "systemctl is-failed --quiet " + q
+	case "smf":
+		return "svcs -H -o state " + q + " 2>/dev/null | grep -q '^faulted$'"
+	case "openrc":
+		return "rc-service " + q + " status 2>&1 | grep -qiE 'fail|crash'"
+	case "rc.d":
+		return "service " + q + " status 2>&1 | grep -qiE 'fail|crash'"
+	case "procd":
+		return "/etc/init.d/" + q + " status 2>&1 | grep -qiE 'fail|crash'"
+	case "sysv":
+		return "service " + q + " status 2>&1 | grep -qiE 'fail|crash'"
 	}
 	return ""
 }
@@ -1434,6 +1871,13 @@ func svcEnabledCmd(mgr, svc string) string {
 		return "svcprop -p general/enabled " + q + " 2>/dev/null | grep -qi true"
 	case "sysv":
 		return "ls /etc/rc*.d/S*" + q + " 2>/dev/null | grep -q ."
+	case "dinit":
+		// dinitctl enable materialises a boot.d entry — its presence
+		// IS the enabled state (chimera-linux service docs).
+		return "test -L /etc/dinit.d/boot.d/" + q + " || " +
+			"test -e /etc/dinit.d/boot.d/" + q
+	case "s6":
+		return "test -L /var/service/" + q + " || test -L /run/service/" + q
 	}
 	return ""
 }
@@ -1492,7 +1936,8 @@ func pkgQueryCmd(pm, pkg string) string {
 // ssh-port-open, guest-agent-alive in the catalogue's graph).
 func hostCheckType(t string) bool {
 	switch t {
-	case "tcp", "qmp", "qmp-probe", "proc", "snapshot", "manifest":
+	case "tcp", "qmp", "qmp-probe", "proc", "snapshot", "manifest",
+		"tls", "banner":
 		return true
 	}
 	return false
@@ -1531,6 +1976,10 @@ func (r *runCtx) hostCheck(chk VerifyCheck, d time.Duration) (string, int, error
 			return fmt.Sprintf("pid %d dead", pid), 1, nil
 		}
 		return fmt.Sprintf("pid %d alive", pid), 0, nil
+	case "banner":
+		return hostBanner(chk, d)
+	case "tls":
+		return hostTLS(chk, d)
 	case "qmp":
 		return r.qmpGuestPing()
 	case "qmp-probe":
@@ -1541,6 +1990,105 @@ func (r *runCtx) hostCheck(chk VerifyCheck, d time.Duration) (string, int, error
 		return r.hostManifest()
 	}
 	return "unknown host check " + chk.Type, 1, nil
+}
+
+// hostBanner grabs the protocol banner a TCP service emits on
+// connect — SSH "SSH-2.0-…", FTP "220 …", SMTP "220 …". The read is
+// deadline-bounded and capped at 4 KiB; a service that sends nothing
+// fails rather than hanging the check.
+func hostBanner(chk VerifyCheck, d time.Duration) (string, int, error) {
+	host := chk.Host
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	port := chk.Port
+	if port == 0 {
+		port = 22
+	}
+	conn, err := net.DialTimeout("tcp",
+		net.JoinHostPort(host, strconv.Itoa(port)), d)
+	if err != nil {
+		return "unreachable: " + err.Error(), 1, nil
+	}
+	defer conn.Close()
+	if d > 10*time.Second {
+		d = 10 * time.Second
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(d))
+	var b strings.Builder
+	buf := make([]byte, 4096)
+	for b.Len() < 4096 {
+		n, err := conn.Read(buf)
+		if n > 0 {
+			b.Write(buf[:n])
+			if strings.Contains(b.String(), "\n") {
+				break
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	banner := strings.TrimSpace(b.String())
+	if banner == "" {
+		return "no banner", 1, nil
+	}
+	return banner, 0, nil
+}
+
+// hostTLS performs a real TLS handshake from the host and inspects
+// the peer certificate chain — the certificate checks (expiry,
+// hostname, issuer, SANs) can't be answered by a guest-side probe
+// because the trust decision happens HERE, at the client. A failed
+// handshake (bad chain, wrong hostname, protocol mismatch) is the
+// check's failure with the TLS error as evidence. chk.Value is the
+// minimum days-to-expiry gate; chk.Expect substring-matches the
+// cert summary line.
+func hostTLS(chk VerifyCheck, d time.Duration) (string, int, error) {
+	host := chk.Host
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	port := chk.Port
+	if port == 0 {
+		port = 443
+	}
+	serverName := chk.TLSServerName
+	if serverName == "" {
+		serverName = host
+	}
+	conn, err := net.DialTimeout("tcp",
+		net.JoinHostPort(host, strconv.Itoa(port)), d)
+	if err != nil {
+		return "unreachable: " + err.Error(), 1, nil
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(d))
+	tconn := tls.Client(conn, &tls.Config{
+		ServerName:         serverName,
+		InsecureSkipVerify: chk.Insecure, // #nosec G402 — profile-declared lab mode
+		MinVersion:         tls.VersionTLS12,
+	})
+	if err := tconn.HandshakeContext(context.Background()); err != nil {
+		return "handshake: " + err.Error(), 1, nil
+	}
+	state := tconn.ConnectionState()
+	if len(state.PeerCertificates) == 0 {
+		return "no peer certificates", 1, nil
+	}
+	leaf := state.PeerCertificates[0]
+	daysLeft := int(time.Until(leaf.NotAfter).Hours() / 24)
+	summary := fmt.Sprintf(
+		"subject=%q issuer=%q dns=%s notAfter=%s daysLeft=%d verified=%v",
+		leaf.Subject.String(), leaf.Issuer.String(),
+		strings.Join(leaf.DNSNames, ","),
+		leaf.NotAfter.UTC().Format("2006-01-02"), daysLeft,
+		!chk.Insecure)
+	if chk.Value > 0 && float64(daysLeft) < chk.Value {
+		return fmt.Sprintf("%s — expires in %d days (< %g)",
+			summary, daysLeft, chk.Value), 1, nil
+	}
+	return summary, 0, nil
 }
 
 // qmpNegotiate proves the monitor answers the QMP handshake even when
@@ -1706,9 +2254,8 @@ func (r *runCtx) runVerifyCheck(c *ssh.Client, i int) verifyRuns {
 		}
 		timedOut = errors.Is(execErr, errSSHDeadline)
 		if chk.Type == "metric" {
-			v, perr := strconv.ParseFloat(
-				strings.Fields(strings.TrimSpace(out))[0], 64)
-			matched = perr == nil && cmpOp(v, chk.Op, chk.Value)
+			v, ok := metricValue(out)
+			matched = ok && cmpOp(v, chk.Op, chk.Value)
 		} else if chk.Type == "version" {
 			// expect is the compiled comparison operand, not an
 			// output substring — the rc IS the verdict.
@@ -1721,7 +2268,10 @@ func (r *runCtx) runVerifyCheck(c *ssh.Client, i int) verifyRuns {
 			break
 		}
 		if attempt < attempts {
-			time.Sleep(time.Second)
+			// Exponential backoff + jitter — a flat 1s sleep makes
+			// every scheduled check retry in lockstep and stampede a
+			// guest that is still booting; doubling spreads them.
+			time.Sleep(retryBackoff(attempt))
 		}
 	}
 	st := "passed"
@@ -1736,6 +2286,7 @@ func (r *runCtx) runVerifyCheck(c *ssh.Client, i int) verifyRuns {
 		Duration: time.Since(started).Milliseconds(),
 		Matched:  matched, Expected: expected,
 		Output:     r.redact(tailLines(out, 5)),
+		Phase:      phaseLabel(chk.Phase),
 		Capability: chk.Capability,
 	}
 	// repair: a failed check with a corrective action runs it and
@@ -1789,9 +2340,8 @@ func (r *runCtx) runVerifyCheck(c *ssh.Client, i int) verifyRuns {
 			reout, rerc, reErr := r.probeCheck(c, chk, guestCmd, timeout)
 			reMatched := matched
 			if chk.Type == "metric" {
-				v, perr := strconv.ParseFloat(
-					strings.Fields(strings.TrimSpace(reout))[0], 64)
-				reMatched = perr == nil && cmpOp(v, chk.Op, chk.Value)
+				v, ok := metricValue(reout)
+				reMatched = ok && cmpOp(v, chk.Op, chk.Value)
 			} else if chk.Expect != "" {
 				reMatched = strings.Contains(reout, chk.Expect)
 			}
@@ -1981,9 +2531,8 @@ func (r *runCtx) reprobeCheck(c *ssh.Client, i int, repairedBy string) verifyRun
 	expected := chk.Expect
 	if chk.Type == "metric" {
 		expected = chk.Op + " " + strconv.FormatFloat(chk.Value, 'f', -1, 64)
-		v, perr := strconv.ParseFloat(
-			strings.Fields(strings.TrimSpace(out))[0], 64)
-		matched = perr == nil && cmpOp(v, chk.Op, chk.Value)
+		v, ok := metricValue(out)
+		matched = ok && cmpOp(v, chk.Op, chk.Value)
 	} else {
 		matched = chk.Expect == "" || strings.Contains(out, chk.Expect)
 	}
@@ -2000,6 +2549,7 @@ func (r *runCtx) reprobeCheck(c *ssh.Client, i int, repairedBy string) verifyRun
 		Duration: time.Since(started).Milliseconds(),
 		Matched:  matched, Expected: expected,
 		Output:       r.redact(tailLines(out, 5)),
+		Phase:        phaseLabel(chk.Phase),
 		Capability:   chk.Capability,
 		PostRepairOf: repairedBy,
 	}
@@ -2164,14 +2714,15 @@ func (r *runCtx) seal() error {
 	// left in the artifacts so a tampered answer file or extracted
 	// payload is detectable after the fact.
 	writeSHA256SUMS(r.artDir)
+	// QP-OBS-006: the summary set (txt/json/md/junit) alongside the
+	// machine-readable manifest — interpretable without opening
+	// every log. Written before the inventory so the files are
+	// listed as artifacts too.
+	writeRunSummary(r, manifest, snapErr)
 	// AUT-EVI-001: the sealed artifact inventory as a structured
 	// event — consumers render an evidence browser without scanning
 	// the filesystem or parsing SHA256SUMS themselves.
 	r.emitArtifactsManifest(true)
-	// QP-OBS-006: a human-readable run summary alongside the
-	// machine-readable manifest — interpretable without opening
-	// every log.
-	writeRunSummary(r, manifest, snapErr)
 	return nil
 }
 
@@ -2186,8 +2737,11 @@ func artifactType(name string) string {
 		return "serial-log"
 	case name == "http.log":
 		return "http-log"
-	case name == "summary.txt":
+	case name == "summary.txt" || name == "summary.json" ||
+		name == "summary.md":
 		return "summary"
+	case name == "junit.xml":
+		return "test-report"
 	case name == "SHA256SUMS":
 		return "checksums"
 	case name == "state.json":
@@ -2255,6 +2809,7 @@ func sha256FromSums(dir, name string) string {
 		return ""
 	}
 	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSuffix(line, "\r")
 		if strings.HasSuffix(line, "  "+name) {
 			return strings.Fields(line)[0]
 		}
@@ -2287,6 +2842,7 @@ func writeRunSummary(r *runCtx, manifest map[string]any, snapErr string) {
 		"http.log (seed requests), SHA256SUMS (payload integrity)\n")
 	_ = os.WriteFile(filepath.Join(r.artDir, "summary.txt"),
 		[]byte(b.String()), 0o644)
+	writeRunSummaries(r, manifest)
 }
 
 // artifactSkip lists run-state/transient files excluded from
@@ -2332,6 +2888,11 @@ func (r *runCtx) failRun(code string, err error) int {
 		"resumable":            code == "STEP_FAILED",
 		"diagnosticsAvailable": r.diagDone,
 	})
+	// QP-OBS-006: the failure path leaves the same summary set —
+	// a run that dies at step 3 still gets a JUnit report and a
+	// markdown postmortem. Written before the inventory so the
+	// files are listed.
+	writeFailureSummary(r, code, err)
 	// AUT-EVI-001: partial evidence manifest on failure — whatever
 	// was captured before the abort is still listed for the GUI.
 	r.emitArtifactsManifest(false)

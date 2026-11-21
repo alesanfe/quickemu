@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 )
 
@@ -45,21 +46,55 @@ func winCulture(lang string) (culture, langID string) {
 // directory flavour used in the unattend DriverPaths.
 func winDriverDir(osName, release string) string {
 	if osName == "windows-server" {
+		// virtio-win server dirs are 2kXX (no 'w' prefix — that is the
+		// client flavour w10/w11). Verified against virtio-win.iso.
 		switch release {
 		case "2025":
-			return "w2k25"
+			return "2k25"
 		case "2022":
-			return "w2k22"
+			return "2k22"
 		case "2019":
-			return "w2k19"
+			return "2k19"
 		default:
-			return "w2k16"
+			return "2k16"
 		}
 	}
 	if release == "10" {
 		return "w10"
 	}
 	return "w11"
+}
+
+// winDriverPaths emits the DriverPaths entries. Windows assigns
+// optical-drive letters by device-enumeration order, which shifts
+// with the media mix (install ISO, virtio-win, unattended.iso) — a
+// single hardcoded letter silently drops every virtio driver when it
+// guesses wrong. Only virtio-win.iso carries these directories, so
+// listing each driver under every plausible letter (D:–H:) costs a
+// few KB of XML and Setup skips the paths that don't exist.
+func winDriverPaths(drv string) string {
+	cats := []string{"qemufwcfg", "vioinput", "vioscsi", "viostor",
+		"vioserial", "viorng", "NetKVM", "viofs", "Balloon"}
+	var b strings.Builder
+	n := 0
+	add := func(letter, cat string) {
+		n++
+		fmt.Fprintf(&b, `        <PathAndCredentials wcm:action="add" wcm:keyValue="%d">
+          <Path>%s:\%s\%s\amd64</Path>
+        </PathAndCredentials>
+`, n, letter, cat, drv)
+	}
+	for _, c := range cats {
+		for _, l := range []string{"D", "E", "F", "G", "H"} {
+			add(l, c)
+		}
+	}
+	if drv == "w10" {
+		for _, l := range []string{"D", "E", "F", "G", "H"} {
+			add(l, "qxldod")
+		}
+	}
+	return b.String()
 }
 
 // renderAutounattend adapts quickget-vm's proven template: profile
@@ -75,13 +110,6 @@ func renderAutounattend(p *Profile, pubkey string) string {
 	host := xmlEscape(p.Identity.Hostname)
 	pubkey = strings.TrimSpace(pubkey)
 
-	qxldod := ""
-	if drv == "w10" {
-		qxldod = `        <PathAndCredentials wcm:action="add" wcm:keyValue="6">
-          <Path>E:\qxldod\w10\amd64</Path>
-        </PathAndCredentials>
-`
-	}
 	return `<?xml version="1.0" encoding="utf-8"?>
 <unattend xmlns="urn:schemas-microsoft-com:unattend"
   xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State"
@@ -226,34 +254,7 @@ func renderAutounattend(p *Profile, pubkey string) string {
     </component>
     <component name="Microsoft-Windows-PnpCustomizationsWinPE" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" processorArchitecture="amd64" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
       <DriverPaths>
-        <PathAndCredentials wcm:action="add" wcm:keyValue="1">
-          <Path>E:\qemufwcfg\` + drv + `\amd64</Path>
-        </PathAndCredentials>
-        <PathAndCredentials wcm:action="add" wcm:keyValue="2">
-          <Path>E:\vioinput\` + drv + `\amd64</Path>
-        </PathAndCredentials>
-        <PathAndCredentials wcm:action="add" wcm:keyValue="3">
-          <Path>E:\vioscsi\` + drv + `\amd64</Path>
-        </PathAndCredentials>
-        <PathAndCredentials wcm:action="add" wcm:keyValue="4">
-          <Path>E:\viostor\` + drv + `\amd64</Path>
-        </PathAndCredentials>
-        <PathAndCredentials wcm:action="add" wcm:keyValue="5">
-          <Path>E:\vioserial\` + drv + `\amd64</Path>
-        </PathAndCredentials>
-` + qxldod + `        <PathAndCredentials wcm:action="add" wcm:keyValue="7">
-          <Path>E:\viorng\` + drv + `\amd64</Path>
-        </PathAndCredentials>
-        <PathAndCredentials wcm:action="add" wcm:keyValue="8">
-          <Path>E:\NetKVM\` + drv + `\amd64</Path>
-        </PathAndCredentials>
-        <PathAndCredentials wcm:action="add" wcm:keyValue="9">
-          <Path>E:\viofs\` + drv + `\amd64</Path>
-        </PathAndCredentials>
-        <PathAndCredentials wcm:action="add" wcm:keyValue="10">
-          <Path>E:\Balloon\` + drv + `\amd64</Path>
-        </PathAndCredentials>
-      </DriverPaths>
+` + winDriverPaths(drv) + `      </DriverPaths>
     </component>
   </settings>
   <settings pass="oobeSystem">
@@ -296,12 +297,12 @@ func renderAutounattend(p *Profile, pubkey string) string {
       </UserAccounts>
       <FirstLogonCommands>
         <SynchronousCommand wcm:action="add">
-          <CommandLine>msiexec /i E:\guest-agent\qemu-ga-x86_64.msi /quiet /passive /qn</CommandLine>
+          <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -Command "foreach($d in 'D','E','F','G','H'){ $p=$d+':\guest-agent\qemu-ga-x86_64.msi'; if(Test-Path $p){ msiexec /i $p /quiet /passive /qn; break } }"</CommandLine>
           <Description>Install Virtio Guest Agent</Description>
           <Order>1</Order>
         </SynchronousCommand>
         <SynchronousCommand wcm:action="add">
-          <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -Command "Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0"</CommandLine>
+          <CommandLine>` + xmlEscape(winOpenSSHCommand(p.System.OS, p.System.Release)) + `</CommandLine>
           <Description>Install OpenSSH Server</Description>
           <Order>2</Order>
         </SynchronousCommand>
@@ -311,7 +312,7 @@ func renderAutounattend(p *Profile, pubkey string) string {
           <Order>3</Order>
         </SynchronousCommand>
         <SynchronousCommand wcm:action="add">
-          <CommandLine>powershell -NoProfile -Command "Set-Service sshd -StartupType Automatic; Start-Service sshd"</CommandLine>
+          <CommandLine>powershell -NoProfile -Command "for($i=0;$i -lt 240 -and -not (Get-Service sshd -ErrorAction SilentlyContinue);$i++){Start-Sleep -Seconds 2}; Set-Service sshd -StartupType Automatic -ErrorAction SilentlyContinue; Start-Service sshd -ErrorAction SilentlyContinue"</CommandLine>
           <Description>Enable and start sshd</Description>
           <Order>4</Order>
         </SynchronousCommand>
@@ -321,7 +322,7 @@ func renderAutounattend(p *Profile, pubkey string) string {
           <Order>5</Order>
         </SynchronousCommand>
         <SynchronousCommand wcm:action="add">
-          <CommandLine>powershell -NoProfile -Command "$p='C:\ProgramData\ssh\administrators_authorized_keys'; Set-Content -Path $p -Value '` + pubkey + `' -Encoding ascii; icacls $p /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-Null"</CommandLine>
+          <CommandLine>` + xmlEscape(winAuthKeysCmd(pubkey)) + `</CommandLine>
           <Description>Install the run's SSH authorized key</Description>
           <Order>6</Order>
         </SynchronousCommand>
@@ -357,6 +358,48 @@ func winUserDataKey(osName, release string) string {
           <Key>` + winProductKey(osName, release) + `</Key>
           <WillShowUI>Never</WillShowUI>
         </ProductKey>`
+}
+
+// winOpenSSHCommand emits the FirstLogonCommands CommandLine that
+// brings up sshd. Every Windows release installs the Win32-OpenSSH MSI
+// from GitHub rather than the in-box OpenSSH.Server capability: the
+// capability is a Feature on Demand that downloads through Windows
+// Update, and the Server 2019 eval e2e proved it can fail outright —
+// no C:\Program Files\OpenSSH, no sshd service, SSH dead. The MSI is a
+// direct GitHub download installed synchronously via msiexec, so the
+// sshd service is registered the moment the command returns (cmd4's
+// Get-Service wait then finds it immediately). ssh-keygen -A generates
+// the host keys the MSI does not create. QEMU user-net gives the guest
+// outbound HTTPS for the download.
+func winOpenSSHCommand(osName, release string) string {
+	return `powershell -NoProfile -ExecutionPolicy Bypass -Command "` +
+		`Invoke-WebRequest -Uri 'https://github.com/PowerShell/Win32-OpenSSH/releases/download/v9.8.3.0p2-Preview/OpenSSH-Win64-v9.8.3.0.msi' -OutFile C:\openssh.msi -UseBasicParsing; ` +
+		`Start-Process msiexec -ArgumentList '/i C:\openssh.msi /qn /norestart' -Wait; ` +
+		`& 'C:\Program Files\OpenSSH\ssh-keygen.exe' -A"`
+}
+
+// winAuthKeysCmd emits the FirstLogonCommands CommandLine that installs
+// administrators_authorized_keys for the run's key(s). Two transport
+// forms already failed on real Server media: a powershell -Command that
+// assigned a $path variable lost the "$p" token through the cmd→powershell
+// handoff ("=C:\ProgramData…"), and a cmd.exe "if not exist … & (echo …)>"
+// group produced no file at all on the Server 2019 e2e. This form uses
+// only literal paths and a @() array — no $ variables, no cmd redirect
+// operators — on the powershell -Command transport the other commands
+// already prove works. Every key lands as its own array element → one
+// line each. The caller XML-escapes the result.
+func winAuthKeysCmd(pubkey string) string {
+	var vals []string
+	for _, k := range strings.Split(strings.TrimSpace(pubkey), "\n") {
+		if k = strings.TrimSpace(k); k != "" {
+			vals = append(vals, "'"+k+"'")
+		}
+	}
+	return `powershell -NoProfile -Command "New-Item -ItemType Directory -Force 'C:\ProgramData\ssh' | Out-Null; ` +
+		`Set-Content -LiteralPath 'C:\ProgramData\ssh\administrators_authorized_keys' ` +
+		`-Value @(` + strings.Join(vals, ",") + `) -Encoding ascii; ` +
+		`icacls 'C:\ProgramData\ssh\administrators_authorized_keys' /inheritance:r ` +
+		`/grant '*S-1-5-32-544:F' /grant '*S-1-5-18:F' | Out-Null"`
 }
 
 // winInstallFrom pins the image index on server eval media. Without

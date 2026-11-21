@@ -58,11 +58,7 @@ func (n *netbsdSets) prepare(r *runCtx) error {
 	// ISO on the CDN — deterministic name per release. "latest" has no
 	// CDN dir, so resolve the version the fetch actually landed from
 	// the ISO filename (NetBSD-<rel>-amd64.iso).
-	rel := r.p.System.Release
-	if m := regexp.MustCompile(`NetBSD-([0-9]+(?:\.[0-9]+)*)-amd64`).
-		FindStringSubmatch(iso); m != nil {
-		rel = m[1]
-	}
+	rel := netbsdISORelease(iso, r.p.System.Release)
 	com := filepath.Join(r.vmDir, "netbsd-boot-com.iso")
 	if _, err := os.Stat(com); err != nil {
 		url := fmt.Sprintf("https://cdn.netbsd.org/pub/NetBSD/NetBSD-%s/"+
@@ -225,4 +221,15 @@ atMenu:
 	}
 	r.e.progress("await-install", "install command sent — netbsd install running")
 	return waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout)
+}
+
+// netbsdISORelease recovers the release from the ISO's CDN filename
+// (NetBSD-<rel>-amd64.iso) — "latest" confs have no CDN dir, so the
+// boot-com URL must key on what actually landed, not the alias.
+func netbsdISORelease(iso, fallback string) string {
+	if m := regexp.MustCompile(`NetBSD-([0-9]+(?:\.[0-9]+)*)-amd64`).
+		FindStringSubmatch(iso); m != nil {
+		return m[1]
+	}
+	return fallback
 }

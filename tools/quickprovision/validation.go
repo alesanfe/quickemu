@@ -41,31 +41,11 @@ var guestPlatforms = map[string]bool{
 // commands, so a routeros-only platforms[] gate keeps expect usable.
 var silentCheckTypes = map[string]bool{
 	"service": true, "file": true, "port": true, "http": true,
-	"binary": true, "mount": true, "listener": true, "dns": true,
+	"binary": true, "mount": true, "listener": true,
 	"process": true,
-	// sysctl emits the key's value — expect can match, so it is NOT
-	// silent (keep aligned with validateProfile's inline switch).
-}
-
-// checkTypeRequiresField maps typed checks to the param they cannot
-// run without — mirrors the per-type switch in validateProfile.
-var checkTypeRequiresField = map[string]struct {
-	field, param string
-}{
-	"service":  {"service", "service="},
-	"file":     {"path", "path="},
-	"port":     {"port", "port= 1-65535"},
-	"listener": {"port", "port= 1-65535"},
-	"http":     {"url_or_port", "url= or port="},
-	"package":  {"package", "package="},
-	"process":  {"process", "process="},
-	"binary":   {"bin", "bin="},
-	"mount":    {"path", "path="},
-	"sysctl":   {"path", "path="},
-	"dns":      {"host", "host="},
-	"version":  {"bin_expect", "bin= and expect=<version>"},
-	"tcp":      {"port", "port= 0-65535"},
-	"derive":   {"derive", "derive= archetype"},
+	// dns is NOT silent — its answer probes print the resolved line
+	// so expect can pin an address; only its last-resort fallbacks
+	// are rc-only. sysctl emits the key's value — expect can match.
 }
 
 // expectForbidden reports whether `expect` can never match for this
@@ -176,6 +156,7 @@ func ValidateCheckCompatibility(v VerifyCheck, index int) []ValidationIssue {
 		"version": true, "log": true, "derive": true, "chain": true,
 		"group": true, "qmp": true, "qmp-probe": true, "proc": true,
 		"snapshot": true, "manifest": true, "preset": true,
+		"tls": true, "banner": true,
 	}
 	if !knownTypes[v.Type] {
 		issues = append(issues, ValidationIssue{
@@ -188,28 +169,4 @@ func ValidateCheckCompatibility(v VerifyCheck, index int) []ValidationIssue {
 		})
 	}
 	return issues
-}
-
-// firstCompatibilityIssue adapts the coded issues into validateProfile's
-// fail-fast error contract — the message keeps the historical wording
-// so CLI users see no regression.
-func firstCompatibilityIssue(v VerifyCheck, index int) error {
-	for _, iss := range ValidateCheckCompatibility(v, index) {
-		switch iss.Code {
-		case CodeExpectSilentCheck:
-			return fmt.Errorf("verify[%d] (%s) type %s emits no "+
-				"output on POSIX/Windows — expect %q can never "+
-				"match (gate platforms to routeros, which emits "+
-				"verdicts, or drop expect)",
-				index, v.Name, v.Type, v.Expect)
-		case CodeUnknownPlatform:
-			return fmt.Errorf("verify[%d] (%s) unknown platform — "+
-				"linux|windows|macos|freebsd|openbsd|netbsd|"+
-				"dragonflybsd|routeros|illumos|haiku",
-				index, v.Name)
-		case CodeInvalidField:
-			return fmt.Errorf("verify[%d] (%s) %s", index, v.Name, iss.Message)
-		}
-	}
-	return nil
 }

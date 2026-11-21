@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,6 +30,32 @@ type emitter struct {
 	out       *os.File
 	art       *os.File
 	protoSent bool
+	steps     []stepRec
+}
+
+// stepRec is one executed pipeline step kept for the run summaries —
+// the emitter is the single place that sees every step boundary, so
+// summary.json/junit.xml and events.jsonl agree on durations.
+type stepRec struct {
+	ID         string `json:"id"`
+	Index      int    `json:"index"`
+	Total      int    `json:"total"`
+	DurationMs int64  `json:"durationMs"`
+	Error      string `json:"error,omitempty"`
+}
+
+// eventLevel derives the severity consumers filter/alert on without
+// re-parsing the event name: *.failed is an error, warning and
+// verify.repair are warnings, everything else is informational.
+func eventLevel(typ string) string {
+	switch {
+	case strings.HasSuffix(typ, ".failed"):
+		return "error"
+	case typ == "warning" || strings.HasPrefix(typ, "verify.repair"):
+		return "warn"
+	default:
+		return "info"
+	}
 }
 
 // protocolVersion is the quickprovision-jsonl contract version. It is
@@ -48,6 +75,7 @@ func (e *emitter) emitProtocol() {
 		"event": "protocol",
 		"run":   e.runID,
 		"vm":    e.vm,
+		"level": "info",
 		"data": map[string]any{
 			"name":            "quickprovision-jsonl",
 			"version":         protocolVersion,
@@ -93,6 +121,7 @@ func (e *emitter) emit(typ string, data any) {
 		"event": typ,
 		"run":   e.runID,
 		"vm":    e.vm,
+		"level": eventLevel(typ),
 	}
 	if data == nil {
 		rec["data"] = nil
@@ -129,21 +158,44 @@ func (e *emitter) close() {
 
 // step wraps a pipeline stage: step.started → body → step.completed
 // or step.failed. Progress is a 0-100 fraction of the whole run for
-// UIs that only want a bar.
+// UIs that only want a bar. durationMs lands on the terminal event
+// and in the step log the summaries read.
 func (e *emitter) step(id string, idx, total int, fn func() error) error {
+	t0 := time.Now()
 	e.emit("step.started", map[string]any{
 		"step": id, "index": idx, "total": total})
 	err := fn()
+	rec := stepRec{ID: id, Index: idx, Total: total,
+		DurationMs: time.Since(t0).Milliseconds()}
 	if err != nil {
+		rec.Error = err.Error()
 		e.emit("step.failed", map[string]any{
 			"step": id, "index": idx, "total": total,
-			"error": err.Error()})
+			"durationMs": rec.DurationMs,
+			"error":      err.Error()})
+		e.recordStep(rec)
 		return err
 	}
 	e.emit("step.completed", map[string]any{
 		"step": id, "index": idx, "total": total,
-		"progress": float64(idx) / float64(total)})
+		"durationMs": rec.DurationMs,
+		"progress":   float64(idx) / float64(total)})
+	e.recordStep(rec)
 	return nil
+}
+
+func (e *emitter) recordStep(s stepRec) {
+	e.mu.Lock()
+	e.steps = append(e.steps, s)
+	e.mu.Unlock()
+}
+
+// stepRecords returns a copy of the executed-step log — the summary
+// writers call it after the pipeline ends.
+func (e *emitter) stepRecords() []stepRec {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]stepRec(nil), e.steps...)
 }
 
 // progress emits a mid-step tick (long steps like downloads/installs

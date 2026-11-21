@@ -43,8 +43,7 @@ func (p *casperClone) prepare(r *runCtx) error {
 		return fmt.Errorf("conf %s has no iso= — is this a casper ISO VM?", r.confPath)
 	}
 	iso = resolveConfPath(r.confPath, iso)
-	got, err := extractBootfiles(iso, "casper", r.vmDir,
-		[]string{"vmlinuz", "initrd"})
+	got, err := extractCasperBootfiles(iso, r.vmDir)
 	if err != nil {
 		return fmt.Errorf("casper boot files: %w", err)
 	}
@@ -165,22 +164,43 @@ echo "SQ=$SQ"
 ISO=$(dirname "$(dirname "$SQ")")
 echo "ISO=$ISO"
 
-# --- disk: GPT, ESP + root -------------------------------------------
+# --- disk: EFI gets GPT+ESP+root, BIOS gets msdos+root ----------------
+# Firmware is detected live: /sys/firmware/efi only exists under
+# OVMF/AAVMF. mythbuntu 16.04 and other legacy-boot media need a
+# grub-pc MBR install — an ESP-only layout would never boot SeaBIOS.
 DISK=/dev/vda
 [ -b "$DISK" ] || DISK=/dev/sda
 wipefs -a "$DISK" 2>/dev/null || true
-parted -s "$DISK" mklabel gpt \
-  mkpart ESP fat32 1MiB 513MiB set 1 esp on \
-  mkpart root ext4 513MiB 100%
+EFI=0
+[ -d /sys/firmware/efi ] && EFI=1
+ROOTPART="${DISK}2"
+if [ "$EFI" = 1 ]; then
+  parted -s "$DISK" mklabel gpt \
+    mkpart ESP fat32 1MiB 513MiB set 1 esp on \
+    mkpart root ext4 513MiB 100%
+else
+  ROOTPART="${DISK}1"
+  # 1MiB offset leaves the post-MBR gap grub-pc needs for core.img.
+  parted -s "$DISK" mklabel msdos mkpart primary ext4 1MiB 100%
+fi
 partprobe "$DISK" 2>/dev/null || blockdev --rereadpt "$DISK"
 sleep 2
-mkfs.vfat -F32 -n ESP "${DISK}1"
-mkfs.ext4 -F -L casperroot "${DISK}2"
+if [ "$EFI" = 1 ]; then mkfs.vfat -F32 -n ESP "${DISK}1"; fi
+mkfs.ext4 -F -L casperroot "$ROOTPART"
 
 mkdir -p /mnt/dst
-mount "${DISK}2" /mnt/dst
-unsquashfs -d /mnt/dst -processors "$(nproc 2>/dev/null || echo 4)" "$SQ" \
+mount "$ROOTPART" /mnt/dst
+# squashfs-tools 4.3 (the xenial live env ships it) aborts a full-tree
+# extract with "dir_scan: failed to make directory <dest>, because File
+# exists" when <dest> already exists — and a mountpoint always does.
+# Extract into a fresh leaf dir, then rename the tree up: same ext4, so
+# mv is metadata-only. The dotfile loop tolerates an empty match.
+rm -rf /mnt/dst/.rootfs
+unsquashfs -d /mnt/dst/.rootfs -processors "$(nproc 2>/dev/null || echo 4)" "$SQ" \
   || { echo "__CASPER_INSTALL_FAIL__ unsquashfs"; exit 1; }
+mv /mnt/dst/.rootfs/* /mnt/dst/ 2>/dev/null || true
+for f in /mnt/dst/.rootfs/.[!.]*; do [ -e "$f" ] && mv "$f" /mnt/dst/; done
+rm -rf /mnt/dst/.rootfs
 echo "unsquashfs done $(date +%s)"
 sync
 
@@ -203,7 +223,9 @@ done
 rm -f /mnt/dst/boot/memtest86+*
 
 mkdir -p /mnt/dst/boot/efi /mnt/dst/proc /mnt/dst/sys /mnt/dst/dev/pts
-mount "${DISK}1" /mnt/dst/boot/efi
+# ESP only exists on the EFI layout — on BIOS ${DISK}1 is the root
+# partition itself and mounting it at /boot/efi would shadow /boot.
+[ "$EFI" = 1 ] && mount "${DISK}1" /mnt/dst/boot/efi
 mount --bind /dev /mnt/dst/dev
 mount -t proc proc /mnt/dst/proc
 mount -t sysfs sysfs /mnt/dst/sys
@@ -213,12 +235,14 @@ mount -t devpts devpts /mnt/dst/dev/pts
 rm -f /mnt/dst/etc/resolv.conf
 cp /etc/resolv.conf /mnt/dst/etc/resolv.conf
 
-ROOTUUID=$(blkid -s UUID -o value "${DISK}2")
-ESPUUID=$(blkid -s UUID -o value "${DISK}1")
+ROOTUUID=$(blkid -s UUID -o value "$ROOTPART")
 cat > /mnt/dst/etc/fstab <<EOF
 UUID=$ROOTUUID / ext4 defaults 0 1
-UUID=$ESPUUID /boot/efi vfat umask=0077 0 2
 EOF
+if [ "$EFI" = 1 ]; then
+  ESPUUID=$(blkid -s UUID -o value "${DISK}1")
+  echo "UUID=$ESPUUID /boot/efi vfat umask=0077 0 2" >> /mnt/dst/etc/fstab
+fi
 
 echo ` + p.Identity.Hostname + ` > /mnt/dst/etc/hostname
 HOST=` + p.Identity.Hostname + `
@@ -286,17 +310,28 @@ apt-get update -o Acquire::Retries=3
 # server wanted 13.20, client pinned 13.19). Naming the client
 # explicitly lets apt upgrade the pair coherently; fix-broken is the
 # retry for other point-release index skew.
-# grub-efi-amd64-bin too: desktop squashfs ships grub-pc (BIOS) but
-# NOT the x86_64-efi modules — grub-install --target=x86_64-efi dies
-# with "modinfo.sh doesn't exist" (seen live on lubuntu-24.04).
-apt-get install -y --no-install-recommends openssh-client openssh-server qemu-guest-agent grub-efi-amd64-bin ||
+# grub-*-bin too: desktop squashfs ships one grub variant but not
+# necessarily the modules for the running firmware — grub-install dies
+# with "modinfo.sh doesn't exist" (seen live on lubuntu-24.04). Pick the
+# package matching /sys/firmware/efi, which the chroot still sees.
+CHROOT_EFI=0
+[ -d /sys/firmware/efi ] && CHROOT_EFI=1
+if [ "$CHROOT_EFI" = 1 ]; then GRUBPKG=grub-efi-amd64-bin; else GRUBPKG=grub-pc; fi
+apt-get install -y --no-install-recommends openssh-client openssh-server qemu-guest-agent "$GRUBPKG" ||
 { apt-get -y --fix-broken install &&
-  apt-get install -y --no-install-recommends openssh-client openssh-server qemu-guest-agent grub-efi-amd64-bin; }
+  apt-get install -y --no-install-recommends openssh-client openssh-server qemu-guest-agent "$GRUBPKG"; }
 systemctl enable ssh.service ssh.socket NetworkManager qemu-guest-agent 2>/dev/null || true
 
-grub-install --target=x86_64-efi --efi-directory=/boot/efi \
-  --removable --bootloader-id=ubuntu --no-nvram 2>&1 | tail -8 || true
-[ -f /boot/efi/EFI/BOOT/BOOTX64.EFI ] || { echo "__CASPER_INSTALL_FAIL__ nobootloader"; exit 1; }
+if [ "$CHROOT_EFI" = 1 ]; then
+  grub-install --target=x86_64-efi --efi-directory=/boot/efi \
+    --removable --bootloader-id=ubuntu --no-nvram 2>&1 | tail -8 || true
+  [ -f /boot/efi/EFI/BOOT/BOOTX64.EFI ] || { echo "__CASPER_INSTALL_FAIL__ nobootloader"; exit 1; }
+else
+  # BIOS: grub-pc embeds core.img in the post-MBR gap and writes the
+  # stage files under /boot/grub on the root filesystem. The chroot's
+  # /dev is bind-mounted, so the virtio disk is /dev/vda here.
+  grub-install --target=i386-pc /dev/vda 2>&1 | tail -8 || true
+fi
 # initrd.img-$KVER must exist BEFORE update-grub: 10_linux only emits
 # an initrd line when the file is there, and without a linux entry at
 # all grub boots whatever remains (memtest). -c (not -u): nothing was

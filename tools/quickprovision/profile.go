@@ -171,8 +171,13 @@ type ProvCommand struct {
 type VerifyCheck struct {
 	Name string `toml:"name"`
 	// Type is "command" (default — run/expect) or a typed check the
-	// engine compiles to a guest command: "service" (systemd state),
-	// "file" (exists/contains/mode), "port" (TCP probe), "http" (curl).
+	// engine compiles to a guest command: "service" (init state),
+	// "file" (exists/contains/mode/owner/group/sha256/kind),
+	// "port" (TCP probe), "http" (curl with status/body/header
+	// expectations), "dns" (resolution + record type), or a
+	// host-side probe: "tcp", "banner" (protocol banner grab),
+	// "tls" (certificate inspection), "qmp", "qmp-probe", "proc",
+	// "snapshot", "manifest".
 	Type   string `toml:"type"`
 	Run    string `toml:"run"`
 	Expect string `toml:"expect"`
@@ -193,13 +198,38 @@ type VerifyCheck struct {
 	// runner (port=0 → the run's sshPort), qmp sends guest-ping over
 	// the VM's QMP socket, proc checks the QEMU pid is alive.
 	Service  string `toml:"service"`
-	State    string `toml:"state"`    // active|enabled (service)
+	State    string `toml:"state"`    // active|enabled|failed|inactive (service)
 	Path     string `toml:"path"`     // file
 	Contains string `toml:"contains"` // file content grep
 	Mode     string `toml:"mode"`     // file octal mode, e.g. "600"
-	Host     string `toml:"host"`     // port/http (default 127.0.0.1)
+	Host     string `toml:"host"`     // port/http/tls/banner (default 127.0.0.1)
 	Port     int    `toml:"port"`
 	URL      string `toml:"url"`
+	// file depth: kind narrows the existence probe (file|dir|
+	// symlink|any, default file), absent inverts it (! -e), owner/
+	// group pin the stat owner name, sha256 pins the content digest.
+	Kind   string `toml:"kind"`
+	Absent bool   `toml:"absent"`
+	Owner  string `toml:"owner"`
+	Group  string `toml:"group"`
+	SHA256 string `toml:"sha256"`
+	// http depth: expect_status pins the HTTP status code,
+	// expect_body/expect_header grep the response body/header dump —
+	// any of them switches the probe to a curl-only path that can
+	// actually verify them (the plain fallback chain can't). insecure
+	// maps to curl -k for self-signed lab certs.
+	ExpectStatus int    `toml:"expect_status"`
+	ExpectBody   string `toml:"expect_body"`
+	ExpectHeader string `toml:"expect_header"`
+	// tls (host-side): SNI server name for the handshake — defaults
+	// to host. value is the minimum days-to-expiry gate (0 = off);
+	// expect substring-matches the cert summary line.
+	TLSServerName string `toml:"servername"`
+	Insecure      bool   `toml:"insecure"`
+	// dns depth: record selects the DNS record type for dig/drill
+	// probes (A|AAAA|PTR|TXT|…; empty = address lookup); expect
+	// substring-matches the resolved answer.
+	Record string `toml:"record"`
 	// Metric checks compare a numeric guest reading against a
 	// threshold — metric names the reading (cpu-count, mem-total-mb,
 	// mem-avail-mb, disk-free-pct, inode-free-pct, load1), op the
@@ -207,6 +237,11 @@ type VerifyCheck struct {
 	Metric string  `toml:"metric"`
 	Op     string  `toml:"op"`
 	Value  float64 `toml:"value"`
+	// phase gates WHEN the check runs: "" / "install" (default) runs
+	// in the main verify pass; "post-reboot" runs only after the
+	// guest-reboot → ssh-return cycle the runner inserts when such
+	// checks exist — persistence proofs (config survives reboot).
+	Phase string `toml:"phase"`
 	// platforms restricts the check to guest OS families
 	// (linux|windows|macos); a check that doesn't match resolves to
 	// "notApplicable" without executing.
@@ -579,6 +614,16 @@ func validateProfile(p *Profile) error {
 	// verify: a check without a name can't be reported; expect is a
 	// substring match (documented), so only emptiness of `run` matters.
 	seenChk := map[string]bool{}
+	// postRebootNames collects phase="post-reboot" checks up front —
+	// install-phase checks must never needs-depend on them: the dep
+	// would never produce a status during the install pass and the
+	// dependent would wedge as blocked.
+	postRebootNames := map[string]bool{}
+	for _, v := range p.Verify {
+		if verifyPhaseLabel(v.Phase) == "post-reboot" {
+			postRebootNames[v.Name] = true
+		}
+	}
 	for i, v := range p.Verify {
 		if strings.TrimSpace(v.Name) == "" {
 			return fmt.Errorf("verify[%d].name is required", i)
@@ -600,7 +645,7 @@ func validateProfile(p *Profile) error {
 			// may carry instructions for the operator.
 		case "metric":
 			if metricCmd(v.Metric) == "" {
-				return fmt.Errorf("verify[%d] (%s) unknown metric %q — cpu-count|mem-total-mb|mem-avail-mb|disk-free-pct|inode-free-pct|load1",
+				return fmt.Errorf("verify[%d] (%s) unknown metric %q — cpu-count|mem-total-mb|mem-avail-mb|disk-free-pct|inode-free-pct|disk-free-mb|load1|load5|load15|mem-psi",
 					i, v.Name, v.Metric)
 			}
 			switch v.Op {
@@ -612,12 +657,18 @@ func validateProfile(p *Profile) error {
 				return fmt.Errorf("verify[%d] (%s) metric needs a nonzero value= threshold", i, v.Name)
 			}
 		case "service":
-			if v.Service == "" || (v.State != "" && v.State != "active" && v.State != "enabled") {
-				return fmt.Errorf("verify[%d] (%s) type service needs service= and state active|enabled", i, v.Name)
+			if v.Service == "" || (v.State != "" && v.State != "active" &&
+				v.State != "enabled" && v.State != "failed" && v.State != "inactive") {
+				return fmt.Errorf("verify[%d] (%s) type service needs service= and state active|enabled|failed|inactive", i, v.Name)
 			}
 		case "file":
 			if v.Path == "" {
 				return fmt.Errorf("verify[%d] (%s) type file needs path=", i, v.Name)
+			}
+			switch v.Kind {
+			case "", "file", "dir", "symlink", "any":
+			default:
+				return fmt.Errorf("verify[%d] (%s) file kind must be file|dir|symlink|any", i, v.Name)
 			}
 		case "port":
 			if v.Port <= 0 || v.Port > 65535 {
@@ -638,6 +689,17 @@ func validateProfile(p *Profile) error {
 		case "tcp":
 			if v.Port < 0 || v.Port > 65535 {
 				return fmt.Errorf("verify[%d] (%s) type tcp needs port= 0-65535 (0 = run ssh port)", i, v.Name)
+			}
+		case "banner":
+			if v.Port < 0 || v.Port > 65535 {
+				return fmt.Errorf("verify[%d] (%s) type banner needs port= 0-65535 (0 = 22)", i, v.Name)
+			}
+		case "tls":
+			if v.Port < 0 || v.Port > 65535 {
+				return fmt.Errorf("verify[%d] (%s) type tls needs port= 0-65535 (0 = 443)", i, v.Name)
+			}
+			if v.Value < 0 {
+				return fmt.Errorf("verify[%d] (%s) tls value= (min days to expiry) can't be negative", i, v.Name)
 			}
 		case "binary":
 			if v.Bin == "" {
@@ -692,12 +754,12 @@ func validateProfile(p *Profile) error {
 			// Host-side checks — no fields, no SSH channel needed.
 		case "preset":
 			switch v.Name {
-			case "basic", "full", "production":
+			case "basic", "full", "production", "smoke", "certify":
 			default:
-				return fmt.Errorf("verify[%d] unknown preset %q — basic|full|production", i, v.Name)
+				return fmt.Errorf("verify[%d] unknown preset %q — smoke|basic|full|production|certify", i, v.Name)
 			}
 		default:
-			return fmt.Errorf("verify[%d] (%s) unknown type %q — command|service|file|port|http|manual|metric|package|process|binary|mount|listener|dns|version|log|sysctl|tcp|qmp|qmp-probe|proc|snapshot|manifest|derive|preset|chain|group",
+			return fmt.Errorf("verify[%d] (%s) unknown type %q — command|service|file|port|http|manual|metric|package|process|binary|mount|listener|dns|version|log|sysctl|tcp|banner|tls|qmp|qmp-probe|proc|snapshot|manifest|derive|preset|chain|group",
 				i, v.Name, v.Type)
 		}
 		for _, pl := range v.Platforms {
@@ -720,6 +782,12 @@ func validateProfile(p *Profile) error {
 				"output on POSIX/Windows — expect %q can never "+
 				"match (gate platforms to routeros, which emits "+
 				"verdicts, or drop expect)", i, v.Name, v.Type, v.Expect)
+		}
+		switch verifyPhaseLabel(v.Phase) {
+		case "", "post-reboot":
+		default:
+			return fmt.Errorf("verify[%d] (%s) phase %q — only \"\"|install|post-reboot",
+				i, v.Name, v.Phase)
 		}
 		switch v.Severity {
 		case "", "required", "warning", "info":
@@ -797,6 +865,10 @@ func validateProfile(p *Profile) error {
 		for _, dep := range v.Needs {
 			if !seenChk[dep] {
 				return fmt.Errorf("verify[%d] (%s) needs %q — must name an earlier check",
+					i, v.Name, dep)
+			}
+			if verifyPhaseLabel(v.Phase) != "post-reboot" && postRebootNames[dep] {
+				return fmt.Errorf("verify[%d] (%s) install-phase check needs %q — a post-reboot check can't gate the install pass",
 					i, v.Name, dep)
 			}
 		}
@@ -1064,6 +1136,15 @@ func gatedProvider(p *Profile) (provider string, ok bool) {
 		// has its own installer.
 		if p.System.Edition == "DVD" {
 			return "mageia-autoinst", true
+		}
+	case "gentoo":
+		// Only the minimal ISO carries the stage3 tarball flow; the
+		// livegui live DVD has no unattended path — launch it for a
+		// manual install instead of driving a script that can never
+		// match the live environment. minimal/"" fall through to the
+		// static gentoo-stage3 mapping.
+		if p.System.Edition == "livegui" {
+			return "visual", true
 		}
 	case "opensuse", "opensuse-slowroll":
 		// MicroOS needs combustion, a different mechanism.
@@ -1712,6 +1793,9 @@ func verifyPreset(name string, p *Profile) []VerifyCheck {
 	if name == "basic" {
 		return basic
 	}
+	if name == "smoke" {
+		return smokeChecks(p)
+	}
 	full := append(slices.Clone(basic),
 		VerifyCheck{Name: "fqdn", Type: "command",
 			Run:   "hostname -f 2>/dev/null || hostname",
@@ -1777,7 +1861,66 @@ func verifyPreset(name string, p *Profile) []VerifyCheck {
 	if name == "full" {
 		return full
 	}
-	return append(full, productionChecks(p)...)
+	prod := append(full, productionChecks(p)...)
+	if name == "certify" {
+		return append(prod, certifyChecks(p)...)
+	}
+	return prod
+}
+
+// smokeChecks is the seconds-fast "does this VM look usable" preset —
+// process, monitor handshake, ssh reachability, identity, route and
+// disk. Everything a hung installer or dead network fails immediately.
+func smokeChecks(p *Profile) []VerifyCheck {
+	posixish := []string{"linux", "macos", "freebsd", "openbsd",
+		"netbsd", "dragonflybsd", "illumos"}
+	linuxOnly := []string{"linux"}
+	return []VerifyCheck{
+		{Name: "vm-running", Type: "proc", Severity: "required"},
+		{Name: "qmp-responsive", Type: "qmp-probe",
+			Severity: "warning", Needs: []string{"vm-running"}},
+		{Name: "ssh-port-open", Type: "tcp", Severity: "required"},
+		{Name: "ssh-alive", Type: "command", Run: "true",
+			Severity: "required", Needs: []string{"ssh-port-open"},
+			Platforms: posixish},
+		{Name: "hostname", Type: "command", Run: "uname -n",
+			Expect: p.Identity.Hostname, Needs: []string{"ssh-alive"},
+			Platforms: posixish},
+		{Name: "os-detected", Type: "file", Path: "/etc/os-release",
+			Needs: []string{"ssh-alive"}, Platforms: linuxOnly},
+		{Name: "default-route", Type: "command",
+			Run:    `ip route show default | grep -q '^default' && echo route`,
+			Expect: "route", Needs: []string{"ssh-alive"},
+			Platforms: linuxOnly},
+		{Name: "disk-space", Type: "metric", Metric: "disk-free-pct",
+			Op: ">", Value: 5, Needs: []string{"ssh-alive"},
+			Platforms: posixish},
+	}
+}
+
+// certifyChecks is the certify preset's persistence layer — every
+// check declares phase="post-reboot", so the runner reboots the guest
+// and re-verifies them after ssh returns. A machine that only passes
+// install-phase checks hasn't proven its config survives a restart.
+func certifyChecks(p *Profile) []VerifyCheck {
+	posixish := []string{"linux", "macos", "freebsd", "openbsd",
+		"netbsd", "dragonflybsd", "illumos"}
+	linuxOnly := []string{"linux"}
+	return []VerifyCheck{
+		{Name: "hostname-persists", Type: "command", Run: "uname -n",
+			Expect: p.Identity.Hostname, Phase: "post-reboot",
+			Needs: []string{"ssh-alive"}, Platforms: posixish},
+		{Name: "machine-id-persists", Type: "file",
+			Path: "/etc/machine-id", Phase: "post-reboot",
+			Needs: []string{"ssh-alive"}, Platforms: linuxOnly},
+		// Independent proof the box really restarted — uptime must be
+		// small when the post pass runs, not just "ssh answered again".
+		{Name: "fresh-boot-proof", Type: "command",
+			Run: `u=$(cut -d. -f1 /proc/uptime 2>/dev/null); ` +
+				`test -n "$u" && test "$u" -lt 1800 && echo fresh`,
+			Expect: "fresh", Phase: "post-reboot",
+			Needs: []string{"ssh-alive"}, Platforms: linuxOnly},
+	}
 }
 
 // svcRestartCmd builds a repair that restarts only the profile's

@@ -2,30 +2,34 @@ package main
 
 import (
 	"context"
+	"encoding/xml"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/ulikunitz/xz"
 )
 
 // provider_serial_solus.go — Solus live ISO -> installed system,
 // serial-driven clone (turnkey-clone pattern applied to Solus's
 // Calamares-only media).
 //
-// WIP — pending a real ISO debug cycle before registration.
-// Confirmed from Solus-4.4-Budgie.iso (partial download, ISO9660+RR):
+// Confirmed on real boots of Solus-4.4-Budgie.iso:
 //   - kernel=/boot/kernel, initrd=/boot/initrd.img, volid=SolusLiveBudgie
-//   - squashfs=/LiveOS/squashfs.img (dracut dmsquash-live layout)
-// Still to verify on a real boot:
-//   - dracut live honours init= post-switch_root → PID1 shell inside
-//     the live rootfs (expected: dracut execs "$init" via switch_root)
-//   - clr-boot-manager inside the chroot installs grub for SeaBIOS;
-//     grub-install fallback if the live payload lacks i386-pc modules
-//   - eopkg is NOT needed at install (repos are remote-only)
-//
-// Until validated it stays OUT of providerCtors/staticProviders —
-// solus continues to resolve to visual rather than pretending a
-// path exists.
+//   - squashfs=/LiveOS/squashfs.img (dracut dmsquash-live layout);
+//     the real rootfs is the nested LiveOS/rootfs.img ext4 image
+//   - dracut honours init= post-switch_root → PID1 shell inside the
+//     live rootfs (full userland: useradd, mkfs, eopkg, grub-install)
+//   - clr-boot-manager writes grub.cfg but never MBR boot code →
+//     unconditional grub-install --target=i386-pc
+//   - the live openssh package is CLIENT-ONLY (no sshd, no unit) —
+//     Solus splits the server into the openssh-server package, which
+//     install.sh installs inside the chroot (NAT is up before the
+//     script runs: the pre-step configures a static 10.0.2.15)
 
 type solusClone struct{}
 
@@ -60,17 +64,26 @@ func (s *solusClone) prepare(r *runCtx) error {
 	if err != nil {
 		return fmt.Errorf("password hash: %w", err)
 	}
-	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
-	if err := os.WriteFile(filepath.Join(r.artDir, "install.sh"),
-		[]byte(renderSolusCloneInstall(r.p, hash, keys)), 0o644); err != nil {
-		return err
+	// Prefetch the openssh-server dep closure into the seed dir — the
+	// fetched names are baked into install.sh's fetch loop.
+	pkgNames, err := fetchSolusPackages(r.artDir)
+	if err != nil {
+		return fmt.Errorf("solus package bundle: %w", err)
 	}
+	// The seed server binds first so install.sh can embed its port:
+	// the chroot fetches the openssh bundle from the same origin that
+	// served install.sh itself.
 	port, srv, err := startSeedHTTPServer(r.artDir)
 	if err != nil {
 		return err
 	}
 	r.seedSrv = srv
 	r.artPort = port
+	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	if err := os.WriteFile(filepath.Join(r.artDir, "install.sh"),
+		[]byte(renderSolusCloneInstall(r.p, hash, keys, port, pkgNames)), 0o644); err != nil {
+		return err
+	}
 	r.e.progress("prepare",
 		fmt.Sprintf("install script at http://10.0.2.2:%d/install.sh", port))
 	edits := commonConfEdits(r)
@@ -125,11 +138,125 @@ func (s *solusClone) driveInstall(ctx context.Context, r *runCtx) error {
 	})
 }
 
+// solusPackageIndex is the live Solus repo index — the ISO's pinned
+// repo (cdn.getsol.us/repo/shannon) serves 404 for every package URL
+// today while the index itself still refreshes; packages.getsol.us
+// is the host that actually serves them (verified 2026-11-21).
+const solusPackageIndex = "https://packages.getsol.us/unstable/eopkg-index.xml.xz"
+
+// solusSeedPackages roots the dependency walk. The live payload ships
+// the openssh client only; sshd is the separate openssh-server.
+// qemu-guest-agent rides along because the post-boot provision lane
+// installs it anyway — pre-seeded it resolves from local files
+// instead of a 24min+ python dep-resolution against the fresh index
+// under TCG (observed 2026-11-21).
+var solusSeedPackages = []string{"openssh-server", "openssh", "xauth", "qemu-guest-agent"}
+
+// eopkgPackage is one <Package> definition in the eopkg index — the
+// name, its downloadable artifact and the runtime dep names needed
+// to close the install locally.
+type eopkgPackage struct {
+	Name string `xml:"Name"`
+	URI  string `xml:"PackageURI"`
+	Deps []struct {
+		Name string `xml:",chardata"`
+	} `xml:"RuntimeDependencies>Dependency"`
+}
+
+// fetchSolusPackages downloads the FULL runtime-dep closure of
+// solusSeedPackages into artDir as <name>.eopkg. The 4.4 payload is
+// ~19 months stale against the unstable repo, so eopkg upgrades the
+// whole dependency tree (observed: 3.3GB of writes chasing releaseFrom
+// floors) — a partial bundle just moves those fetches onto the TCG
+// guest's 80KB/s link and blows the install window. Host-side the
+// whole closure is ~200MB over LAN-speed links.
+func fetchSolusPackages(artDir string) ([]string, error) {
+	cli := &http.Client{Timeout: 120 * time.Second}
+	resp, err := cli.Get(solusPackageIndex)
+	if err != nil {
+		return nil, fmt.Errorf("eopkg index fetch: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("eopkg index: HTTP %d", resp.StatusCode)
+	}
+	xzr, err := xz.NewReader(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("eopkg index xz: %w", err)
+	}
+	pkgs := map[string]*eopkgPackage{}
+	dec := xml.NewDecoder(xzr)
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			break
+		}
+		se, ok := tok.(xml.StartElement)
+		if !ok || se.Name.Local != "Package" {
+			continue
+		}
+		var p eopkgPackage
+		if err := dec.DecodeElement(&p, &se); err != nil || p.Name == "" || p.URI == "" {
+			continue
+		}
+		if strings.HasSuffix(p.Name, "-dbginfo") || strings.HasSuffix(p.Name, "-devel") ||
+			strings.HasSuffix(p.Name, "-doc") || strings.HasSuffix(p.Name, "-32bit") {
+			continue
+		}
+		pkgs[p.Name] = &p
+	}
+	seen := map[string]bool{}
+	queue := append([]string{}, solusSeedPackages...)
+	var names []string
+	for len(queue) > 0 {
+		n := queue[0]
+		queue = queue[1:]
+		if seen[n] {
+			continue
+		}
+		seen[n] = true
+		p, ok := pkgs[n]
+		if !ok {
+			continue // absent from the index — eopkg resolves it
+		}
+		names = append(names, n)
+		for _, d := range p.Deps {
+			if !seen[d.Name] {
+				queue = append(queue, d.Name)
+			}
+		}
+	}
+	for _, n := range names {
+		uri := "https://packages.getsol.us/unstable/" + pkgs[n].URI
+		pr, err := cli.Get(uri)
+		if err != nil {
+			return nil, fmt.Errorf("%s fetch: %w", n, err)
+		}
+		if pr.StatusCode != 200 {
+			pr.Body.Close()
+			return nil, fmt.Errorf("%s: HTTP %d", n, pr.StatusCode)
+		}
+		f, err := os.Create(filepath.Join(artDir, n+".eopkg"))
+		if err != nil {
+			pr.Body.Close()
+			return nil, err
+		}
+		_, err = io.Copy(f, pr.Body)
+		f.Close()
+		pr.Body.Close()
+		if err != nil {
+			return nil, fmt.Errorf("%s write: %w", n, err)
+		}
+	}
+	return names, nil
+}
+
 // renderSolusCloneInstall mirrors renderTurnkeyCloneInstall for the
-// Solus live rootfs: mount the squashfs, cp -a onto ext4, chroot
-// fixups (user/keys/sshd/hostname), bootloader. eopkg is not needed
-// at install time — the live rootfs already contains the desktop.
-func renderSolusCloneInstall(p *Profile, hash string, keys []string) string {
+// Solus live rootfs: mount the squashfs + nested rootfs.img, tar-clone
+// onto ext4, chroot fixups (user/keys/groups/openssh-server/hostname/
+// de-live), bootloader. The desktop ships in the image; only the
+// server half of openssh is missing from the live payload.
+func renderSolusCloneInstall(p *Profile, hash string, keys []string, seedPort int, pkgs []string) string {
 	u := p.Identity.Username
 	var b strings.Builder
 	b.WriteString(`#!/bin/sh
@@ -200,6 +327,9 @@ mount --bind /dev /mnt/dst/dev
 mount -t proc proc /mnt/dst/proc
 mount -t sysfs sysfs /mnt/dst/sys
 mount -t devpts devpts /mnt/dst/dev/pts
+# DNS for eopkg inside the chroot (the clone's /etc/resolv.conf is a
+# dangling run/* symlink in the cold image).
+cp -L /etc/resolv.conf /mnt/dst/etc/resolv.conf 2>/dev/null || true
 
 ROOTUUID=$(blkid -s UUID -o value "${DISK}1")
 cat > /mnt/dst/etc/fstab <<EOF
@@ -212,13 +342,23 @@ EOF
 	b.WriteString(`cat /proc/sys/kernel/random/uuid > /mnt/dst/etc/machine-id 2>/dev/null || true
 rm -f /mnt/dst/etc/ssh/ssh_host_*
 
-chroot /mnt/dst /bin/bash -s <<'CHROOT'
+# Fetch the openssh bundle from the seed HTTP INTO the target's /tmp
+# — done in the live env (curl is guaranteed there; it fetched this
+# script) so the chroot only needs eopkg. Host bridge = LAN speed.
+mkdir -p /mnt/dst/tmp/qp-pkgs
+`)
+	fmt.Fprintf(&b, "for p in %s; do curl -sf -o /mnt/dst/tmp/qp-pkgs/$p.eopkg http://10.0.2.2:%d/$p.eopkg || true; done\n",
+		strings.Join(pkgs, " "), seedPort)
+	b.WriteString(`chroot /mnt/dst /bin/bash -s <<'CHROOT'
 set -ex
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
-ssh-keygen -A
 `)
+	fmt.Fprintf(&b, "QPUSER='%s'\n", u)
 	if u != "root" {
 		fmt.Fprintf(&b, "useradd -m -s /bin/bash %s 2>/dev/null || true\n", u)
+		// Desktop parity with the live user: sudo + hardware groups
+		// (observed gap — the clone left dev in only its own group).
+		fmt.Fprintf(&b, "for g in sudo wheel dialout audio video cdrom lpadmin fuse plugdev; do getent group $g >/dev/null && usermod -aG $g %s; done; true\n", u)
 	}
 	fmt.Fprintf(&b, "usermod -p '%s' %s\n", hash, u)
 	fmt.Fprintf(&b, "usermod -p '%s' root\n", hash)
@@ -230,14 +370,85 @@ ssh-keygen -A
 	if u != "root" {
 		fmt.Fprintf(&b, "mkdir -p /etc/sudoers.d; echo '%s ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/%s; chmod 440 /etc/sudoers.d/%s\n", u, u, u)
 	}
-	b.WriteString(`systemctl enable sshd NetworkManager systemd-networkd 2>/dev/null || true
+	b.WriteString(`# sshd: the live payload ships only the openssh CLIENT — the
+# server is the separate openssh-server package (observed: cloned
+# system had no /usr/sbin/sshd and no sshd.service; :22 refused).
+# The .eopkg bundle is fetched from the seed HTTP (host bridge —
+# LAN speed, no DNS needed) and installed locally; guest-side eopkg
+# fetches under TCG proved 30-45min slow. The repo repoint stays so
+# the LATER provision-phase eopkg installs work over SSH — the
+# image's "Solus" repo points at cdn.getsol.us/repo/shannon whose
+# package URLs ALL 404 today.
+eopkg -y remove-repo Solus 2>/dev/null || true
+eopkg -y add-repo --ignore-check Solus https://packages.getsol.us/unstable/eopkg-index.xml.xz 2>&1 | tail -5 || true
+# --ignore-file-conflicts: the frozen payload ships openssl-11 which
+# claims /usr/bin/openssl + /etc/ssl paths the new openssl 3.x needs
+# (observed: eopkg aborted the whole batch listing them; openssl-11
+# no longer exists in the repo so it can't be co-upgraded — the flag
+# lets 3.x win the shared paths while 1.1's compat libs stay for
+# revdeps elsewhere in the desktop payload).
+eopkg install -y --ignore-file-conflicts /tmp/qp-pkgs/*.eopkg 2>&1 | tail -15 || true
+# Pipe-through-tail masks eopkg's rc — assert the binary itself so
+# a failed install can never read as success.
+[ -x /usr/sbin/sshd ] || { echo "${TM}FAILED nosshd"; exit 1; }
+# usysconf materializes the stateless /etc defaults (Solus keeps
+# package configs under /usr/share/defaults/etc and syncs missing
+# files at boot; in a cold clone that sync has not run yet).
+usysconf run 2>&1 | tail -10 || true
+ssh-keygen -A
+systemctl unmask sshd 2>/dev/null || true
+systemctl enable sshd NetworkManager 2>/dev/null || true
+[ -f /usr/lib/systemd/system/sshd.service ] && \
+  ln -sf /usr/lib/systemd/system/sshd.service /etc/systemd/system/multi-user.target.wants/sshd.service 2>/dev/null || true
+# The cloned /etc/ssh is nearly empty (stateless) — write the real
+# sshd_config outright so the drop-in dir is always included.
+cat > /etc/ssh/sshd_config <<'CFG'
+Include /etc/ssh/sshd_config.d/*.conf
+PasswordAuthentication yes
+PubkeyAuthentication yes
+PermitRootLogin prohibit-password
+CFG
+mkdir -p /etc/ssh/sshd_config.d
+printf 'PasswordAuthentication yes\nPubkeyAuthentication yes\n' > /etc/ssh/sshd_config.d/99-qp.conf
 # Serial console on the installed system — clr-boot-manager reads
 # /etc/kernel/cmdline.d/*.conf, grub reads GRUB_CMDLINE_LINUX_DEFAULT.
+# The getty is enabled explicitly as well: kernel cmdline alone did
+# not produce a serial login on the real cloned boot.
 mkdir -p /etc/kernel/cmdline.d
 echo 'console=ttyS0' > /etc/kernel/cmdline.d/qp-serial.conf
+[ -f /etc/kernel/cmdline ] || echo 'console=ttyS0' > /etc/kernel/cmdline
+grep -q 'console=ttyS0' /etc/kernel/cmdline 2>/dev/null || echo 'console=ttyS0' >> /etc/kernel/cmdline
+systemctl enable serial-getty@ttyS0.service 2>/dev/null || true
 [ -f /etc/default/grub ] && ! grep -q 'console=ttyS0' /etc/default/grub && \
   sed -i 's/GRUB_CMDLINE_LINUX_DEFAULT="\(.*\)"/GRUB_CMDLINE_LINUX_DEFAULT="\1 console=ttyS0"/' /etc/default/grub || true
-# Solus-native bootloader: clr-boot-manager generates the grub.cfg
+# De-live the cloned rootfs: the live image ships a LightDM autologin
+# for user "live" plus a Calamares "Install OS" launcher — an installed
+# system must greet the provisioned identity user, not the installer.
+# The live autologin lives in the VENDOR config
+# /usr/share/lightdm/lightdm.conf.d/budgie_config.conf (observed:
+# autologin-user=live survived an /etc-only rewrite and the greeter
+# still listed "Live User") — neutralize it in every conf file, then
+# write the real autologin drop-in when the profile asks for it.
+for f in /etc/lightdm/lightdm.conf /etc/lightdm/lightdm.conf.d/*.conf \
+         /usr/share/lightdm/lightdm.conf.d/*.conf \
+         /usr/share/lightdm/lightdm.conf /etc/sddm.conf /etc/sddm.conf.d/*.conf /etc/gdm/custom.conf; do
+  [ -f "$f" ] && sed -i "s/^autologin-user[[:space:]]*=[[:space:]]*live/#autologin-user=live/" "$f" 2>/dev/null || true
+done
+rm -f /etc/xdg/autostart/*calamares* /etc/xdg/autostart/*os-installer* 2>/dev/null || true
+rm -f /home/*/Desktop/*[Ii]nstall* /home/live/Desktop/* 2>/dev/null || true
+rm -f /usr/share/applications/*calamares*.desktop 2>/dev/null || true
+id live >/dev/null 2>&1 && { usermod -L live; usermod -s /usr/sbin/nologin live 2>/dev/null || usermod -s /sbin/nologin live; } || true
+`)
+	if p.Identity.Autologin {
+		b.WriteString(`mkdir -p /etc/lightdm/lightdm.conf.d
+cat > /etc/lightdm/lightdm.conf.d/99-qp-autologin.conf <<AUTO
+[Seat:*]
+autologin-user=$QPUSER
+autologin-user-timeout=0
+AUTO
+`)
+	}
+	b.WriteString(`# Solus-native bootloader: clr-boot-manager generates the grub.cfg
 # (and syncs kernels into /boot) for legacy boots, but it never
 # writes MBR boot code inside a chroot — a disk cloned this way had
 # a valid partition table and an all-zero boot sector (observed:

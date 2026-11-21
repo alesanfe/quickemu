@@ -95,6 +95,15 @@ func (m *macosGolden) prepare(r *runCtx) error {
 // installs the run key + requested identity. Afterwards wait-ssh can
 // connect as the profile user with the ephemeral key.
 func (m *macosGolden) bootstrapSSH(ctx context.Context, r *runCtx) error {
+	return m.bootstrapSSHBudget(ctx, r, sshBootstrapTimeout(r))
+}
+
+// bootstrapSSHBudget is bootstrapSSH with an explicit time budget —
+// the production caller passes sshBootstrapTimeout(r); tests pass
+// milliseconds so the unreachable/failed-login deadline paths are
+// exercisable without minute-long sleeps.
+func (m *macosGolden) bootstrapSSHBudget(ctx context.Context, r *runCtx,
+	budget time.Duration) error {
 	scriptPath := filepath.Join(r.artDir, "macgolden-setup.sh")
 	script, err := os.ReadFile(scriptPath)
 	if err != nil {
@@ -103,7 +112,7 @@ func (m *macosGolden) bootstrapSSH(ctx context.Context, r *runCtx) error {
 	// Wait for sshd to accept TCP — the golden image takes a few minutes
 	// to reach Remote Login after the OpenCore picker auto-boots.
 	addr := fmt.Sprintf("127.0.0.1:%d", r.sshPort)
-	deadline := time.Now().Add(sshBootstrapTimeout(r))
+	deadline := time.Now().Add(budget)
 	var last error
 	for time.Now().Before(deadline) {
 		select {
@@ -127,7 +136,7 @@ func (m *macosGolden) bootstrapSSH(ctx context.Context, r *runCtx) error {
 	// Password-auth as the built-in account — the only credential the
 	// stock image accepts before the run key is installed.
 	var c *ssh.Client
-	deadline = time.Now().Add(sshBootstrapTimeout(r))
+	deadline = time.Now().Add(budget)
 	for time.Now().Before(deadline) {
 		select {
 		case <-ctx.Done():

@@ -178,8 +178,15 @@ mkfs.ext4 -F -L parrotroot "${DISK}2"
 # is ~4x slower on this ~22GiB-uncompressed image.
 mkdir -p /mnt/dst
 mount "${DISK}2" /mnt/dst
-unsquashfs -d /mnt/dst -processors "$(nproc 2>/dev/null || echo 4)" "$SQ" \
+# squashfs-tools 4.3 aborts a full-tree extract when <dest> already
+# exists ("dir_scan: ... File exists") — a mountpoint always does.
+# Extract into a fresh leaf dir, then rename up (same fs, no copy).
+rm -rf /mnt/dst/.rootfs
+unsquashfs -d /mnt/dst/.rootfs -processors "$(nproc 2>/dev/null || echo 4)" "$SQ" \
   || { echo "__PARROT_INSTALL_FAIL__ unsquashfs"; exit 1; }
+mv /mnt/dst/.rootfs/* /mnt/dst/ 2>/dev/null || true
+for f in /mnt/dst/.rootfs/.[!.]*; do [ -e "$f" ] && mv "$f" /mnt/dst/; done
+rm -rf /mnt/dst/.rootfs
 echo "unsquashfs done $(date +%s)"
 sync
 

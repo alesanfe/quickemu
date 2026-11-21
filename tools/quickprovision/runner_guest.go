@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"golang.org/x/crypto/ssh"
 	"os"
 	"strings"
+	"time"
 )
 
 // runner_guest.go: guest-side helpers — package-manager detect,
@@ -202,7 +204,17 @@ func pkgInstallCmd(pm, pkg, priv string) (string, error) {
 	case "opkg":
 		return priv + "opkg update >/dev/null 2>&1; " + priv + "opkg install " + q, nil
 	case "eopkg":
-		return priv + "eopkg -y install " + q, nil
+		// Solus images ship a pinned repo index whose package
+		// versions drift off the CDN (observed: openssh-server
+		// 9.3_p1-48 → 404, repo already at 10.6_p2-70). Refresh
+		// the index first — same cold-db pattern as pkgin.
+		// --ignore-safety: after a repo repoint eopkg's safety
+		// switch forces a full reverse-dep UPGRADE cascade before
+		// honouring the requested install (observed: qemu-guest-agent
+		// stalled 24min+ resolving the whole tree under TCG); the
+		// flag keeps the install to just the requested package.
+		return priv + "eopkg update-repo >/dev/null 2>&1; " +
+			priv + "eopkg install -y --ignore-safety " + q, nil
 	case "emerge":
 		// --noreplace converges on re-run. --autounmask-continue
 		// applies keyword/USE changes in the same invocation —
@@ -247,6 +259,7 @@ func detectSvcMgr(c *ssh.Client) string {
 		{"launchd", "command -v launchctl"}, // macOS — before bare sysv
 		{"shepherd", "command -v herd"},     // guix system
 		{"smf", "command -v svcadm"},        // illumos — before bare sysv
+		{"s6", "command -v s6-svscan || command -v s6-rc"},
 		{"sysv", "command -v service"},
 	} {
 		if _, rc, err := sshExec(c, m.probe); err == nil && rc == 0 {
@@ -259,6 +272,64 @@ func detectSvcMgr(c *ssh.Client) string {
 // svcEnableCmd builds the enable+start command for one service under
 // the detected manager. Runit's enable IS the runsvdir symlink; rc.d
 // variants translate the service name into its <name>_enable rcvar
+// waitForSSH is the shared wait-ssh step body — reconfigure runs
+// carry profile credentials, not the ephemeral run key (AUT-MID-002).
+func (r *runCtx) waitForSSH(ctx context.Context) error {
+	if len(r.auth) > 0 {
+		return waitSSHAuth(ctx, r.e, r.sshPort, r.prov.sshUser(r.p),
+			time.Duration(r.p.Automation.SSHTimeoutMin)*time.Minute,
+			r.auth...)
+	}
+	return waitSSH(ctx, r.e, r.sshPort, r.prov.sshUser(r.p), r.kp,
+		time.Duration(r.p.Automation.SSHTimeoutMin)*time.Minute)
+}
+
+// guestReboot issues the platform reboot command over SSH. POSIX
+// guests get a detached `sleep 2; reboot` so the exec returns before
+// sshd dies; Windows/macOS commands self-schedule or drop the
+// session — either way the result is ignored because await-reboot's
+// banner-drop watch is the real proof the machine restarted.
+func (r *runCtx) guestReboot(ctx context.Context) error {
+	c, err := r.dialSSH()
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	cmd := rebootGuestCmd(guestPlatform(r.p.System.OS))
+	r.e.progress("guest-reboot", "issuing "+cmd)
+	_, _, _ = sshExecDeadline(c, cmd, 20*time.Second)
+	return nil
+}
+
+// rebootGuestCmd picks the reboot incantation per guest family —
+// every branch prefers a privileged path and degrades to the plain
+// command, so a passwordless-sudo profile and a root-login profile
+// both work.
+func rebootGuestCmd(plat string) string {
+	switch plat {
+	case "windows":
+		return `shutdown /r /t 3 /f`
+	case "macos":
+		return `sudo -n shutdown -r now 2>/dev/null || shutdown -r now`
+	default:
+		// POSIX/BSD: systemd → sysv-style shutdown → bare reboot,
+		// detached so sshd can die mid-exec without hanging the step.
+		return `nohup sh -c 'sleep 2; { sudo -n systemctl reboot 2>/dev/null || sudo -n shutdown -r now 2>/dev/null || sudo -n reboot 2>/dev/null || reboot; }' >/dev/null 2>&1 &`
+	}
+}
+
+// awaitReboot proves the guest actually restarted: first the SSH
+// banner must DISAPPEAR (slirp hostfwd keeps the host port answering,
+// so only the missing banner counts as down), then the same auth
+// path as wait-ssh brings it back.
+func (r *runCtx) awaitReboot(ctx context.Context) error {
+	if err := waitSSHDown(ctx, r.e, r.sshPort, 3*time.Minute); err != nil {
+		return err
+	}
+	r.e.progress("await-reboot", "ssh down — waiting for return")
+	return r.waitForSSH(ctx)
+}
+
 // (BSD scripts use underscores — qemu-guest-agent → qemu_guest_agent).
 func svcEnableCmd(mgr, svc, priv string) string {
 	q := shellQ(svc)
@@ -283,6 +354,14 @@ func svcEnableCmd(mgr, svc, priv string) string {
 		// service in one shot (chimera/artix-dinit documented path).
 		return priv + "dinitctl enable " + q + " 2>/dev/null || " +
 			priv + "dinitctl start " + q
+	case "s6":
+		// s6 "enable" is the supervise symlink inside the dir
+		// svscan scans — sources vary by distro (/etc/s6/sv,
+		// /etc/sv); svscan picks the link up on its next rescan.
+		return priv + "ln -sf /etc/s6/sv/" + q + " /var/service/ 2>/dev/null || " +
+			priv + "ln -sf /etc/sv/" + q + " /var/service/ 2>/dev/null || " +
+			priv + "ln -sf /etc/s6/sv/" + q + " /run/service/; " +
+			priv + "s6-svc -u /var/service/" + q + " 2>/dev/null || true"
 	case "rc.d":
 		base := strings.ReplaceAll(svc, "-", "_")
 		// service start exits 1 when the daemon already runs — an
@@ -366,6 +445,11 @@ func svcRestartByMgr(mgr, svc, priv string) string {
 		return priv + "sv restart " + q
 	case "dinit":
 		return priv + "dinitctl restart " + q
+	case "s6":
+		// s6-svc -t asks supervise to terminate; an up-marked
+		// service comes straight back — the effective restart.
+		return priv + "s6-svc -t /var/service/" + q + " 2>/dev/null || " +
+			priv + "s6-svc -t /run/service/" + q
 	case "rc.d":
 		return priv + "service " + q + " restart"
 	case "rcctl":
@@ -727,8 +811,11 @@ func (r *runCtx) provisionDesktop(c *ssh.Client, priv string) {
 		if name := r.ensureDesktopSession(c, priv); name != "" {
 			sessProvided = name
 			probe = r.probeDesktop(c, priv, user, true)
-			dm, noSess, noAuto, lyNoPam = probe.dm, probe.noSess, probe.noAuto, probe.lyNoPam
-			sawMarker, rc = probe.sawMarker, probe.rc
+			// noAuto/sawMarker describe the FIRST probe's "no DM"
+			// verdict — nothing downstream re-reads them, so the
+			// re-probe only refreshes what is actually consumed.
+			dm, noSess, lyNoPam = probe.dm, probe.noSess, probe.lyNoPam
+			rc = probe.rc
 			if dm == "none" || dm == "declarative" {
 				r.e.emit("provision.desktop", map[string]any{
 					"autologin": true, "user": user, "dm": dm, "rc": rc})

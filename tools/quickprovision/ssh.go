@@ -28,16 +28,24 @@ type keypair struct {
 	privPath string // saved under the run artifacts for manual access
 }
 
+// genKeypair seams — vars so tests can inject the crypto failures
+// that real ed25519/ssh libraries almost never produce.
+var (
+	genEd25519Key   = ed25519.GenerateKey
+	newSSHPublicKey = ssh.NewPublicKey
+	newSSHSigner    = ssh.NewSignerFromKey
+)
+
 func genKeypair(artDir string) (*keypair, error) {
-	pk, sk, err := ed25519.GenerateKey(rand.Reader)
+	pk, sk, err := genEd25519Key(rand.Reader)
 	if err != nil {
 		return nil, err
 	}
-	sshPub, err := ssh.NewPublicKey(pk)
+	sshPub, err := newSSHPublicKey(pk)
 	if err != nil {
 		return nil, err
 	}
-	signer, err := ssh.NewSignerFromKey(sk)
+	signer, err := newSSHSigner(sk)
 	if err != nil {
 		return nil, err
 	}

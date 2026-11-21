@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -30,6 +31,11 @@ var seedPublicFiles = map[string]bool{
 	"ks.cfg": true, "ks.json": true, "preseed.cfg": true, "qp.pub": true,
 	"setup.apkovl": true, "user-data": true, "meta-data": true,
 	"vendor-data": true, "network-config": true,
+	// solus-clone: the openssh-server dep closure is staged in the
+	// seed dir and installed locally inside the chroot — guest eopkg
+	// fetches under TCG proved 30-45min slow. Closure names vary by
+	// repo state, so the allowlist admits the .eopkg suffix below
+	// instead of fixed basenames.
 }
 
 // seedHandler serves allowlisted payloads and appends one line per
@@ -42,9 +48,15 @@ func seedHandler(dir string) http.Handler {
 		name := path.Base(r.URL.Path)
 		// No subdirectories, no dotfiles, allowlist only — denied
 		// requests are logged too: a guest probing for files it
-		// shouldn't see is itself diagnostic evidence.
+		// shouldn't see is itself diagnostic evidence. Backslashes
+		// are rejected outright: path.Base only splits on '/', so a
+		// decoded %5c survives every check above and Windows hosts
+		// resolve it as a separator inside FileServer (traversal to
+		// any *.eopkg on disk).
 		if strings.Contains(strings.TrimPrefix(r.URL.Path, "/"), "/") ||
-			strings.HasPrefix(name, ".") || !seedPublicFiles[name] {
+			strings.Contains(r.URL.Path, "\\") ||
+			strings.HasPrefix(name, ".") ||
+			(!seedPublicFiles[name] && !strings.HasSuffix(name, ".eopkg")) {
 			http.NotFound(w, r)
 			seedLog(logPath, r, 404)
 			return
@@ -56,10 +68,13 @@ func seedHandler(dir string) http.Handler {
 }
 
 // seedLog appends one request line to the guest-fetch log.
+// EscapedPath keeps %0a-style encodings encoded — URL.Path arrives
+// decoded, so a raw Path would let a request smuggle newlines into
+// the log and forge entries (QP-SEC log-injection).
 func seedLog(logPath string, r *http.Request, status int) {
 	line := fmt.Sprintf("%s %s %s %d\n",
 		time.Now().UTC().Format(time.RFC3339),
-		r.Method, r.URL.Path, status)
+		r.Method, r.URL.EscapedPath(), status)
 	if f, err := os.OpenFile(logPath,
 		os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
 		_, _ = f.WriteString(line)
@@ -159,13 +174,15 @@ func fetchFile(url, dest string) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("GET %s: %s", url, resp.Status)
 	}
-	part := dest + ".part"
-	w, err := os.Create(part)
+	// Random O_EXCL temp name in the dest dir — a predictable ".part"
+	// suffix would let a planted symlink redirect the download.
+	pf, err := os.CreateTemp(filepath.Dir(dest), ".part-*")
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(w, resp.Body)
-	cerr := w.Close()
+	part := pf.Name()
+	_, err = io.Copy(pf, resp.Body)
+	cerr := pf.Close()
 	if err != nil {
 		os.Remove(part)
 		return err

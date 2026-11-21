@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"github.com/alesanfe/quickemu/tools/qelib"
 	"net"
@@ -183,6 +184,118 @@ func (r *runCtx) launch(ctx context.Context) error {
 	return fmt.Errorf("VM did not start (no pidfile after 60s)")
 }
 
+// bootProbeWait is the settle window launch-ended runs observe before
+// recording boot evidence — QP_BOOT_PROBE_SEC overrides it (0 records
+// the evidence snapshot immediately).
+const bootProbeWait = 60 * time.Second
+
+// bootProbe upgrades launch-ended runs (visual, appliance-image) from
+// "the spawn returned" to real boot evidence: after a settle window
+// it records whether qemu is still alive, what QMP query-status says,
+// and how many bytes the serial capture produced — written to
+// boot-evidence.json in the artifact dir. A qemu that already exited
+// means the media never booted: that IS a failure, not a pass.
+// Graphical boots often emit no serial bytes — serialBytes=0 is
+// recorded honestly, not treated as failure.
+func (r *runCtx) bootProbe(ctx context.Context) error {
+	wait := bootProbeWait
+	if s := os.Getenv("QP_BOOT_PROBE_SEC"); s != "" {
+		if n, err := strconv.Atoi(s); err == nil && n >= 0 {
+			wait = time.Duration(n) * time.Second
+		}
+	}
+	r.e.progress("launch", fmt.Sprintf("boot probe: settling %v", wait))
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(wait):
+	}
+	pid := int(r.qemuPID.Load())
+	alive := pid > 0 && pidAlive(pid)
+	ev := map[string]any{
+		"waitedSec": int(wait.Seconds()), "qemuPid": pid, "qemuAlive": alive,
+		"qmpStatus": qmpStatus(ctx,
+			qelib.SockPath(r.vmDir, r.vmName, qelib.SockQMP)),
+	}
+	serialPath := filepath.Join(r.artDir, "serial.log")
+	if b, err := os.ReadFile(serialPath); err == nil {
+		ev["serialBytes"] = len(b)
+		tail := string(b)
+		if len(tail) > 2048 {
+			tail = tail[len(tail)-2048:]
+		}
+		ev["serialTail"] = tail
+	} else {
+		ev["serialBytes"] = 0
+	}
+	if js, err := json.MarshalIndent(ev, "", "  "); err == nil {
+		_ = os.WriteFile(filepath.Join(r.artDir, "boot-evidence.json"),
+			append(js, '\n'), 0o644)
+	}
+	if pid > 0 && !alive {
+		return fmt.Errorf("boot probe: qemu pid %d exited within %v — "+
+			"media did not boot (see %s)", pid, wait,
+			filepath.Join(r.artDir, "boot-evidence.json"))
+	}
+	r.e.progress("launch", fmt.Sprintf(
+		"boot probe: qemu alive=%v qmp=%v serial=%dB",
+		alive, ev["qmpStatus"], ev["serialBytes"]))
+	return nil
+}
+
+// qmpStatus runs the minimal QMP handshake against the VM's monitor
+// socket and returns query-status ("running"/"paused"/"shutdown"…),
+// or "" when the socket or handshake fails — absence is evidence of
+// its own, never fatal to the probe.
+func qmpStatus(ctx context.Context, path string) string {
+	d := net.Dialer{Timeout: 3 * time.Second}
+	conn, err := d.DialContext(ctx, "unix", path)
+	if err != nil {
+		return ""
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	buf := make([]byte, 8192)
+	if _, err := conn.Read(buf); err != nil { // greeting
+		return ""
+	}
+	if _, err := fmt.Fprintf(conn, `{"execute":"qmp_capabilities"}`+"\n"); err != nil {
+		return ""
+	}
+	if _, err := conn.Read(buf); err != nil {
+		return ""
+	}
+	if _, err := fmt.Fprintf(conn, `{"execute":"query-status"}`+"\n"); err != nil {
+		return ""
+	}
+	n, err := conn.Read(buf)
+	if err != nil {
+		return ""
+	}
+	var resp struct {
+		Return struct {
+			Status string `json:"status"`
+		} `json:"return"`
+	}
+	if json.Unmarshal(buf[:n], &resp) != nil {
+		return ""
+	}
+	return resp.Return.Status
+}
+
+// launchEnded reports whether the provider's run terminates at the
+// launch step (visual hand-over, self-completing appliance) — the
+// only shape where a post-launch boot probe belongs.
+func launchEnded(prov provider) bool {
+	if prov.interactive() {
+		return true
+	}
+	if s, ok := prov.(selfCompleter); ok {
+		return s.selfCompletes()
+	}
+	return false
+}
+
 // awaitInstall: most answer files end the install by powering the
 // guest off, making completion a plain qemu exit — no OCR, no serial
 // scraping needed for the control flow (serial is still captured for
@@ -357,16 +470,67 @@ func (r *runCtx) awaitPoweroff(ctx context.Context, timeout time.Duration) error
 	// the same nil. Nothing installs in under half a minute, so
 	// floor the dwell: an early exit is a boot/install failure,
 	// not a completed install (QP-COMP-003).
-	start := time.Now()
+	//
+	// Two guards, because "qemu pid gone" cannot tell a guest
+	// poweroff (install done) from an external kill/crash:
+	//  1. qemuAbnormalExit reads the QEMU log — a host-side signal
+	//     kill leaves "terminating on signal N"; a guest poweroff
+	//     exits the main loop and leaves no such line. This catches
+	//     kills at ANY age, not just sub-30s ones.
+	//  2. The dwell floor measures from installLaunchedAt (persisted
+	//     in state.json), not from this call — a resumed run re-enters
+	//     here long after launch-install, so entry-time would read ~0
+	//     and false-fail "too early" on a legitimately completed
+	//     install.
 	if err := waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout); err != nil {
 		return err
 	}
-	if d := time.Since(start); d < minPoweroffDwell {
+	if why := qemuAbnormalExit(r.vmDir, r.vmName); why != "" {
+		return fmt.Errorf("install VM exited abnormally (%s) — "+
+			"not a guest poweroff; install completion unconfirmed", why)
+	}
+	if d := r.installElapsed(); d < minPoweroffDwell {
 		return fmt.Errorf("guest powered off %.0fs into the install — "+
 			"too early to be a completed install (boot failure or crash?)",
 			d.Seconds())
 	}
 	return nil
+}
+
+// installElapsed is the wall-clock window the install QEMU was alive,
+// measured from the persisted launch-install timestamp. Falls back to
+// run creation for state files written before the field existed —
+// createdAt always precedes the install, so it can only over-state
+// the window (the safe direction for a minimum floor).
+func (r *runCtx) installElapsed() time.Duration {
+	base := r.installLaunchedAt
+	if base.IsZero() {
+		base = r.createdAt
+	}
+	if base.IsZero() {
+		return minPoweroffDwell
+	}
+	return time.Since(base)
+}
+
+// qemuAbnormalExit reports how the install QEMU died abnormally by
+// scanning its own log — "terminating on signal N" is QEMU's stderr
+// line when the HOST kills it (SIGTERM/SIGKILL/SIGSEGV…). A guest
+// poweroff ends QEMU's main loop instead and leaves no such line.
+// The .log is not in the reaper's cleanup set, so it survives the
+// process exit and resume. Returns "" for a clean poweroff or a
+// missing/unreadable log.
+func qemuAbnormalExit(vmDir, vm string) string {
+	b, err := os.ReadFile(filepath.Join(vmDir, vm+".log"))
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.Contains(line, "terminating on signal") {
+			return strings.TrimSpace(line)
+		}
+	}
+	return ""
 }
 
 // minPoweroffDwell is the shortest plausible install→poweroff window.

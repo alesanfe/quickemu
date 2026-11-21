@@ -46,31 +46,42 @@ type runCtx struct {
 	// authenticate with the profile's own credentials (ssh_key_file
 	// private key and/or password) because seal() deletes the
 	// ephemeral run key (AUT-MID-002). Empty on normal runs.
-	auth           []ssh.AuthMethod
-	e              *emitter
-	seedSrv        *http.Server      // preseed answer-file server, if any
-	artPort        int               // seedSrv's guest-reachable port (slirp)
-	ser            *serialTap        // live serial conn for guest input
-	serMark        int64             // serial.log offset consumed by pattern waits
-	startedAt      time.Time         // run start — duration lands in manifest/summary
-	createdAt      time.Time         // original run start — survives resume (AUT-RUN-003)
-	curStep        string            // step currently dispatching — lands in run.failed.phase
-	lastErr        string            // last step failure — persisted for `list` (AUT-STA-003)
-	diagDone       bool              // run.diagnostics already emitted this failure
-	origin         string            // QUICKPROVISION_ORIGIN — gui|cli|batch|…
-	profileHash    string            // sha256 of the loaded profile file
-	profileChanged bool              // resume detected a drifted profile (AUT-MID-001)
-	srcHash        map[string]string // AUT-FILE-004: dest → "size:sha256" at run start
-	privPrefix     string            // cached "sudo "|"doas " probed on first priv() call
-	pkgMgrName     string            // cached detectPkgMgr result ("" = none found)
-	svcMgrName     string            // cached detectSvcMgr result
-	capsProbed     bool              // pkgMgrName/svcMgrName already resolved
-	escProbed      bool              // privPrefix resolved (may be "" for root)
-	dialect        string            // guest shell dialect: "" unprobed, posix|windows|routeros
-	detectMu       sync.Mutex        // serializes the lazy caps/esc/dialect probes — verify runs 4-way concurrent
-	skipsMu        sync.Mutex        // guards provSkips — provision paths append from several sections
-	provSkips      []provisionSkip   // ignored provision items → provision-results.json
-	vs             *verifyShared     // live scheduler state — set for the duration of verify()
+	auth      []ssh.AuthMethod
+	e         *emitter
+	seedSrv   *http.Server // preseed answer-file server, if any
+	artPort   int          // seedSrv's guest-reachable port (slirp)
+	ser       *serialTap   // live serial conn for guest input
+	serMark   int64        // serial.log offset consumed by pattern waits
+	startedAt time.Time    // run start — duration lands in manifest/summary
+	createdAt time.Time    // original run start — survives resume (AUT-RUN-003)
+	// installLaunchedAt is when the install-media QEMU launched —
+	// persisted so awaitPoweroff's dwell floor measures the real
+	// install window even when a resumed run re-enters after the
+	// guest already powered off (AUT-COMP resume path).
+	installLaunchedAt time.Time
+	curStep           string // step currently dispatching — lands in run.failed.phase
+	lastErr           string // last step failure — persisted for `list` (AUT-STA-003)
+	diagDone          bool   // run.diagnostics already emitted this failure
+	// verifyAll accumulates verifyRuns rows across phases (install +
+	// post-reboot) — verify-results.json exports the merged set.
+	// lastVerifyStatus is the install pass's final name→status map,
+	// pre-seeding the post-reboot pass's dependency resolution.
+	verifyAll        []verifyRuns
+	lastVerifyStatus map[string]string
+	origin           string            // QUICKPROVISION_ORIGIN — gui|cli|batch|…
+	profileHash      string            // sha256 of the loaded profile file
+	profileChanged   bool              // resume detected a drifted profile (AUT-MID-001)
+	srcHash          map[string]string // AUT-FILE-004: dest → "size:sha256" at run start
+	privPrefix       string            // cached "sudo "|"doas " probed on first priv() call
+	pkgMgrName       string            // cached detectPkgMgr result ("" = none found)
+	svcMgrName       string            // cached detectSvcMgr result
+	capsProbed       bool              // pkgMgrName/svcMgrName already resolved
+	escProbed        bool              // privPrefix resolved (may be "" for root)
+	dialect          string            // guest shell dialect: "" unprobed, posix|windows|routeros
+	detectMu         sync.Mutex        // serializes the lazy caps/esc/dialect probes — verify runs 4-way concurrent
+	skipsMu          sync.Mutex        // guards provSkips — provision paths append from several sections
+	provSkips        []provisionSkip   // ignored provision items → provision-results.json
+	vs               *verifyShared     // live scheduler state — set for the duration of verify()
 }
 
 // verifyShared is the scheduler state verify() exposes to
@@ -92,7 +103,11 @@ func planSteps(prov provider, p *Profile) []string {
 	// Attach mode binds to an already-installed VM: no image, no
 	// installer, no seal — just reachability, provision and verify.
 	if prov.id() == "attach" {
-		return []string{"attach", "wait-ssh", "provision", "verify"}
+		steps := []string{"attach", "wait-ssh", "provision", "verify"}
+		if hasPostRebootChecks(p) {
+			steps = append(steps, "guest-reboot", "await-reboot", "verify-post")
+		}
+		return steps
 	}
 	steps := []string{"resolve", "acquire-image", "prepare"}
 	if prov.interactive() {
@@ -115,6 +130,13 @@ func planSteps(prov provider, p *Profile) []string {
 		steps = append(steps, "bootstrap-ssh")
 	}
 	steps = append(steps, "wait-ssh", "provision", "verify")
+	// phase="post-reboot" checks prove persistence — the runner
+	// reboots the guest and re-verifies only those checks before
+	// scrub/shutdown, so the sealed image is certified stable across
+	// a real restart, not just freshly provisioned.
+	if hasPostRebootChecks(p) {
+		steps = append(steps, "guest-reboot", "await-reboot", "verify-post")
+	}
 	// finalize.scrub inserts a guest-side wipe between verify and
 	// shutdown — checks still see the machine as installed, the sealed
 	// image gets unique identity (virt-sysprep intent).
@@ -122,6 +144,18 @@ func planSteps(prov provider, p *Profile) []string {
 		steps = append(steps, "scrub")
 	}
 	return append(steps, "shutdown", "seal")
+}
+
+// hasPostRebootChecks reports whether the profile declares any
+// phase="post-reboot" verify checks — the trigger for the
+// guest-reboot → await-reboot → verify-post step triple.
+func hasPostRebootChecks(p *Profile) bool {
+	for _, chk := range p.Verify {
+		if verifyPhaseLabel(chk.Phase) == "post-reboot" {
+			return true
+		}
+	}
+	return false
 }
 
 // run executes the pipeline. Errors are reported via run.failed +
@@ -161,6 +195,16 @@ type runState struct {
 	// state save. Both RFC3339; empty on pre-timestamp state files.
 	CreatedAt string `json:"createdAt,omitempty"`
 	UpdatedAt string `json:"updatedAt,omitempty"`
+	// InstallLaunchedAt is when the install-media QEMU launched
+	// (RFC3339) — the dwell floor in awaitPoweroff measures from here
+	// so a resumed run doesn't read ~0 and false-fail "too early".
+	InstallLaunchedAt string `json:"installLaunchedAt,omitempty"`
+	// WorkerPID is the runner's own pid — the authoritative liveness
+	// signal for runAppearsLive. File mtimes can't heartbeat during
+	// quiet waits (state.json only moves at step boundaries,
+	// events.jsonl only on emitted progress), but the process is
+	// either alive or not regardless of which step it sits in.
+	WorkerPID int `json:"workerPid,omitempty"`
 }
 
 // profileHashOf returns the sha256 of the profile file — empty when
@@ -207,6 +251,10 @@ func (r *runCtx) saveState(completed int, status string) {
 		CurrentStep: r.curStep, LastError: r.lastErr,
 		CreatedAt: r.createdAt.Format(time.RFC3339),
 		UpdatedAt: time.Now().Format(time.RFC3339),
+		WorkerPID: os.Getpid(),
+	}
+	if !r.installLaunchedAt.IsZero() {
+		st.InstallLaunchedAt = r.installLaunchedAt.Format(time.RFC3339)
 	}
 	if b, err := json.MarshalIndent(st, "", "  "); err == nil {
 		_ = os.WriteFile(filepath.Join(r.artDir, "state.json"), b, 0o600)
@@ -315,6 +363,9 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 			return r.failRun("KEYPAIR", err)
 		}
 		r.sshPort = prior.SSHPort
+		if t, perr := time.Parse(time.RFC3339, prior.InstallLaunchedAt); perr == nil {
+			r.installLaunchedAt = t
+		}
 	} else {
 		r.e.emit("run.started", map[string]any{
 			"profile": p.Profile.Name, "os": p.System.OS,
@@ -445,7 +496,20 @@ func (r *runCtx) dispatch(ctx context.Context, id string) error {
 	case "prepare":
 		return r.prov.prepare(r)
 	case "launch-install", "launch":
-		return r.launch(ctx)
+		if err := r.launch(ctx); err != nil {
+			return err
+		}
+		// Stamp the install-media boot — awaitPoweroff's dwell floor
+		// measures the real install window from here, and the value
+		// rides state.json so a resumed run keeps the original clock.
+		r.installLaunchedAt = time.Now()
+		// Launch-ended runs get real boot evidence before completing:
+		// launch-installed/regular providers continue to wait-ssh and
+		// prove themselves later, so the probe would only add latency.
+		if id == "launch" && launchEnded(r.prov) {
+			return r.bootProbe(ctx)
+		}
+		return nil
 	case "await-install":
 		return r.awaitInstall(ctx)
 	case "reconfigure":
@@ -461,15 +525,13 @@ func (r *runCtx) dispatch(ctx context.Context, id string) error {
 		}
 		return nil
 	case "wait-ssh":
-		// reconfigure runs carry profile credentials, not the
-		// ephemeral run key (AUT-MID-002).
-		if len(r.auth) > 0 {
-			return waitSSHAuth(ctx, r.e, r.sshPort, r.prov.sshUser(r.p),
-				time.Duration(r.p.Automation.SSHTimeoutMin)*time.Minute,
-				r.auth...)
-		}
-		return waitSSH(ctx, r.e, r.sshPort, r.prov.sshUser(r.p), r.kp,
-			time.Duration(r.p.Automation.SSHTimeoutMin)*time.Minute)
+		return r.waitForSSH(ctx)
+	case "guest-reboot":
+		return r.guestReboot(ctx)
+	case "await-reboot":
+		return r.awaitReboot(ctx)
+	case "verify-post":
+		return r.verifyPostReboot(ctx)
 	case "provision":
 		err := r.provision(ctx)
 		r.writeProvisionSkips()

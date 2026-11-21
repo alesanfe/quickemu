@@ -181,6 +181,14 @@ func confSet(confPath string, kv map[string]string) error {
 		if v == "" {
 			continue
 		}
+		// The value lands inside key="..." verbatim — a newline
+		// breaks out of the line and injects arbitrary conf entries
+		// for every parser. ('"' stays allowed: kernel-arg values
+		// legitimately carry quoted params, e.g. Harvester's
+		// interfaces="name:enp0s9".)
+		if strings.ContainsAny(v, "\r\n") {
+			return fmt.Errorf("confSet %s: value contains newline", k)
+		}
 		keep = append(keep, fmt.Sprintf("%s=\"%s\"", k, v))
 	}
 	out := strings.Join(keep, "\n")

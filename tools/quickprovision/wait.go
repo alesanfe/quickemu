@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -49,6 +50,50 @@ func waitSSHAuth(ctx context.Context, e *emitter, port int, user string, timeout
 		time.Sleep(4 * time.Second)
 	}
 	return fmt.Errorf("ssh not reachable on 127.0.0.1:%d within %s (last: %s)", port, timeout, last)
+}
+
+// waitSSHDown polls until the guest's sshd stops answering — proof
+// the machine actually rebooted rather than merely accepting the
+// reboot command. The probe reads the SSH banner, NOT a bare TCP
+// dial: slirp hostfwd keeps the host-side port answering even with
+// the guest's sshd dead, so connect-success proves nothing. A port
+// that answers TCP but never emits "SSH-" counts as down.
+func waitSSHDown(ctx context.Context, e *emitter, port int, timeout time.Duration) error {
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	deadline := time.Now().Add(timeout)
+	sawBanner := false
+	for time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+		conn, err := net.DialTimeout("tcp", addr, 3*time.Second)
+		if err != nil {
+			if sawBanner {
+				e.progress("await-reboot", "ssh unreachable — guest down")
+			}
+			return nil
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(4 * time.Second))
+		buf := make([]byte, 64)
+		n, _ := conn.Read(buf)
+		_ = conn.Close()
+		if n > 0 && strings.HasPrefix(string(buf[:n]), "SSH-") {
+			sawBanner = true
+			e.progress("await-reboot", "guest still up — waiting for drop")
+			time.Sleep(3 * time.Second)
+			continue
+		}
+		// TCP answered but no SSH banner — the forward is up while
+		// the guest sshd is gone: that IS the down signal.
+		e.progress("await-reboot", "ssh banner gone — guest down")
+		return nil
+	}
+	if !sawBanner {
+		return fmt.Errorf("no SSH banner ever seen on :%d — cannot prove a reboot happened", port)
+	}
+	return fmt.Errorf("ssh still answering after %s — guest did not reboot", timeout)
 }
 
 // waitPIDGone blocks until the recorded QEMU pid exits — the clean

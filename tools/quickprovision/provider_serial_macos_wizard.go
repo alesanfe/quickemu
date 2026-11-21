@@ -56,17 +56,6 @@ const (
 	wizDone             // "Install Succeeded" / restart prompt
 )
 
-// wizSignals are the measurable PPM features classifyWizard keys on.
-// Kept as a struct so unit tests can drive the classifier without a
-// live monitor.
-type wizSignals struct {
-	w, h     int
-	textRows int  // glyph-bearing rows (ppmTextEdges)
-	bright   bool // window occupies a large bright region
-	listRows int  // rows that look like selectable list items
-	progress bool // a wide horizontal accent band (progress bar)
-}
-
 // classifyWizard inspects a PPM dump and returns the wizard phase it
 // most likely shows. Thresholds are calibrated against the 10.13
 // InstallAssistant frames captured during diagnosis; they err toward

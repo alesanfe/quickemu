@@ -63,6 +63,13 @@ func renderPreseed(p *Profile, hash string, keys []string) string {
 	if kbd == "" {
 		kbd = "us"
 	}
+	// DebianDiskDev is stamped by debianPreseed.prepare from the conf's
+	// storage= key; empty (profile rendered outside prepare, e.g. tests)
+	// falls back to the virtio-blk default quickemu-launch emits.
+	diskDev := p.System.DebianDiskDev
+	if diskDev == "" {
+		diskDev = "/dev/vda"
+	}
 	mirrorHost, mirrorDir, suite := "deb.debian.org", "/debian", debianSuite(p.System.Release)
 	// extraPreseed carries distro-specific debconf answers — without
 	// them the installer stops mid-run even with priority=critical.
@@ -93,6 +100,18 @@ func renderPreseed(p *Profile, hash string, keys []string) string {
 		// catalog's `stable` now resolves to trixie and the grub/
 		// kernel mismatch kills the install at the bootloader step.
 		suite = "bookworm"
+	case "freepbx":
+		// SNGDEB PBX17 is Debian 12.13 — same stable→trixie
+		// mismatch as yunohost/OMV: d-i rejects the mirror with
+		// "Bad archive mirror … does not support the correct
+		// Debian version".
+		suite = "bookworm"
+	case "elastix":
+		// Elastix's renamed netinst is Debian 10 buster (kernel
+		// 4.19.0-18, built 2021) — EOL, so the suite lives on
+		// archive.debian.org like bosslinux's.
+		mirrorHost, mirrorDir, suite = "archive.debian.org",
+			"/debian", "buster"
 	case "canaima":
 		// Canaima 9 "Kavanayen" tracks Debian testing — its d-i
 		// defaults to the distro repo, not deb.debian.org, and the
@@ -101,6 +120,13 @@ func renderPreseed(p *Profile, hash string, keys []string) string {
 		mirrorHost, mirrorDir, suite = "repositorio.softwarelibre.gob.ve",
 			"/canaima", "kavanayen"
 		extraPreseed = "d-i mirror/protocol select https\n"
+	}
+	// prepare() may stamp the suite detected on the ISO itself —
+	// respins rebase d-i silently (OMV 8.3.1 → trixie). It only ever
+	// returns real Debian codenames, so deb.debian.org/debian stays
+	// the right mirror for every distro that reaches this point.
+	if p.System.DebianSuite != "" {
+		suite = p.System.DebianSuite
 	}
 	var k strings.Builder
 	for _, key := range keys {
@@ -135,6 +161,7 @@ d-i passwd/username string ` + user + `
 d-i passwd/user-password-crypted password ` + hash + `
 d-i user-setup/allow-password-weak boolean true
 d-i partman-auto/method string regular
+d-i partman-auto/disk string ` + diskDev + `
 d-i partman-auto/choose_recipe select atomic
 d-i partman/confirm_write_new_label boolean true
 d-i partman/choose_partition select finish
@@ -144,7 +171,8 @@ d-i pkgsel/include string openssh-server sudo curl qemu-guest-agent
 d-i pkgsel/upgrade select safe-upgrade
 popularity-contest popularity-contest/participate boolean false
 d-i grub-installer/only_debian boolean true
-d-i grub-installer/with_other_os boolean true
+d-i grub-installer/bootdev string ` + diskDev + `
+d-i grub-installer/with_other_os boolean false
 d-i grub-installer/force-efi-removable boolean true
 d-i finish-install/reboot_in_progress note
 d-i debian-installer/exit/poweroff boolean true
