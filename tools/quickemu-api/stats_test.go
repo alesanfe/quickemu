@@ -1,4 +1,4 @@
-// stats_test.go — QE-083 stats coverage: /proc fixture sampling,
+// stats_test.go — QE-083 stats tests: /proc fixture sampling,
 // cpu/uptime derivation, QMP query-stats aggregation, per-VM and
 // host-side stat shapes, statfs probing.
 package main

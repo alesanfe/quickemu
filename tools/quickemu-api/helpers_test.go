@@ -1,4 +1,4 @@
-// helpers_test.go — unit coverage for the helpers.go plumbing:
+// helpers_test.go — unit tests for the helpers.go plumbing:
 // envelope writers, identity/dir resolution, conf/.ports parsing,
 // the FSM-state readers, probeVM state derivation, the op journal
 // readers and the bounded subprocess helpers.

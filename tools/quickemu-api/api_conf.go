@@ -54,7 +54,8 @@ var confSafeKeys = map[string]bool{
 	"watchdog_action": true, "vsock": true, "cpu_pinning": true,
 	"gl": true, "usb_redir": true, "access": true, "ssh_access": true,
 	"braille": true, "width": true, "height": true, "tags": true,
-	"group": true, "floppy": true, "fixed_iso": true,
+	"catalog_tags": true,
+	"group":        true, "floppy": true, "fixed_iso": true,
 	"monitor_telnet_host": true, "monitor_telnet_port": true,
 	"serial_telnet_host": true, "serial_telnet_port": true,
 }
