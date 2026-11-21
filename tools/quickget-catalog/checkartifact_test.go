@@ -1,0 +1,121 @@
+package main
+
+// checkartifact_test.go — ART-001 staged --check semantics: the
+// artifact stage must distinguish "URL answers 200" from "URL serves
+// recognizable image bytes", and unrecognized formats must NOT be
+// inflated to artifact-verified.
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func stubFetchRange(t *testing.T, fn func(string, int64, int64) ([]byte, error)) {
+	t.Helper()
+	old := fetchRange
+	fetchRange = fn
+	t.Cleanup(func() { fetchRange = old })
+}
+
+func isoHeadFixture() []byte {
+	// 64 KiB buffer with a valid PVD signature at sector 16.
+	b := make([]byte, 65536)
+	b[32768] = 0x01
+	copy(b[32769:32774], "CD001")
+	return b
+}
+
+func TestArtifactKind(t *testing.T) {
+	cases := []struct {
+		name string
+		buf  []byte
+		want string
+	}{
+		{"iso9660", isoHeadFixture(), "iso9660"},
+		{"qcow2", append([]byte("QFI\xfb"), make([]byte, 100)...), "qcow2"},
+		{"zip", append([]byte("PK\x03\x04"), make([]byte, 100)...), "zip"},
+		{"gzip", append([]byte{0x1f, 0x8b, 0x08}, make([]byte, 100)...), "gzip"},
+		{"xz", append([]byte("\xfd7zXZ\x00"), make([]byte, 100)...), "xz"},
+		{"zstd", append([]byte("\x28\xb5\x2f\xfd"), make([]byte, 100)...), "zstd"},
+		{"html", []byte("<html><body>404</body></html>"), ""},
+		{"short", []byte("PK"), ""},
+		{"empty", nil, ""},
+		// ISO magic at wrong offset must not classify.
+		{"iso-wrong-offset", func() []byte {
+			b := make([]byte, 65536)
+			b[100] = 0x01
+			copy(b[101:106], "CD001")
+			return b
+		}(), ""},
+	}
+	for _, c := range cases {
+		if got := artifactKind(c.buf); got != c.want {
+			t.Errorf("%s: artifactKind = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestProbeCheckArtifactLevels(t *testing.T) {
+	cat := probeFixture(t)
+	stubWebCheck(t, func(string) bool { return true })
+
+	// ISO magic → artifact level.
+	stubFetchRange(t, func(string, int64, int64) ([]byte, error) {
+		return isoHeadFixture(), nil
+	})
+	out, ok := probeCheckArtifact(cat, probeArgs("alpine", "3.19", "", "amd64"))
+	if !ok || out.Level != "artifact" || out.Artifact != "iso9660" {
+		t.Fatalf("artifact = %+v ok=%v", out, ok)
+	}
+
+	// Reachable but unrecognized (HTML/error page) → stays reachable.
+	stubFetchRange(t, func(string, int64, int64) ([]byte, error) {
+		return []byte("<html>mirror listing</html>"), nil
+	})
+	out, _ = probeCheckArtifact(cat, probeArgs("alpine", "3.19", "", "amd64"))
+	if out.Level != "reachable" || out.Artifact != "" {
+		t.Fatalf("unrecognized inflated: %+v", out)
+	}
+
+	// Range fetch fails → reachable, not artifact.
+	stubFetchRange(t, func(string, int64, int64) ([]byte, error) {
+		return nil, errStub
+	})
+	out, _ = probeCheckArtifact(cat, probeArgs("alpine", "3.19", "", "amd64"))
+	if out.Level != "reachable" {
+		t.Fatalf("fetch error level = %+v", out)
+	}
+
+	// Unreachable → discovered, artifact stage never runs.
+	stubWebCheck(t, func(string) bool { return false })
+	called := false
+	stubFetchRange(t, func(string, int64, int64) ([]byte, error) {
+		called = true
+		return nil, nil
+	})
+	out, _ = probeCheckArtifact(cat, probeArgs("alpine", "3.19", "", "amd64"))
+	if out.Status != "fail" || out.Level != "discovered" || called {
+		t.Fatalf("unreachable = %+v fetchCalled=%v", out, called)
+	}
+}
+
+var errStub = errString("stub fetch error")
+
+type errString string
+
+func (e errString) Error() string { return string(e) }
+
+func TestProbeCheckLevelReachable(t *testing.T) {
+	cat := probeFixture(t)
+	stubWebCheck(t, func(string) bool { return true })
+	out, _ := probeCheck(cat, probeArgs("alpine", "3.19", "", "amd64"))
+	if out.Level != "reachable" {
+		t.Fatalf("reachable level = %+v", out)
+	}
+	// JSON consumers see the level field.
+	b, _ := json.Marshal(out)
+	if !strings.Contains(string(b), `"level":"reachable"`) {
+		t.Fatalf("level missing from JSON: %s", b)
+	}
+}

@@ -75,6 +75,7 @@ Arguments:
    --url            [os] [release] [edition]  : Show image URL(s)
    --check          [os] [release] [edition]  : Check image URL(s)
    --check-json     [os] [release] [edition]  : Check image URL(s), v1 JSON envelope
+   --check-artifact [os] [release] [edition]  : Check + verify image magic bytes
    --check-all-arch [os] [release] [edition]  : Check downloads for all architectures (amd64 and arm64)
    --list                                     : List all supported systems
    --list-csv                                 : List everything in csv format
@@ -125,27 +126,29 @@ func main() {
 
 // opFlags maps each operation flag to its dispatch op name.
 var opFlags = map[string]string{
-	"--download":      "download",
-	"-download":       "download",
-	"--create-config": "config",
-	"-create-config":  "config",
-	"--url":           "url",
-	"-url":            "url",
-	"--check":         "check",
-	"-check":          "check",
-	"--check-json":    "checkjson",
-	"-checkjson":      "checkjson",
-	"--show":          "show",
-	"-show":           "show",
-	"--open-homepage": "homepage",
-	"-open-homepage":  "homepage",
-	"--update":        "update",
-	"-update":         "update",
-	"--chunkcheck":    "chunkcheck",
-	"-chunkcheck":     "chunkcheck",
-	"chunkcheck":      "chunkcheck",
-	"macos-support":   "macos-support",
-	"macos_support":   "macos-support",
+	"--download":       "download",
+	"-download":        "download",
+	"--create-config":  "config",
+	"-create-config":   "config",
+	"--url":            "url",
+	"-url":             "url",
+	"--check":          "check",
+	"-check":           "check",
+	"--check-json":     "checkjson",
+	"-checkjson":       "checkjson",
+	"--check-artifact": "checkartifact",
+	"-check-artifact":  "checkartifact",
+	"--show":           "show",
+	"-show":            "show",
+	"--open-homepage":  "homepage",
+	"-open-homepage":   "homepage",
+	"--update":         "update",
+	"-update":          "update",
+	"--chunkcheck":     "chunkcheck",
+	"-chunkcheck":      "chunkcheck",
+	"chunkcheck":       "chunkcheck",
+	"macos-support":    "macos-support",
+	"macos_support":    "macos-support",
 }
 
 // listActions maps --list* flags to their terminal actions.
@@ -285,6 +288,8 @@ func dispatchOp(op, osName, release, edition string, pos []string) int {
 		rc = runChecks(osName, release, edition)
 	case "checkjson":
 		rc = runChecksJSON(osName, release, edition)
+	case "checkartifact":
+		rc = runChecksArtifact(osName, release, edition)
 	case "download":
 		if osName == "" || release == "" {
 			fmt.Fprintln(os.Stdout, "ERROR! You must specify an OS and release.")

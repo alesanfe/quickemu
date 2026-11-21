@@ -97,6 +97,27 @@ func WebCheck(url string, headers map[string]string) bool {
 	return resp.StatusCode >= 200 && resp.StatusCode < 400
 }
 
+// FetchRange GETs bytes [start,end] inclusive of u. Servers that
+// ignore Range return the full body — callers must cap reads at
+// end-start+1 themselves. Bounded by ProbeClient like WebCheck.
+func FetchRange(u string, start, end int64) ([]byte, error) {
+	req, err := http.NewRequest("GET", u, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, end))
+	req.Header.Set("User-Agent", "curl/8.0.0")
+	resp, err := ProbeClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 && resp.StatusCode != 206 {
+		return nil, fmt.Errorf("http %d", resp.StatusCode)
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, end-start+1))
+}
+
 // FetchString GETs a URL and returns the body, bounded to limit
 // bytes. Mirrors web_pipe.
 func FetchString(u string, limit int64) (string, error) {

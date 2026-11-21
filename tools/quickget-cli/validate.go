@@ -388,6 +388,65 @@ func runChecksJSON(osName, release, edition string) int {
 	return emit()
 }
 
+// runChecksArtifact is runChecks at the artifact stage (ART-001):
+// same arch/release/edition fan-out; rc is 1 unless every probed
+// combo demonstrated recognizable image magic bytes.
+func runChecksArtifact(osName, release, edition string) int {
+	archs := []string{arch}
+	if checkAllArc {
+		archs = []string{"amd64", "arm64"}
+	}
+	if osName == "" {
+		for _, a := range archs {
+			for _, e := range loadCatalog() {
+				actCheckArtifact(e.OS, "", "", a)
+			}
+		}
+		return 0
+	}
+	rc := 0
+	for _, a := range archs {
+		if r := actCheckArtifact(osName, release, edition, a); r != 0 {
+			rc = r
+		}
+	}
+	return rc
+}
+
+// actCheckArtifact mirrors actCheck but probes one stage deeper
+// (ART-001): each combo must reach the artifact-magic stage for the
+// overall rc to stay 0 — REACH (reachable, unrecognized format) and
+// FAIL both count as not-verified.
+func actCheckArtifact(osName, release, edition, arch string) int {
+	cat := loadCatalog()
+	e := findEntry(cat, osName)
+	if e == nil {
+		fmt.Fprintf(os.Stdout, "ERROR! You must specify a valid OS.\n")
+		return 1
+	}
+	rc := 0
+	combos := combinations(e, release, edition)
+	if release != "" && checkAllArc {
+		if !validateRelease(osName, release) {
+			return 1
+		}
+		combos = [][2]string{{release, edition}}
+	} else if release != "" {
+		if rc := releaseScopedPrecheck(osName, release, edition, arch, e); rc >= 0 {
+			return rc
+		}
+	}
+	for _, c := range combos {
+		out, err := tool("quickget-catalog", "check-artifact",
+			osName, c[0], c[1], arch)
+		fmt.Println(out)
+		if err != nil || !strings.HasPrefix(out, "PASS") {
+			rc = 1
+		}
+	}
+	return rc
+}
+
 // actCheckJSON mirrors actCheck's gating (arch support, trust,
 // release/edition validation, check-all-arch windows skip) but returns
 // coded results — precheck prose stays off stdout because the caller

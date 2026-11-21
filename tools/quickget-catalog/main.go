@@ -119,8 +119,8 @@ type catCmd func(cat *Catalog, args []string) int
 var catCmds = map[string]catCmd{
 	"list": cmdList, "releases": cmdReleases, "releases-all": cmdReleasesAll,
 	"editions": cmdEditions, "arch": cmdArch, "url": cmdURL, "check": cmdCheck,
-	"check-json": cmdCheckJSON,
-	"info":       cmdInfo, "info-json": cmdInfoJSON, "trust": cmdTrust,
+	"check-json": cmdCheckJSON, "check-artifact": cmdCheckArtifact,
+	"info": cmdInfo, "info-json": cmdInfoJSON, "trust": cmdTrust,
 	"meta": cmdMeta, "tags": cmdTags,
 }
 
@@ -128,7 +128,8 @@ var catCmds = map[string]catCmd{
 // is a usage error, not a panic.
 var needsOS = map[string]bool{
 	"releases": true, "editions": true, "arch": true, "url": true,
-	"check": true, "check-json": true, "info": true, "info-json": true, "trust": true,
+	"check": true, "check-json": true, "check-artifact": true,
+	"info": true, "info-json": true, "trust": true,
 	"tags": true,
 }
 
@@ -320,11 +321,19 @@ func cmdURL(cat *Catalog, args []string) int {
 // checkOutcome is the machine-readable result of one artifact probe —
 // check prints it as the historical PASS/FAIL/SKIP line, check-json
 // emits it as JSON for `quickget --check-json` consumers.
+//
+// Level is the ART-001 staged depth actually demonstrated:
+// "" (skip/undetermined), "discovered" (a URL resolved), "reachable"
+// (HTTP probe passed) or "artifact" (magic bytes match a known image
+// format — ISO9660 PVD, QCOW2, ZIP, GZIP, XZ, ZSTD). Artifact names
+// the recognized format when Level=="artifact".
 type checkOutcome struct {
-	Status string `json:"status"` // pass|fail|skip
-	Label  string `json:"label"`
-	URL    string `json:"url,omitempty"`
-	Reason string `json:"reason,omitempty"`
+	Status   string `json:"status"` // pass|fail|skip
+	Label    string `json:"label"`
+	URL      string `json:"url,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+	Level    string `json:"level,omitempty"`
+	Artifact string `json:"artifact,omitempty"`
 }
 
 // probeCheck resolves the artifact URL for <os> <release> [edition]
@@ -367,6 +376,7 @@ func probeCheck(cat *Catalog, args []string) (checkOutcome, bool) {
 			"Cookie":     "AssetToken=" + sess,
 		}) {
 			out.Status = "pass"
+			out.Level = "reachable"
 		}
 		return out, true
 	}
@@ -392,8 +402,87 @@ func probeCheck(cat *Catalog, args []string) (checkOutcome, bool) {
 	// it). Scrapers must name a file; refuse to certify a bare dir.
 	if full != "" && !strings.HasSuffix(full, "/") && webCheck(full) {
 		out.Status = "pass"
+		out.Level = "reachable"
+	} else if full != "" {
+		out.Level = "discovered"
 	}
 	return out, true
+}
+
+// artifactKind classifies an image by magic bytes sampled from the
+// head of the artifact (ART-001 "artifact" stage — proves the URL
+// serves a real image format, not an HTML error page or directory
+// listing that happens to answer 200). ISO9660 is checked at the
+// Primary Volume Descriptor (sector 16 = offset 32768): type 0x01
+// then "CD001". Returns "" for unrecognized/unknown formats — raw
+// disk images carry no reliable head magic and stay honest "".
+func artifactKind(b []byte) string {
+	switch {
+	case len(b) > 40000 && b[32768] == 0x01 &&
+		string(b[32769:32774]) == "CD001":
+		return "iso9660"
+	case len(b) >= 4 && string(b[:4]) == "QFI\xfb":
+		return "qcow2"
+	case len(b) >= 4 && string(b[:4]) == "PK\x03\x04":
+		return "zip"
+	case len(b) >= 2 && b[0] == 0x1f && b[1] == 0x8b:
+		return "gzip"
+	case len(b) >= 6 && string(b[:6]) == "\xfd7zXZ\x00":
+		return "xz"
+	case len(b) >= 4 && string(b[:4]) == "\x28\xb5\x2f\xfd":
+		return "zstd"
+	}
+	return ""
+}
+
+// fetchRange is the injectable seam for the artifact-stage probe —
+// tests stub it; production uses qelib.FetchRange.
+var fetchRange = qelib.FetchRange
+
+// probeCheckArtifact extends probeCheck with the ART-001 "artifact"
+// stage: after reachability passes, a bounded range fetch samples the
+// head (64 KiB covers offset-0 magics AND the sector-16 ISO9660 PVD)
+// and classifies the format. A reachable URL serving an
+// unrecognized blob stays Level="reachable" — honest, not inflated.
+func probeCheckArtifact(cat *Catalog, args []string) (checkOutcome, bool) {
+	out, ok := probeCheck(cat, args)
+	if !ok || out.Status != "pass" || out.URL == "" {
+		return out, ok
+	}
+	// 64 KiB: offset-0 magics plus the 2048-byte PVD at 32768.
+	b, err := fetchRange(out.URL, 0, 65535)
+	if err != nil || len(b) == 0 {
+		return out, true
+	}
+	if kind := artifactKind(b); kind != "" {
+		out.Level = "artifact"
+		out.Artifact = kind
+	}
+	return out, true
+}
+
+func cmdCheckArtifact(cat *Catalog, args []string) int {
+	out, ok := probeCheckArtifact(cat, args)
+	if !ok {
+		return 1
+	}
+	// Distinct rc per ART-001: 0 only when the artifact stage was
+	// actually demonstrated — reachable-but-unrecognized is NOT a
+	// pass for callers gating on artifact validity.
+	rc := 1
+	switch {
+	case out.Status == "pass" && out.Level == "artifact":
+		fmt.Printf("%s: %-35s %s (%s)\n", "PASS", out.Label, out.URL, out.Artifact)
+		rc = 0
+	case out.Status == "pass":
+		fmt.Printf("%s: %-35s %s (reachable, artifact unrecognized)\n",
+			"REACH", out.Label, out.URL)
+	case out.Status == "skip":
+		fmt.Printf("%s: %-35s (%s)\n", "SKIP", out.Label, out.Reason)
+	default:
+		fmt.Printf("%s: %-35s %s\n", "FAIL", out.Label, out.URL)
+	}
+	return rc
 }
 
 func cmdCheck(cat *Catalog, args []string) int {
