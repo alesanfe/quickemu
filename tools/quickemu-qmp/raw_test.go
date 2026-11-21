@@ -1,5 +1,5 @@
 // raw_test.go — --raw mode branches, deny/error paths and the
-// correlation-id skip logic that pushes runExecute to full coverage.
+// correlation-id skip logic in runExecute.
 package main
 
 import (

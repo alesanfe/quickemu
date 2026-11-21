@@ -1,9 +1,10 @@
-// qmp2_test.go — watch EOF paths and async-event sink coverage over
+// watch_events_test.go — watch EOF paths and async-event sink paths over
 // real unix sockets.
 package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"net"
 	"os"
 	"path/filepath"
@@ -53,10 +54,17 @@ func TestEventSinkDurable(t *testing.T) {
 		c.Write([]byte(`{"QMP":{"version":{}}}` + "\n"))
 		r.ReadString('\n') // qmp_capabilities
 		c.Write([]byte(`{"return":{}}` + "\n"))
-		r.ReadString('\n') // the command
+		cmdLine, _ := r.ReadString('\n') // the command — echo its correlation id
+		wantID := "qe-1"
+		var cmd map[string]any
+		if json.Unmarshal([]byte(cmdLine), &cmd) == nil {
+			if s, ok := cmd["id"].(string); ok {
+				wantID = s
+			}
+		}
 		c.Write([]byte(`{"event":"STOP","data":{"guest":true}}` + "\n"))
 		time.Sleep(10 * time.Millisecond)
-		c.Write([]byte(`{"return":{"status":"running"},"id":"qe-1"}` + "\n"))
+		c.Write([]byte(`{"return":{"status":"running"},"id":"` + wantID + `"}` + "\n"))
 	}()
 	rc := runExecute(sock, `{"execute":"query-status"}`, 5*time.Second)
 	if rc != 0 {
