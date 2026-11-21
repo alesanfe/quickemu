@@ -46,11 +46,14 @@ type coverageCell struct {
 	ImageType    string   `json:"imageType"`
 	SupportLevel string   `json:"supportLevel"`
 	// Coverage: exact|latest|none — see file header.
-	Coverage    string `json:"coverage"`
-	CoveredBy   string `json:"coveredBy,omitempty"`
-	Provider    string `json:"provider,omitempty"`
-	Interactive bool   `json:"interactive,omitempty"`
-	PlanError   string `json:"planError,omitempty"`
+	Coverage  string `json:"coverage"`
+	CoveredBy string `json:"coveredBy,omitempty"`
+	// CoveredLevel is the E2E-001 automation level of the covering
+	// case (L4–L7); "L0" for uncovered cells — catalog metadata only.
+	CoveredLevel string `json:"coveredLevel"`
+	Provider     string `json:"provider,omitempty"`
+	Interactive  bool   `json:"interactive,omitempty"`
+	PlanError    string `json:"planError,omitempty"`
 }
 
 type coverageReport struct {
@@ -58,9 +61,13 @@ type coverageReport struct {
 	Catalog     map[string]int `json:"catalog"`
 	MatrixCases int            `json:"matrixCases"`
 	Totals      map[string]int `json:"totals"`
-	ByProvider  map[string]int `json:"byProvider"`
-	Cells       []coverageCell `json:"cells"`
-	NextBatch   []batchRec     `json:"nextBatch"`
+	// Levels counts cells by achieved automation level (E2E-001) —
+	// the honest answer to "how deep does catalog coverage go".
+	Levels     map[string]int `json:"levels"`
+	CaseLevels map[string]int `json:"caseLevels"`
+	ByProvider map[string]int `json:"byProvider"`
+	Cells      []coverageCell `json:"cells"`
+	NextBatch  []batchRec     `json:"nextBatch"`
 }
 
 // batchRec is one actionable row of the next-batch queue: a provider
@@ -220,6 +227,20 @@ func TestProvisionCatalogCoverage(t *testing.T) {
 		return cells[i].Edition < cells[j].Edition
 	})
 
+	// E2E-001: resolve each cell's achieved automation level from its
+	// covering case; uncovered cells honestly report L0.
+	caseLevel := map[string]string{}
+	for _, tc := range provisionMatrix {
+		caseLevel[tc.name] = tc.e2eLevel()
+	}
+	for i := range cells {
+		if cells[i].Coverage == "none" {
+			cells[i].CoveredLevel = "L0"
+		} else {
+			cells[i].CoveredLevel = caseLevel[cells[i].CoveredBy]
+		}
+	}
+
 	// Probe uncovered cells through `plan` — provider + interactive
 	// flag is the honest answer to "what would this VM get".
 	tmp := t.TempDir()
@@ -285,11 +306,17 @@ func TestProvisionCatalogCoverage(t *testing.T) {
 		},
 		MatrixCases: len(provisionMatrix),
 		Totals:      map[string]int{},
+		Levels:      map[string]int{},
+		CaseLevels:  map[string]int{},
 		ByProvider:  map[string]int{},
 		Cells:       cells,
 	}
+	for _, tc := range provisionMatrix {
+		rep.CaseLevels[tc.e2eLevel()]++
+	}
 	for _, c := range cells {
 		rep.Totals[c.Coverage]++
+		rep.Levels[c.CoveredLevel]++
 		if c.Coverage == "none" {
 			p := c.Provider
 			if p == "" {
@@ -519,6 +546,12 @@ func writeCoverageMarkdown(path string, rep coverageReport) {
 	for _, k := range []string{"exact", "latest", "none"} {
 		fmt.Fprintf(&b, "| %s | %d |\n", k, rep.Totals[k])
 	}
+	b.WriteString("\nAutomation level reached per cell (E2E-001):\n\n")
+	b.WriteString("| level | cells | cases |\n|---|---|---|\n")
+	for _, l := range []string{"L0", "L4", "L5", "L6", "L7"} {
+		fmt.Fprintf(&b, "| %s | %d | %d |\n",
+			l, rep.Levels[l], rep.CaseLevels[l])
+	}
 	b.WriteString("\n## Uncovered cells (plan-probed provider)\n\n")
 	b.WriteString("| os | edition | releases | provider | interactive | plan error |\n")
 	b.WriteString("|---|---|---|---|---|---|\n")
@@ -543,13 +576,13 @@ func writeCoverageMarkdown(path string, rep coverageReport) {
 			r.OS, r.Edition, r.Release, r.EstDownload, r.EstRuntime, r.Rationale)
 	}
 	b.WriteString("\n## Covered cells\n\n")
-	b.WriteString("| os | edition | coverage | case |\n|---|---|---|---|\n")
+	b.WriteString("| os | edition | coverage | level | case |\n|---|---|---|---|---|\n")
 	for _, c := range rep.Cells {
 		if c.Coverage == "none" {
 			continue
 		}
-		fmt.Fprintf(&b, "| %s | %s | %s | %s |\n",
-			c.OS, c.Edition, c.Coverage, c.CoveredBy)
+		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n",
+			c.OS, c.Edition, c.Coverage, c.CoveredLevel, c.CoveredBy)
 	}
 	_ = os.WriteFile(path, []byte(b.String()), 0o644)
 }

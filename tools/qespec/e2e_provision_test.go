@@ -72,6 +72,30 @@ type provisionCase struct {
 	notes      string // documented risk, kept with the case
 }
 
+// e2eLevel classifies the deepest validation level a case can
+// evidence (E2E-001): L0 catalog metadata, L4 download+inspect, L5
+// boot/launch, L6 unattended install reaching ssh, L7 post-install
+// functional verification (verify+seal — covers installs, cloud-init
+// images and pre-imaged appliances alike: the delivered artifact is
+// what gets proven). interactive cases stop at launch → L5. The
+// level is derived, never declared, so it cannot drift from
+// wantSteps.
+func (c provisionCase) e2eLevel() string {
+	has := func(s string) bool { return slices.Contains(c.wantSteps, s) }
+	switch {
+	case c.interactive:
+		return "L5"
+	case has("verify") && has("seal"):
+		return "L7"
+	case has("wait-ssh"):
+		return "L6"
+	case has("launch") || has("await-install"):
+		return "L5"
+	default:
+		return "L4"
+	}
+}
+
 var provisionMatrixBase = []provisionCase{
 	{
 		name: "ubuntu-server", os: "ubuntu-server", release: "24.04",
