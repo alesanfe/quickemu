@@ -56,4 +56,4 @@ Level D/E sources are documented per-OS in the catalog entry's comment.
 
 - `releases`/`editions`/resolvers may scrape index pages or APIs, but the endpoint must be stable.
 - A scrape returning empty must emit nothing — the validation path treats empty as "unsupported", never as PASS.
-- Every resolver branch needs an offline fixture in `tools/quickget-catalog/scrape2_test.go` — tests must not depend on the live network.
+- Every resolver branch needs an offline fixture in `tools/quickget-catalog/scrape_table_test.go` — tests must not depend on the live network.

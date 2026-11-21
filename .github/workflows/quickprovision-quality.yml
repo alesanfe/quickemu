@@ -1,0 +1,200 @@
+name: Quickprovision quality
+# A+ quality pipeline for tools/quickprovision:
+#   PR/push  → unit + race + vet + gofmt + staticcheck + coverage
+#   nightly  → fuzz smoke (14 targets, matrix) + benchmarks
+#   weekly   → mutation testing (gremlins, efficacy ≥ 80%)
+# Real-ISO E2E lives in provision.yml — it gained a nightly schedule
+# there running the cirros+alpine smoke subset.
+on:
+  pull_request:
+    paths:
+      - 'tools/quickprovision/**'
+      - '.github/workflows/quickprovision-quality.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/quickprovision/**'
+      - '.github/workflows/quickprovision-quality.yml'
+  schedule:
+    - cron: '17 3 * * *'   # nightly: fuzz + benchmarks (~03:17 UTC)
+    - cron: '23 4 * * 0'   # weekly: mutation testing (~04:23 UTC Sunday)
+  workflow_dispatch:
+    inputs:
+      fuzz_seconds:
+        description: 'Fuzz time per target (seconds)'
+        required: false
+        default: '120'
+      run_mutation:
+        description: 'Run mutation testing job'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: tools/quickprovision
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
+        with:
+          go-version: '1.25'
+      - name: gofmt gate
+        run: |
+          out=$(gofmt -l .)
+          if [ -n "$out" ]; then
+            echo "gofmt violations:"; echo "$out"; exit 1
+          fi
+      - name: go vet
+        run: go vet ./...
+      - name: unit tests + coverage
+        run: go test -count=1 -timeout 15m -coverprofile=coverage.out ./...
+      - name: staticcheck
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
+          staticcheck ./...
+      - name: upload coverage
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        if: always()
+        with:
+          name: quickprovision-coverage
+          path: tools/quickprovision/coverage.out
+
+  race:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
+        with:
+          go-version: '1.25'
+      - name: race detector — full suite
+        working-directory: tools/quickprovision
+        run: go test -race -count=1 -timeout 40m ./...
+
+  fuzz:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      FUZZ_SECONDS: ${{ inputs.fuzz_seconds || '120' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - FuzzDecodeInitramfs
+          - FuzzInjectInitramfsFile
+          - FuzzISOExtract
+          - FuzzWaitSerialMatchLog
+          - FuzzParseProfileTOML
+          - FuzzConfGet
+          - FuzzIsoLabel
+          - FuzzInitramfsMagic
+          - FuzzCleanSSHKeys
+          - FuzzYamlQ
+          - FuzzXmlEscape
+          - FuzzClassifyWizard
+          - FuzzSeedHandler
+          - FuzzParseReportLBA
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
+        with:
+          go-version: '1.25'
+      - name: fuzz ${{ matrix.target }} (${FUZZ_SECONDS}s)
+        working-directory: tools/quickprovision
+        run: go test -run='^$' -fuzz='${{ matrix.target }}' -fuzztime="$FUZZ_SECONDS" .
+      - name: upload new corpus
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        if: always()
+        with:
+          name: fuzz-corpus-${{ matrix.target }}
+          path: tools/quickprovision/testdata/fuzz/
+          if-no-files-found: ignore
+
+  bench:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
+        with:
+          go-version: '1.25'
+      - name: benchmarks (1s, regression smoke)
+        working-directory: tools/quickprovision
+        run: go test -run='^$' -bench=. -benchtime=1s -benchmem -timeout 20m . 2>&1 | tee bench.out
+      - name: regression check vs baseline (>10% warns)
+        # testdata/bench-baseline.txt is a reference captured on a
+        # dev machine — absolute ns/op varies ~2-5x across CI
+        # hardware, so this annotates regressions instead of failing.
+        # A same-runner gate belongs to a PR-vs-main artifact diff.
+        working-directory: tools/quickprovision
+        run: |
+          awk '
+            /^Benchmark/ {
+              name=$1; sub(/-.*$/, "", name)
+              for (i=1;i<=NF;i++) if ($i=="ns/op") { ns=$(i-1)+0; break }
+              print name, ns
+            }' bench.out | sort > /tmp/bench-new.txt
+          awk '
+            /^Benchmark/ {
+              name=$1; sub(/-.*$/, "", name)
+              for (i=1;i<=NF;i++) if ($i=="ns/op") { ns=$(i-1)+0; break }
+              print name, ns
+            }' testdata/bench-baseline.txt | sort > /tmp/bench-old.txt
+          join /tmp/bench-old.txt /tmp/bench-new.txt | awk '{
+            if ($2 > 0 && $3 > $2 * 1.10)
+              printf "::warning::%s regressed %.0f%% (%d -> %d ns/op)\n", $1, ($3-$2)*100/$2, $2, $3
+          }'
+      - name: upload bench output
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        if: always()
+        with:
+          name: quickprovision-bench
+          path: tools/quickprovision/bench.out
+
+  mutation:
+    # Weekly (Sunday 04:23 UTC) or manual dispatch. gremlins is
+    # coverage-guided: it mutates only covered code and runs just the
+    # tests that cover each mutant, so per-mutant cost stays low even
+    # though the full suite is ~4min. --threshold-efficacy 80 enforces
+    # the A+ bar: killed/(killed+lived) must reach 80%.
+    # (go-mutesting was evaluated first — its 2019 x/tools panics on
+    # go1.27 package loading, so gremlins is the maintained choice.)
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '23 4 * * 0') ||
+      (github.event_name == 'workflow_dispatch' && inputs.run_mutation)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
+        with:
+          go-version: '1.25'
+      - name: install gremlins
+        run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
+      - name: mutation testing — quickprovision
+        working-directory: tools/quickprovision
+        run: |
+          gremlins unleash . \
+            --workers "$(nproc)" \
+            --threshold-efficacy 80 \
+            -o mutation.json 2>&1 | tee mutation.out
+      - name: upload mutation report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        if: always()
+        with:
+          name: quickprovision-mutation
+          path: |
+            tools/quickprovision/mutation.out
+            tools/quickprovision/mutation.json
+          if-no-files-found: ignore

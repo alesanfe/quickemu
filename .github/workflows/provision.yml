@@ -1,8 +1,8 @@
 name: Provision E2E
 # Real unattended-install matrix (QESPEC_PROVISION_E2E). Manual trigger
-# only: each case downloads multi-GB media and boots a guest, so the
-# full ~100-case matrix is sharded across runs under controlled
-# resources — never a PR gate.
+# runs the full ~100-case matrix sharded across runs under controlled
+# resources — never a PR gate. The nightly schedule runs only the
+# cheap smoke subset (cirros ~20MB + alpine ~200MB) as a canary.
 on:
   workflow_dispatch:
     inputs:
@@ -19,13 +19,21 @@ on:
         type: choice
         options: [ubuntu-latest, self-hosted]
         default: ubuntu-latest
+  schedule:
+    # Nightly smoke: the FASE-6 canary set — cirros (tiny full
+    # pipeline), alpine, debian-netinst, ubuntu-server autoinstall,
+    # openbsd and mikrotik-chr (RouterOS serial). ~3.7GB of media,
+    # well inside the 360min budget.
+    - cron: '53 4 * * *'
 
 permissions:
   contents: read
 
 jobs:
   provision:
-    runs-on: ${{ inputs.runner }}
+    # inputs.* are empty on schedule events — fall back to hosted
+    # runner + the smoke subset (cirros+alpine, shard 1/1).
+    runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
@@ -50,8 +58,8 @@ jobs:
       - name: Provision matrix (shard ${SHARD:-?})
         env:
           QESPEC_PROVISION_E2E: '1'
-          QESPEC_PROVISION_SHARD: ${{ inputs.shard }}
-          QESPEC_PROVISION_ONLY: ${{ inputs.only }}
+          QESPEC_PROVISION_SHARD: ${{ github.event_name == 'schedule' && '1/1' || inputs.shard }}
+          QESPEC_PROVISION_ONLY: ${{ github.event_name == 'schedule' && 'cirros,alpine,debian-netinst,ubuntu-server,openbsd,mikrotik-chr' || inputs.only }}
           QESPEC_PROVISION_DIR: /tmp/prov-artifacts
         run: |
           go test -count=1 -timeout 6h -v \
@@ -63,7 +71,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
-          name: provision-artifacts-${{ inputs.shard }}
+          name: provision-artifacts-${{ github.event_name == 'schedule' && 'nightly-smoke' || inputs.shard }}
           path: /tmp/prov-artifacts/
           if-no-files-found: ignore
       - name: Assert no residual QEMU

@@ -12,6 +12,20 @@ Measured on the CI runner (ubuntu-latest, 2 vCPU, 7GB) unless stated.
 | QEMU boot (TCG) | qespec e2e QEMU boot | < 60s | budget in test |
 | QEMU shutdown | SIGTERM → exit | < 10s | budget in test |
 
+## quickprovision micro-benchmarks
+
+`tools/quickprovision/bench_test.go` carries 14 baselines
+(`extractISODir` small/many, `extractBootfiles`, `injectInitramfsFile`,
+`decodeInitramfs`/`encodeInitramfs`, `writeFilesISO`, ISO label/volume
+readers, answer-file renders, `pickAlpineFlavor`, `confGet`).
+
+- Reference baseline: `tools/quickprovision/testdata/bench-baseline.txt`
+  (dev machine — absolute ns/op varies ~2-5x across hardware).
+- Nightly `quickprovision-quality` bench job re-runs
+  `go test -bench=. -benchtime=1s` and annotates any benchmark
+  >10% over baseline (`::warning::`); the hard gate is a same-runner
+  PR-vs-main artifact diff, not absolute numbers.
+
 ## Regression budget (QE-08.4)
 
 - CLI startup: no more than +20% vs baseline

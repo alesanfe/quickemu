@@ -16,6 +16,7 @@ Every record carries:
 | `event`  | string | event type (catalog below)                   |
 | `run`    | string | run id (`YYYYMMDD-HHMMSS-xxxxxxxx`)          |
 | `vm`     | string | VM name; empty until `plan.resolved`         |
+| `level`  | string | derived severity: `error` (`*.failed`), `warn` (`warning`, `verify.repair*`), else `info` |
 | `data`   | object | event-specific payload; may be `null`        |
 
 Consumers MUST ignore unknown `event` types and unknown `data` keys —
@@ -49,8 +50,8 @@ The first record of every stream:
 | `run.identity`       | ops-journal identity known        | `vmDir`, `opId` — emitted by `acquire-image` for fresh downloads and by `run.resumed` flows; consumers may poll `quickprovision status --vmdir <vmDir> --id <opId>` from this point on |
 | `step.started`       | step begins                       | `step`, `index`, `total` |
 | `step.progress`      | mid-step heartbeat                | `step`, `message`, optional `screenshot` (artifact-relative filename) |
-| `step.completed`     | step ok                           | `step`, `index`, `total`, `progress` (0–1) |
-| `step.failed`        | step error                        | `step`, `index`, `total`, `error` |
+| `step.completed`     | step ok                           | `step`, `index`, `total`, `progress` (0–1), `durationMs` |
+| `step.failed`        | step error                        | `step`, `index`, `total`, `durationMs`, `error` |
 | `provision.file`     | per `[[provision.files]]` transfer | `destination`, `index`, `total`, `status` (`started`/`completed`/`failed`), `bytes`, `sha256`, `mode`, `owner`, `error` |
 | `provision.command`  | per `[[provision.commands]]`, lifecycle | `name`, `status` (`started`/`completed`/`failed`/`rebooting`/`notApplicable`), `index`, `total`, `as`, `rc`, `durationMs`, `output` (tail), `truncated`, `error` |
 | `provision.skip`     | provision item the dialect cannot apply | `section` (`packages`/`sysctl`/`files`/`commands`/`env`/`identity`/`locale`), `item`, `detail` (`mode`/`owner`/`as`/`env`), `reason`, `items`, `dialect` — mirrored into `provision-results.json` |
@@ -65,8 +66,9 @@ The first record of every stream:
 | `warning`            | non-fatal anomaly                 | `code`, `message` |
 
 Artifact `type` vocabulary (AUT-EVI-002): `event-log`, `serial-log`,
-`http-log`, `summary`, `checksums`, `screenshot`, `state`, `profile`,
-`plan`, `command-output`, `unknown`. Renderers must accept `unknown`.
+`http-log`, `summary`, `test-report`, `checksums`, `screenshot`,
+`state`, `profile`, `plan`, `command-output`, `unknown`. Renderers
+must accept `unknown`.
 
 `verify.result`: `pass` is `rc==0 && matched`; `matched` is false only
 when `expect` was set and the output lacked it — consumers can tell
@@ -80,12 +82,26 @@ fails the run, though dependents of it stay `blocked`), or
 `notApplicable` (`platforms` didn't match the guest — never
 executed, dependents stay `blocked`). `severity` is `required`
 (failure fails the run), `warning`, or `info` (reported only).
+
+`phase` selects when a check runs: `"install"` (the default; the
+normal post-provision pass) or `"post-reboot"` (deferred until after
+a controlled guest reboot — reboot-persistence evidence). Install
+checks may never `needs` a post-reboot check (validation rejects the
+cycle); post-reboot checks may `needs` install checks freely. When a
+profile contains any post-reboot check, `run`/`resume` schedule
+`shutdown-installed` → `wait-ssh-down` → `launch-installed` →
+`wait-ssh` between the install verify pass and a second verify pass
+that executes only the deferred checks — the run only completes when
+persistence evidence exists. `reconfigure` honours the same split.
+
 `type` is `command` (default), `service`, `file`, `port`, `http`,
 `manual`, `package`, `process`, `binary`, `mount`, `listener`, `dns`,
 `version`, `log`, `sysctl`, `metric`, or the host-side set
-`tcp`/`qmp`/`qmp-probe`/`proc`/`snapshot`/`manifest` — metric checks read one
+`tcp`/`banner`/`tls`/`qmp`/`qmp-probe`/`proc`/`snapshot`/`manifest` —
+metric checks read one
 number from the guest (`metric`: cpu-count, mem-total-mb,
-mem-avail-mb, disk-free-pct, inode-free-pct, load1) and compare it
+mem-avail-mb, disk-free-pct, inode-free-pct, disk-free-mb, load1,
+load5, load15, mem-psi) and compare it
 with `op`/`value`; `expected` carries the `"op value"` threshold.
 `package` probes cross-distro presence (`package` field; `expect`
 pins a version substring); `process` matches `pgrep -f <process>`;
@@ -95,8 +111,11 @@ The remaining atoms each ask one question: `mount` — is a filesystem
 mounted AT `path` (findmnt/`mount`/`/proc/mounts`); `listener` — is a
 socket LISTENing locally on `port` (`ss`/`netstat`; distinct from
 `port`, which *connects*); `dns` — does `host` resolve through the
-guest's resolver (`getent`/`nslookup`/`dig`; `expect` can pin an
-address substring); `version` — is the first dotted-version token of
+guest's resolver and PRINT the first answer (`getent`/`dig` answer
+probes first, `nslookup`/`host`/`drill` as rc-only last resorts;
+`record` selects a typed dig/drill query — A|AAAA|PTR|TXT|MX|… —
+and `expect` pins a substring of the resolved answer);
+`version` — is the first dotted-version token of
 `<bin> --version` ordered `op` vs `expect` (component-wise compare);
 `log` — does the journal hold *zero* entries at-or-above `state`
 severity (default `err`) in the last `value` seconds (default 600),
@@ -104,10 +123,31 @@ optionally restricted to unit `service` (vacuous pass without
 journalctl); `sysctl` — does `sysctl -n <path>` report a value
 (`expect` pins the value substring).
 
+Depth fields: `service` takes `state` = active (default) | enabled |
+failed | inactive — `failed` probes explicit fault states only
+(systemd `is-failed`, SMF `faulted`, rc-script status greps; a
+stopped service is NOT failed) and `inactive` negates the whole
+active probe. `file` takes `kind` = file (default) | dir | symlink |
+any, `absent` (invert to a bare `! -e` probe), `owner`/`group`
+(GNU+BSD stat names) and `sha256` (sha256sum→shasum→openssl chain).
+`http` takes `expect_status`/`expect_body`/`expect_header` — any of
+them switches the probe to a curl-only path that captures the status
+line, body and header dump (a curl-less guest fails honestly rather
+than passing blind) — plus `insecure` (`curl -k`) for self-signed
+lab certs. Host-side `banner` grabs the protocol banner a TCP
+service emits on connect (`host`/`port`, port 0 = 22; `expect`
+matches the banner text — SSH-2.0-…, 220 FTP/SMTP). Host-side `tls`
+performs a real TLS handshake and inspects the peer chain
+(`host`/`port`, port 0 = 443, `servername` for SNI, `insecure` to
+skip verification in labs, `value` = minimum days-to-expiry,
+`expect` substring-matches the `subject=/issuer=/dns=/notAfter=/
+daysLeft=/verified=` summary).
+
 `expect` is an output-substring match — it is only legal where the
 compiler emits output. On POSIX/Windows the silent (rc-only) types
-`service`, `file`, `port`, `http`, `binary`, `mount`, `listener`,
-`dns`, `process` produce no stdout, so `expect` on them is a
+`service`, `file`, `port`, `http` (without depth fields), `binary`,
+`mount`, `listener`,
+`process` produce no stdout, so `expect` on them is a
 guaranteed-failure footgun the loader rejects at validation —
 UNLESS `platforms` gates the check to `["routeros"]` alone, whose
 compilers emit `:put` verdicts for those same types.
@@ -213,6 +253,14 @@ snapshot-present (finalize.snapshot), `<svc>-enabled` +
 `<svc>-no-restart-loop` per provision.services entry,
 requested-packages-installed (repair: install the declared set) and
 `provisioned-<basename>` per provision.files destination.
+`smoke` is the minimal usable set (vm-running, ssh-port-open,
+ssh-alive — the "is the box even up" gate). `certify` expands
+`production` and relabels its persistence-relevant checks
+(ssh-alive, machine-id-unique, ssh-host-keys-*, hostname, fqdn,
+network-ip, default-route, clock-synchronized, filesystem-writable)
+as `phase = "post-reboot"` plus dedicated post-reboot entries —
+a certify run therefore performs the real reboot-persistence loop
+instead of leaving `post-reboot-verify` informational.
 Generated names collide with declared ones on purpose — redeclaring
 `disk-space` beside `preset = "basic"` is a validation error, not a
 shadow. Generated checks carry `platforms`: host-side probes
@@ -276,8 +324,19 @@ naming the limitation — they fail as authored severity with the
 reason in evidence rather than parsing garbage.
 
 Checks run in dependency order with at most four
-concurrent SSH sessions; `verify-results.json` in the artifacts dir
+concurrent SSH sessions and exponential-backoff retries
+(1s doubling to a 30s cap, ±25% jitter so parallel checks do not
+retry in lockstep); `verify-results.json` in the artifacts dir
 persists one evidence row per check for post-run review.
+Three siblings export the same evidence in other shapes:
+`verify-graph.dot` renders the check dependency graph for Graphviz
+or GUIs (node fill = final status, edge = `needs`),
+`verify-drift.json` diffs this run's statuses against the previous
+completed run of the same VM (`unchanged`/`fixed`/`regressed`/
+`added`/`removed` counts plus per-check detail — `null` on the
+first run), and `verify-report.json` is the versioned
+(`schemaVersion: 1`) rollup of run metadata + per-check evidence +
+drift — the artefact certification pipelines sign and compare.
 `provision-results.json` exports the same evidence for the provision
 stage — a `skips` array holding every `provision.skip` row (section,
 item, ignored detail, reason, dialect), so a VM that came up thinner
@@ -352,13 +411,52 @@ The catalogue groups by domain. **Development:** `general`,
 smokes), `audio-production` (ardour/pipewire), `gaming` (steam/
 wine/vulkan — `hardware-rendering` fails on llvmpipe),
 `game-modding` (lua/luarocks), `legacy-app` (wine/dosbox/mono),
-`private-comms`. **Servers:** `web-server` (nginx), `db-server`
-(postgresql, `DB_ADMIN_PASSWORD`), `file-server` (samba/nfs),
-`backup-server` (restic/borg — restore smoke needs
-`RESTIC_PASSWORD`), `game-server` (steamcmd), `home-server`
+`private-comms`, `retroarch` (libretro frontend), `game-streaming`
+(sunshine AppImage host — needs a desktop session and GPU for real
+streaming; software-encoding fallback is info-level). **Servers:**
+`web-server` (nginx), `db-server` (postgresql, `DB_ADMIN_PASSWORD`),
+`db-mysql` (mariadb CRUD smoke, `DB_ADMIN_PASSWORD`),
+`db-nosql` (mongodb insert/find), `cache-redis` (SET/GET/DEL
+round-trip, valkey-aware), `storage-server` (zfs/btrfs/lvm probes),
+`observability` (node_exporter + journald), `file-server`
+(samba/nfs), `backup-server` (restic/borg — restore smoke needs
+`RESTIC_PASSWORD`), `game-server` (steamcmd base), `home-server`
 (docker compose), `vpn-network` (wireguard), `iot-home`
-(mosquitto), `print-server` (cups), `cloud-ops` (aws cli + ansible,
-`AWS_*`), `corporate` (kerberos/vpn, `CORP_PROXY_URL`).
+(mosquitto), `print-server` (cups), `cloud-ops` (aws cli + ansible
++ terraform/packer validate, `AWS_*`), `corporate` (kerberos/vpn,
+`CORP_PROXY_URL`). **Game servers** (SteamCMD depots under $HOME,
+operator-launched via the generated `start.sh`; port checks are
+warnings because provisioning does not start the server):
+`steamcmd` (anonymous-login provider), `minecraft-server`
+(vanilla jar via Mojang manifest — EULA gated on
+`MINECRAFT_EULA_ACCEPTED=true`, required check),
+`minecraft-bedrock-server` (Mojang download API, stable channel),
+`factorio-server` (headless tarball), `valheim-server` (app
+896660), `rust-server` (app 258550), `terraria-server` (app
+105600), `project-zomboid-server` (app 108600), `seven-days-server`
+(app 251570), `palworld-server` (app 2394010), `ark-server` (ASE
+app 376030), `satisfactory-server` (app 1690800),
+`unturned-server` (app 304930), `teamspeak-server` (pinned 3.13.9
+tarball — licence gated on `TEAMSPEAK_LICENSE_ACCEPTED=true`,
+required check; UDP 9987), `mumble-server` (murmur voice),
+`linuxgsm` (per-game server manager), `openttd`, `teeworlds-server`,
+`crafty-controller` (Python panel — official installer, needs root
+via the probed sudo/doas prefix, systemd `crafty` service, HTTPS
+panel :8443, `default-creds.txt` flagged for rotation).
+
+**Boot smoke (`QP_GAME_BOOT`):** every steamcmd game purpose plus
+`minecraft-server`, `minecraft-bedrock-server` and `teamspeak-server`
+declare `QP_GAME_BOOT` in `needsEnv`. When the host exports
+`QP_GAME_BOOT=1`, a provision command launches the server detached
+in tmux and drops `$HOME/.qp-boot-<purpose>`; the matching
+`<purpose>-listening` verify check (warning severity, per-game
+timeout/retries sized for world-gen) then requires a real listener
+on the game ports. Unset/empty leaves the VM untouched and the
+check reports "boot-smoke disabled". The server is LEFT RUNNING —
+the probe proves boot+listen, and the operator gets a live server.
+RAM-hungry titles (ark, palworld, satisfactory) get the longest
+budgets; `factorio-server` has no boot probe because a headless
+server needs a scenario archive the role cannot synthesise.
 **Security & labs:** `security`, `network-lab`,
 `security-monitoring` (auditd/fail2ban), `forensics`,
 `malware-lab` (radare2/yara + isolation checks —
@@ -558,6 +656,25 @@ call while a run is live:
 `currentStep?`, `lastError?`, `status` (`running|failed|completed`)
 and the `createdAt`/`updatedAt` timestamps — rewritten after every
 step, so it is the resume checkpoint AND the discovery record.
+
+### Run summary artifacts
+
+Every terminal run — success or failure — leaves a four-view summary
+set in the artifacts dir, all derived from the emitter's step log so
+they agree with `events.jsonl` on durations:
+
+| file           | audience | contents |
+|----------------|----------|----------|
+| `summary.txt`  | human    | at-a-glance fields (run, profile, provider, vm, duration, snapshot, ssh, artifacts pointer) |
+| `summary.json` | machine  | `runSummaryDoc{runId, vm, vmDir, profile, os, release, provider, status, durationSeconds, errorCode?, error?, sshPort, sshUser, artifactsDir, snapshot?, snapshotError?, finishedAt, steps[]{id,index,total,durationMs,error?}}` |
+| `summary.md`   | rendered | the same fields as a markdown table + per-step duration/result table |
+| `junit.xml`    | CI       | JUnit `testsuite`: one `testcase` per executed step (`time` = `durationMs`), `<failure>` per failed step; a run that dies outside any step still emits one synthetic `run` testcase so the suite never reports zero tests on failure |
+
+`status` is `completed` or `failed`; `errorCode`/`error` carry the
+`run.failed` payload on the failure path. The summaries are written
+after `SHA256SUMS` seals the payload files, so they are inventoried by
+the `artifacts` event (`summary`, `test-report` types) but are not
+themselves hashed — they describe the run, they are not run payload.
 
 ## `reconfigure` — re-apply provisioning to an installed guest
 

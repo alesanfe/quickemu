@@ -138,13 +138,12 @@ actualizar este documento y el test.
   `provider_misc.go` y el censo original de "ocho" lo omitió;
   solus-clone es el décimo (init=/bin/sh + clonado del squashfs
   dmsquash-live, mismo patrón que artix/turnkey).
-- **107 casos** de matriz `qespec` sobre 38 de los 39 providers
-  registrados (dietpi y reactos cubren appliance-image y visual —
-  los dos shapes launch-ended). El único provider sin lane es
-  `combustion`: la imagen MicroOS kvm del catálogo no dispara
-  `firstboot.target` en QEMU/KVM, así que el mecanismo combustion
-  no arranca en ningún medio disponible — gap documentado, no
-  silencio.
+- **404 casos** de matriz `qespec` sobre 41 de los 43 providers
+  registrados (los launch-ended cubren appliance-image y visual;
+  `attach` es la herramienta --attach sobre VM existente, no un
+  provider de instalación; el único provider de instalación sin lane
+  es `combustion`: la imagen MicroOS kvm del catálogo no dispara
+  `firstboot.target` en QEMU/KVM — gap documentado, no silencio).
 - Completion: **poweroff 32**, serial-regex 5 (alpine, flatcar,
   openbsd, slackware, ubuntu-desktop), webhook 1 (proxmox); los
   launch-ended (appliance-image, visual) completan en el propio
@@ -327,7 +326,7 @@ chimera) resuelven a `visual` por diseño: la instalación es manual y el path
 automatizable empieza en `--attach` una vez el sistema existe.
 
 Esta matriz es **ejecutable**: `TestProviderConfigCoverage`
-(tools/quickprovision/provider_coverage_test.go) renderiza el payload
+(tools/quickprovision/provider_payloads_test.go) renderiza el payload
 de cada provider y exige un token por cada ● — y verifica ausencia en
 los gaps declarados para agent/serial, de modo que una mejora futura
 rompe la fila y obliga a actualizar matriz y doc. Todo provider nuevo
@@ -396,3 +395,47 @@ de sus criterios, no la media.
 imprime el inventario completo (TestProviderInventoryDump). Los
 conteos de providers/drivers/completion están pineados en tests —
 dos ejecuciones sobre el mismo commit producen el mismo resultado.
+
+### Auditoría de cobertura catálogo↔matriz
+
+`QESPEC_PROVISION_COVERAGE=1 go test ./tools/qespec -run
+TestProvisionCatalogCoverage` mapea cada celda os×edition del
+catálogo (752 activas hoy) contra `provisionMatrix`: `exact` = caso
+dedicado release+edition, `latest` = cobertura a nivel familia vía
+caso "latest", `none` = sin caso — estos últimos se sondean con
+`quickprovision plan` para registrar el provider que resolverían
+(visual/manual incluidos: la ausencia de automatización también es
+evidencia). Emite `coverage-report.json` + `.md` en
+`$QESPEC_PROVISION_DIR/coverage/` (offline, ~600 planes, segundos).
+
+El reporte incluye **`nextBatch`**: las celdas `none` agrupadas por
+provider resuelto en una cola priorizada — `plan-error` (planes
+rotos = bugs, no deuda), `incremental` (provider ya ejercitado por la
+matriz, hermano barato), `new-provider` (primer caso, riesgo de
+madurez) y `manual` (bucket visual, techo honesto = download+launch).
+Cada fila propone el os×edition representante y estima descarga y
+runtime; el `.md` las lista como tabla "Recommended next batch".
+
+Estado final de la auditoría (404 casos): 752 celdas →
+**exact=185, latest=189, none=378 — y las 378 restantes son
+exclusivamente `visual`** (live/desktop sin vía unattended:
+deuda de automatización, no de tests). La cola `nextBatch`
+quedó reducida a ese único grupo manual; todos los providers
+automatizables tienen cobertura completa de catálogo.
+
+La matriz se divide en `provisionMatrixBase` (casos
+hand-tuned en `e2e_provision_test.go`) + `provisionMatrixExtra`
+(generada en `e2e_provision_matrix_extra_test.go` desde el
+coverage report — una case por celda os×edition con provider
+automatizable; regenerable, no editar a mano).
+
+**Profundidad certify**: 7 casos representativos (uno por familia
+de provider: anaconda, debian-preseed, ubiquity, turnkey-live,
+nixos-serial, freebsd-shell, solus-clone) declaran `postReboot` —
+el perfil emite un check `phase="post-reboot"` de hostname y el
+runner ejecuta el triple `guest-reboot → await-reboot → verify-post`
+antes de sellar, probando persistencia real tras reinicio sin
+multiplicar el coste KVM (un boot extra por caso, no una segunda
+matriz).
+El batch real corre aparte vía `prov-e2e/run-batch.sh` +
+`scorecard.py` (PASS/FAIL/fail-class por caso sobre KVM).

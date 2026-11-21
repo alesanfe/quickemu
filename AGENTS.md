@@ -11,7 +11,8 @@ bin/quickgetc     # Data-driven downloader → tools/quickgetc
 bin/quickreport   # Diagnostics entrypoint → tools/quickreport
                   # (bin/ entries ARE the Go binaries; siblings resolve
                   # via qelib.FindTool: libexec/ and dev-tree tools/*/)
-tools/            # Go modules — one dir per tool
+tools/            # Go modules — one dir per tool (naming and
+                  # dependency rules in "Module boundaries" below)
   qelib           #   shared helpers: v1 envelope, NormArgs, Alive,
                   #   FindTool/Tool sibling resolution
   quickemu-cli    #   unified CLI: lifecycle, flags, JSON envelopes
@@ -19,8 +20,13 @@ tools/            # Go modules — one dir per tool
   quickemu-vm     #   VM ops: delete/export/clone/snapshots/create-disk
   quickemu-ops    #   op journal: new/set/done/fail/status/watch/cancel
   quickemu-qmp    #   QMP/HMP client, allowlist, socket defenses
+  quickemu-qga    #   QEMU Guest Agent client (library, used by cli)
   quickemu-ports  #   port registry: reserve/release/list/check/find
   quickemu-proc   #   process identity + comm checks
+  quickemu-env    #   multi-VM orchestration: env.toml [[vm]] specs,
+                  #   depends_on DAG, [[net]]/[[share]]/[[healthcheck]]
+  quickemu-net    #   unprivileged managed networks ("qenet": netns
+                  #   bridge, taps via SCM_RIGHTS, dnsmasq DHCP)
   quickemu-plugin-market# conf-template marketplace client
   quickemu-archive#   export/import with tar-slip validation
   quickemu-toml   #   .conf ⇄ TOML parse/emit
@@ -29,6 +35,8 @@ tools/            # Go modules — one dir per tool
   quickget-cli    #   quickget CLI dispatch (list/check/get/config)
   quickget-vm     #   image fetch/verify + conf generation + mkiso
   quickgetc       #   data-driven downloader (quickgetc entrypoint)
+  quickprovision  #   unattended provisioning pipeline
+                  #   (resolve→acquire→…→verify→seal, resumable)
   quickreport     #   host diagnostics (the quickreport entrypoint)
 go.work           # Workspace joining all modules
 vendor/           # `go work vendor` output — offline reproducible builds
@@ -46,6 +54,26 @@ packaging/debian/          # Debian packaging (install, rules, control)
 devshell.nix      # Development environment
 ```
 
+### Module boundaries
+
+One `go.mod` per `tools/<name>` is deliberate (ADR-0003): it keeps
+dependency graphs and per-binary SBOMs clean. Naming follows the
+product prefix — `quickemu-*` for VM-runtime components,
+`quickget-*`/`quickgetc` for download/catalog components — plus
+standalone products (`quickprovision`, `quickreport`) and repo
+infrastructure (`qelib` shared library, `qespec` spec suite,
+`dev` task runner).
+
+Dependency rule: `qelib` is a module's only sanctioned internal
+dependency. Cross-product Go imports are exceptional — the sole one
+today is `quickemu-cli → quickemu-qga` (a leaf library with no
+internal deps of its own). Tools compose at runtime through
+sibling binaries resolved via `qelib.FindTool`, not through imports;
+prefer that pattern over adding a module dependency. Put code in
+`qelib` only when it is genuinely cross-cutting (v1 envelope, tool
+discovery, process helpers); give a cohesive domain its own module
+when it ships a binary or carries its own dependency set.
+
 ## Development environment
 
 ```shell
@@ -61,6 +89,9 @@ nix-store OVMF/AAVMF firmware without patching sources.
 
 - Build Go tools: `go run ./tools/dev build` (required before bin/ entries exist)
 - Full Go gate (vet+test+race+coverage+build, all modules): `go run ./tools/dev check`
+- Toolchain note: on hosts without the nix devshell, `go` lives at
+  `/home/alesanfe/go-sdk/go/bin/go` (go1.27.x) — prepend its `bin/`
+  to PATH before `go run`/`go build`/`go test`.
 - Run the spec suite: `go run ./tools/dev specs` (or `go test ./tools/qespec`) — contract, functional, security, resilience and e2e tests in Go; needs `qemu-img`/`qemu-system-*` for full coverage, tests self-skip otherwise.
 - TOML hostile-corpus: `go test ./tools/quickemu-toml`
 - Test quickget URLs: `./bin/quickget --check <os> [release] [edition]`
@@ -68,6 +99,16 @@ nix-store OVMF/AAVMF firmware without patching sources.
 - Test all architectures: `./bin/quickget --check-all-arch <os> [release] [edition]`
 - List all supported OSes: `./bin/quickget --list`
 - Run VM: `./bin/quickemu --vm <name>.conf`
+- Test files live beside the package they exercise (`tools/<mod>/*_test.go`)
+  and are named `<domain>_<aspect>_test.go` after the behaviour under test —
+  never by campaign/sweep order. Numbered series (`net2`, `act3`, `ops2`,
+  `snap04`), coverage-push names (`lastmile`, `misc_cov`, `*_uncovered`)
+  and opaque ticket-only names are retired; spec tickets keep their id
+  as `qe<NNN>_<topic>_test.go` (see `tools/qespec/`). Campaign ids
+  (EPIC-*, QE-*) stay in the file-header comment for traceability —
+  the filename always describes the behaviour under test.
+  Helper-only
+  `_test.go` files (fixtures, harnesses) are named after what they provide.
 
 ## Code style
 
@@ -143,6 +184,10 @@ fix(quickget): remove Athena OS (no longer getting updates)
 | test-build-quickemu | PR | .deb + .nix build verification |
 | coverage | PR/push | `go test -cover` per module |
 | flake-checker | PR | Nix flake validation |
+| quickprovision-quality | PR (paths) | quickprovision gate: gofmt + vet + unit + `-race` + staticcheck + coverage |
+| quickprovision-quality | nightly | 8 fuzz targets (matrix) + benchmarks vs `testdata/bench-baseline.txt` |
+| quickprovision-quality | weekly | gremlins mutation testing (`--threshold-efficacy 80`) |
+| provision | manual / nightly | real-ISO unattended-install matrix; schedule runs smoke subset `cirros,alpine,debian-netinst,ubuntu-server,openbsd,mikrotik-chr` |
 
 ## Platform support
 

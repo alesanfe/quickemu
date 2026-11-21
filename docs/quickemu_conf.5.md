@@ -44,6 +44,10 @@ gl=""             # on, off (empty: auto-detect)
 guest_os="linux"
 img=""
 iso=""
+unattended_iso=""  # provider-written: absolute path to an unattend.xml
+                  # answer ISO attached as an extra cdrom (index=3) for
+                  # Windows installs; empty = probe _vmdir/conf dir for
+                  # unattended.iso
 kernel=""         # direct kernel boot: path to a kernel image
 initrd=""         # initrd to pair with kernel=
 boot_args=""      # -append arguments when kernel= is set

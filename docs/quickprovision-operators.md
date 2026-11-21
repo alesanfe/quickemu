@@ -61,7 +61,7 @@ La mayoría de providers sigue el mismo patrón:
 - Debian preseed: el payload es un fichero preseed clásico servido por
   HTTP y referenciado con `auto url=` en los boot args. La detección de
   layout (`/preseed.cfg` vs estructuras alternativas) está cubierta por
-  fixtures en `providers_epic5_7_test.go`.
+  fixtures en `providers_autoinstall_test.go`.
 - Ubiquity: variante del preseed para el instalador de escritorio
   Ubuntu; sus 14 casos de matriz cubren releases y layouts distintos.
 
@@ -355,7 +355,7 @@ Antes de integrar un provider nuevo:
    (o suite propia), incluyendo escaping de campos de usuario.
 4. **Drive**: `driveInstall` — reutilizar `driveSerialScript` si el
    flujo encaja; si no, driver propio con corpus de prompts en
-   `providers_epic8_9_test.go` (fragmentación, CRLF, backspaces,
+   `serial_script_test.go` (fragmentación, CRLF, backspaces,
    resume sin reenvío del comando).
 5. **Completion**: elegir el kind correcto; si es serial, el regex debe
    ser específico (nada que coincida con ruido de boot); si es webhook,
@@ -373,7 +373,7 @@ Antes de integrar un provider nuevo:
 |---|---|
 | Instalador no arranca | `serial.log` cola + `events.jsonl` `run.started` (boot args reales); comparar con `wantSteps` de la matriz |
 | Seed no llega | `http.log`: ¿llegó petición? ¿404 = basename fuera de allowlist o fichero no escrito? ¿conexión rechazada = server muerto antes de tiempo? |
-| Prompt detectado tarde | prompts fragmentados: el matcher tolera fragmentos, pero un prompt radicalmente distinto necesita entrada en el corpus (`providers_epic8_9_test.go`) |
+| Prompt detectado tarde | prompts fragmentados: el matcher tolera fragmentos, pero un prompt radicalmente distinto necesita entrada en el corpus (`serial_script_test.go`) |
 | Falso "install completado" | `completePoweroff` con poweroff prematuro → revisar dwell; `completeSerial` con regex amplio → el match consume hasta fin de línea, afinar el patrón |
 | Webhook no dispara | `POST /done` debe ser JSON no vacío; comprobar en `http.log` si el guest llamó y con qué status |
 | Poweroff inmediato | boot failure o kernel/initrd mal extraídos — QP-COMP-003 lo reporta como error, no como éxito |
