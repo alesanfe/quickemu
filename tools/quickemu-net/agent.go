@@ -27,11 +27,20 @@ const (
 	iffTAP    = 0x0002
 	iffNOPI   = 0x1000
 	tapMax    = 64
+	// exec replies are single unixgrams — keep the payload well under
+	// the default socket send buffer (~208 KiB) so sendReply cannot
+	// EMSGSIZE into a silent client timeout.
+	maxExecReply = 160 << 10
 )
 
-// runInNetns shells out inside the agent's netns.
+var execTruncMark = []byte("\n[output truncated]")
+
+// runInNetns shells out inside the agent's netns. Bounded: a wedged
+// ip/bridge call must not freeze the control loop or agent startup.
 func runInNetns(name string, args ...string) error {
-	out, err := exec.Command(name, args...).CombinedOutput()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%s %v: %s", name, args, out)
 	}
@@ -84,26 +93,41 @@ func setVlan(tap string, vid int) error {
 		"vid", strconv.Itoa(vid), "pvid", "untagged")
 }
 
-// spawnDHCP runs dnsmasq bound to the bridge inside the netns.
-func spawnDHCP(name, subnet, gw string) (*exec.Cmd, error) {
-	base := strings.SplitN(gw, ".", 4)
+// dhcpArgs builds the dnsmasq command line and lease dir. gw arrives
+// as CIDR ("10.99.0.1/24") — ip(8) wants the prefix on the bridge,
+// but the DHCP router option must be a bare address.
+func dhcpArgs(name, gw string) ([]string, string, error) {
+	gwIP := strings.SplitN(gw, "/", 2)[0]
+	base := strings.SplitN(gwIP, ".", 4)
 	if len(base) != 4 {
-		return nil, fmt.Errorf("bad gateway %q", gw)
+		return nil, "", fmt.Errorf("bad gateway %q", gw)
 	}
 	dir := filepath.Join(netsDir(), name+".leases")
-	os.MkdirAll(dir, 0o755)
 	lo, hi := base[0]+"."+base[1]+"."+base[2]+".100",
 		base[0]+"."+base[1]+"."+base[2]+".200"
-	cmd := exec.Command("dnsmasq",
+	return []string{
 		"--keep-in-foreground", "--no-daemon",
 		"--conf-file=/dev/null", // isolate: never read system config
 		"--bind-interfaces", "--except-interface=lo",
-		"--interface="+bridgeFor(name),
-		"--dhcp-range="+lo+","+hi+",12h",
-		"--dhcp-leasefile="+filepath.Join(dir, "leases"),
-		"--pid-file="+filepath.Join(dir, "dnsmasq.pid"),
-		"--dhcp-option=option:router,"+gw,
-		"--log-dhcp")
+		"--interface=" + bridgeFor(name),
+		"--dhcp-range=" + lo + "," + hi + ",12h",
+		"--dhcp-leasefile=" + filepath.Join(dir, "leases"),
+		"--pid-file=" + filepath.Join(dir, "dnsmasq.pid"),
+		"--dhcp-option=option:router," + gwIP,
+		"--log-dhcp",
+	}, dir, nil
+}
+
+// spawnDHCP runs dnsmasq bound to the bridge inside the netns.
+func spawnDHCP(name, gw string) (*exec.Cmd, error) {
+	args, dir, err := dhcpArgs(name, gw)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	cmd := exec.Command("dnsmasq", args...)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Start(); err != nil {
 		return nil, err
@@ -126,11 +150,21 @@ func serveAgent(name, subnet, gw string, dhcp bool) int {
 	// killed on agent exit — the netns must die with the agent so a
 	// destroy really leaves zero processes/interfaces behind.
 	var mu sync.Mutex
-	var children []*exec.Cmd
+	children := map[*exec.Cmd]struct{}{}
+	addChild := func(c *exec.Cmd) {
+		mu.Lock()
+		children[c] = struct{}{}
+		mu.Unlock()
+	}
+	delChild := func(c *exec.Cmd) {
+		mu.Lock()
+		delete(children, c)
+		mu.Unlock()
+	}
 	killAll := func() {
 		mu.Lock()
 		defer mu.Unlock()
-		for _, c := range children {
+		for c := range children {
 			if c.Process != nil {
 				c.Process.Kill()
 			}
@@ -149,11 +183,11 @@ func serveAgent(name, subnet, gw string, dhcp bool) int {
 		}
 	}
 	if dhcp {
-		if dm, err := spawnDHCP(name, subnet, gw); err != nil {
+		if dm, err := spawnDHCP(name, gw); err != nil {
 			fmt.Fprintf(os.Stderr, "qenet agent: dnsmasq: %v\n", err)
 			return 1
 		} else {
-			children = append(children, dm)
+			addChild(dm)
 		}
 	}
 	s := newState(name, subnet, gw, br, dhcp)
@@ -166,6 +200,9 @@ func serveAgent(name, subnet, gw string, dhcp bool) int {
 		fmt.Fprintf(os.Stderr, "qenet agent: %v\n", err)
 		return 1
 	}
+	// The control socket accepts `exec` (a shell as this uid) and
+	// `tap`/`fwd` — pin owner-only regardless of the caller's umask.
+	_ = os.Chmod(sockPath(name), 0o600)
 	defer os.Remove(sockPath(name))
 	tapSeq := 0
 	var taps []int
@@ -223,10 +260,16 @@ func serveAgent(name, subnet, gw string, dhcp bool) int {
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 				defer cancel()
 				ec := exec.CommandContext(ctx, "sh", "-c", cmd)
-				mu.Lock()
-				children = append(children, ec)
-				mu.Unlock()
+				addChild(ec)
 				out, _ := ec.CombinedOutput()
+				delChild(ec)
+				// Replies ride a single unixgram bounded by the
+				// socket send buffer (~208 KiB default) — cap the
+				// payload so the marker always fits and the client
+				// sees truncation instead of a timeout.
+				if len(out) > maxExecReply {
+					out = append(out[:maxExecReply], execTruncMark...)
+				}
 				sendReply(l, from, "ok "+string(out), -1)
 			}(strings.Join(f[1:], " "))
 		case "fwd":
@@ -251,6 +294,32 @@ func serveAgent(name, subnet, gw string, dhcp bool) int {
 	}
 }
 
+// splice copies both directions until either side fails, then
+// returns — the caller's deferred Close unblocks the surviving copy
+// goroutine. A write error short-circuits instead of draining a
+// dead peer.
+func splice(a, b net.Conn, done chan struct{}) {
+	cp := func(dst, src net.Conn) {
+		buf := make([]byte, 32<<10)
+		for {
+			n, err := src.Read(buf)
+			if n > 0 {
+				if _, werr := dst.Write(buf[:n]); werr != nil {
+					done <- struct{}{}
+					return
+				}
+			}
+			if err != nil {
+				done <- struct{}{}
+				return
+			}
+		}
+	}
+	go cp(a, b)
+	go cp(b, a)
+	<-done
+}
+
 // startFwd listens on gwIP:port inside the netns and splices each
 // accepted conn to the host-side unix listener (unix sockets cross
 // the netns boundary via the filesystem).
@@ -272,23 +341,7 @@ func startFwd(gw, port, usock string) error {
 					return
 				}
 				defer out.Close()
-				done := make(chan struct{}, 2)
-				cp := func(a, b net.Conn) {
-					buf := make([]byte, 32<<10)
-					for {
-						n, err := b.Read(buf)
-						if n > 0 {
-							a.Write(buf[:n])
-						}
-						if err != nil {
-							done <- struct{}{}
-							return
-						}
-					}
-				}
-				go cp(in, out)
-				go cp(out, in)
-				<-done
+				splice(in, out, make(chan struct{}, 2))
 			}()
 		}
 	}()
@@ -304,6 +357,8 @@ func fwdServ(usock, target string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+	// The socket relays to an arbitrary host TCP target — owner-only.
+	_ = os.Chmod(usock, 0o600)
 	defer os.Remove(usock)
 	for {
 		in, err := l.Accept()
@@ -317,23 +372,7 @@ func fwdServ(usock, target string) int {
 				return
 			}
 			defer out.Close()
-			done := make(chan struct{}, 2)
-			cp := func(a, b net.Conn) {
-				buf := make([]byte, 32<<10)
-				for {
-					n, err := b.Read(buf)
-					if n > 0 {
-						a.Write(buf[:n])
-					}
-					if err != nil {
-						done <- struct{}{}
-						return
-					}
-				}
-			}
-			go cp(in, out)
-			go cp(out, in)
-			<-done
+			splice(in, out, make(chan struct{}, 2))
 		}()
 	}
 }

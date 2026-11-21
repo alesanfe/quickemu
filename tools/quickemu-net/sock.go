@@ -34,9 +34,12 @@ func sendReply(c *net.UnixConn, to *net.UnixAddr, text string, fd int) error {
 	return err
 }
 
-// recvOne reads one datagram + any passed fd.
+// recvOne reads one datagram + any passed fd. The buffer must hold
+// the largest legitimate message — exec replies are capped at
+// maxExecReply agent-side — or the kernel truncates silently and the
+// caller executes/sees a different payload than was sent.
 func recvOne(c *net.UnixConn) (string, int, *net.UnixAddr, error) {
-	buf := make([]byte, 1024)
+	buf := make([]byte, 256<<10)
 	oob := make([]byte, unix.CmsgSpace(4))
 	n, oobn, _, from, err := c.ReadMsgUnix(buf, oob)
 	if err != nil {

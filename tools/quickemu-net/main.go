@@ -15,7 +15,7 @@ package main
 //   tap NAME              → returns a tap fd over SCM_RIGHTS (client API:
 //                           qelib.NetTapFd)
 //   exec NAME -- CMD      → run CMD inside the netns, print output
-//   expose NAME PORT TARGET → guest->host forwarder (gwIP:PORT → tcp TARGET)
+//   expose NAME --port P --to HOST:PORT → guest->host forwarder (gwIP:PORT → tcp TARGET)
 //   edit NAME [--subnet CIDR] [--dhcp on|off] → recreate the agent with
 //                           new parameters (taps die with the netns:
 //                           running VMs on the net must be restarted)
@@ -30,8 +30,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/alesanfe/quickemu/tools/qelib"
@@ -54,6 +54,17 @@ func main() { os.Exit(run(os.Args)) }
 func run(argv []string) int {
 	if len(argv) < 2 {
 		return usage()
+	}
+	// Every name-taking verb resolves the name into socket/state/fwd
+	// paths under netsDir — reject anything that is not a single
+	// safe path component before a handler can build one.
+	switch argv[1] {
+	case "agent", "create", "tap", "status", "destroy", "exec",
+		"expose", "edit", "check":
+		if len(argv) > 2 && !validNetName(argv[2]) {
+			fmt.Fprintln(os.Stderr, "ERROR! invalid net name:", argv[2])
+			return 64
+		}
 	}
 	switch argv[1] {
 	case "agent":
@@ -179,16 +190,46 @@ func parseNetArgs(args []string, subnet *string, dhcp *bool) {
 	}
 }
 
-func validSubnet(subnet string) (gw string, err error) {
-	gw = strings.SplitN(subnet, "/", 2)[0]
-	parts := strings.Split(gw, ".")
-	if len(parts) != 4 {
-		return "", fmt.Errorf("subnet must be a.b.c.d/nn")
+// validNetName: the name becomes socket/state/fwd filenames under
+// netsDir — it must stay a single safe path component. Stricter than
+// quickemu-vm's validVMName: dots are excluded too, because doctor
+// and the destroy sweep recover the owner by splitting on '.'.
+func validNetName(n string) bool {
+	if n == "" || len(n) > 64 {
+		return false
 	}
-	if _, _, err = net.ParseCIDR(subnet); err != nil {
-		return "", err
+	for _, c := range n {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' ||
+			c >= '0' && c <= '9' || c == '_' || c == '-') {
+			return false
+		}
 	}
-	return parts[0] + "." + parts[1] + "." + parts[2] + ".1/24", nil
+	return true
+}
+
+// validSubnet resolves a CIDR into (gateway CIDR, canonical subnet).
+// The gateway is the first usable host of the *masked* network with
+// the real prefix — "10.0.0.0/16" yields "10.0.0.1/16", not a
+// silently-wrong /24. Only IPv4 prefixes /8../24 are accepted: the
+// dnsmasq pool (.100-.200 above the network base) must stay inside
+// the subnet, which holds for any prefix ≤ /24.
+func validSubnet(subnet string) (gw, canon string, err error) {
+	_, ipnet, err := net.ParseCIDR(subnet)
+	if err != nil {
+		return "", "", err
+	}
+	n4 := ipnet.IP.To4()
+	if n4 == nil {
+		return "", "", fmt.Errorf("subnet must be IPv4 CIDR")
+	}
+	ones, bits := ipnet.Mask.Size()
+	if bits != 32 || ones < 8 || ones > 24 {
+		return "", "", fmt.Errorf("subnet %s: prefix /%d out of range (want /8../24)", subnet, ones)
+	}
+	gwIP := make(net.IP, net.IPv4len)
+	copy(gwIP, n4)
+	gwIP[3]++
+	return (&net.IPNet{IP: gwIP, Mask: ipnet.Mask}).String(), ipnet.String(), nil
 }
 
 // spawnAgent launches the netns holder and waits for the control
@@ -214,20 +255,29 @@ func spawnAgent(name, subnet, gw string, dhcp bool) int {
 		fmt.Println("ERROR! unshare:", err)
 		return 1
 	}
-	// Wait until the control socket answers.
+	// Wait until the control socket answers. cmd.Wait runs in a
+	// goroutine so an agent that dies during startup is detected
+	// immediately instead of after the full poll budget — ProcessState
+	// alone never reports Exited() without a prior Wait.
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
 	for i := 0; i < 50; i++ {
+		select {
+		case err := <-done:
+			fmt.Println("ERROR! agent exited during startup:", err)
+			return 1
+		default:
+		}
 		time.Sleep(100 * time.Millisecond)
 		if rep, _, err := ask(name, "status"); err == nil && strings.HasPrefix(rep, "ok") {
 			fmt.Printf("net %s up: %s gw=%s bridge=%s dhcp=%v agent=%d\n",
 				name, subnet, gw, bridgeFor(name), dhcp, cmd.Process.Pid)
 			return 0
 		}
-		if cmd.ProcessState != nil && cmd.ProcessState.Exited() {
-			break
-		}
 	}
 	fmt.Println("ERROR! agent did not come up (unshare/dnsmasq/ip missing?)")
 	cmd.Process.Kill()
+	<-done
 	return 1
 }
 
@@ -235,7 +285,7 @@ func spawnAgent(name, subnet, gw string, dhcp bool) int {
 // netns dies with the agent — any tap held by a running QEMU loses
 // connectivity — so this is an explicit recreate, not a live reconfig.
 func cmdEdit(args []string) int {
-	if len(args) == 0 {
+	if len(args) == 0 || !validNetName(args[0]) {
 		return usage()
 	}
 	name := args[0]
@@ -246,11 +296,12 @@ func cmdEdit(args []string) int {
 	}
 	subnet, dhcp := s.Subnet, s.DHCP
 	parseNetArgs(args[1:], &subnet, &dhcp)
-	gw, err := validSubnet(subnet)
+	gw, canon, err := validSubnet(subnet)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "invalid subnet:", err)
 		return 64
 	}
+	subnet = canon
 	if subnet == s.Subnet && dhcp == s.DHCP {
 		fmt.Println("net", name, "unchanged")
 		return 0
@@ -348,7 +399,7 @@ func agentExe() string {
 }
 
 func cmdCreate(args []string) int {
-	if len(args) == 0 {
+	if len(args) == 0 || !validNetName(args[0]) {
 		return usage()
 	}
 	name := args[0]
@@ -358,11 +409,12 @@ func cmdCreate(args []string) int {
 	}
 	subnet, dhcp := "10.99.0.0/24", true
 	parseNetArgs(args[1:], &subnet, &dhcp)
-	gw, err := validSubnet(subnet)
+	gw, canon, err := validSubnet(subnet)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "invalid subnet:", err)
 		return 64
 	}
+	subnet = canon
 	// Two managed nets on the same subnet produce identical gateways
 	// and overlapping DHCP ranges — refuse the collision up front.
 	for _, s := range listNets() {
@@ -392,23 +444,50 @@ func cmdTap(args []string) int {
 }
 
 func cmdExpose(args []string) int {
-	if len(args) < 4 || args[1] != "--port" || args[2] == "" || args[3] != "--to" {
+	if len(args) != 5 || args[1] != "--port" || args[3] != "--to" {
 		return usage()
 	}
 	name, port, target := args[0], args[2], args[4]
-	if _, err := readState(name); err != nil {
+	if !validNetName(name) {
+		fmt.Fprintln(os.Stderr, "ERROR! invalid net name:", name)
+		return 64
+	}
+	// The port lands in the fwd request fields and the relay socket
+	// filename — digits only, canonical form (no "+80", "080", "1x").
+	portNum, perr := strconv.Atoi(port)
+	if perr != nil || portNum < 1 || portNum > 65535 || strconv.Itoa(portNum) != port {
+		fmt.Fprintln(os.Stderr, "ERROR! invalid port:", port)
+		return 64
+	}
+	// Target is dialed verbatim as tcp HOST:PORT by fwdserv — reject
+	// malformed values here instead of failing per-connection later.
+	_, tPort, terr := net.SplitHostPort(target)
+	tNum, nerr := strconv.Atoi(tPort)
+	if terr != nil || nerr != nil || tNum < 1 || tNum > 65535 {
+		fmt.Fprintln(os.Stderr, "ERROR! invalid target (want HOST:PORT):", target)
+		return 64
+	}
+	s, err := readState(name)
+	if err != nil {
 		fmt.Println("ERROR!", err)
 		return 1
 	}
-	usock := filepathJoin(netsDir(), name+".fwd-"+port+".sock")
+	usock := filepath.Join(netsDir(), name+".fwd-"+port+".sock")
 	srv := exec.Command(agentExe(), "fwdserv", usock, target)
 	srv.Stdout, srv.Stderr = os.Stderr, os.Stderr
 	if err := srv.Start(); err != nil {
 		fmt.Println("ERROR!", err)
 		return 1
 	}
+	// fwdserv binds its unix socket immediately — give it a beat,
+	// then verify the bind before registering the forwarder, so a
+	// dead relay is not reported as exposed.
 	time.Sleep(150 * time.Millisecond)
-	s, _ := readState(name)
+	if _, err := os.Stat(usock); err != nil {
+		srv.Process.Kill()
+		fmt.Println("ERROR! fwdserv did not bind", usock)
+		return 1
+	}
 	gw := strings.SplitN(s.Gateway, "/", 2)[0]
 	if rep, _, err := ask(name, "fwd "+port+" "+usock); err != nil || !strings.HasPrefix(rep, "ok") {
 		srv.Process.Kill()
@@ -437,10 +516,3 @@ func cmdCheck(args []string) int {
 	fmt.Println(string(b))
 	return 0
 }
-
-func filepathJoin(elem ...string) string {
-	return strings.Join(elem, string(os.PathSeparator))
-}
-
-var _ = syscall.SIGKILL
-var _ net.Conn

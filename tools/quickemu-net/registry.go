@@ -34,9 +34,14 @@ func statePath(name string) string {
 }
 
 func writeState(s *netState) error {
-	if err := os.MkdirAll(netsDir(), 0o755); err != nil {
+	// 0700: the dir holds the control socket, which accepts `exec`
+	// (a shell as this uid) — it must not be reachable by other
+	// local users regardless of umask. Chmod pins pre-existing dirs
+	// created at the old 0755.
+	if err := os.MkdirAll(netsDir(), 0o700); err != nil {
 		return err
 	}
+	_ = os.Chmod(netsDir(), 0o700)
 	b, err := json.Marshal(s)
 	if err != nil {
 		return err
