@@ -76,6 +76,20 @@
 "sha256": "01c5bfbca25d55f29651490063f7857c62a372c71cb6a718bf4dabbaece09187",
 "size": 49926
 },
+"att-sysv386-r4.0-v2.1": {
+"deb": "os-museum-machine-att-sysv386-r4.0-v2.1-image_0_all.deb",
+"name": "AT&T System V/386 R4.0",
+"path": "pool/main/o/os-museum-machine-att-sysv386-r4.0-v2.1-image/os-museum-machine-att-sysv386-r4.0-v2.1-image_0_all.deb",
+"sha256": "a4a1684226080affa8ad3f21ab9704e02482e0ec50f0ea4e406e41709cbbc169",
+"size": 12925304
+},
+"att-sysv386-r4.2-v1.0": {
+"deb": "os-museum-machine-att-sysv386-r4.2-v1.0-image_0_all.deb",
+"name": "AT&T System V/386 R4.2",
+"path": "pool/main/o/os-museum-machine-att-sysv386-r4.2-v1.0-image/os-museum-machine-att-sysv386-r4.2-v1.0-image_0_all.deb",
+"sha256": "e25a7c8fff22824ae7fee31c37b0de8f136cc2e8d552a4f12a2b3ad69651bad3",
+"size": 40085018
+},
 "barbux-1.0.0": {
 "deb": "os-museum-machine-barbux-1.0.0-image_0_all.deb",
 "name": "Barbux",
@@ -194,6 +208,13 @@
 "path": "pool/main/o/os-museum-machine-blinkos-0.2a-image/os-museum-machine-blinkos-0.2a-image_0_all.deb",
 "sha256": "f49a1ab44a28339dad3e3a2619fcccee2168cf05f05f942c247cc260d20def8c",
 "size": 29320
+},
+"bluebottle-2004-03-12": {
+"deb": "os-museum-machine-bluebottle-2004-03-12-image_0_all.deb",
+"name": "Bluebottle (AOS)",
+"path": "pool/main/o/os-museum-machine-bluebottle-2004-03-12-image/os-museum-machine-bluebottle-2004-03-12-image_0_all.deb",
+"sha256": "ae3f40427d7af6f9d68b1e4014e6917ad0d04bb1928a7cbcf7ca284dfe843afc",
+"size": 16189474
 },
 "blueillusionos-0.036": {
 "deb": "os-museum-machine-blueillusionos-0.036-image_0_all.deb",
@@ -391,6 +412,13 @@
 "sha256": "27db1c288d0fdd3232cfd75bf35eea6ae9b6cd0b03cd661eb5c4500907512029",
 "size": 128090022
 },
+"dell-sysv386-v4.0-i2.2": {
+"deb": "os-museum-machine-dell-sysv386-v4.0-i2.2-image_0_all.deb",
+"name": "Dell System V/386 R4.0",
+"path": "pool/main/o/os-museum-machine-dell-sysv386-v4.0-i2.2-image/os-museum-machine-dell-sysv386-v4.0-i2.2-image_0_all.deb",
+"sha256": "91a10d61989b66d708b2347e24ac5883c10299754095814881b19006eac71e0a",
+"size": 86701222
+},
 "dex-1.00sp": {
 "deb": "os-museum-machine-dex-1.00sp-image_0_all.deb",
 "name": "DEX",
@@ -496,12 +524,26 @@
 "sha256": "bcb0744a572c9c8cdbdd21b7b29a6c0fabb976128a850e47283a8447d514a43d",
 "size": 9474012
 },
+"es-0.1.5": {
+"deb": "os-museum-machine-es-0.1.5-image_0_all.deb",
+"name": "Nintendo ES",
+"path": "pool/main/o/os-museum-machine-es-0.1.5-image/os-museum-machine-es-0.1.5-image_0_all.deb",
+"sha256": "f2a90dabe875448c69be698d60090179fcb048434ebf0c74a8c300a18c342a92",
+"size": 17051226
+},
 "escape-0.3": {
 "deb": "os-museum-machine-escape-0.3-image_0_all.deb",
 "name": "Escape",
 "path": "pool/main/o/os-museum-machine-escape-0.3-image/os-museum-machine-escape-0.3-image_0_all.deb",
 "sha256": "76ee09b61f3a6594fa3ff54f5522e11aae895dabab0465ce50e533085d63bd0c",
 "size": 1441556
+},
+"esix-sysv386-r3.2-rev-c": {
+"deb": "os-museum-machine-esix-sysv386-r3.2-rev-c-image_0_all.deb",
+"name": "ESIX System V/386 R3.2",
+"path": "pool/main/o/os-museum-machine-esix-sysv386-r3.2-rev-c-image/os-museum-machine-esix-sysv386-r3.2-rev-c-image_0_all.deb",
+"sha256": "eb01407e1f4b73b46a49db75f8c5d7d13332e0c2b4cf2a329ae0ba66737ab764",
+"size": 10145852
 },
 "exclaim-0.2.1": {
 "deb": "os-museum-machine-exclaim-0.2.1-image_0_all.deb",
@@ -643,6 +685,13 @@
 "sha256": "d2035a874294cdac7ab888a7463c12d8f13d6c7fa808dab500f619332bc0f707",
 "size": 172367316
 },
+"goupil-mt-ms-dos-4.00": {
+"deb": "os-museum-machine-goupil-mt-ms-dos-4.00-image_0_all.deb",
+"name": "Multitasking MS-DOS (Goupil OEM) 4.00",
+"path": "pool/main/o/os-museum-machine-goupil-mt-ms-dos-4.00-image/os-museum-machine-goupil-mt-ms-dos-4.00-image_0_all.deb",
+"sha256": "c5c41c2e8ef856bc610226c36d0c0d1d23ca20f2d07ffd5190dba30425618777",
+"size": 181536
+},
 "grid-os-3.3.1": {
 "deb": "os-museum-machine-grid-os-3.3.1-image_0_all.deb",
 "name": "GRiD-OS (InteGRID)",
@@ -719,6 +768,13 @@
 "path": "pool/main/o/os-museum-machine-helenos-0.4.0-image/os-museum-machine-helenos-0.4.0-image_0_all.deb",
 "sha256": "f4354fee2ab8efb75e9250c9a1cb5e240417b40f6c4c5dda33905044d0cb5674",
 "size": 908856
+},
+"hop-2004-09-24": {
+"deb": "os-museum-machine-hop-2004-09-24-image_0_all.deb",
+"name": "hOp/House",
+"path": "pool/main/o/os-museum-machine-hop-2004-09-24-image/os-museum-machine-hop-2004-09-24-image_0_all.deb",
+"sha256": "c9cf5bde95c235f3ec9585bbf4cbc666046455439bf1487c333aff4c0d7584e1",
+"size": 677118
 },
 "ibm-os2-1.0-alpha-7.68": {
 "deb": "os-museum-machine-ibm-os2-1.0-alpha-7.68-image_0_all.deb",
@@ -825,6 +881,34 @@
 "sha256": "fa717163d8090ea5ef9f45c5f6d173aff8b9e35c864c05e53ef4391021090057",
 "size": 7317580
 },
+"intel-sysv386-r4.0-v2.0": {
+"deb": "os-museum-machine-intel-sysv386-r4.0-v2.0-image_0_all.deb",
+"name": "Intel System V/386 R4.0",
+"path": "pool/main/o/os-museum-machine-intel-sysv386-r4.0-v2.0-image/os-museum-machine-intel-sysv386-r4.0-v2.0-image_0_all.deb",
+"sha256": "585de67e01bfc563525807013c82a9426e8ab913b06bcb34ba98042973b835be",
+"size": 27364200
+},
+"interactive-sysv386-r3.2-v2.2": {
+"deb": "os-museum-machine-interactive-sysv386-r3.2-v2.2-image_0_all.deb",
+"name": "Interactive System V/386 R3.2",
+"path": "pool/main/o/os-museum-machine-interactive-sysv386-r3.2-v2.2-image/os-museum-machine-interactive-sysv386-r3.2-v2.2-image_0_all.deb",
+"sha256": "723a01751054b5250b8df2224ae73ae679c2c0bef14a5d0b892e068de3761640",
+"size": 26661858
+},
+"interactive-sysv386-r3.2-v3.0": {
+"deb": "os-museum-machine-interactive-sysv386-r3.2-v3.0-image_0_all.deb",
+"name": "Interactive System V/386 R3.2",
+"path": "pool/main/o/os-museum-machine-interactive-sysv386-r3.2-v3.0-image/os-museum-machine-interactive-sysv386-r3.2-v3.0-image_0_all.deb",
+"sha256": "fbbba41811215ac000324dba9edd62d88957fa15db5e0c7526bb473918e685d3",
+"size": 31208452
+},
+"interactive-sysv386-r3.2-v4.1": {
+"deb": "os-museum-machine-interactive-sysv386-r3.2-v4.1-image_0_all.deb",
+"name": "Interactive System V/386 R3.2",
+"path": "pool/main/o/os-museum-machine-interactive-sysv386-r3.2-v4.1-image/os-museum-machine-interactive-sysv386-r3.2-v4.1-image_0_all.deb",
+"sha256": "405272734afa78d1a58d94f1405d2ffc5782bfa452911d5319cbfcad9a73e3cc",
+"size": 29402048
+},
 "jarios-0.0.1a": {
 "deb": "os-museum-machine-jarios-0.0.1a-image_0_all.deb",
 "name": "JariOS",
@@ -860,6 +944,13 @@
 "sha256": "16575755096485a51926dc96cf26b3a224ec97bdc0dae36a829f8ecb154d926e",
 "size": 1289362
 },
+"kid-os-2005-05-17": {
+"deb": "os-museum-machine-kid-os-2005-05-17-image_0_all.deb",
+"name": "Kid Operating System",
+"path": "pool/main/o/os-museum-machine-kid-os-2005-05-17-image/os-museum-machine-kid-os-2005-05-17-image_0_all.deb",
+"sha256": "7be3344d3ab2ac853acdfac3492b1803e36515d0f2e5a0a0abc3d190423e6e56",
+"size": 402688
+},
 "kolibrios-0.5.1.0": {
 "deb": "os-museum-machine-kolibrios-0.5.1.0-image_0_all.deb",
 "name": "KolibriOS",
@@ -873,6 +964,13 @@
 "path": "pool/main/o/os-museum-machine-l3frei-3.15.0-image/os-museum-machine-l3frei-3.15.0-image_0_all.deb",
 "sha256": "d013fcb43dd7b0bb4bf9bac5e1f75f20f9085bc1f1a962b6f791b463581a270e",
 "size": 6242038
+},
+"l4-pistachio-demo": {
+"deb": "os-museum-machine-l4-pistachio-demo-image_0_all.deb",
+"name": "L4/Pistachio demo",
+"path": "pool/main/o/os-museum-machine-l4-pistachio-demo-image/os-museum-machine-l4-pistachio-demo-image_0_all.deb",
+"sha256": "b748c71bf4a0c70eb23be5e80ed24ce6f726d2d5e0334a1df4418f494ce771cb",
+"size": 285580
 },
 "l4minix-e-0.1": {
 "deb": "os-museum-machine-l4minix-e-0.1-image_0_all.deb",
@@ -1056,6 +1154,20 @@
 "sha256": "a23d0b573fccc14e281d737d302d395859bed461853ee477875f646356ed1df7",
 "size": 661802
 },
+"microport-sysv-at-r2-v2.3.0l": {
+"deb": "os-museum-machine-microport-sysv-at-r2-v2.3.0l-image_0_all.deb",
+"name": "Microport System V/AT R2",
+"path": "pool/main/o/os-museum-machine-microport-sysv-at-r2-v2.3.0l-image/os-museum-machine-microport-sysv-at-r2-v2.3.0l-image_0_all.deb",
+"sha256": "bbdd73e1c77370b8e1853a891fd39c5a676b9537cdf6d116b1de53be2f1fcd63",
+"size": 9984568
+},
+"microport-sysv386-3.2.2": {
+"deb": "os-museum-machine-microport-sysv386-3.2.2-image_0_all.deb",
+"name": "Microport System V/386 R3.2",
+"path": "pool/main/o/os-museum-machine-microport-sysv386-3.2.2-image/os-museum-machine-microport-sysv386-3.2.2-image_0_all.deb",
+"sha256": "47505c7443da0d41c9078be49ae28151f0ff262ee5fb3c9486e49352b66ed23b",
+"size": 9369978
+},
 "microsoft-os2-1.0-beta-3.42.1.1": {
 "deb": "os-museum-machine-microsoft-os2-1.0-beta-3.42.1.1-image_0_all.deb",
 "name": "Microsoft OS/2",
@@ -1167,6 +1279,13 @@
 "path": "pool/main/o/os-museum-machine-minix-vmd-1.7.0-image/os-museum-machine-minix-vmd-1.7.0-image_0_all.deb",
 "sha256": "da32f6427bdc7d0d913f0cf563bcef68b2168fa4395a72e67ac74dfdfb259043",
 "size": 35148808
+},
+"mintia386-0.1-2025-12-29": {
+"deb": "os-museum-machine-mintia386-0.1-2025-12-29-image_0_all.deb",
+"name": "MINTIA x86 PC",
+"path": "pool/main/o/os-museum-machine-mintia386-0.1-2025-12-29-image/os-museum-machine-mintia386-0.1-2025-12-29-image_0_all.deb",
+"sha256": "afec290d90f594adb0022fddee259332db58cfd3fe6409dd542b22b17339972c",
+"size": 451682
 },
 "mir-002": {
 "deb": "os-museum-machine-mir-002-image_0_all.deb",
@@ -1399,12 +1518,26 @@
 "sha256": "53763ff03b9e9d15e584e85b0df751b275b173ee0b87f979d7476c922c477da2",
 "size": 231088
 },
+"mt-ms-dos-4.00": {
+"deb": "os-museum-machine-mt-ms-dos-4.00-image_0_all.deb",
+"name": "Multitasking MS-DOS 4.00",
+"path": "pool/main/o/os-museum-machine-mt-ms-dos-4.00-image/os-museum-machine-mt-ms-dos-4.00-image_0_all.deb",
+"sha256": "fe23ab7a7ac0a05ac8ef3977f1f74fb18667698d694f8c2f1750682b91b196b6",
+"size": 265602
+},
 "mungkie-linux-1.2": {
 "deb": "os-museum-machine-mungkie-linux-1.2-image_0_all.deb",
 "name": "Mungkie Linux (1diskxwin)",
 "path": "pool/main/o/os-museum-machine-mungkie-linux-1.2-image/os-museum-machine-mungkie-linux-1.2-image_0_all.deb",
 "sha256": "aab16a487fa809fe2b12422d3aa43f1c76b5a1f8a7b9420cc7d84aad489e4558",
 "size": 1687418
+},
+"nameless-os-alpha-8": {
+"deb": "os-museum-machine-nameless-os-alpha-8-image_0_all.deb",
+"name": "Nameless OS (newsys) Alpha 8",
+"path": "pool/main/o/os-museum-machine-nameless-os-alpha-8-image/os-museum-machine-nameless-os-alpha-8-image_0_all.deb",
+"sha256": "b29bcff5adf9e41ecc028671933c27a22468869bc440cc6c4e44c655249d5de6",
+"size": 400864
 },
 "netbsd-0.8": {
 "deb": "os-museum-machine-netbsd-0.8-image_0_all.deb",
@@ -1504,6 +1637,13 @@
 "sha256": "8e60ff9b2607affff09c49a9f64a8ed17f1df862f800534d7f3f0d64bf7df5c4",
 "size": 609300
 },
+"oberon-3-pc-2.3.6": {
+"deb": "os-museum-machine-oberon-3-pc-2.3.6-image_0_all.deb",
+"name": "Native Oberon (PC)",
+"path": "pool/main/o/os-museum-machine-oberon-3-pc-2.3.6-image/os-museum-machine-oberon-3-pc-2.3.6-image_0_all.deb",
+"sha256": "c9544133618aed15dc620613c6b8ca5a973758e2118fcd6ee2eb0d41a2894c0e",
+"size": 8885492
+},
 "oblivion-0.03": {
 "deb": "os-museum-machine-oblivion-0.03-image_0_all.deb",
 "name": "Oblivion",
@@ -1539,6 +1679,13 @@
 "sha256": "a16f216773cda5cc188cc79ad059697fb94b9d9be3e65aa8f5808c7ba49019c2",
 "size": 1128928080
 },
+"openstep-4.2-x86": {
+"deb": "os-museum-machine-openstep-4.2-x86-image_0_all.deb",
+"name": "OPENSTEP (x86) 4.2",
+"path": "pool/main/o/os-museum-machine-openstep-4.2-x86-image/os-museum-machine-openstep-4.2-x86-image_0_all.deb",
+"sha256": "5bc2a9bc3db71f7feb1339af146b65a8cc6d7d8f3b80ae59b8e8083b22a87427",
+"size": 164668208
+},
 "orangepekoe-0.12.0126": {
 "deb": "os-museum-machine-orangepekoe-0.12.0126-image_0_all.deb",
 "name": "OrangePekoe",
@@ -1567,12 +1714,26 @@
 "sha256": "908cd371c47b69b1a0711bd73be28512f65814c122d2e4425648ceb90e399e4f",
 "size": 1509330
 },
+"pc-bsd-0.7.8": {
+"deb": "os-museum-machine-pc-bsd-0.7.8-image_0_all.deb",
+"name": "PC-BSD (FreeBSD) 0.7.8",
+"path": "pool/main/o/os-museum-machine-pc-bsd-0.7.8-image/os-museum-machine-pc-bsd-0.7.8-image_0_all.deb",
+"sha256": "79ce63f4e942488cdee349e8c6bb248ea60b9ac9cfb0fa737fda3239b469da8b",
+"size": 833148836
+},
 "pc-choices-0.5": {
 "deb": "os-museum-machine-pc-choices-0.5-image_0_all.deb",
 "name": "PC-Choices",
 "path": "pool/main/o/os-museum-machine-pc-choices-0.5-image/os-museum-machine-pc-choices-0.5-image_0_all.deb",
 "sha256": "2e5c5135db449689a427b93bf5f4530bd8f857c6ab2f3a9f78776a432c492f24",
 "size": 22937230
+},
+"pc-cpm86-1.1": {
+"deb": "os-museum-machine-pc-cpm86-1.1-image_0_all.deb",
+"name": "CP/M-86 for PC 1.1",
+"path": "pool/main/o/os-museum-machine-pc-cpm86-1.1-image/os-museum-machine-pc-cpm86-1.1-image_0_all.deb",
+"sha256": "c1b97cecd3f5859fb69c59c312a82ddd5a5964f0c0907fe0bb316834e90bd747",
+"size": 102216
 },
 "pc-dos-1.0": {
 "deb": "os-museum-machine-pc-dos-1.0-image_0_all.deb",
@@ -1608,6 +1769,13 @@
 "path": "pool/main/o/os-museum-machine-pc-mos-386-1.02-image/os-museum-machine-pc-mos-386-1.02-image_0_all.deb",
 "sha256": "f9f5e8b82ae5264a681d137bbf1addc98e2c590eb8260a42e41850a16728036d",
 "size": 284232
+},
+"pc-pcpm86-2.04": {
+"deb": "os-museum-machine-pc-pcpm86-2.04-image_0_all.deb",
+"name": "Personal CP/M-86 2.04",
+"path": "pool/main/o/os-museum-machine-pc-pcpm86-2.04-image/os-museum-machine-pc-pcpm86-2.04-image_0_all.deb",
+"sha256": "e38652d4616e8b1a4e404969fa50e85ff1ed345ad6577eb4e4e0dee6f66c2273",
+"size": 208068
 },
 "pcix-1.0": {
 "deb": "os-museum-machine-pcix-1.0-image_0_all.deb",
@@ -1868,6 +2036,13 @@
 "sha256": "132ca024f34e6992938651d38352253447df1cd0cb83cf374cd7ceb246e6e25b",
 "size": 7972120
 },
+"rhapsody-5.1": {
+"deb": "os-museum-machine-rhapsody-5.1-image_0_all.deb",
+"name": "Rhapsody (x86) 5.1",
+"path": "pool/main/o/os-museum-machine-rhapsody-5.1-image/os-museum-machine-rhapsody-5.1-image_0_all.deb",
+"sha256": "b1d9efbecfbeadc52289e0ac33d3c74b77d2dd30d7f9e482425f3221b5888b5a",
+"size": 142188190
+},
 "rmox-0.1.3": {
 "deb": "os-museum-machine-rmox-0.1.3-image_0_all.deb",
 "name": "RMoX",
@@ -1916,6 +2091,41 @@
 "path": "pool/main/o/os-museum-machine-schillix-17-image/os-museum-machine-schillix-17-image_0_all.deb",
 "sha256": "e7648c3453f3c1726da177ade9ee2c01275e909068e19ba26c6385bf0e61521b",
 "size": 301857432
+},
+"sco-sysv-r3.2-v4.0": {
+"deb": "os-museum-machine-sco-sysv-r3.2-v4.0-image_0_all.deb",
+"name": "SCO UNIX System V R3.2",
+"path": "pool/main/o/os-museum-machine-sco-sysv-r3.2-v4.0-image/os-museum-machine-sco-sysv-r3.2-v4.0-image_0_all.deb",
+"sha256": "0ec7d00cfd662a3022e0590e4c139969b3b084c9e6592343fec66f9625b56867",
+"size": 13066662
+},
+"sco-sysv-r3.2-v4.2": {
+"deb": "os-museum-machine-sco-sysv-r3.2-v4.2-image_0_all.deb",
+"name": "SCO Open Server/Desktop 4.2",
+"path": "pool/main/o/os-museum-machine-sco-sysv-r3.2-v4.2-image/os-museum-machine-sco-sysv-r3.2-v4.2-image_0_all.deb",
+"sha256": "7f15535857dc7da215e2df5b2cda0f191d2c06c3e02eab46233f9ef65c4a16a6",
+"size": 65837750
+},
+"sco-sysv-r3.2-v5.0.7": {
+"deb": "os-museum-machine-sco-sysv-r3.2-v5.0.7-image_0_all.deb",
+"name": "SCO OpenServer 5.0.7",
+"path": "pool/main/o/os-museum-machine-sco-sysv-r3.2-v5.0.7-image/os-museum-machine-sco-sysv-r3.2-v5.0.7-image_0_all.deb",
+"sha256": "4966e4aa83d9671f430121bec203c161092e6064b0486efe0dcf86749b275ccf",
+"size": 758819932
+},
+"sco-xenix-386-2.3.4": {
+"deb": "os-museum-machine-sco-xenix-386-2.3.4-image_0_all.deb",
+"name": "SCO XENIX/386",
+"path": "pool/main/o/os-museum-machine-sco-xenix-386-2.3.4-image/os-museum-machine-sco-xenix-386-2.3.4-image_0_all.deb",
+"sha256": "0b74280e2e5067c8eb9bd58cb83143195c88c21ab1a736ca0f90870b6fa5bfc1",
+"size": 221601506
+},
+"sco-xenix-8086-2.1.3": {
+"deb": "os-museum-machine-sco-xenix-8086-2.1.3-image_0_all.deb",
+"name": "SCO XENIX/8086",
+"path": "pool/main/o/os-museum-machine-sco-xenix-8086-2.1.3-image/os-museum-machine-sco-xenix-8086-2.1.3-image_0_all.deb",
+"sha256": "c93bdb50d872b498a4c8f082fd5c18799ae14930ba86b0000deea183ad5b26e8",
+"size": 3463312
 },
 "serenityos-1.0.g12edbb5": {
 "deb": "os-museum-machine-serenityos-1.0.g12edbb5-image_0_all.deb",
@@ -2477,6 +2687,13 @@
 "sha256": "2626869a5ed5f43f69026c3956624f0379aec5cb68b42e94363efcda59336395",
 "size": 450445126
 },
+"wyse-sysv386-3.2.1a": {
+"deb": "os-museum-machine-wyse-sysv386-3.2.1a-image_0_all.deb",
+"name": "Wyse System V/386 R3.2",
+"path": "pool/main/o/os-museum-machine-wyse-sysv386-3.2.1a-image/os-museum-machine-wyse-sysv386-3.2.1a-image_0_all.deb",
+"sha256": "2125a8a4b13534af4ffc0b01d5dc02b1ff05aabcc99060bde1c1502627d3f790",
+"size": 12963272
+},
 "xenophilia-gnu-linux-0.1": {
 "deb": "os-museum-machine-xenophilia-gnu-linux-0.1-image_0_all.deb",
 "name": "Xenophilia GNU/Linux",
@@ -2504,6 +2721,13 @@
 "path": "pool/main/o/os-museum-machine-yaosp-0.0.5-image/os-museum-machine-yaosp-0.0.5-image_0_all.deb",
 "sha256": "529b88d565a6da6d09d5801e6f66b2260f9bfcdbb3264ee7e97ec0ff7e4ced43",
 "size": 9763634
+},
+"yggdrasil-1992-alpha": {
+"deb": "os-museum-machine-yggdrasil-1992-alpha-image_0_all.deb",
+"name": "Yggdrasil Linux/GNU/X 1992 Alpha",
+"path": "pool/main/o/os-museum-machine-yggdrasil-1992-alpha-image/os-museum-machine-yggdrasil-1992-alpha-image_0_all.deb",
+"sha256": "74939f11f7ac672494b783efcf39dbeb20d436b99b1b2168d7ab4a94d80a2469",
+"size": 68441934
 },
 "yoctix-0.0.85": {
 "deb": "os-museum-machine-yoctix-0.0.85-image_0_all.deb",
