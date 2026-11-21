@@ -214,6 +214,17 @@ func resolveAccel(conf Conf, arch string) (accel, hypervisor, baseModel string) 
 	if accel == "tcg" && baseModel == "" && arch == "x86_64" {
 		baseModel = "qemu64"
 	}
+	// Windows guests need the fuller TCG feature set: qemu64 lacks
+	// POPCNT/SSE4.x-class features and winload.efi hangs before its
+	// first disk write (observed live: HLT vCPU, zero block I/O).
+	// "-cpu max" is the documented TCG model for feature-hungry
+	// guests; -cpu help confirms it is TCG-safe.
+	if accel == "tcg" && arch == "x86_64" && baseModel == "qemu64" {
+		switch strings.ToLower(conf.get("guest_os", "linux")) {
+		case "windows", "windows-server":
+			baseModel = "max"
+		}
+	}
 	return accel, hypervisor, baseModel
 }
 

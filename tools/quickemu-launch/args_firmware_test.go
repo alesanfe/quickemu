@@ -355,8 +355,20 @@ func TestTCGCpuModelKeepsGuestFlags(t *testing.T) {
 	if strings.Contains(out, "-cpu host") {
 		t.Fatalf("TCG must not emit -cpu host: %s", out)
 	}
-	if !strings.Contains(out, "-cpu qemu64,+hypervisor") {
-		t.Fatalf("TCG windows must emit qemu64 + hypervisor flags: %s", out)
+	// Windows under TCG gets -cpu max (qemu64 lacks POPCNT/SSE4.x —
+	// winload.efi hangs before first disk write, observed live).
+	if !strings.Contains(out, "-cpu max,+hypervisor") {
+		t.Fatalf("TCG windows-server must emit max + hypervisor flags: %s", out)
+	}
+	// Non-Windows guests keep the conservative qemu64 baseline.
+	c2 := richConf(t, "guest_os=\"linux\"\nqemu_accel=\"tcg\"\n" +
+		"display=\"none\"\nnetwork=\"none\"\nspice_port=\"5934\"\n")
+	out2, rc := launch(t, nil, c2, "--dry-run")
+	if rc != 0 {
+		t.Fatalf("rc=%d %s", rc, out2)
+	}
+	if !strings.Contains(out2, "-cpu qemu64") {
+		t.Fatalf("TCG linux must keep qemu64 baseline: %s", out2)
 	}
 }
 
