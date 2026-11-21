@@ -27,3 +27,25 @@ jobs:
           scan-args: |-
             --skip-git
             -r .
+  govulncheck:
+    # Go call-graph-aware vuln scan — complements osv-scanner by
+    # reporting only vulnerabilities reachable from package code.
+    # go.work has no root module, so each tools/* module is scanned
+    # in turn; the vuln DB downloads once into the shared cache.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: actions/setup-go@4b73464bb391e405a14327b7d613ca9d90898b08  # v5
+        with:
+          go-version: '1.25'
+      - name: Install govulncheck
+        # v1.9.0 — v1.1.x crashes building SSA under newer Go toolchains.
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+      - name: Scan workspace modules
+        run: |
+          GOVULNCHECK="$(go env GOPATH)/bin/govulncheck"
+          for d in tools/*/; do
+            [ -f "$d/go.mod" ] || continue
+            echo "=== $d ==="
+            (cd "$d" && "$GOVULNCHECK" -mode=source ./...)
+          done
