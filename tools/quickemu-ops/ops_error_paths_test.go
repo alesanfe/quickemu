@@ -1,4 +1,4 @@
-// lastmile_test.go — die paths for checkID/must/load/save/runWatch,
+// ops_error_paths_test.go — die paths for checkID/must/load/save/runWatch,
 // main() via exitFn seam.
 package main
 

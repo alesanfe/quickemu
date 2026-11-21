@@ -1,4 +1,4 @@
-// ops2_test.go — rbCompensate residue cleanup per operation type,
+// ops_roundtrip_test.go — rbCompensate residue cleanup per operation type,
 // Op.save/load roundtrip, flag/must helpers.
 package main
 

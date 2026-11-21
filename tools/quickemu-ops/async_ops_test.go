@@ -1,4 +1,4 @@
-// qe004_test.go: QE-004 async-ops contract — stable caller-chosen
+// async_ops_test.go: QE-004 async-ops contract — stable caller-chosen
 // ids, queued phase/message/progress fields, host-restart orphan
 // reaping, per-VM admission control (concurrency cap + incompatible
 // serialization) and retention by age+count.

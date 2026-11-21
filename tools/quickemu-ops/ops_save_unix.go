@@ -40,4 +40,3 @@ func (o *Op) save(dir string) {
 		die("OP_PERSIST", err.Error())
 	}
 }
-
