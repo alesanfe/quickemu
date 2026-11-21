@@ -31,7 +31,7 @@ func TestGuestPlatformFixtureParity(t *testing.T) {
 		t.Fatalf("parse fixture: %v", err)
 	}
 	if len(fx.Cases) < 50 {
-		t.Fatalf("fixture coverage suspiciously small: %d", len(fx.Cases))
+		t.Fatalf("fixture set suspiciously small: %d", len(fx.Cases))
 	}
 	for _, c := range fx.Cases {
 		if got := guestPlatform(c.OS); got != c.Want {

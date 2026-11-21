@@ -1,4 +1,4 @@
-// providers_epic15_test.go — EPIC 15 security/robustness coverage:
+// providers_hardening_test.go — EPIC 15 security/robustness tests:
 // seed-server allowlist (private key, logs, state never served),
 // guest request logging, private-key cleanup at seal, SHA256SUMS
 // integrity manifest, profile escaping for locale/machine fields,

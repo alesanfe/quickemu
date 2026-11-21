@@ -387,13 +387,16 @@ func TestExpectForbiddenDrift(t *testing.T) {
 	// drift against the live compiler output is a real bug.
 	for _, typ := range []string{
 		"service", "file", "port", "http", "binary",
-		"mount", "listener", "dns", "process",
+		"mount", "listener", "process",
 	} {
 		if !silentCheckTypes[typ] {
 			t.Fatalf("silentCheckTypes missing %s", typ)
 		}
 	}
-	if silentCheckTypes["sysctl"] || silentCheckTypes["command"] ||
+	// dns emits the resolved answer (expect can pin an address) and
+	// sysctl emits the knob's value — neither is silent.
+	if silentCheckTypes["dns"] || silentCheckTypes["sysctl"] ||
+		silentCheckTypes["command"] ||
 		silentCheckTypes["metric"] || silentCheckTypes["log"] {
 		t.Fatal("output-emitting type classified silent")
 	}

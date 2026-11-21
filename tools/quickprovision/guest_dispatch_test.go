@@ -1,6 +1,6 @@
 package main
 
-// guest_dispatch_test.go: pure-function coverage for the guest-side
+// guest_dispatch_test.go: pure-function tests for the guest-side
 // dispatch builders — the emitted fragments must carry the right
 // tool for each init/package/user family, stay idempotent and never
 // leak shell metacharacters out of profile values.
@@ -26,6 +26,11 @@ func TestSvcEnableCmd(t *testing.T) {
 		{"rc.d", []string{"sysrc 'nginx_enable=YES'", "service 'nginx' start"}},
 		{"rcctl", []string{"rcctl enable 'nginx'", "rcctl start 'nginx'"}},
 		{"procd", []string{"/etc/init.d/'nginx' enable", "/etc/init.d/'nginx' start"}},
+		{"dinit", []string{"dinitctl enable 'nginx'", "dinitctl start 'nginx'"}},
+		{"launchd", []string{"launchctl load -w /Library/LaunchDaemons/'nginx'.plist", "launchctl kickstart -k system/'nginx'"}},
+		{"shepherd", []string{"herd enable 'nginx'", "herd start 'nginx'"}},
+		{"smf", []string{"svcadm enable 'nginx'"}},
+		{"s6", []string{"ln -sf /etc/s6/sv/'nginx' /var/service/", "s6-svc -u /var/service/'nginx'"}},
 		{"sysv", []string{"service 'nginx' start"}},
 		{"", []string{"true"}},
 	}
@@ -43,9 +48,41 @@ func TestSvcEnableCmd(t *testing.T) {
 		t.Fatalf("rc.d must translate rcvar: %s", got)
 	}
 	// Injection: service names stay single-quoted under every manager.
-	for _, mgr := range []string{"systemd", "openrc", "runit", "rc.d", "rcctl", "procd", "sysv"} {
+	for _, mgr := range []string{"systemd", "openrc", "runit", "rc.d", "rcctl", "procd", "sysv", "dinit", "s6"} {
 		if got := svcEnableCmd(mgr, "'; rm -rf /;#", ""); !strings.Contains(got, `'\''`) {
 			t.Errorf("%s: quote escaping missing in %q", mgr, got)
+		}
+	}
+}
+
+// svcRestartByMgr mirrors svcEnableCmd's manager matrix — every
+// detected init emits its native restart verb, unknown managers
+// degrade to a no-op "true".
+func TestSvcRestartByMgrManagers(t *testing.T) {
+	cases := []struct {
+		mgr   string
+		parts []string
+	}{
+		{"systemd", []string{"systemctl try-restart 'nginx'", "systemctl is-failed"}},
+		{"openrc", []string{"rc-service 'nginx' restart"}},
+		{"runit", []string{"sv restart 'nginx'"}},
+		{"dinit", []string{"dinitctl restart 'nginx'"}},
+		{"s6", []string{"s6-svc -t /var/service/'nginx'", "/run/service/"}},
+		{"rc.d", []string{"service 'nginx' restart"}},
+		{"rcctl", []string{"rcctl restart 'nginx'"}},
+		{"procd", []string{"/etc/init.d/'nginx' restart"}},
+		{"launchd", []string{"launchctl kickstart -k system/'nginx'"}},
+		{"shepherd", []string{"herd restart 'nginx'"}},
+		{"smf", []string{"svcadm restart 'nginx'"}},
+		{"sysv", []string{"service 'nginx' restart"}},
+		{"upstart", []string{"true"}},
+	}
+	for _, c := range cases {
+		got := svcRestartByMgr(c.mgr, "nginx", "sudo ")
+		for _, part := range c.parts {
+			if !strings.Contains(got, part) {
+				t.Errorf("%s: missing %q in %s", c.mgr, part, got)
+			}
 		}
 	}
 }
@@ -67,12 +104,12 @@ func TestPkgInstallCmdManagers(t *testing.T) {
 		{"pacman", "sudo ", []string{"pacman -S --noconfirm 'htop'"}, nil},
 		{"xbps", "sudo ", []string{"sudo xbps-install -yu xbps >/dev/null 2>&1; sudo xbps-install -Sy 'htop'"}, nil},
 		{"pkg", "sudo ", []string{"ASSUME_ALWAYS_YES=yes", "pkg install -y 'htop'"}, nil},
-		{"pkg_add", "sudo ", []string{"sudo pkg_add -I 'htop'"}, nil},
+		{"pkg_add", "sudo ", []string{"pkg_add $flag 'htop'", "pkg_info 'htop'"}, nil},
 		{"pkgin", "sudo ", []string{"sudo pkgin -y install 'htop'"}, nil},
 		{"brew", "sudo ", []string{"brew install 'htop'"}, []string{"sudo"}},
 		{"opkg", "sudo ", []string{"opkg update", "opkg install 'htop'"}, nil},
-		{"eopkg", "sudo ", []string{"sudo eopkg -y install 'htop'"}, nil},
-		{"emerge", "sudo ", []string{"emerge --quiet --noreplace 'htop'"}, nil},
+		{"eopkg", "sudo ", []string{"sudo eopkg update-repo", "sudo eopkg install -y --ignore-safety 'htop'"}, nil},
+		{"emerge", "sudo ", []string{"emerge --quiet --noreplace --autounmask-continue=y 'htop'"}, nil},
 		{"nix-env", "sudo ", []string{"nix-env -i 'htop'"}, []string{"sudo"}},
 		{"guix", "sudo ", []string{"guix install 'htop'"}, []string{"sudo"}},
 		{"slackpkg", "sudo ", []string{"slackpkg -batch=on -default_answer=y install 'htop'"}, nil},
@@ -281,8 +318,12 @@ func TestVerifyCmdForDetected(t *testing.T) {
 	}
 	got = verifyCmdFor(
 		VerifyCheck{Type: "package", Package: "curl"}, "pkg", "rc.d")
-	if got != "pkg info -q 'curl' 2>/dev/null" {
-		t.Fatalf("freebsd package check: %q", got)
+	// illumos IPS answers `pkg list`, FreeBSD pkg(8) answers
+	// `pkg info -q` — the check must disambiguate on uname -s.
+	if !strings.Contains(got, `uname -s`) ||
+		!strings.Contains(got, "pkg list 'curl'") ||
+		!strings.Contains(got, "pkg info -q 'curl'") {
+		t.Fatalf("freebsd/illumos package check: %q", got)
 	}
 	// Empty caps → full fallback chain.
 	got = verifyCmdFor(
@@ -690,7 +731,7 @@ func TestPurposeCatalogue(t *testing.T) {
 				t.Errorf("purpose %q: check %+v missing name/type", name, chk)
 			}
 			switch chk.Severity {
-			case "", "required", "warning":
+			case "", "required", "warning", "info":
 			default:
 				t.Errorf("purpose %q check %q: bad severity %q", name, chk.Name, chk.Severity)
 			}

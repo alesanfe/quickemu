@@ -1,6 +1,6 @@
 package main
 
-// provider_coverage_test.go — the executable form of the coverage
+// provider_payloads_test.go — the executable form of the provider
 // matrix in docs/provisioning.md. Every provider's guest-consumed
 // payload (answer file, seed user-data, install script, ignition,
 // expect table) is rendered and checked token-by-token against the
@@ -9,7 +9,7 @@ package main
 //	caps: capability -> alternative tokens; at least one must appear
 //	gaps: capability -> reason it cannot be covered offline; for the
 //	      distinctive-token capabilities (agent, serial) ABSENCE is
-//	      asserted too, so a renderer that later gains coverage fails
+//	      asserted too, so a renderer that later gains the capability fails
 //	      the gap row and forces the matrix (and docs) to be updated.
 //
 // "visual" is absent by definition (interactive) and appliance-image
@@ -93,10 +93,11 @@ func renderAll(p *Profile, hash string, keys []string) map[string]string {
 		"parrot-live":         renderParrotInstall(p, hash, keys),
 		"proxmox-autoinstall": renderProxmoxAnswer(p, hash, keys, 8080) +
 			renderProxmoxFirstboot(p, keys),
-		"routeros-chr":               renderRouterosConfig(p),
-		"slackware-live":             renderSlackwareInstall(p, hash, keys),
-		"turnkey-clone":              renderTurnkeyCloneInstall(p, hash, keys),
-		"solus-clone":                renderSolusCloneInstall(p, hash, keys),
+		"routeros-chr":   renderRouterosConfig(p),
+		"slackware-live": renderSlackwareInstall(p, hash, keys),
+		"turnkey-clone":  renderTurnkeyCloneInstall(p, hash, keys),
+		"solus-clone": renderSolusCloneInstall(p, hash, keys, 40123,
+			[]string{"openssh-server", "openssh"}),
 		"turnkey-live":               "", // base64 blob — decoded in the test body
 		"ubiquity-preseed":           renderUbiquityPreseed(p, hash, keys),
 		"ultramarine-live":           renderUltramarineInstall(p, hash, keys, 8080),
@@ -419,15 +420,15 @@ func TestProviderConfigCoverage(t *testing.T) {
 	}
 
 	// Every registered provider must have a row — a new provider added
-	// to providerCtors without a coverage row fails here.
+	// to providerCtors without a matrix row fails here.
 	for name := range providerCtors {
 		if _, ok := specs[name]; !ok {
-			t.Errorf("provider %q has no coverage row", name)
+			t.Errorf("provider %q has no matrix row", name)
 		}
 	}
 	for name := range specs {
 		if _, ok := providerCtors[name]; !ok {
-			t.Errorf("coverage row %q names no registered provider", name)
+			t.Errorf("matrix row %q names no registered provider", name)
 		}
 	}
 

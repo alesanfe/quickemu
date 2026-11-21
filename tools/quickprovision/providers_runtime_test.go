@@ -1,4 +1,4 @@
-// providers_extra_test.go — offline coverage of the mainstream-OS
+// providers_runtime_test.go — offline tests of the mainstream-OS
 // providers: autounattend/preseed/desktop-autoinstall rendering,
 // provider selection per catalog OS, completion modes, interactive
 // step trimming and the serial-marker wait.

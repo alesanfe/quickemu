@@ -1,4 +1,4 @@
-// providers_epic89_test.go — EPIC 8-9 serial-protocol edge coverage:
+// serial_script_test.go — EPIC 8-9 serial-protocol edge-case tests:
 // the driveSerialScript login dance, prompt-spec matching semantics
 // (fragmented appends, ANSI, CRLF, backspace), strictly-ordered
 // consumption via serMark, guest-exit fast-fail, bounded ctx failure,
@@ -29,20 +29,21 @@ func deadPID(t *testing.T) int {
 
 // The login dance: a getty "login:" with no shell prompt must get
 // the provider's loginReply on the wire BEFORE install.sh — and a
-// multi-line reply (artix: user+password) must go out as one write.
+// multi-line reply (void: user+password) must go out as one write.
 // Pre-fix the branch compared the raw regex text with strings.Contains
 // so "artixiso login:|login:" never matched literally and the reply
-// was never sent — the install hung at the login prompt.
+// was never sent — the install hung at the login prompt. (artix moved
+// to the HMP/VGA channel; void-xbps now carries the multi-line case.)
 func TestDriveSerialScriptLoginDance(t *testing.T) {
-	r, c2, ctx := newSerialRun(t, "artixiso login:")
+	r, c2, ctx := newSerialRun(t, "void-live login:")
 	errCh := make(chan error, 1)
-	go func() { errCh <- (&artixBasestrap{}).driveInstall(ctx, r) }()
+	go func() { errCh <- (&voidXbps{}).driveInstall(ctx, r) }()
 
-	if got := readSerial(t, c2); got != "root\nartix\n" {
-		t.Fatalf("login reply %q want %q", got, "root\\nartix\\n")
+	if got := readSerial(t, c2); got != "root\nvoidlinux\n" {
+		t.Fatalf("login reply %q want %q", got, "root\\nvoidlinux\\n")
 	}
 	// Guest accepts credentials and prints its prompt.
-	appendSerial(t, r, "root@artixiso ~]#")
+	appendSerial(t, r, "root@void-live ~]#")
 	cmd := readSerial(t, c2)
 	if !strings.Contains(cmd, "install.sh | sh") || !strings.Contains(cmd, "1234") {
 		t.Fatalf("install cmd %q lacks install.sh/port", cmd)

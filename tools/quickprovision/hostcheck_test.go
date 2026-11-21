@@ -556,7 +556,7 @@ func TestPurposeChecksGatedToLinux(t *testing.T) {
 
 // Roles whose install path is genuinely portable must carry their
 // platforms through expansion — a macOS/FreeBSD guest gets the
-// coverage instead of a blanket notApplicable.
+// platform list instead of a blanket notApplicable.
 func TestPurposePlatformsWiden(t *testing.T) {
 	want := map[string][]string{
 		"general": {"linux", "macos", "freebsd"},

@@ -6,9 +6,9 @@
       "minCpus": 0,
       "minGiB": 0,
       "needsEnv": [
-        "GEMINI_API_KEY",
         "ANTHROPIC_API_KEY",
-        "DEVIN_API_KEY"
+        "DEVIN_API_KEY",
+        "GEMINI_API_KEY"
       ]
     },
     {
@@ -16,6 +16,17 @@
       "minCpus": 4,
       "minGiB": 8,
       "needsEnv": []
+    },
+    {
+      "id": "ark-server",
+      "minCpus": 0,
+      "minGiB": 8,
+      "needsEnv": [
+        "ARK_ADMIN_PASSWORD",
+        "ARK_SERVER_PASSWORD",
+        "ARK_SESSION_NAME",
+        "QP_GAME_BOOT"
+      ]
     },
     {
       "id": "audio-production",
@@ -34,14 +45,20 @@
       "minCpus": 0,
       "minGiB": 0,
       "needsEnv": [
-        "RESTIC_PASSWORD",
-        "BORG_PASSPHRASE"
+        "BORG_PASSPHRASE",
+        "RESTIC_PASSWORD"
       ]
     },
     {
       "id": "browser-test",
       "minCpus": 0,
       "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "cache-redis",
+      "minCpus": 0,
+      "minGiB": 1,
       "needsEnv": []
     },
     {
@@ -62,8 +79,8 @@
       "minGiB": 0,
       "needsEnv": [
         "AWS_ACCESS_KEY_ID",
-        "AWS_SECRET_ACCESS_KEY",
-        "AWS_DEFAULT_REGION"
+        "AWS_DEFAULT_REGION",
+        "AWS_SECRET_ACCESS_KEY"
       ]
     },
     {
@@ -81,9 +98,29 @@
       "needsEnv": []
     },
     {
+      "id": "crafty-controller",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
       "id": "creative",
       "minCpus": 4,
       "minGiB": 8,
+      "needsEnv": []
+    },
+    {
+      "id": "db-mysql",
+      "minCpus": 2,
+      "minGiB": 4,
+      "needsEnv": [
+        "DB_ADMIN_PASSWORD"
+      ]
+    },
+    {
+      "id": "db-nosql",
+      "minCpus": 2,
+      "minGiB": 4,
       "needsEnv": []
     },
     {
@@ -109,6 +146,12 @@
     {
       "id": "dotnet",
       "minCpus": 2,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "factorio-server",
+      "minCpus": 0,
       "minGiB": 4,
       "needsEnv": []
     },
@@ -146,6 +189,12 @@
       "id": "game-server",
       "minCpus": 4,
       "minGiB": 8,
+      "needsEnv": []
+    },
+    {
+      "id": "game-streaming",
+      "minCpus": 0,
+      "minGiB": 2,
       "needsEnv": []
     },
     {
@@ -203,6 +252,12 @@
       "needsEnv": []
     },
     {
+      "id": "linuxgsm",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
       "id": "local-ai",
       "minCpus": 4,
       "minGiB": 16,
@@ -212,6 +267,29 @@
       "id": "malware-lab",
       "minCpus": 2,
       "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "minecraft-bedrock-server",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": [
+        "QP_GAME_BOOT"
+      ]
+    },
+    {
+      "id": "minecraft-server",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": [
+        "MINECRAFT_EULA_ACCEPTED",
+        "QP_GAME_BOOT"
+      ]
+    },
+    {
+      "id": "mumble-server",
+      "minCpus": 0,
+      "minGiB": 1,
       "needsEnv": []
     },
     {
@@ -227,9 +305,21 @@
       "needsEnv": []
     },
     {
+      "id": "observability",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
       "id": "office",
       "minCpus": 0,
       "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "openttd",
+      "minCpus": 0,
+      "minGiB": 1,
       "needsEnv": []
     },
     {
@@ -237,6 +327,14 @@
       "minCpus": 0,
       "minGiB": 0,
       "needsEnv": []
+    },
+    {
+      "id": "palworld-server",
+      "minCpus": 0,
+      "minGiB": 8,
+      "needsEnv": [
+        "QP_GAME_BOOT"
+      ]
     },
     {
       "id": "podman",
@@ -257,6 +355,14 @@
       "needsEnv": []
     },
     {
+      "id": "project-zomboid-server",
+      "minCpus": 0,
+      "minGiB": 8,
+      "needsEnv": [
+        "QP_GAME_BOOT"
+      ]
+    },
+    {
       "id": "python",
       "minCpus": 0,
       "minGiB": 0,
@@ -275,10 +381,32 @@
       "needsEnv": []
     },
     {
+      "id": "retroarch",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
       "id": "rust",
       "minCpus": 0,
       "minGiB": 0,
       "needsEnv": []
+    },
+    {
+      "id": "rust-server",
+      "minCpus": 0,
+      "minGiB": 8,
+      "needsEnv": [
+        "QP_GAME_BOOT"
+      ]
+    },
+    {
+      "id": "satisfactory-server",
+      "minCpus": 0,
+      "minGiB": 8,
+      "needsEnv": [
+        "QP_GAME_BOOT"
+      ]
     },
     {
       "id": "security",
@@ -291,6 +419,65 @@
       "minCpus": 0,
       "minGiB": 0,
       "needsEnv": []
+    },
+    {
+      "id": "seven-days-server",
+      "minCpus": 0,
+      "minGiB": 8,
+      "needsEnv": [
+        "QP_GAME_BOOT"
+      ]
+    },
+    {
+      "id": "steamcmd",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "storage-server",
+      "minCpus": 0,
+      "minGiB": 8,
+      "needsEnv": []
+    },
+    {
+      "id": "teamspeak-server",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": [
+        "QP_GAME_BOOT",
+        "TEAMSPEAK_LICENSE_ACCEPTED"
+      ]
+    },
+    {
+      "id": "teeworlds-server",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "terraria-server",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": [
+        "QP_GAME_BOOT"
+      ]
+    },
+    {
+      "id": "unturned-server",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": [
+        "QP_GAME_BOOT"
+      ]
+    },
+    {
+      "id": "valheim-server",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": [
+        "QP_GAME_BOOT"
+      ]
     },
     {
       "id": "vpn-network",

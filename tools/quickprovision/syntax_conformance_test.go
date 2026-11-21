@@ -87,8 +87,9 @@ func posixCommands(t *testing.T) map[string]string {
 		Key: "ssh-ed25519 AAAAC3NzaC fake"}))
 	add("desktop-user-create-hostile", userProvisionCmd(ProvUser{
 		Name: "u 'x", Shell: "/bin/sh"}))
-	add("desktop-user-converge", desktopConvergeScript("dev", "p'w0rd"))
-	add("desktop-user-converge-nopw", desktopConvergeScript("u 'x", ""))
+	add("desktop-user-converge", desktopConvergeScript("dev", "p'w0rd",
+		[]string{"ssh-ed25519 AAAA k1", "ssh-ed25519 BBBB k2"}))
+	add("desktop-user-converge-nopw", desktopConvergeScript("u 'x", "", nil))
 	add("desktop-deps-probe", desktopDepsScript())
 	if len(cmds) < 100 {
 		t.Fatalf("only %d commands collected — expansion must produce more", len(cmds))

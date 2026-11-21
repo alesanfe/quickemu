@@ -392,3 +392,75 @@ func TestRunAppearsLive(t *testing.T) {
 		t.Fatal("completed op must not look live")
 	}
 }
+
+// runAppearsLive's liveness must survive the quiet-wait case: a live
+// runner parked in await-install/wait-ssh writes neither state.json
+// (step-boundary checkpoint) nor necessarily events.jsonl (progress
+// only on change), so neither file mtime can be trusted alone. The
+// workerPid persisted in state.json and the events.jsonl heartbeat
+// cover the gap the ops journal leaves.
+func TestRunAppearsLiveHeartbeat(t *testing.T) {
+	newRun := func(t *testing.T) (string, string, *runState) {
+		vmdir := t.TempDir()
+		runDir := filepath.Join(vmdir, ".quickprovision", "run-hb")
+		if err := os.MkdirAll(runDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		st := &runState{
+			RunID: "run-hb", Profile: "/tmp/p.toml",
+			CompletedIndex: 3, Status: "running",
+		}
+		b, _ := json.Marshal(st)
+		if err := os.WriteFile(filepath.Join(runDir, "state.json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// Age state.json past the 2m freshness window — a run parked
+		// in a long wait looks exactly like this.
+		old := time.Now().Add(-10 * time.Minute)
+		if err := os.Chtimes(filepath.Join(runDir, "state.json"), old, old); err != nil {
+			t.Fatal(err)
+		}
+		return vmdir, runDir, st
+	}
+
+	// Stale state.json but a fresh events.jsonl heartbeat → live.
+	// waitPIDGone emits progress every poll, so a live await-install
+	// keeps events.jsonl warm even though state.json is frozen.
+	t.Run("fresh events heartbeat", func(t *testing.T) {
+		vmdir, runDir, st := newRun(t)
+		ev := filepath.Join(runDir, "events.jsonl")
+		if err := os.WriteFile(ev, []byte("{}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if live, _ := runAppearsLive(vmdir, st); !live {
+			t.Fatal("fresh events.jsonl should read as live")
+		}
+	})
+
+	// A live workerPid in state.json → live even with every artifact
+	// stale. quickprovision.test's own cmdline contains "quickprovision".
+	t.Run("live worker pid", func(t *testing.T) {
+		vmdir, _, st := newRun(t)
+		st.WorkerPID = os.Getpid()
+		if live, why := runAppearsLive(vmdir, st); !live {
+			t.Fatalf("live worker pid should read as live (%s)", why)
+		}
+	})
+
+	// Dead worker pid + stale events → not live (resumable).
+	t.Run("dead worker stale events", func(t *testing.T) {
+		vmdir, runDir, st := newRun(t)
+		st.WorkerPID = 1 << 30 // implausible pid
+		ev := filepath.Join(runDir, "events.jsonl")
+		if err := os.WriteFile(ev, []byte("{}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		old := time.Now().Add(-10 * time.Minute)
+		if err := os.Chtimes(ev, old, old); err != nil {
+			t.Fatal(err)
+		}
+		if live, _ := runAppearsLive(vmdir, st); live {
+			t.Fatal("dead worker with stale artifacts must not look live")
+		}
+	})
+}

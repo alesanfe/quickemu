@@ -1,0 +1,384 @@
+package main
+
+// provider_misc_test.go — misc provider helpers: windows unattend fields, netbsd-sets prepare/driveInstall, suite/distro tables, proxmox grub helpers.
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// ---- windows unattend helpers ---------------------------------------
+
+func TestWinOpenSSHCommandMatrix(t *testing.T) {
+	// Every Windows release installs the Win32-OpenSSH MSI — the
+	// in-box OpenSSH.Server capability is a Windows-Update FoD that
+	// failed outright on the Server 2019 eval e2e (no sshd at all).
+	// The MSI is a synchronous GitHub download + msiexec, so the sshd
+	// service is registered before cmd4 runs.
+	for _, tc := range [][2]string{
+		{"windows-server", "2016"}, {"windows-server", "2019"},
+		{"windows-server", "2022"}, {"windows-server", "2025"},
+		{"windows", "10"}, {"windows", "11"},
+	} {
+		c := winOpenSSHCommand(tc[0], tc[1])
+		for _, want := range []string{
+			"OpenSSH-Win64-v9.8.3.0.msi", "msiexec", "ssh-keygen.exe' -A",
+		} {
+			if !strings.Contains(c, want) {
+				t.Fatalf("%s/%s missing %q:\n%s", tc[0], tc[1], want, c)
+			}
+		}
+		if strings.Contains(c, "Add-WindowsCapability") {
+			t.Fatalf("%s/%s must not use the FoD capability path:\n%s",
+				tc[0], tc[1], c)
+		}
+	}
+}
+
+func TestWinAuthKeysCmdShape(t *testing.T) {
+	one := winAuthKeysCmd("ssh-ed25519 AAAA k1")
+	for _, want := range []string{
+		"New-Item -ItemType Directory -Force 'C:\\ProgramData\\ssh'",
+		"Set-Content -LiteralPath 'C:\\ProgramData\\ssh\\administrators_authorized_keys'",
+		"@('ssh-ed25519 AAAA k1')",
+		"*S-1-5-32-544:F", "*S-1-5-18:F", "icacls",
+	} {
+		if !strings.Contains(one, want) {
+			t.Fatalf("authkeys cmd missing %q:\n%s", want, one)
+		}
+	}
+	// Multi-key profiles land every line as its own @() array element.
+	multi := winAuthKeysCmd("ssh-ed25519 AAAA k1\nssh-rsa BBBB k2\n\n  \n")
+	if !strings.Contains(multi, "'ssh-ed25519 AAAA k1'") ||
+		!strings.Contains(multi, "'ssh-rsa BBBB k2'") {
+		t.Fatalf("multi-key dropped a line:\n%s", multi)
+	}
+	if strings.Count(multi, "@(") != 1 ||
+		!strings.Contains(multi, "'ssh-ed25519 AAAA k1','ssh-rsa BBBB k2'") {
+		t.Fatalf("multi-key must join into one @(...) array:\n%s", multi)
+	}
+	// No $ variables and no cmd redirect operators — both transports
+	// already failed on real Server media.
+	if strings.Contains(multi, "$") || strings.Contains(multi, ">C:") {
+		t.Fatalf("authkeys cmd must avoid $vars and cmd redirects:\n%s", multi)
+	}
+}
+
+func TestWinInstallFromAndProductKey(t *testing.T) {
+	if got := winInstallFrom("windows"); got != "" {
+		t.Fatal("client windows must not pin an image index")
+	}
+	if got := winInstallFrom("windows-server"); !strings.Contains(got, "/IMAGE/INDEX") ||
+		!strings.Contains(got, "<Value>4</Value>") {
+		t.Fatalf("server InstallFrom wrong:\n%s", got)
+	}
+	for _, tc := range []struct{ os, rel, want string }{
+		{"windows-server", "2025", "WX4NM-KYWYW-QJJR4-XV3QB-6VM33"},
+		{"windows-server", "2022", "WX4NM-KYWYW-QJJR4-XV3QB-6VM33"},
+		{"windows-server", "2019", "N69G4-B89J2-4G8F4-WWYCC-J464C"},
+		{"windows-server", "2016", "WC2BQ-8NRM3-FDDYY-2BFGV-KHKQY"},
+		{"windows-server", "9999", "WC2BQ-8NRM3-FDDYY-2BFGV-KHKQY"}, // default arm
+		{"windows", "10", "W269N-WFGWX-YVC9B-4J6C9-T83GX"},
+		{"windows", "11", "W269N-WFGWX-YVC9B-4J6C9-T83GX"},
+		{"windows", "7", "W269N-WFGWX-YVC9B-4J6C9-T83GX"},
+	} {
+		if got := winProductKey(tc.os, tc.rel); got != tc.want {
+			t.Fatalf("winProductKey(%s,%s)=%q want %q",
+				tc.os, tc.rel, got, tc.want)
+		}
+	}
+}
+
+// ---- netbsd-sets: prepare edge branches -------------------------------
+
+// netbsdISORelease keys the boot-com URL on the ISO's own CDN filename
+// — "latest" confs resolve to the version that actually landed.
+func TestNetbsdISORelease(t *testing.T) {
+	for _, tc := range []struct{ iso, fallback, want string }{
+		{"/isos/NetBSD-10.0-amd64.iso", "latest", "10.0"},
+		{"/x/NetBSD-9.3-amd64.iso", "latest", "9.3"},
+		{"NetBSD-11.1-amd64.iso", "", "11.1"},
+		{"/isos/netbsd-10.0-amd64.iso", "latest", "latest"}, // case-sensitive
+		{"/isos/NetBSD-amd64.iso", "latest", "latest"},      // no digits
+		{"/isos/other.iso", "10.1", "10.1"},                 // fallback
+	} {
+		if got := netbsdISORelease(tc.iso, tc.fallback); got != tc.want {
+			t.Fatalf("netbsdISORelease(%q,%q)=%q want %q",
+				tc.iso, tc.fallback, got, tc.want)
+		}
+	}
+}
+
+// QE_FETCH_SEED pre-stages boot-com.iso — prepare must link/copy it
+// instead of hitting the CDN.
+func TestNetbsdPrepareSeededBootCom(t *testing.T) {
+	iso := NewTestISO(t, map[string]string{"/sets/base.tgz": "SET"})
+	stash := t.TempDir()
+	os.WriteFile(filepath.Join(stash, "boot-com.iso"),
+		[]byte("BOOTCOM"), 0o644)
+	t.Setenv("QE_FETCH_SEED", stash)
+	r := matrixRunCtx(t, iso)
+	if err := (&netbsdSets{}).prepare(r); err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(r.vmDir,
+		"netbsd-boot-com.iso")); err != nil || string(b) != "BOOTCOM" {
+		t.Fatalf("boot-com=%q err=%v", b, err)
+	}
+}
+
+// iso= pointing at boot-com itself: fixed_iso wins as the payload;
+// without it the NetBSD-*.iso glob recovers the catalog media.
+func TestNetbsdPrepareMainISORecovery(t *testing.T) {
+	payload := NewTestISO(t, map[string]string{"/sets/base.tgz": "SET"})
+	pb, _ := os.ReadFile(payload)
+
+	// Variant A: fixed_iso carries the payload.
+	t.Run("fixed_iso", func(t *testing.T) {
+		r := matrixRunCtx(t, "placeholder")
+		com := filepath.Join(r.vmDir, "netbsd-boot-com.iso")
+		os.WriteFile(com, []byte("COM"), 0o644)
+		confSet(r.confPath, map[string]string{
+			"iso": com, "fixed_iso": payload})
+		if err := (&netbsdSets{}).prepare(r); err != nil {
+			t.Fatalf("prepare: %v", err)
+		}
+		if got := confGet(r.confPath, "iso"); got != payload {
+			t.Fatalf("conf iso=%q want payload %q", got, payload)
+		}
+	})
+
+	// Variant B: no fixed_iso — glob NetBSD-*.iso in vmDir.
+	t.Run("glob", func(t *testing.T) {
+		r := matrixRunCtx(t, "placeholder")
+		com := filepath.Join(r.vmDir, "netbsd-boot-com.iso")
+		os.WriteFile(com, []byte("COM"), 0o644)
+		globbed := filepath.Join(r.vmDir, "NetBSD-9.3-amd64.iso")
+		os.WriteFile(globbed, pb, 0o644)
+		confSet(r.confPath, map[string]string{"iso": com})
+		// confSet may leave a stale fixed_iso from the matrix ctx —
+		// ensure it's absent for this variant.
+		confSet(r.confPath, map[string]string{"fixed_iso": ""})
+		if err := (&netbsdSets{}).prepare(r); err != nil {
+			t.Fatalf("prepare: %v", err)
+		}
+		if got := confGet(r.confPath, "iso"); got != globbed {
+			t.Fatalf("conf iso=%q want glob %q", got, globbed)
+		}
+	})
+}
+
+// An install ISO without /sets must not fail prepare — the progress
+// event records the degraded path and the run continues. boot-com is
+// pre-staged so the CDN fetch stays out of the unit lane.
+func TestNetbsdPrepareNoSetsDir(t *testing.T) {
+	iso := NewTestISO(t, map[string]string{"/README": "no sets here"})
+	r := matrixRunCtx(t, iso)
+	os.WriteFile(filepath.Join(r.vmDir, "netbsd-boot-com.iso"),
+		[]byte("COM"), 0o644)
+	if err := (&netbsdSets{}).prepare(r); err != nil {
+		t.Fatalf("prepare without sets: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(r.artDir, "install.sh")); err != nil {
+		t.Fatalf("install.sh missing: %v", err)
+	}
+}
+
+// ---- netbsd-sets: driveInstall sysinst menu loop ----------------------
+
+// The full pre-menu transcript is pre-seeded: term-type and language
+// prompts each get Enter, the main menu exits to atMenu, the Utility
+// submenu letter is read off the log ('w' here, not the 'e' default),
+// then the ftp fetch runs and waitPIDGone returns instantly (no
+// pidfile).
+func TestNetbsdDriveInstallMenu(t *testing.T) {
+	seed := strings.Join([]string{
+		"Terminal type: vt100",
+		"Installation messages: English",
+		"Install NetBSD to hard disk",
+		"w: /bin/sh",
+		"#",
+	}, "\n")
+	r, c2, _ := newSerialRun(t, seed)
+	errCh := make(chan error, 1)
+	go func() { errCh <- (&netbsdSets{}).driveInstall(context.Background(), r) }()
+
+	// term-type Enter, lang Enter, 'e\r' into Utility menu,
+	// 'w\r' shell row (read off the log), then the ftp command.
+	for _, want := range []string{"\n", "\n", "e\r", "w\r", "install.sh"} {
+		if got := drainSerial(t, c2, want); !strings.Contains(got, want) {
+			t.Fatalf("wire write %q lacks %q", got, want)
+		}
+	}
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Fatalf("driveInstall: %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("menu loop hung")
+	}
+}
+
+// ---- suite/distro mapping tables --------------------------------------
+
+func TestDebianTrisquelSuiteMatrix(t *testing.T) {
+	for rel, want := range map[string]string{
+		"13": "trixie", "12": "bookworm", "11": "bullseye",
+		"10": "stable", "": "stable", "sid": "stable",
+	} {
+		if got := debianSuite(rel); got != want {
+			t.Fatalf("debianSuite(%q)=%q want %q", rel, got, want)
+		}
+	}
+	for rel, want := range map[string]string{
+		"12": "ecne", "11": "aramis", "10": "nabia",
+		"9": "aramis", "": "aramis",
+	} {
+		if got := trisquelSuite(rel); got != want {
+			t.Fatalf("trisquelSuite(%q)=%q want %q", rel, got, want)
+		}
+	}
+}
+
+// Every distro case in renderPreseed's mirror switch must emit its
+// own mirror/suite — a regression silently repoints d-i at the wrong
+// archive and the install dies mid-run.
+func TestRenderPreseedDistroMirrors(t *testing.T) {
+	cases := map[string][2]string{
+		"kali":           {"http.kali.org", "kali-rolling"},
+		"devuan":         {"deb.devuan.org", "daedalus"},
+		"trisquel":       {"archive.trisquel.info", "ecne"},
+		"debian-edu":     {"deb.debian.org", ""},
+		"bosslinux":      {"archive.debian.org", "buster"},
+		"yunohost":       {"deb.debian.org", "bookworm"},
+		"openmediavault": {"deb.debian.org", "bookworm"},
+		"freepbx":        {"deb.debian.org", "bookworm"},
+		"elastix":        {"archive.debian.org", "buster"},
+		"canaima":        {"repositorio.softwarelibre.gob.ve", "kavanayen"},
+	}
+	for osName, want := range cases {
+		var p Profile
+		p.System.OS = osName
+		p.System.Release = map[string]string{
+			"devuan": "daedalus", "trisquel": "12",
+		}[osName]
+		out := renderPreseed(&p, "", nil)
+		if want[0] != "" && !strings.Contains(out, want[0]) {
+			t.Fatalf("%s mirror %q missing in preseed", osName, want[0])
+		}
+		if want[1] != "" && !strings.Contains(out, want[1]) {
+			t.Fatalf("%s suite %q missing in preseed", osName, want[1])
+		}
+	}
+	// DebianSuite stamped by prepare() overrides the derived suite.
+	var p Profile
+	p.System.OS = "debian"
+	p.System.Release = "12"
+	p.System.DebianSuite = "trixie"
+	if out := renderPreseed(&p, "", nil); !strings.Contains(out, "trixie") {
+		t.Fatal("DebianSuite override ignored")
+	}
+}
+
+func TestAlpineReposDefault(t *testing.T) {
+	if got := alpineRepos(""); !strings.Contains(got, "latest-stable") {
+		t.Fatalf("empty release repos=%q", got)
+	}
+	if got := alpineRepos("3.21"); !strings.Contains(got, "3.21/main") {
+		t.Fatalf("repos=%q", got)
+	}
+}
+
+func TestWinUnattendHelpers(t *testing.T) {
+	p := &Profile{}
+	if got := winPassword(p); got != "Quickemu#2026" {
+		t.Fatalf("default pw=%q", got)
+	}
+	p.Identity.Password = "Sup3rSecret!"
+	if got := winPassword(p); got != "Sup3rSecret!" {
+		t.Fatalf("custom pw=%q", got)
+	}
+
+	// w10 adds the qxldod class; other driver sets must not.
+	w10 := winDriverPaths("w10")
+	if !strings.Contains(w10, "qxldod") {
+		t.Fatal("w10 missing qxldod paths")
+	}
+	w11 := winDriverPaths("w11")
+	if strings.Contains(w11, "qxldod") {
+		t.Fatal("non-w10 got qxldod paths")
+	}
+	for _, want := range []string{"qemufwcfg", "viostor", "NetKVM", "amd64"} {
+		if !strings.Contains(w11, want) {
+			t.Fatalf("driver paths missing %q", want)
+		}
+	}
+
+	// Server SKUs carry no product key; client SKUs do.
+	if got := winUserDataKey("windows-server", "2022"); got != "" {
+		t.Fatalf("server key=%q", got)
+	}
+	if got := winUserDataKey("windows-11", "24h2"); !strings.Contains(got, "<Key>") {
+		t.Fatalf("client key missing: %q", got)
+	}
+}
+
+// The four summary artifacts: JSON parses back to the doc, MD carries
+// the step table with FAIL rows, JUnit emits one testcase per step
+// plus the synthetic "run" testcase when the run died outside steps.
+
+func TestProxmoxGrubHelpers(t *testing.T) {
+	// writeISOExtent: bytes land at the exact offset, file synced.
+	iso := filepath.Join(t.TempDir(), "disk.iso")
+	if err := os.WriteFile(iso, make([]byte, 4096), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("GRUB-PATCH")
+	if err := writeISOExtent(iso, 1024, payload); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(iso)
+	if string(b[1024:1024+len(payload)]) != string(payload) {
+		t.Fatal("extent write landed wrong")
+	}
+	if b[1023] != 0 || b[1024+len(payload)] != 0 {
+		t.Fatal("extent write clobbered neighbours")
+	}
+	if err := writeISOExtent(filepath.Join(t.TempDir(), "missing.iso"),
+		0, payload); err == nil {
+		t.Fatal("missing file must error")
+	}
+	if err := writeISOExtent(t.TempDir(), 0, payload); err == nil {
+		t.Fatal("directory must error")
+	}
+
+	// dedentGrubCfg strips leading blanks, keeps the rest.
+	cfg := "  menuentry x {\n\tlinux /vmlinuz x\n}\n"
+	if got := dedentGrubCfg(cfg); got != "menuentry x {\nlinux /vmlinuz x\n}\n" {
+		t.Fatalf("dedent=%q", got)
+	}
+
+	// grubCfgHasAutoEntry: only linux lines carrying the flag count.
+	for cfg, want := range map[string]bool{
+		"linux /vmlinuz root=x proxauto\n":                    true,
+		"  linux /vmlinuz proxmox-start-auto-installer quiet": true,
+		"linux\t/vmlinuz proxauto\n":                          false, // tab ≠ "linux " prefix
+		"linux /vmlinuz root=x\n":                             false,
+		"# linux /vmlinuz proxauto\n":                         false, // comment? still linux prefix after trim — see below
+		"echo proxauto\n":                                     false,
+		"":                                                    false,
+	} {
+		if got := grubCfgHasAutoEntry(cfg); got != want {
+			t.Fatalf("grubCfgHasAutoEntry(%q)=%v want %v", cfg, got, want)
+		}
+	}
+}
+
+// Guest dialect probes: banner classification (Windows/RouterOS),
+// the uname fallback matrix, psQ quoting, vmAlive states,
+// purposeNames ordering and jsonUnmarshal's error path.

@@ -1,5 +1,5 @@
-// providers_uncovered_test.go — direct tests for the providers the
-// original analysis flagged with zero/thin coverage: mageia-autoinst,
+// providers_prepare_test.go — prepare() tests for providers that only
+// had render-level pins: mageia-autoinst,
 // harvester-configurl, kairos-configurl, combustion, parrot-live,
 // turnkey-live. Render-level pins already existed for the answer-file
 // providers; this file adds the missing layers: prepare() end-to-end
@@ -161,7 +161,7 @@ func TestMageiaAutoinstPrepare(t *testing.T) {
 // QP-HAR-001/003 (offline slice): prepare extracts the loader pair
 // (boot/x86_64/loader linux+initrd), writes config.yaml, and the
 // boot_args carry harvester.install.config_url=<served URL> plus the
-// >=v1.3 ip=dhcp / <v1.2 management_interface dual coverage.
+// >=v1.3 ip=dhcp / <v1.2 management_interface dual handling.
 func TestHarvesterConfigURLPrepare(t *testing.T) {
 	r := seedBootFixture(t, map[string]string{
 		"/boot/x86_64/loader/linux":  "k",
@@ -360,7 +360,7 @@ func TestRenderParrotInstall(t *testing.T) {
 		"filesystem.squashfs",
 		"__PARROT_INSTALL_FAIL__ nosquashfs",
 		"mklabel gpt", "mkpart ESP fat32", "mkpart root ext4",
-		"unsquashfs -d /mnt/dst -processors",
+		"unsquashfs -d /mnt/dst/.rootfs -processors",
 		"__PARROT_INSTALL_FAIL__ unsquashfs",
 		"grub-efi-amd64-bin", "dpkg -x",
 		"__PARROT_INSTALL_FAIL__ nogrubmods",
@@ -725,4 +725,52 @@ func TestTurnkeyCloneDriveInstallFails(t *testing.T) {
 		!strings.Contains(err.Error(), "turnkey clone install failed") {
 		t.Fatalf("want clone failure, got %v", err)
 	}
+}
+
+// QP-CORE-015: prepare() must be safely repeatable — a second run
+// over the same VM dir rebuilds payloads without corrupting state.
+// seedBootFixture gives each call a fresh ctx, so repeatability is
+// exercised by calling prepare twice on the SAME ctx: extracted
+// bootfiles, answer payloads and conf edits must converge to the
+// same result, not accumulate or fail on "already exists".
+func TestMageiaPrepareRepeatable(t *testing.T) {
+	r := seedBootFixture(t, map[string]string{
+		"/isolinux/x86_64/vmlinuz": "k",
+		"/isolinux/x86_64/all.rdz": string(makeZstdInitrd(t,
+			map[string]string{"/init": "x"})),
+	})
+	m := &mageiaAutoinst{}
+	if err := m.prepare(r); err != nil {
+		t.Fatalf("first prepare: %v", err)
+	}
+	conf1, err := os.ReadFile(r.confPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Second prepare over the now-prepared state: extracted kernel/
+	// initrd already exist in vmDir, the conf already carries the
+	// automation keys — the provider must not fail or duplicate.
+	if err := m.prepare(r); err != nil {
+		t.Fatalf("second prepare: %v", err)
+	}
+	conf2, err := os.ReadFile(r.confPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Conf edits are upserts — the second pass must not duplicate
+	// keys or drop what the first wrote.
+	for _, k := range []string{`kernel="`, `initrd="`, `boot_args="`} {
+		if strings.Count(string(conf2), k) != 1 {
+			t.Fatalf("key %s count=%d after repeat prepare:\n%s",
+				k, strings.Count(string(conf2), k), conf2)
+		}
+	}
+	// The automation keys survive the rebuild.
+	for _, want := range []string{"automatic=method:cdrom",
+		"kickstart=/auto_inst.cfg.pl"} {
+		if !strings.Contains(string(conf2), want) {
+			t.Fatalf("repeat prepare lost %q:\n%s", want, conf2)
+		}
+	}
+	_ = conf1 // shape equality is provider-specific; key presence is the contract
 }

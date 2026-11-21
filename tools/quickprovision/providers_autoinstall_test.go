@@ -1,4 +1,4 @@
-// providers_epic567_test.go — EPIC 5-7 offline coverage: NoCloud seed
+// providers_autoinstall_test.go — EPIC 5-7 offline tests: NoCloud seed
 // round-trip, Subiquity/desktop autoinstall payload validation,
 // serial-regex corpus (false pos/neg), Debian preseed layout matrix
 // and Ubiquity casper flow.

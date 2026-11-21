@@ -6,6 +6,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -229,12 +230,22 @@ func TestLaunch(t *testing.T) {
 
 // --- in-process SSH guest ------------------------------------------------
 
-// sshTestServer is a minimal sshd: accepts any public key, answers
-// "session"+"exec" requests through handler(cmd)→(stdout,rc) and
-// drains stdin so `tee`-style writes complete.
+// sshTestServer is a minimal sshd: accepts any public key (or any
+// password when PasswordCallback is set), answers "session"+"exec"
+// requests through handler(cmd)→(stdout,rc) — or handlerIO(cmd,stdin)
+// when the test needs the piped stdin — and drains stdin so
+// `tee`-style writes complete. conns counts accepted transports for
+// retry/wait assertions.
 type sshTestServer struct {
-	l      net.Listener
-	signer ssh.Signer
+	l         net.Listener
+	signer    ssh.Signer
+	conns     atomic.Int32
+	handler   func(string) (string, int)
+	handlerIO func(string, []byte) (string, int)
+	// rejectSessions makes the server refuse session channel opens —
+	// auth still succeeds, so client NewSession calls surface their
+	// error branches (sshExec/sshWrite/sshRunStdin).
+	rejectSessions atomic.Bool
 }
 
 func startSSHServer(t *testing.T, handler func(string) (string, int)) *sshTestServer {
@@ -242,11 +253,47 @@ func startSSHServer(t *testing.T, handler func(string) (string, int)) *sshTestSe
 	return startSSHServerBanner(t, handler, "")
 }
 
+// startSSHServerIO is startSSHServer with stdin visibility — the
+// handler sees the bytes the client piped into the session (sshWrite,
+// sshRunStdin), which the discard-draining variant cannot assert on.
+func startSSHServerIO(t *testing.T, handler func(string, []byte) (string, int), banner string) *sshTestServer {
+	t.Helper()
+	s := startSSHServerBanner(t, nil, banner)
+	s.handlerIO = handler
+	return s
+}
+
 // startSSHServerBanner serves SSH with an explicit server banner —
 // RouterOS (ROSSSH) and Windows OpenSSH (OpenSSH_for_Windows)
 // guests classify on it, so dialect tests need a banner the Go
 // server doesn't emit on its own.
 func startSSHServerBanner(t *testing.T, handler func(string) (string, int), banner string) *sshTestServer {
+	t.Helper()
+	return startSSHServerAuth(t, handler, banner, false)
+}
+
+// startSSHServerPassword is the password-auth variant — guests whose
+// bootstrap account is password-only (cocoon-macos) dial this way.
+// The default server stays pubkey-only so bad-auth tests still fail.
+func startSSHServerPassword(t *testing.T, handler func(string) (string, int)) *sshTestServer {
+	t.Helper()
+	return startSSHServerAuth(t, handler, "", true)
+}
+
+func startSSHServerAuth(t *testing.T, handler func(string) (string, int), banner string, allowPass bool) *sshTestServer {
+	t.Helper()
+	return startSSHServerAuthMode(t, handler, banner, allowPass, false)
+}
+
+// startSSHServerKI serves keyboard-interactive auth ONLY — the client
+// must answer the challenge through its KeyboardInteractive callback,
+// the path cocoon-macos's sshDialPassword exercises in production.
+func startSSHServerKI(t *testing.T, handler func(string) (string, int)) *sshTestServer {
+	t.Helper()
+	return startSSHServerAuthMode(t, handler, "", false, true)
+}
+
+func startSSHServerAuthMode(t *testing.T, handler func(string) (string, int), banner string, allowPass, kiOnly bool) *sshTestServer {
 	t.Helper()
 	_, sk, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -262,27 +309,47 @@ func startSSHServerBanner(t *testing.T, handler func(string) (string, int), bann
 			return &ssh.Permissions{}, nil
 		},
 	}
+	if kiOnly {
+		cfg.PasswordCallback = nil
+		cfg.PublicKeyCallback = nil
+		cfg.KeyboardInteractiveCallback = func(ssh.ConnMetadata, ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+			return &ssh.Permissions{}, nil
+		}
+	} else if allowPass {
+		cfg.PasswordCallback = func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) {
+			return &ssh.Permissions{}, nil
+		}
+	}
 	cfg.AddHostKey(signer)
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &sshTestServer{l: l, signer: signer}
+	s := &sshTestServer{l: l, signer: signer, handler: handler}
 	go func() {
 		for {
 			conn, err := l.Accept()
 			if err != nil {
 				return
 			}
-			go s.serve(cfg, conn, handler)
+			s.conns.Add(1)
+			go s.serve(cfg, conn)
 		}
 	}()
 	t.Cleanup(func() { l.Close() })
 	return s
 }
 
-func (s *sshTestServer) serve(cfg *ssh.ServerConfig, conn net.Conn,
-	handler func(string) (string, int)) {
+// dispatch routes an exec to whichever handler the test installed —
+// handlerIO wins when set (it sees the drained stdin).
+func (s *sshTestServer) dispatch(cmd string, stdin []byte) (string, int) {
+	if s.handlerIO != nil {
+		return s.handlerIO(cmd, stdin)
+	}
+	return s.handler(cmd)
+}
+
+func (s *sshTestServer) serve(cfg *ssh.ServerConfig, conn net.Conn) {
 	sconn, chans, reqs, err := ssh.NewServerConn(conn, cfg)
 	if err != nil {
 		return
@@ -290,7 +357,7 @@ func (s *sshTestServer) serve(cfg *ssh.ServerConfig, conn net.Conn,
 	defer sconn.Close()
 	go ssh.DiscardRequests(reqs)
 	for ch := range chans {
-		if ch.ChannelType() != "session" {
+		if ch.ChannelType() != "session" || s.rejectSessions.Load() {
 			ch.Reject(ssh.UnknownChannelType, "only session")
 			continue
 		}
@@ -309,8 +376,9 @@ func (s *sshTestServer) serve(cfg *ssh.ServerConfig, conn net.Conn,
 					// The client always ends stdin with a channel
 					// eof (empty reader included) — drain it fully
 					// before replying or Run reports a mid-write EOF.
-					io.Copy(io.Discard, c)
-					out, rc := handler(p.Value)
+					var stdin bytes.Buffer
+					io.Copy(&stdin, c)
+					out, rc := s.dispatch(p.Value, stdin.Bytes())
 					fmt.Fprint(c, out)
 					c.SendRequest("exit-status", false,
 						ssh.Marshal(struct{ Status uint32 }{uint32(rc)}))
@@ -761,9 +829,18 @@ func TestVerifyDependenciesSeverityRetries(t *testing.T) {
 	if err := json.Unmarshal(b, &rows); err != nil || len(rows) == 0 {
 		t.Fatalf("verify-results.json: %v rows=%d", err, len(rows))
 	}
-	if rows[0].Name != "disk-space" || rows[0].Status != "failed" ||
-		rows[0].Severity != "warning" {
-		t.Fatalf("unexpected evidence row: %+v", rows[0])
+	// verifyAll accumulates rows across every verify() call on this
+	// runCtx and concurrent batches make row order nondeterministic —
+	// assert the disk-space evidence row exists, not its position.
+	found := false
+	for _, row := range rows {
+		if row.Name == "disk-space" && row.Status == "failed" &&
+			row.Severity == "warning" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("missing disk-space evidence row in %+v", rows)
 	}
 }
 

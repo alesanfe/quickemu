@@ -1,4 +1,4 @@
-// providers_epic12_test.go — EPIC 12 completion-mechanism coverage:
+// providers_completion_verify_test.go — EPIC 12 completion-mechanism tests:
 // poweroff dwell floor (early exit ≠ success), webhook payload
 // validation, serial-regex corpus for the remaining providers, and
 // code→doc traceability for the poweroff justification.
@@ -34,6 +34,9 @@ func TestAwaitInstallEarlyPoweroff(t *testing.T) {
 	r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm",
 		e: newEmitter("r", "vm", dir, dir, true), p: &p,
 		prov: &debianPreseed{}}
+	// The dwell floor measures from the persisted install launch —
+	// a real run always has it, so stamp "just launched" here.
+	r.installLaunchedAt = time.Now()
 	// Instant dead pidfile → waitPIDGone nil at ~0s → dwell error.
 	dead := deadPID(t)
 	if err := os.WriteFile(filepath.Join(dir, "vm.pid"),
@@ -61,6 +64,9 @@ func TestAwaitInstallDwellPass(t *testing.T) {
 	r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm",
 		e: newEmitter("r", "vm", dir, dir, true), p: &p,
 		prov: &debianPreseed{}}
+	// installLaunchedAt mirrors dispatch's launch-install stamp —
+	// the guest "dies" ~5s into a wait measured from here.
+	r.installLaunchedAt = time.Now()
 	// Live "qemu" that we kill mid-wait — pidfile present, pid alive
 	// at entry, dead by the second poll.
 	sleeper := exec.Command("sleep", "30")

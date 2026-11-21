@@ -1,4 +1,4 @@
-// providers_extra_test.go — offline coverage of the mainstream-OS
+// providers_select_test.go — offline tests of the mainstream-OS
 // providers: autounattend/preseed/desktop-autoinstall rendering,
 // provider selection per catalog OS, completion modes, interactive
 // step trimming and the serial-marker wait.
@@ -85,7 +85,7 @@ func TestInferProviderMainstream(t *testing.T) {
 		"turnkeylinux":               "turnkey-live",
 		"linuxlite":                  "casper-clone",
 		"backbox":                    "ubiquity-preseed",
-		"mythbuntu":                  "ubiquity-preseed",
+		"mythbuntu":                  "casper-clone",
 		"hamonikr":                   "ubiquity-preseed",
 		"ubuntukylin":                "ubuntu-desktop-autoinstall",
 		"hardenedbsd":                "hardenedbsd-shell",
@@ -346,7 +346,10 @@ func TestProviderMetaNew(t *testing.T) {
 	if got := w.postInstallFiles(); len(got) != 1 || got[0] != "unattended.iso" {
 		t.Fatalf("unattended.iso must be removed post-install: %v", got)
 	}
-	if got := w.dropConfKeys(); len(got) != 2 || got[0] != "iso" {
+	// fixed_iso=virtio-win.iso must survive reconfigure — the second
+	// boot's FirstLogonCommands install qemu-ga from it.
+	if got := w.dropConfKeys(); len(got) != 2 || got[0] != "iso" ||
+		got[1] != "unattended_iso" {
 		t.Fatalf("windows drop keys %v", got)
 	}
 	d := &debianPreseed{}

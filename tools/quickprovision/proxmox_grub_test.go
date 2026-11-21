@@ -135,8 +135,10 @@ func TestParseReportLBA(t *testing.T) {
 // read the file back — proves the report_lba + extent-overwrite
 // round-trip on actual media, not just string surgery.
 func TestPatchProxmoxSerialConsoleLive(t *testing.T) {
-	if os.Getenv("QP_PATCH_LIVE") == "" {
-		t.Skip("set QP_PATCH_LIVE=1")
+	// Runs by default — ~1s with genisoimage+xorriso; QP_PATCH_LIVE=0
+	// force-skips on hosts without the ISO toolchain.
+	if os.Getenv("QP_PATCH_LIVE") == "0" {
+		t.Skip("QP_PATCH_LIVE=0")
 	}
 	if _, err := exec.LookPath("xorriso"); err != nil {
 		t.Skip("xorriso not installed")
@@ -184,4 +186,123 @@ menuentry 'Terminal UI' --class proxmox {
 		"proxmox-start-auto-installer console=ttyS0,115200") {
 		t.Fatalf("patched grub.cfg not found in ISO:\n%s", body)
 	}
+	// Idempotent: a second patch finds console=ttyS already present
+	// and leaves the file alone (no double-append).
+	if err := patchProxmoxSerialConsole(iso); err != nil {
+		t.Fatalf("re-patch: %v", err)
+	}
+	cmd = exec.Command("xorriso", "-indev", iso, "-osirrox", "on",
+		"-extract", "/boot/grub/grub.cfg", extract)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("xorriso re-extract: %v\n%s", err, out)
+	}
+	body, _ = os.ReadFile(extract)
+	if n := strings.Count(string(body), "console=ttyS0"); n != 1 {
+		t.Fatalf("console=ttyS0 appears %d times after re-patch", n)
+	}
+}
+
+// Error paths of patchProxmoxSerialConsole: missing tool, ISO without
+// grub.cfg, and grub.cfg without the auto-installer entry.
+func TestPatchProxmoxSerialConsoleErrors(t *testing.T) {
+	if _, err := exec.LookPath("xorriso"); err != nil {
+		t.Skip("xorriso not installed")
+	}
+	dir := t.TempDir()
+	// No grub.cfg anywhere.
+	readme := filepath.Join(dir, "readme.txt")
+	os.WriteFile(readme, []byte("hi"), 0o644)
+	noGrub := filepath.Join(dir, "nogrub.iso")
+	if err := writeFilesISO(noGrub, "TESTVOL", map[string]string{
+		"/README": readme,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := patchProxmoxSerialConsole(noGrub); err == nil ||
+		!strings.Contains(err.Error(), "no grub.cfg") {
+		t.Fatalf("no-grub err = %v", err)
+	}
+	// grub.cfg exists but carries no automated entry.
+	plain := filepath.Join(dir, "plain.cfg")
+	os.WriteFile(plain, []byte("menuentry 'x' {\n linux /vmlinuz ro\n}\n"), 0o644)
+	noAuto := filepath.Join(dir, "noauto.iso")
+	if err := writeFilesISO(noAuto, "TESTVOL", map[string]string{
+		"/boot/grub/grub.cfg": plain,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := patchProxmoxSerialConsole(noAuto); err == nil ||
+		!strings.Contains(err.Error(), "automated-install entry") {
+		t.Fatalf("no-auto err = %v", err)
+	}
+	// xorriso absent from PATH → named error, not a shell failure.
+	iso := filepath.Join(dir, "x.iso")
+	if err := writeFilesISO(iso, "TESTVOL", map[string]string{}); err != nil {
+		t.Fatal(err)
+	}
+	oldPath := os.Getenv("PATH")
+	os.Setenv("PATH", t.TempDir())
+	defer os.Setenv("PATH", oldPath)
+	if err := patchProxmoxSerialConsole(iso); err == nil ||
+		!strings.Contains(err.Error(), "xorriso") {
+		t.Fatalf("no-xorriso err = %v", err)
+	}
+}
+
+// findISOFiles + isoFileExtent against a real image: basename match,
+// quoted-path parsing, and extent arithmetic (lba*2048).
+func TestFindISOFilesAndExtent(t *testing.T) {
+	if _, err := exec.LookPath("xorriso"); err != nil {
+		t.Skip("xorriso not installed")
+	}
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "grub.cfg")
+	os.WriteFile(cfg, []byte("menuentry 'a' {\n linux /vmlinuz proxauto\n}\n"), 0o644)
+	other := filepath.Join(dir, "motd")
+	os.WriteFile(other, []byte("hello world\n"), 0o644)
+	iso := filepath.Join(dir, "t.iso")
+	if err := writeFilesISO(iso, "TESTVOL", map[string]string{
+		"/boot/grub/grub.cfg": cfg,
+		"/etc/motd":           other,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	paths, err := findISOFiles(iso, "grub.cfg")
+	if err != nil {
+		t.Fatalf("find: %v", err)
+	}
+	if len(paths) != 1 || paths[0] != "/boot/grub/grub.cfg" {
+		t.Fatalf("paths = %v", paths)
+	}
+	if paths, _ := findISOFiles(iso, "nonexistent.bin"); len(paths) != 0 {
+		t.Fatalf("absent name paths = %v", paths)
+	}
+	off, size, err := isoFileExtent(iso, "/boot/grub/grub.cfg")
+	if err != nil {
+		t.Fatalf("extent: %v", err)
+	}
+	if off%2048 != 0 || size <= 0 || off+size > mustStat(t, iso) {
+		t.Fatalf("extent off=%d size=%d iso=%d", off, size, mustStat(t, iso))
+	}
+	// Bytes at the extent really are the file content.
+	b, err := readISOExtent(iso, off, size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(b), "menuentry") {
+		t.Fatalf("extent bytes = %.60q", b)
+	}
+	// Missing name → named error.
+	if _, _, err := isoFileExtent(iso, "/nope"); err == nil {
+		t.Fatal("missing extent should error")
+	}
+}
+
+func mustStat(t *testing.T, p string) int64 {
+	t.Helper()
+	fi, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fi.Size()
 }

@@ -1,4 +1,4 @@
-// providers_epic1011_test.go — EPIC 10-11 offline coverage: proxmox
+// providers_webhook_answerfiles_test.go — EPIC 10-11 offline tests: proxmox
 // webhook completion + seed-server /done endpoint, Windows
 // autounattend XML validation/escaping, visual provider contract,
 // and the profile identity sanitisation that keeps answer-file
@@ -399,6 +399,66 @@ func TestAutounattendXMLEscape(t *testing.T) {
 	} {
 		if !strings.Contains(doc, want) {
 			t.Fatalf("autounattend missing %q", want)
+		}
+	}
+}
+
+// Windows Server eval media must install unattended: the answer file
+// pins the eval image index, omits the UserData product key (a GVLK
+// there filters the image list to zero), and picks an OpenSSH path the
+// release actually supports — 2016 predates the in-box capability and
+// needs the Win32-OpenSSH MSI. The rendered XML must stay well-formed
+// for every server release.
+func TestAutounattendServerReleases(t *testing.T) {
+	for _, tc := range []struct {
+		release     string
+		wantOpenSSH string
+		wantAbsent  string
+	}{
+		// Every server release uses the Win32-OpenSSH MSI — the
+		// OpenSSH.Server FoD capability proved unreliable on real
+		// eval media (Windows-Update dependency, no sshd on 2019).
+		{"2016", "OpenSSH-Win64-v9.8.3.0.msi", "Add-WindowsCapability"},
+		{"2019", "OpenSSH-Win64-v9.8.3.0.msi", "Add-WindowsCapability"},
+		{"2022", "OpenSSH-Win64-v9.8.3.0.msi", "Add-WindowsCapability"},
+	} {
+		var p Profile
+		p.Identity.Username = "Admin"
+		p.Identity.Hostname = "srv" + tc.release
+		p.Identity.Password = "Quickemu#2026"
+		p.System.OS = "windows-server"
+		p.System.Release = tc.release
+		p.Locale.Lang = "en_US.UTF-8"
+		doc := renderAutounattend(&p, "ssh-ed25519 AAAA")
+
+		dec := xml.NewDecoder(strings.NewReader(doc))
+		for {
+			if _, err := dec.Token(); err != nil {
+				if err.Error() == "EOF" {
+					break
+				}
+				t.Fatalf("server %s XML not well-formed: %v", tc.release, err)
+			}
+		}
+		// FirstLogonCommands carry shell CommandLines — semantic
+		// tokens (MSI name, capability cmdlet) live in the unescaped
+		// command text, not just the raw XML.
+		haystack := doc + "\n" + strings.Join(commandLines(t, doc), "\n")
+		for _, want := range []string{
+			"/IMAGE/INDEX", "<Value>4</Value>",
+			tc.wantOpenSSH, "shutdown /s",
+		} {
+			if !strings.Contains(haystack, want) {
+				t.Fatalf("server %s autounattend missing %q", tc.release, want)
+			}
+		}
+		if tc.wantAbsent != "" && strings.Contains(haystack, tc.wantAbsent) {
+			t.Fatalf("server %s autounattend has %q", tc.release, tc.wantAbsent)
+		}
+		// Eval media gets no UserData product key — a volume-channel
+		// GVLK filters the setup image list to "No images available".
+		if strings.Contains(doc, "<AcceptEula>true</AcceptEula>\n        <FullName>Admin</FullName>\n        <Organization>Quickemu Project</Organization>\n        <ProductKey>") {
+			t.Fatalf("server %s leaked a UserData ProductKey", tc.release)
 		}
 	}
 }

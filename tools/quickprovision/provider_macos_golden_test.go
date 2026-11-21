@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The golden guest is already installed: a single launch, no second
@@ -201,4 +202,112 @@ func readConf(t *testing.T, path string) map[string]string {
 		}
 	}
 	return m
+}
+
+// bootstrapSSHBudget drives the whole guest-side bootstrap against
+// the in-process sshd: TCP probe → password login → script staging
+// (stdin visible) → sudo exec → cleanup. The budget seam keeps the
+// deadline paths testable in milliseconds.
+func TestMacosGoldenBootstrapSSH(t *testing.T) {
+	dir := t.TempDir()
+	script := "#!/bin/sh\necho golden-setup\n"
+	if err := os.WriteFile(filepath.Join(dir, "macgolden-setup.sh"),
+		[]byte(script), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var staged []byte
+	var cmds []string
+	srv := startSSHServerPassword(t, nil)
+	srv.handlerIO = func(cmd string, stdin []byte) (string, int) {
+		cmds = append(cmds, cmd)
+		if strings.Contains(cmd, "cat > /tmp/qp-goldensetup.sh") {
+			staged = append([]byte(nil), stdin...)
+			return "", 0
+		}
+		return "", 0
+	}
+	var p Profile
+	p.Automation.SSHTimeoutMin = 1
+	r := &runCtx{
+		artDir: dir, vmDir: dir, vmName: "vm",
+		e: newEmitter("r", "vm", dir, dir, true), p: &p, sshPort: srv.port(),
+	}
+	if err := (&macosGolden{}).bootstrapSSHBudget(
+		context.Background(), r, 30*time.Second); err != nil {
+		t.Fatalf("bootstrap: %v", err)
+	}
+	if string(staged) != script {
+		t.Fatalf("staged script = %q", staged)
+	}
+	// The sudo exec must carry the bootstrap password, shell-quoted.
+	var sawSudo bool
+	for _, c := range cmds {
+		if strings.Contains(c, "sudo -S") &&
+			strings.Contains(c, "qp-goldensetup.sh") {
+			sawSudo = true
+		}
+	}
+	if !sawSudo {
+		t.Fatalf("no sudo exec in %v", cmds)
+	}
+	// Staging + sudo + cleanup all ran.
+	if len(cmds) != 3 {
+		t.Fatalf("commands = %v", cmds)
+	}
+}
+
+// sshd never answers TCP → the wait loop exhausts the budget and
+// reports the last dial error.
+func TestMacosGoldenBootstrapUnreachable(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "macgolden-setup.sh"),
+		[]byte("#!/bin/sh\n"), 0o644)
+	var p Profile
+	// Port 1 is privileged/closed — dial refuses instantly.
+	r := &runCtx{
+		artDir: dir, vmDir: dir, vmName: "vm",
+		e: newEmitter("r", "vm", dir, dir, true), p: &p, sshPort: 1,
+	}
+	err := (&macosGolden{}).bootstrapSSHBudget(
+		context.Background(), r, 300*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "not reachable") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// TCP answers but password auth is unavailable (pubkey-only server)
+// → the login loop exhausts its budget with the auth error.
+func TestMacosGoldenBootstrapLoginFail(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "macgolden-setup.sh"),
+		[]byte("#!/bin/sh\n"), 0o644)
+	srv := startSSHServer(t, func(string) (string, int) { return "", 0 })
+	var p Profile
+	r := &runCtx{
+		artDir: dir, vmDir: dir, vmName: "vm",
+		e: newEmitter("r", "vm", dir, dir, true), p: &p, sshPort: srv.port(),
+	}
+	err := (&macosGolden{}).bootstrapSSHBudget(
+		context.Background(), r, 300*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "bootstrap login") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// A cancelled context aborts both wait loops with ctx.Err.
+func TestMacosGoldenBootstrapCtxCancel(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "macgolden-setup.sh"),
+		[]byte("#!/bin/sh\n"), 0o644)
+	var p Profile
+	r := &runCtx{
+		artDir: dir, vmDir: dir, vmName: "vm",
+		e: newEmitter("r", "vm", dir, dir, true), p: &p, sshPort: 1,
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := (&macosGolden{}).bootstrapSSHBudget(
+		ctx, r, time.Minute); err == nil {
+		t.Fatal("cancelled ctx should error")
+	}
 }

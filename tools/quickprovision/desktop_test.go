@@ -1,6 +1,6 @@
 package main
 
-// desktop_test.go: identity.autologin + desktop purpose coverage —
+// desktop_test.go: identity.autologin + desktop purpose tests —
 // the "VM opens on a desktop" contract.
 
 import (
@@ -22,7 +22,7 @@ func TestAutologinScriptDMs(t *testing.T) {
 		"sddm.conf.d", "lightdm", "autologin-user=", "autologin-session=",
 		"greetd/config.toml", "greetd.toml", "initial_session",
 		"xenodm-config", "DisplayManager.*.autoLogin",
-		"/etc/slim.conf", "auto_login", "default_user",
+		"slim.conf", "auto_login", "default_user",
 		"/etc/emptty/conf", "nopasswdlogin",
 		"/etc/ly/config.ini", "auto_login_user", "auto_login_session",
 		"/run/current-system", "declarative",

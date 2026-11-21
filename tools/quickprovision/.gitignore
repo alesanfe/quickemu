@@ -1,0 +1,4 @@
+# quickprovision run artifacts: a real `quickprovision <vm>` run drops
+# <vm>/.quickprovision/<run-id>/ next to the VM dir — events, summaries,
+# state and the generated SSH keypair. Never commit those (private keys).
+**/.quickprovision/

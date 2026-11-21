@@ -1,4 +1,4 @@
-// providers_extra_test.go — offline coverage of the mainstream-OS
+// providers_render_test.go — offline tests of the mainstream-OS
 // providers: autounattend/preseed/desktop-autoinstall rendering,
 // provider selection per catalog OS, completion modes, interactive
 // step trimming and the serial-marker wait.
@@ -6,6 +6,8 @@ package main
 
 import (
 	"encoding/json"
+	xmlenc "encoding/xml"
+	"io"
 	"os"
 	"os/exec"
 	"path"
@@ -22,23 +24,57 @@ func TestRenderAutounattend(t *testing.T) {
 	p.Identity.Username = "dev"
 	p.Identity.Password = ""
 	p.Locale.Lang = "es_ES.UTF-8"
-	xml := renderAutounattend(&p, "ssh-ed25519 AAAA key")
+	doc := renderAutounattend(&p, "ssh-ed25519 AAAA key")
+	// The DriverPaths block emits one entry per optical-drive letter
+	// (D:–H:) — 50 PathAndCredentials must still parse as XML.
+	dec := xmlenc.NewDecoder(strings.NewReader(doc))
+	for {
+		_, err := dec.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatalf("autounattend is not well-formed XML: %v", err)
+		}
+	}
 	for _, want := range []string{
 		"<ComputerName>srv&amp;x</ComputerName>",
 		"<Name>dev</Name>",
 		"Quickemu#2026", // default compliant password
-		"OpenSSH.Server~~~~0.0.1.0",
-		"ssh-ed25519 AAAA key",
-		"administrators_authorized_keys",
 		"shutdown /s /t 5",
-		"E:\\viostor\\w2k22\\amd64",
+		"E:\\viostor\\2k22\\amd64",
 		"es-ES",
 		"WX4NM-KYWYW-QJJR4-XV3QB-6VM33", // Server 2022 GVLK
 		"BypassTPMCheck",
 	} {
-		if !strings.Contains(xml, want) {
+		if !strings.Contains(doc, want) {
 			t.Fatalf("autounattend missing %q", want)
 		}
+	}
+	// FirstLogonCommands travel as plain cmd/powershell CommandLines —
+	// assert the real scripts survived XML-escaping intact. cmd6 writes
+	// administrators_authorized_keys via literal-path Set-Content (no
+	// $vars, no cmd redirects) — both earlier transports dropped the
+	// file on real Server media.
+	scripts := commandLines(t, doc)
+	joined := strings.Join(scripts, "\n")
+	for _, want := range []string{
+		"OpenSSH-Win64-v9.8.3.0.msi",
+		"ssh-ed25519 AAAA key",
+		"administrators_authorized_keys",
+		"New-Item -ItemType Directory -Force 'C:\\ProgramData\\ssh'",
+		"Get-Service sshd -ErrorAction SilentlyContinue",
+		"guest-agent\\qemu-ga-x86_64.msi",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("FirstLogonCommands missing %q", want)
+		}
+	}
+	// cmd6 must not regress to a $variable assignment (the "$p"→"="
+	// bug) or a cmd.exe redirect group — both dropped the file for real.
+	if strings.Contains(joined, "Set-Content -Path $p") ||
+		strings.Contains(joined, ")>C:\\ProgramData") {
+		t.Fatalf("authorized-keys command regressed to fragile form:\n%s", joined)
 	}
 	// driver dir per release
 	var w Profile
@@ -50,7 +86,7 @@ func TestRenderAutounattend(t *testing.T) {
 
 func TestWinHelpers(t *testing.T) {
 	if winDriverDir("windows", "11") != "w11" ||
-		winDriverDir("windows-server", "2019") != "w2k19" {
+		winDriverDir("windows-server", "2019") != "2k19" {
 		t.Fatal("driver dir")
 	}
 	if debianSuite("12.15.0") != "bookworm" || debianSuite("13.7.0") != "trixie" ||
@@ -83,11 +119,25 @@ func TestRenderPreseed(t *testing.T) {
 		"openssh-server sudo curl qemu-guest-agent",
 		"Europe/Madrid",
 		"passwd/user-password-crypted password $6$salt$hash",
+		// d-i must be told the target disk + boot device or it stops
+		// on interactive prompts even fully unattended (OMV e2e).
+		"partman-auto/disk string /dev/vda",
+		"grub-installer/bootdev string /dev/vda",
+		"grub-installer/with_other_os boolean false",
 	} {
 		if !strings.Contains(cfg, want) {
 			t.Fatalf("preseed missing %q", want)
 		}
 	}
+	// prepare() stamps the guest device for non-default storage —
+	// scsi/nvme disks must not get the virtio-blk default.
+	p.System.DebianDiskDev = "/dev/nvme0n1"
+	cfg = renderPreseed(&p, "$6$salt$hash", nil)
+	if !strings.Contains(cfg, "partman-auto/disk string /dev/nvme0n1") ||
+		!strings.Contains(cfg, "grub-installer/bootdev string /dev/nvme0n1") {
+		t.Fatalf("non-virtio disk dev not propagated:\n%s", cfg)
+	}
+	p.System.DebianDiskDev = ""
 	// kali variant: rolling mirror keys
 	p.System.OS = "kali"
 	cfg = renderPreseed(&p, "$6$x", nil)
@@ -145,6 +195,25 @@ func TestRenderPreseed(t *testing.T) {
 	if strings.Index(cfg, "mirror/protocol select https") <
 		strings.Index(cfg, "mirror/protocol select http\n") {
 		t.Fatalf("canaima https override must come after the http default:\n%s", cfg)
+	}
+	// elastix's renamed netinst is Debian 10 buster (kernel
+	// 4.19.0-18) — EOL suite must come from archive.debian.org or
+	// d-i stalls at "Bad archive mirror" (real KVM).
+	p.System.OS, p.System.Release = "elastix", "latest"
+	cfg = renderPreseed(&p, "$6$x", nil)
+	for _, want := range []string{
+		"archive.debian.org", "buster",
+	} {
+		if !strings.Contains(cfg, want) {
+			t.Fatalf("elastix preseed missing %q:\n%s", want, cfg)
+		}
+	}
+	// freepbx 17 is SNGDEB Debian 12 — `stable` resolves to trixie
+	// now and d-i rejects the version mismatch.
+	p.System.OS, p.System.Release = "freepbx", "17"
+	cfg = renderPreseed(&p, "$6$x", nil)
+	if !strings.Contains(cfg, "bookworm") {
+		t.Fatalf("freepbx preseed must pin bookworm:\n%s", cfg)
 	}
 }
 
@@ -766,11 +835,12 @@ func TestRenderOpenBSDConf(t *testing.T) {
 	p.Identity.Hostname = "obsd-dev"
 	p.Identity.Username = "dev"
 	p.Locale.Timezone = "Europe/Madrid"
-	got := renderOpenBSDConf(&p, []string{"ssh-ed25519 AAAA run"})
+	got := renderOpenBSDConf(&p, []string{"ssh-ed25519 AAAA run"}, 40123)
 	for _, want := range []string{
 		"System hostname = obsd-dev",
 		"Setup a user = dev",
-		"Public ssh key for user dev = ssh-ed25519 AAAA run",
+		"Public ssh key for user dev = http://10.0.2.2:40123/authorized_keys",
+		"Public ssh key for root = ssh-ed25519 AAAA run",
 		"What timezone = Europe/Madrid",
 		"Use (W)hole disk or (E)dit the MBR = whole",
 		"Location of sets = cd0",
@@ -817,7 +887,7 @@ func TestRenderSerialInstallScripts(t *testing.T) {
 		"freebsd":     renderFreeBSDInstall(&p, hash, keys),
 		"hardenedbsd": renderHardenedBSDInstall(&p, keys),
 		"void":        renderVoidInstall(&p, hash, keys, false),
-		"gentoo":      renderGentooInstall(&p, hash, keys),
+		"gentoo":      renderGentooInstall(&p, hash, keys, "https://distfiles.gentoo.org/releases/amd64/autobuilds/current-stage3-amd64-systemd/stage3-amd64-systemd-20261115T170104Z.tar.xz"),
 		"flatcar":     renderFlatcarInstall(8443),
 	} {
 		for _, want := range []string{"#!/bin/sh", "dev"} {
@@ -924,7 +994,7 @@ func TestRenderNetbsdInstall(t *testing.T) {
 	p.Identity.Hostname = "nb1"
 	p.Identity.Username = "dev"
 	sh := renderNetbsdInstall(&p, "$6$salt$hash",
-		[]string{"ssh-ed25519 AAAA", "ssh-ed25519 BBBB"})
+		[]string{"ssh-ed25519 AAAA", "ssh-ed25519 BBBB"}, 40167)
 	for _, want := range []string{
 		"gpt add -a 1m -t ffs -l ROOT $DISK",
 		"hw.disknames",
@@ -1140,7 +1210,7 @@ func TestRenderGrubSerialTerminals(t *testing.T) {
 		"arch":   renderArchInstall(&p, "HASH", keys),
 		"artix":  renderArtixInstall(&p, "HASH", keys),
 		"void":   renderVoidInstall(&p, "HASH", keys, false),
-		"gentoo": renderGentooInstall(&p, "HASH", keys),
+		"gentoo": renderGentooInstall(&p, "HASH", keys, "https://distfiles.gentoo.org/releases/amd64/autobuilds/current-stage3-amd64-systemd/stage3-amd64-systemd-20261115T170104Z.tar.xz"),
 	} {
 		for _, want := range []string{
 			`GRUB_TERMINAL_INPUT="serial console"`,
