@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
 func stubQemuImg(t *testing.T) {
@@ -179,9 +181,9 @@ func TestGenUbuntuAutoinstallReal(t *testing.T) {
 	os.WriteFile(kern, []byte("k"), 0o644)
 	os.WriteFile(initrd, []byte("i"), 0o644)
 	iso := filepath.Join(dir, "u.iso")
-	if err := writeISO9660(iso, "u", map[string]string{
-		"casper/vmlinuz": kern, "casper/initrd": initrd}); err != nil {
-		t.Skip("writeISO9660: " + err.Error())
+	if err := qelib.WriteISO9660(iso, "u", map[string]string{
+		"casper/vmlinuz": kern, "casper/initrd": initrd}, false); err != nil {
+		t.Skip("WriteISO9660: " + err.Error())
 	}
 	vm := filepath.Join(dir, "vm")
 	os.MkdirAll(vm, 0o755)

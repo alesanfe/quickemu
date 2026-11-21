@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alesanfe/quickemu/tools/qelib"
 	"github.com/klauspost/compress/zstd"
 	"github.com/ulikunitz/xz"
 	"github.com/ulikunitz/xz/lzma"
@@ -72,8 +73,8 @@ func buildISO(t *testing.T, files map[string]string) string {
 		m[isoPath] = src
 	}
 	iso := filepath.Join(dir, "t.iso")
-	if err := writeISO9660(iso, "t", m); err != nil {
-		t.Fatalf("writeISO9660: %v", err)
+	if err := qelib.WriteISO9660(iso, "t", m, false); err != nil {
+		t.Fatalf("WriteISO9660: %v", err)
 	}
 	return iso
 }

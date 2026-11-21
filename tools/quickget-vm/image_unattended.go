@@ -5,17 +5,11 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/alesanfe/quickemu/tools/qelib"
-	"github.com/diskfs/go-diskfs"
-	"github.com/diskfs/go-diskfs/disk"
-	"github.com/diskfs/go-diskfs/filesystem"
-	iso9660fs "github.com/diskfs/go-diskfs/filesystem/iso9660"
 	"github.com/simia-tech/crypt"
 )
 
@@ -435,68 +429,12 @@ func unattendedWindows(vmPath, driverDir, i18n string) int {
 		return nil
 	})
 	if err == nil {
-		err = writeISO9660(iso, "unattended", files)
+		// Rebuild-safe: unattended.iso is regenerated per run.
+		err = qelib.WriteISO9660(iso, "unattended", files, true)
 	}
 	if err != nil {
 		fmt.Println("ERROR! Could not build unattended.iso: " + err.Error())
 		return 1
 	}
 	return 0
-}
-
-// writeISO9660 builds an ISO9660 image with Rock Ridge + Joliet
-// extensions in pure Go — replaces the mkisofs/genisoimage/xorrisofs/
-// cloud-localds external chain (genisoimage -rock -joliet -volid).
-// `files` maps ISO paths (leading /) to host source paths.
-func writeISO9660(out, volid string, files map[string]string) error {
-	// diskfs preallocates the backing file; size it to content plus
-	// ISO9660 structural overhead (descriptors, path tables, padding).
-	var total int64 = 1 << 20
-	for _, src := range files {
-		if st, err := os.Stat(src); err == nil {
-			total += st.Size() + 8192
-		}
-	}
-	d, err := diskfs.Create(out, total*2, diskfs.SectorSize(2048))
-	if err != nil {
-		return err
-	}
-	fs, err := d.CreateFilesystem(disk.FilesystemSpec{
-		Partition: 0, FSType: filesystem.TypeISO9660})
-	if err != nil {
-		return err
-	}
-	// Deterministic order so builds are reproducible.
-	names := make([]string, 0, len(files))
-	for k := range files {
-		names = append(names, k)
-	}
-	slices.Sort(names)
-	for _, name := range names {
-		if dir := path.Dir(name); dir != "/" && dir != "." {
-			if err := fs.Mkdir(dir); err != nil {
-				return err
-			}
-		}
-		fh, err := fs.OpenFile(name, os.O_CREATE|os.O_RDWR)
-		if err != nil {
-			return err
-		}
-		b, err := os.ReadFile(files[name])
-		if err == nil {
-			_, err = fh.Write(b)
-		}
-		if cerr := fh.Close(); cerr != nil && err == nil {
-			err = cerr
-		}
-		if err != nil {
-			return err
-		}
-	}
-	isofs, ok := fs.(*iso9660fs.FileSystem)
-	if !ok {
-		return fmt.Errorf("unexpected filesystem type %T", fs)
-	}
-	return isofs.Finalize(iso9660fs.FinalizeOptions{
-		RockRidge: true, Joliet: true, VolumeIdentifier: volid})
 }

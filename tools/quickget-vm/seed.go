@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
 // safeUsername: $USER is interpolated into cloud-init YAML and a sudoers
@@ -91,14 +93,11 @@ func genSeedISOOpts(vmPath, confFile string, o *seedOptions) int {
 		files["/network-config"] = dst
 	}
 	seed := filepath.Join(vmPath, "seed.iso")
-	// diskfs.Create opens the target O_EXCL — regen must remove the old
-	// ISO first or the rebuild fails on the pre-existing file.
-	if _, err := os.Stat(seed); err == nil && o.regen {
-		os.Remove(seed)
-	}
 	// cloud-localds parity: a cidata seed ISO is just an ISO9660 image
 	// (volid=cidata, Rock Ridge + Joliet) holding the seed files.
-	if err := writeISO9660(seed, "cidata", files); err != nil {
+	// overwrite=regen: the rebuild removes the old ISO first; without
+	// --regen-seed a pre-existing seed.iso stays an error.
+	if err := qelib.WriteISO9660(seed, "cidata", files, o.regen); err != nil {
 		fmt.Println("ERROR! Could not build seed.iso: " + err.Error())
 		return 1
 	}

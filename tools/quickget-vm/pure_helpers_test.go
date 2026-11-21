@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alesanfe/quickemu/tools/qelib"
 	"github.com/klauspost/compress/zstd"
 	"github.com/ulikunitz/xz"
 )
@@ -171,14 +172,14 @@ func TestWriteISO9660(t *testing.T) {
 	src := filepath.Join(dir, "hello.txt")
 	os.WriteFile(src, []byte("hi"), 0o600)
 	out := filepath.Join(dir, "test.iso")
-	if err := writeISO9660(out, "TESTVOL", map[string]string{"/hello.txt": src}); err != nil {
-		t.Fatalf("writeISO9660 %v", err)
+	if err := qelib.WriteISO9660(out, "TESTVOL", map[string]string{"/hello.txt": src}, false); err != nil {
+		t.Fatalf("WriteISO9660 %v", err)
 	}
 	st, err := os.Stat(out)
 	if err != nil || st.Size() < 1<<20 {
 		t.Fatalf("iso size %v", err)
 	}
-	if err := writeISO9660(filepath.Join(dir, "no", "x.iso"), "V", nil); err == nil {
+	if err := qelib.WriteISO9660(filepath.Join(dir, "no", "x.iso"), "V", nil, false); err == nil {
 		t.Fatal("expected create error")
 	}
 }

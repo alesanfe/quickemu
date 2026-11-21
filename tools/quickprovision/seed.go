@@ -5,16 +5,10 @@
 package main
 
 import (
-	"fmt"
 	"os"
-	"path"
 	"path/filepath"
-	"slices"
 
-	"github.com/diskfs/go-diskfs"
-	"github.com/diskfs/go-diskfs/disk"
-	"github.com/diskfs/go-diskfs/filesystem"
-	iso9660fs "github.com/diskfs/go-diskfs/filesystem/iso9660"
+	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
 // writeSeedISO builds a cidata ISO in dir from files keyed by their
@@ -26,57 +20,10 @@ func writeSeedISO(out string, files map[string]string) error {
 
 // writeFilesISO is writeSeedISO with the volume label parameterised —
 // non-cloud answer media (Windows autounattend, preseed payloads) use
-// the same pure-Go ISO9660 path with their own volid.
+// the same pure-Go ISO9660 path with their own volid. The writer lives
+// in qelib (ISO-W-001); rebuilds overwrite the previous image.
 func writeFilesISO(out, volid string, files map[string]string) error {
-	var total int64 = 1 << 20
-	for _, src := range files {
-		if st, err := os.Stat(src); err == nil {
-			total += st.Size() + 8192
-		}
-	}
-	// diskfs.Create refuses to overwrite — a rebuilt seed is expected.
-	if err := os.Remove(out); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	d, err := diskfs.Create(out, total*2, diskfs.SectorSize(2048))
-	if err != nil {
-		return err
-	}
-	fs, err := d.CreateFilesystem(disk.FilesystemSpec{
-		Partition: 0, FSType: filesystem.TypeISO9660})
-	if err != nil {
-		return err
-	}
-	names := make([]string, 0, len(files))
-	for k := range files {
-		names = append(names, k)
-	}
-	slices.Sort(names)
-	for _, name := range names {
-		if dir := path.Dir(name); dir != "/" && dir != "." {
-			if err := fs.Mkdir(dir); err != nil {
-				return err
-			}
-		}
-		fh, err := fs.OpenFile(name, os.O_CREATE|os.O_RDWR)
-		if err != nil {
-			return err
-		}
-		b, err := os.ReadFile(files[name])
-		if err == nil {
-			_, err = fh.Write(b)
-		}
-		fh.Close()
-		if err != nil {
-			return err
-		}
-	}
-	isofs, ok := fs.(*iso9660fs.FileSystem)
-	if !ok {
-		return fmt.Errorf("unexpected filesystem type %T", fs)
-	}
-	return isofs.Finalize(iso9660fs.FinalizeOptions{
-		RockRidge: true, Joliet: true, VolumeIdentifier: volid})
+	return qelib.WriteISO9660(out, volid, files, true)
 }
 
 // buildSeed writes user-data + meta-data (+ vendor-data when present)
