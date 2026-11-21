@@ -4,7 +4,9 @@
   "title": "quickemu catalog entry",
   "description": "Shape of one entry inside catalog/data/catalog.json — mirrors the Entry struct in tools/quickget-catalog and the items schema in schemas/v1/catalog.schema.json. If the catalog is ever split into one file per OS (progressive refactor), each file validates against this.",
   "type": "object",
-  "required": ["os"],
+  "required": [
+    "os"
+  ],
   "properties": {
     "os": {
       "type": "string",
@@ -14,16 +16,26 @@
     },
     "releases": {
       "type": "array",
-      "items": {"type": "string"},
+      "items": {
+        "type": "string"
+      },
       "description": "Release names/versions; empty when 'scrape' resolves them live."
     },
     "editions": {
       "type": "array",
-      "items": {"type": "string"}
+      "items": {
+        "type": "string"
+      }
     },
     "arch": {
       "type": "array",
-      "items": {"type": "string", "enum": ["amd64", "arm64"]},
+      "items": {
+        "type": "string",
+        "enum": [
+          "amd64",
+          "arm64"
+        ]
+      },
       "description": "Guest architectures offered; absent means amd64."
     },
     "url": {
@@ -52,27 +64,126 @@
     },
     "status": {
       "type": "string",
-      "enum": ["active", "discontinued", "archived", "experimental"]
+      "enum": [
+        "active",
+        "discontinued",
+        "archived",
+        "experimental"
+      ]
     },
     "image_type": {
       "type": "string",
-      "enum": ["iso", "raw", "qcow2", "vhd", "vmdk", "floppy", "kernel", "zip", "ova"]
+      "enum": [
+        "iso",
+        "raw",
+        "qcow2",
+        "vhd",
+        "vmdk",
+        "floppy",
+        "kernel",
+        "zip",
+        "ova"
+      ]
     },
     "download_mode": {
       "type": "string",
-      "enum": ["direct", "mirror", "manual", "authenticated", "archived"]
+      "enum": [
+        "direct",
+        "mirror",
+        "manual",
+        "authenticated",
+        "archived"
+      ]
     },
     "license": {
       "type": "string",
-      "enum": ["redistributable", "restricted", "unknown"]
+      "enum": [
+        "redistributable",
+        "restricted",
+        "unknown"
+      ]
     },
     "boot_mode": {
       "type": "string",
-      "enum": ["bios", "uefi", "both", "custom"]
+      "enum": [
+        "bios",
+        "uefi",
+        "both",
+        "custom"
+      ]
     },
     "support_level": {
       "type": "string",
-      "enum": ["stable", "community", "experimental"]
+      "enum": [
+        "stable",
+        "community",
+        "experimental"
+      ]
+    },
+    "metadata": {
+      "type": "object",
+      "description": "Structured per-artifact declarations emitted on --list-json Metadata.artifacts. Each entry is keyed by the release+edition row it describes; an empty string in either field acts as a wildcard (edition/OS-level rows for scrape-resolved OSes apply to every release). \"tags\" carries taxonomy ids the GUI validates against its own vocabulary (unknown ids are dropped).",
+      "properties": {
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "release",
+              "edition"
+            ],
+            "properties": {
+              "release": {
+                "type": "string"
+              },
+              "edition": {
+                "type": "string"
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "format": {
+                "type": "string"
+              },
+              "architecture": {
+                "type": "string"
+              },
+              "language": {
+                "type": "string"
+              },
+              "downloadBytes": {
+                "type": "integer"
+              },
+              "checksum": {
+                "type": "string"
+              },
+              "downloadUrl": {
+                "type": "string"
+              },
+              "publishedAt": {
+                "type": "string"
+              },
+              "endOfSupport": {
+                "type": "string"
+              },
+              "requirements": {
+                "type": "object"
+              },
+              "claims": {
+                "type": "array"
+              },
+              "tests": {
+                "type": "array"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false

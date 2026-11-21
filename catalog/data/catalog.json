@@ -77,7 +77,39 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "cosmic",
+      "tags": [
+       "cosmic"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "hyprland",
+      "tags": [
+       "hyprland"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "kde",
+      "tags": [
+       "kde-plasma"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "academix",
@@ -116,7 +148,39 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "experimental"
+   "support_level": "experimental",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "kde",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "lxqt",
+      "tags": [
+       "lxqt"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "aerynos",
@@ -161,7 +225,32 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "boot",
+      "tags": [
+       "installer"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "dvd",
+      "tags": [
+       "offline-installer"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "alma-cloud",
@@ -224,7 +313,20 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "cli-only",
+       "minimal",
+       "lightweight"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "alpine-cloud",
@@ -272,7 +374,25 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "workstation",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "server",
+      "tags": [
+       "cli-only"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "amazonlinux",
@@ -334,7 +454,25 @@
    "license": "redistributable",
    "boot_mode": "both",
    "support_level": "community",
-   "scrape": true
+   "scrape": true,
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "x86_64",
+      "tags": [
+       "x86_64"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "x86",
+      "tags": [
+       "x86"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "android-x86",
@@ -387,7 +525,32 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "boot",
+      "tags": [
+       "installer"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "dvd",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "antergos",
@@ -407,7 +570,25 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "standard",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "antix",
@@ -442,7 +623,74 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "net-sysv",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "core-sysv",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "base-sysv",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "full-sysv",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "net-runit",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "core-runit",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "base-runit",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "full-runit",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "aosc",
@@ -498,7 +746,32 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "plasma",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "archbang",
@@ -535,7 +808,18 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "kde-plasma"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "archlinux",
@@ -554,7 +838,18 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "cli-only"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "arch-cloud",
@@ -591,7 +886,18 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "archstrike",
@@ -608,7 +914,18 @@
    ],
    "url": "https://www.mirrorservice.org/sites/mirror.archstrike.org/os/new_iso/",
    "iso": "archstrike-%RELEASE%-x86_64.iso",
-   "status": "archived"
+   "status": "archived",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "2021.12.31",
+      "edition": "",
+      "tags": [
+       "security"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "armbian",
@@ -633,7 +950,60 @@
     "i3-wm"
    ],
    "scrape": true,
-   "status": "active"
+   "status": "active",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "kde-plasma",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "i3-wm",
+      "tags": [
+       "i3"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "artixlinux",
@@ -667,7 +1037,116 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "cinnamon-dinit",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "cinnamon-openrc",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "lxqt-runit",
+      "tags": [
+       "lxqt"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "mate-dinit",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "mate-openrc",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "plasma-dinit",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "plasma-openrc",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "xfce-dinit",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "xfce-openrc",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "base-dinit",
+      "tags": [
+       "cli-only"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "base-openrc",
+      "tags": [
+       "cli-only"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "base-runit",
+      "tags": [
+       "cli-only"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "base-s6",
+      "tags": [
+       "cli-only"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "community-gtk-openrc",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "community-qt-openrc",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "asterinas",
@@ -854,7 +1333,19 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "lightweight",
+       "minimal"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "bazzite",
@@ -878,7 +1369,39 @@
    "license": "redistributable",
    "boot_mode": "both",
    "support_level": "community",
-   "scrape": true
+   "scrape": true,
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "plasma",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "deck-gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "deck-plasma",
+      "tags": [
+       "kde-plasma"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "bbqlinux",
@@ -954,7 +1477,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "blackarch",
@@ -973,7 +1507,25 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "2023.05.01",
+      "edition": "",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "2023.04.01",
+      "edition": "",
+      "tags": [
+       "security"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "blackbuntu",
@@ -1025,7 +1577,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "blissos",
@@ -1068,7 +1631,25 @@
    "license": "redistributable",
    "boot_mode": "both",
    "support_level": "stable",
-   "scrape": true
+   "scrape": true,
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "standard",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "boot-repair",
@@ -1159,7 +1740,25 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "desktop",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "handheld",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "caelinux",
@@ -1178,7 +1777,18 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "lite",
+      "tags": [
+       "lightweight"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "caine",
@@ -1235,7 +1845,32 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "kde",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "centos",
@@ -1323,7 +1958,39 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "10",
+      "edition": "boot",
+      "tags": [
+       "installer"
+      ]
+     },
+     {
+      "release": "10",
+      "edition": "dvd1",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "9",
+      "edition": "boot",
+      "tags": [
+       "installer"
+      ]
+     },
+     {
+      "release": "9",
+      "edition": "dvd1",
+      "tags": [
+       "offline-installer"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "centos-stream-cloud",
@@ -1387,7 +2054,32 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "plasma",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "base",
+      "tags": [
+       "cli-only"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "chimeraos",
@@ -1454,7 +2146,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "desktop",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "clonezilla",
@@ -1482,7 +2185,88 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "3.2.1-9",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "3.2.2-5",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "3.2.2-15",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "3.3.0-33",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "3.3.1-35",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "3.3.2-31",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "3.3.3-15",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "3.3.3-37",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "3.2.0-5",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "3.1.3-16",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "3.1.2-22",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "coreos",
@@ -1522,7 +2306,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "openbox"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "crux",
@@ -1593,7 +2388,32 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "sway",
+      "tags": [
+       "sway"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "plasma",
+      "tags": [
+       "kde-plasma"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "cyborghawk",
@@ -1664,7 +2484,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "bios",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "standard",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "dban",
@@ -1712,7 +2543,74 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "standard",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "kde",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "lxde",
+      "tags": [
+       "lxde"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "lxqt",
+      "tags": [
+       "lxqt"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "netinst",
+      "tags": [
+       "network-installer"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "debian-cloud",
@@ -1778,7 +2676,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "deepin"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "devuan",
@@ -1802,7 +2711,25 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "netinst",
+      "tags": [
+       "network-installer"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "cli-only"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "dietpi",
@@ -1868,7 +2795,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "cli-only"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "dragonos",
@@ -2014,7 +2952,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "edubuntu",
@@ -2041,7 +2990,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "gnome"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "educaandos",
@@ -2102,7 +3062,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "pantheon"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "emmabuntus",
@@ -2123,7 +3094,25 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "13.7",
+      "edition": "full",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "13.7",
+      "edition": "core",
+      "tags": [
+       "minimal"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "endeavouros",
@@ -2164,7 +3153,18 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "endian",
@@ -2206,7 +3206,32 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "en",
+      "tags": [
+       "english-only"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "es",
+      "tags": [
+       "spanish"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "esfera",
@@ -2244,7 +3269,18 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "extix",
@@ -2299,7 +3335,25 @@
     "kde"
    ],
    "scrape": true,
-   "status": "active"
+   "status": "active",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "kde",
+      "tags": [
+       "kde-plasma"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "fatdog64",
@@ -2381,7 +3435,151 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "Budgie",
+      "tags": [
+       "budgie"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "COSMIC",
+      "tags": [
+       "cosmic"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "COSMIC-Atomic",
+      "tags": [
+       "cosmic"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "Cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "Everything",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "KDE",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "KDE_Mobile",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "Kinoite",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "LXDE",
+      "tags": [
+       "lxde"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "LXQt",
+      "tags": [
+       "lxqt"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "Mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "MiracleWM",
+      "tags": [
+       "miraclewm"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "Server",
+      "tags": [
+       "cli-only"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "Silverblue",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "Sway",
+      "tags": [
+       "sway"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "Workstation",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "Xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "i3",
+      "tags": [
+       "i3"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "Onyx",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "Sericea",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "fedora-cloud",
@@ -2475,7 +3673,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "fiwix",
@@ -2538,7 +3747,95 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "15.1",
+      "edition": "disc1",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "15.1",
+      "edition": "dvd1",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "15.1",
+      "edition": "bootonly",
+      "tags": [
+       "network-installer"
+      ]
+     },
+     {
+      "release": "15.0",
+      "edition": "disc1",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "15.0",
+      "edition": "dvd1",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "15.0",
+      "edition": "bootonly",
+      "tags": [
+       "network-installer"
+      ]
+     },
+     {
+      "release": "14.5",
+      "edition": "disc1",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "14.5",
+      "edition": "dvd1",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "14.5",
+      "edition": "bootonly",
+      "tags": [
+       "network-installer"
+      ]
+     },
+     {
+      "release": "14.4",
+      "edition": "disc1",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "14.4",
+      "edition": "dvd1",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "14.4",
+      "edition": "bootonly",
+      "tags": [
+       "network-installer"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "freedombox",
@@ -2581,7 +3878,18 @@
    "license": "redistributable",
    "boot_mode": "bios",
    "support_level": "experimental",
-   "scrape": true
+   "scrape": true,
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "cli-only"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "freenas",
@@ -2638,7 +3946,18 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "bios",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "lite",
+      "tags": [
+       "lightweight"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "funtoo",
@@ -2674,7 +3993,25 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "kde",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "galliumos",
@@ -2733,7 +4070,81 @@
    "license": "redistributable",
    "boot_mode": "both",
    "support_level": "stable",
-   "scrape": true
+   "scrape": true,
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "hyprland",
+      "tags": [
+       "hyprland"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "i3",
+      "tags": [
+       "i3"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "kde-lite",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "sway",
+      "tags": [
+       "sway"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "dr460nized",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "dr460nized-gaming",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "mokka",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "geckolinux",
@@ -2760,7 +4171,67 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "kde",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "lxqt",
+      "tags": [
+       "lxqt"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "budgie",
+      "tags": [
+       "budgie"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "barebones",
+      "tags": [
+       "minimal"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "gecos",
@@ -2780,7 +4251,25 @@
    "download_mode": "archived",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "standard",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "lite",
+      "tags": [
+       "lightweight"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "gentoo",
@@ -2801,7 +4290,25 @@
    "license": "redistributable",
    "boot_mode": "both",
    "support_level": "stable",
-   "scrape": true
+   "scrape": true,
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "livegui",
+      "tags": [
+       "installer"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "ghostbsd",
@@ -2863,7 +4370,32 @@
    "license": "redistributable",
    "boot_mode": "both",
    "support_level": "community",
-   "scrape": true
+   "scrape": true,
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "gnomeos",
@@ -2892,7 +4424,18 @@
    "license": "redistributable",
    "boot_mode": "both",
    "support_level": "experimental",
-   "scrape": true
+   "scrape": true,
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "gnome"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "gnu-hurd",
@@ -2930,7 +4473,25 @@
    "download_mode": "direct",
    "license": "unknown",
    "boot_mode": "bios",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "v0.0.1",
+      "edition": "netinst",
+      "tags": [
+       "network-installer"
+      ]
+     },
+     {
+      "release": "v0.0.1",
+      "edition": "classic",
+      "tags": [
+       "offline-installer"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "gobolinux",
@@ -2965,7 +4526,18 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "graphite",
@@ -3005,7 +4577,18 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "full",
+      "tags": [
+       "offline-installer"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "grommunio",
@@ -3025,7 +4608,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "standard",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "guadalinex",
@@ -3051,7 +4645,60 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "bios",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "v9",
+      "edition": "standard",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "v8",
+      "edition": "standard",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "v7",
+      "edition": "standard",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "v6",
+      "edition": "standard",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "2004",
+      "edition": "standard",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "1.0",
+      "edition": "standard",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "mini2004",
+      "edition": "standard",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "guadalinexedu",
@@ -3076,7 +4723,95 @@
    "download_mode": "archived",
    "license": "redistributable",
    "boot_mode": "bios",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "2013",
+      "edition": "desktop",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "2013",
+      "edition": "sdi",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "2013",
+      "edition": "centros",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "2013",
+      "edition": "nextslim",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "10.04",
+      "edition": "desktop",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "10.04",
+      "edition": "sdi",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "10.04",
+      "edition": "centros",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "10.04",
+      "edition": "nextslim",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "9.04",
+      "edition": "desktop",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "9.04",
+      "edition": "sdi",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "9.04",
+      "edition": "centros",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "9.04",
+      "edition": "nextslim",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "guix",
@@ -3121,7 +4856,32 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "experimental"
+   "support_level": "experimental",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "r1beta5",
+      "edition": "x86_64",
+      "tags": [
+       "x86_64"
+      ]
+     },
+     {
+      "release": "r1beta4",
+      "edition": "x86_64",
+      "tags": [
+       "x86_64"
+      ]
+     },
+     {
+      "release": "r1beta3",
+      "edition": "x86_64",
+      "tags": [
+       "x86_64"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "hamonikr",
@@ -3143,7 +4903,18 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "lite",
+      "tags": [
+       "lightweight"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "hannahmontana",
@@ -3164,7 +4935,25 @@
    "download_mode": "mirror",
    "license": "unknown",
    "boot_mode": "bios",
-   "support_level": "experimental"
+   "support_level": "experimental",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "26.1.1",
+      "edition": "lite",
+      "tags": [
+       "lightweight"
+      ]
+     },
+     {
+      "release": "26.1.1",
+      "edition": "classic",
+      "tags": [
+       "offline-installer"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "haos",
@@ -3256,7 +5045,25 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "plasma",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "helenos",
@@ -3447,7 +5254,18 @@
     "firefox"
    ],
    "scrape": true,
-   "status": "archived"
+   "status": "archived",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "standard",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "k3os",
@@ -3504,7 +5322,42 @@
    "license": "redistributable",
    "boot_mode": "both",
    "support_level": "stable",
-   "scrape": true
+   "scrape": true,
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "standard",
+      "tags": [
+       "desktop",
+       "security"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "purple",
+      "tags": [
+       "gnome",
+       "security"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "netinst",
+      "tags": [
+       "network-installer",
+       "security"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "security"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "kamarada",
@@ -3524,7 +5377,25 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "kde",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "gnome",
+      "tags": [
+       "gnome"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "kaos",
@@ -3558,7 +5429,18 @@
    "download_mode": "direct",
    "license": "restricted",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "kdelinux",
@@ -3602,7 +5484,54 @@
    "license": "redistributable",
    "boot_mode": "both",
    "support_level": "community",
-   "scrape": true
+   "scrape": true,
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "bigscreen",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "desktop",
+      "tags": [
+       "desktop",
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "dev",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "ko",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "mobile",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "kde-plasma"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "kicksecure",
@@ -3683,7 +5612,32 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "bios",
-   "support_level": "experimental"
+   "support_level": "experimental",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "latest",
+      "edition": "en_US",
+      "tags": [
+       "english-only"
+      ]
+     },
+     {
+      "release": "latest",
+      "edition": "ru_RU",
+      "tags": [
+       "russian"
+      ]
+     },
+     {
+      "release": "latest",
+      "edition": "es_ES",
+      "tags": [
+       "spanish"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "koozali",
@@ -3704,7 +5658,18 @@
    "editions": [
     "standard",
     "netinstall"
-   ]
+   ],
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "standard",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "kubuntu",
@@ -3737,7 +5702,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "kde-plasma"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "kurumin",
@@ -3757,7 +5733,18 @@
    "download_mode": "mirror",
    "license": "unknown",
    "boot_mode": "bios",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "standard",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "lakka",
@@ -3853,6 +5840,26 @@
    "image_type": "iso",
    "download_mode": "mirror",
    "license": "unknown",
+   "boot_mode": "both",
+   "support_level": "community"
+  },
+  {
+   "os": "lineageos",
+   "releases": [
+    "latest"
+   ],
+   "editions": [
+    "tv",
+    "tv-go"
+   ],
+   "arch": [
+    "amd64"
+   ],
+   "scrape": true,
+   "status": "experimental",
+   "image_type": "iso",
+   "download_mode": "mirror",
+   "license": "redistributable",
    "boot_mode": "both",
    "support_level": "community"
   },
@@ -3953,7 +5960,284 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "22.2",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "22.2",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "22.2",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "22.3",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "22.3",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "22.3",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "22.1",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "22.1",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "22.1",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "22",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "22",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "22",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "21.3",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "21.3",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "21.3",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "21.2",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "21.2",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "21.2",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "21.1",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "21.1",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "21.1",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "21",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "21",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "21",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "20.3",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "20.3",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "20.3",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "20.2",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "20.2",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "20.2",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "20.1",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "20.1",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "20.1",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "20",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "20",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "20",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "19.3",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "19.3",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "19.3",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "lliurex",
@@ -3976,7 +6260,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "desktop",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "lmde",
@@ -4000,7 +6295,39 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "7",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "6",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "5",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "4",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "loc-os",
@@ -4025,7 +6352,32 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "kde",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "lxde",
+      "tags": [
+       "lxde"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "lubuntu",
@@ -4057,7 +6409,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "lxqt"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "lxle",
@@ -4156,7 +6519,18 @@
    "download_mode": "direct",
    "license": "restricted",
    "boot_mode": "uefi",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "macos-golden",
@@ -4173,7 +6547,18 @@
    "download_mode": "direct",
    "license": "restricted",
    "boot_mode": "uefi",
-   "support_level": "experimental"
+   "support_level": "experimental",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "mageia",
@@ -4196,7 +6581,39 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "DVD",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "Plasma",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "GNOME",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "Xfce",
+      "tags": [
+       "xfce"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "makulu",
@@ -4256,7 +6673,25 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "full",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "matriux",
@@ -4432,7 +6867,67 @@
    "download_mode": "mirror",
    "license": "unknown",
    "boot_mode": "bios",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "queiles",
+      "edition": "64",
+      "tags": [
+       "x86_64"
+      ]
+     },
+     {
+      "release": "queiles",
+      "edition": "32",
+      "tags": [
+       "x86"
+      ]
+     },
+     {
+      "release": "queiles",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "queiles",
+      "edition": "full",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "artabros",
+      "edition": "64",
+      "tags": [
+       "x86_64"
+      ]
+     },
+     {
+      "release": "artabros",
+      "edition": "32",
+      "tags": [
+       "x86"
+      ]
+     },
+     {
+      "release": "artabros",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "artabros",
+      "edition": "full",
+      "tags": [
+       "offline-installer"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "minios",
@@ -4453,7 +6948,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "standard",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "minix",
@@ -4492,7 +6998,25 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "phosh",
+      "tags": [
+       "phosh"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "plasma-mobile",
+      "tags": [
+       "kde-plasma"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "mocaccinoos",
@@ -4515,7 +7039,46 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "cosmic",
+      "tags": [
+       "cosmic"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "kde",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "mofolinux",
@@ -4551,7 +7114,18 @@
    "download_mode": "mirror",
    "license": "unknown",
    "boot_mode": "bios",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "6.0",
+      "edition": "zoraida",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "moros",
@@ -4593,7 +7167,32 @@
    "license": "redistributable",
    "boot_mode": "both",
    "support_level": "stable",
-   "scrape": true
+   "scrape": true,
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "Xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "KDE",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "Fluxbox",
+      "tags": [
+       "fluxbox"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "mythbuntu",
@@ -4632,7 +7231,50 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "xfce",
+      "tags": [
+       "xfce",
+       "security"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "lxqt",
+      "tags": [
+       "lxqt",
+       "security"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "lxde",
+      "tags": [
+       "lxde",
+       "security"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon",
+       "security"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "security"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "neptune",
@@ -4746,7 +7388,18 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "kde-plasma"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "nixos",
@@ -4770,7 +7423,53 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "unstable",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "unstable",
+      "edition": "graphical",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "26.05",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "26.05",
+      "edition": "graphical",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "25.11",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "25.11",
+      "edition": "graphical",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "nobara",
@@ -4794,7 +7493,25 @@
    "license": "redistributable",
    "boot_mode": "both",
    "support_level": "community",
-   "scrape": true
+   "scrape": true,
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "GNOME",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "KDE",
+      "tags": [
+       "kde-plasma"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "nodezero",
@@ -4912,7 +7629,39 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "kde",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "nv-gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "nv-kde",
+      "tags": [
+       "kde-plasma"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "omarchy",
@@ -5038,7 +7787,39 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "boot",
+      "tags": [
+       "installer"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "everything",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "netinst",
+      "tags": [
+       "network-installer"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "openeuler",
@@ -5076,7 +7857,25 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "everything",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "netinst",
+      "tags": [
+       "network-installer"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "openfiler",
@@ -5156,7 +7955,284 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "20260430",
+      "edition": "gui",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "20260430",
+      "edition": "text",
+      "tags": [
+       "cli-only"
+      ]
+     },
+     {
+      "release": "20260430",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "20251026",
+      "edition": "gui",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "20251026",
+      "edition": "text",
+      "tags": [
+       "cli-only"
+      ]
+     },
+     {
+      "release": "20251026",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "20250606",
+      "edition": "gui",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "20250606",
+      "edition": "text",
+      "tags": [
+       "cli-only"
+      ]
+     },
+     {
+      "release": "20250606",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "20250402",
+      "edition": "gui",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "20250402",
+      "edition": "text",
+      "tags": [
+       "cli-only"
+      ]
+     },
+     {
+      "release": "20250402",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "20241026",
+      "edition": "gui",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "20241026",
+      "edition": "text",
+      "tags": [
+       "cli-only"
+      ]
+     },
+     {
+      "release": "20241026",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "20240426",
+      "edition": "gui",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "20240426",
+      "edition": "text",
+      "tags": [
+       "cli-only"
+      ]
+     },
+     {
+      "release": "20240426",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "20231027",
+      "edition": "gui",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "20231027",
+      "edition": "text",
+      "tags": [
+       "cli-only"
+      ]
+     },
+     {
+      "release": "20231027",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "20230502",
+      "edition": "gui",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "20230502",
+      "edition": "text",
+      "tags": [
+       "cli-only"
+      ]
+     },
+     {
+      "release": "20230502",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "20230421",
+      "edition": "gui",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "20230421",
+      "edition": "text",
+      "tags": [
+       "cli-only"
+      ]
+     },
+     {
+      "release": "20230421",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "20221123",
+      "edition": "gui",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "20221123",
+      "edition": "text",
+      "tags": [
+       "cli-only"
+      ]
+     },
+     {
+      "release": "20221123",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "20211031",
+      "edition": "gui",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "20211031",
+      "edition": "text",
+      "tags": [
+       "cli-only"
+      ]
+     },
+     {
+      "release": "20211031",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "20210430",
+      "edition": "gui",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "20210430",
+      "edition": "text",
+      "tags": [
+       "cli-only"
+      ]
+     },
+     {
+      "release": "20210430",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "20201031",
+      "edition": "gui",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "20201031",
+      "edition": "text",
+      "tags": [
+       "cli-only"
+      ]
+     },
+     {
+      "release": "20201031",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "openkylin",
@@ -5179,7 +8255,25 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "desktop",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "server",
+      "tags": [
+       "cli-only"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "openmamba",
@@ -5221,7 +8315,39 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "plasma",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "plasma-wayland",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "lxqt",
+      "tags": [
+       "lxqt"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "openmediavault",
@@ -5562,7 +8688,25 @@
    "url": "https://www.paldo.org/",
    "iso": "paldo-%EDITION%-x86_64-%RELEASE%.img",
    "hash_url": "https://www.paldo.org/paldo-%EDITION%-x86_64-%RELEASE%.img.md5",
-   "status": "active"
+   "status": "active",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "stable",
+      "edition": "rescue",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "unstable",
+      "edition": "rescue",
+      "tags": [
+       "rescue"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "parabola",
@@ -5603,7 +8747,25 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "parrotsec",
@@ -5647,7 +8809,333 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "7.4",
+      "edition": "home",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "7.4",
+      "edition": "security",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "7.3",
+      "edition": "home",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "7.3",
+      "edition": "security",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "7.2",
+      "edition": "home",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "7.2",
+      "edition": "security",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "7.1",
+      "edition": "home",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "7.1",
+      "edition": "security",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "7.0",
+      "edition": "home",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "7.0",
+      "edition": "security",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "6.4",
+      "edition": "home",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "6.4",
+      "edition": "security",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "6.3.2",
+      "edition": "home",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "6.3.2",
+      "edition": "security",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "6.2",
+      "edition": "home",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "6.2",
+      "edition": "security",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "6.1",
+      "edition": "home",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "6.1",
+      "edition": "security",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "6.0",
+      "edition": "home",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "6.0",
+      "edition": "security",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "5.3",
+      "edition": "home",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "5.3",
+      "edition": "security",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "5.2-1",
+      "edition": "home",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "5.2-1",
+      "edition": "security",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "5.2",
+      "edition": "home",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "5.2",
+      "edition": "security",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "5.1.2",
+      "edition": "home",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "5.1.2",
+      "edition": "security",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "5.1.1",
+      "edition": "home",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "5.1.1",
+      "edition": "security",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "5.1",
+      "edition": "home",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "5.1",
+      "edition": "security",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "5.0.1",
+      "edition": "home",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "5.0.1",
+      "edition": "security",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "5.0",
+      "edition": "home",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "5.0",
+      "edition": "security",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "4.11.3",
+      "edition": "home",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "4.11.3",
+      "edition": "security",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "4.11.2",
+      "edition": "home",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "4.11.2",
+      "edition": "security",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "4.11.1",
+      "edition": "home",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "4.11.1",
+      "edition": "security",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "4.11",
+      "edition": "home",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "4.11",
+      "edition": "security",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "4.10",
+      "edition": "home",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "4.10",
+      "edition": "security",
+      "tags": [
+       "security"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "pclinuxos",
@@ -5670,7 +9158,39 @@
    "license": "redistributable",
    "boot_mode": "both",
    "support_level": "stable",
-   "scrape": true
+   "scrape": true,
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "kde",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "kde-darkstar",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "pentoo",
@@ -5693,7 +9213,34 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "full",
+      "tags": [
+       "offline-installer",
+       "security"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "core",
+      "tags": [
+       "minimal",
+       "security"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "security"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "peppermint",
@@ -5717,7 +9264,39 @@
    "license": "redistributable",
    "boot_mode": "both",
    "support_level": "community",
-   "scrape": true
+   "scrape": true,
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "devuan-xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "devuan-gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "debian-xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "debian-gnome",
+      "tags": [
+       "gnome"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "peppermintos",
@@ -5736,7 +9315,18 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "peropesis",
@@ -5774,6 +9364,24 @@
    "license": "redistributable",
    "boot_mode": "both",
    "support_level": "stable"
+  },
+  {
+   "os": "phoenix-os",
+   "releases": [
+    "3.6.1"
+   ],
+   "editions": [],
+   "arch": [
+    "amd64"
+   ],
+   "url": "https://archive.org/download/phoenixosinstallerv3.6.1-x64",
+   "iso": "PhoenixOSInstaller_v3.6.1.564_x64.iso",
+   "status": "archived",
+   "image_type": "iso",
+   "download_mode": "archived",
+   "license": "unknown",
+   "boot_mode": "both",
+   "support_level": "experimental"
   },
   {
    "os": "photonos",
@@ -5814,7 +9422,18 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "bios",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "full",
+      "tags": [
+       "offline-installer"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "pisilinux",
@@ -5835,7 +9454,25 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "lxqt",
+      "tags": [
+       "lxqt"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "plan9",
@@ -5915,7 +9552,32 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "intel",
+      "tags": [
+       "cosmic"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "nvidia",
+      "tags": [
+       "cosmic"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "cosmic"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "porteus",
@@ -5946,7 +9608,235 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "5.01",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "5.01",
+      "edition": "gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "5.01",
+      "edition": "kde",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "5.01",
+      "edition": "lxde",
+      "tags": [
+       "lxde"
+      ]
+     },
+     {
+      "release": "5.01",
+      "edition": "lxqt",
+      "tags": [
+       "lxqt"
+      ]
+     },
+     {
+      "release": "5.01",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "5.01",
+      "edition": "openbox",
+      "tags": [
+       "openbox"
+      ]
+     },
+     {
+      "release": "5.01",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "4.0",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "4.0",
+      "edition": "gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "4.0",
+      "edition": "kde",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "4.0",
+      "edition": "lxde",
+      "tags": [
+       "lxde"
+      ]
+     },
+     {
+      "release": "4.0",
+      "edition": "lxqt",
+      "tags": [
+       "lxqt"
+      ]
+     },
+     {
+      "release": "4.0",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "4.0",
+      "edition": "openbox",
+      "tags": [
+       "openbox"
+      ]
+     },
+     {
+      "release": "4.0",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "3.2.2",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "3.2.2",
+      "edition": "gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "3.2.2",
+      "edition": "kde",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "3.2.2",
+      "edition": "lxde",
+      "tags": [
+       "lxde"
+      ]
+     },
+     {
+      "release": "3.2.2",
+      "edition": "lxqt",
+      "tags": [
+       "lxqt"
+      ]
+     },
+     {
+      "release": "3.2.2",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "3.2.2",
+      "edition": "openbox",
+      "tags": [
+       "openbox"
+      ]
+     },
+     {
+      "release": "3.2.2",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "3.2",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "3.2",
+      "edition": "gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "3.2",
+      "edition": "kde",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "3.2",
+      "edition": "lxde",
+      "tags": [
+       "lxde"
+      ]
+     },
+     {
+      "release": "3.2",
+      "edition": "lxqt",
+      "tags": [
+       "lxqt"
+      ]
+     },
+     {
+      "release": "3.2",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "3.2",
+      "edition": "openbox",
+      "tags": [
+       "openbox"
+      ]
+     },
+     {
+      "release": "3.2",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "postmarketos",
@@ -5969,7 +9859,46 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "console",
+      "tags": [
+       "cli-only"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "phosh",
+      "tags": [
+       "phosh"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "plasma-desktop",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "sway",
+      "tags": [
+       "sway"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "predator-os",
@@ -5995,7 +9924,39 @@
     "home-mac"
    ],
    "scrape": true,
-   "status": "active"
+   "status": "active",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "sec-plasma",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "sec-mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "home-plasma",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "home-mate",
+      "tags": [
+       "mate"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "primeos",
@@ -6151,7 +10112,25 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "plasma",
+      "tags": [
+       "kde-plasma"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "q4os",
@@ -6172,7 +10151,18 @@
    "license": "redistributable",
    "boot_mode": "both",
    "support_level": "stable",
-   "scrape": true
+   "scrape": true,
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "kde",
+      "tags": [
+       "kde-plasma"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "qubes",
@@ -6206,7 +10196,123 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "4.3.2",
+      "edition": "",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "4.3.1",
+      "edition": "",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "4.3.0",
+      "edition": "",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "4.2.4",
+      "edition": "",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "4.2.3",
+      "edition": "",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "4.2.2",
+      "edition": "",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "4.2.1",
+      "edition": "",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "4.2.0",
+      "edition": "",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "4.1.2",
+      "edition": "",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "4.1.1",
+      "edition": "",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "4.1.0",
+      "edition": "",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "4.0.4",
+      "edition": "",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "4.0.3",
+      "edition": "",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "4.0.2",
+      "edition": "",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "4.0.1",
+      "edition": "",
+      "tags": [
+       "security"
+      ]
+     },
+     {
+      "release": "4.0",
+      "edition": "",
+      "tags": [
+       "security"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "rancheros",
@@ -6325,7 +10431,18 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "redoxos",
@@ -6350,7 +10467,25 @@
    "license": "redistributable",
    "boot_mode": "both",
    "support_level": "experimental",
-   "scrape": true
+   "scrape": true,
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "desktop",
+      "tags": [
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "server",
+      "tags": [
+       "cli-only"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "refracta",
@@ -6447,7 +10582,46 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "resolute",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "questing",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "oracular",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "noble",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "rhino-linux",
@@ -6479,7 +10653,18 @@
    "editions": [
     "standard",
     "lomiri"
-   ]
+   ],
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "standard",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "risios",
@@ -6517,7 +10702,32 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "rockylinux",
@@ -6553,7 +10763,305 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "10.1",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "10.1",
+      "edition": "dvd",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "10.1",
+      "edition": "boot",
+      "tags": [
+       "installer"
+      ]
+     },
+     {
+      "release": "10.0",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "10.0",
+      "edition": "dvd",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "10.0",
+      "edition": "boot",
+      "tags": [
+       "installer"
+      ]
+     },
+     {
+      "release": "9.7",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "9.7",
+      "edition": "dvd",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "9.7",
+      "edition": "boot",
+      "tags": [
+       "installer"
+      ]
+     },
+     {
+      "release": "9.6",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "9.6",
+      "edition": "dvd",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "9.6",
+      "edition": "boot",
+      "tags": [
+       "installer"
+      ]
+     },
+     {
+      "release": "9.5",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "9.5",
+      "edition": "dvd",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "9.5",
+      "edition": "boot",
+      "tags": [
+       "installer"
+      ]
+     },
+     {
+      "release": "9.4",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "9.4",
+      "edition": "dvd",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "9.4",
+      "edition": "boot",
+      "tags": [
+       "installer"
+      ]
+     },
+     {
+      "release": "9.3",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "9.3",
+      "edition": "dvd",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "9.3",
+      "edition": "boot",
+      "tags": [
+       "installer"
+      ]
+     },
+     {
+      "release": "9.2",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "9.2",
+      "edition": "dvd",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "9.2",
+      "edition": "boot",
+      "tags": [
+       "installer"
+      ]
+     },
+     {
+      "release": "9.1",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "9.1",
+      "edition": "dvd",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "9.1",
+      "edition": "boot",
+      "tags": [
+       "installer"
+      ]
+     },
+     {
+      "release": "9.0",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "9.0",
+      "edition": "dvd",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "9.0",
+      "edition": "boot",
+      "tags": [
+       "installer"
+      ]
+     },
+     {
+      "release": "8.9",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "8.9",
+      "edition": "dvd",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "8.9",
+      "edition": "boot",
+      "tags": [
+       "installer"
+      ]
+     },
+     {
+      "release": "8.8",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "8.8",
+      "edition": "dvd",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "8.8",
+      "edition": "boot",
+      "tags": [
+       "installer"
+      ]
+     },
+     {
+      "release": "8.7",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "8.7",
+      "edition": "dvd",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "8.7",
+      "edition": "boot",
+      "tags": [
+       "installer"
+      ]
+     },
+     {
+      "release": "8.6",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "8.6",
+      "edition": "dvd",
+      "tags": [
+       "offline-installer"
+      ]
+     },
+     {
+      "release": "8.6",
+      "edition": "boot",
+      "tags": [
+       "installer"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "rocky-cloud",
@@ -6601,7 +11109,46 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "lxqt",
+      "tags": [
+       "lxqt"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "plasma5",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "plasma6",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "server",
+      "tags": [
+       "cli-only"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "rosalinux",
@@ -6625,7 +11172,46 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "plasma6",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "plasma5",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "lxqt",
+      "tags": [
+       "lxqt"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "server",
+      "tags": [
+       "cli-only"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "rou2exos",
@@ -6643,6 +11229,23 @@
    "license": "redistributable",
    "boot_mode": "bios",
    "support_level": "experimental"
+  },
+  {
+   "os": "sailfish-x86",
+   "releases": [
+    "latest"
+   ],
+   "editions": [],
+   "arch": [
+    "amd64"
+   ],
+   "scrape": true,
+   "status": "active",
+   "image_type": "raw",
+   "download_mode": "direct",
+   "license": "restricted",
+   "boot_mode": "both",
+   "support_level": "community"
   },
   {
    "os": "salix",
@@ -6704,7 +11307,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "security"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "septor",
@@ -6781,7 +11395,32 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "kde",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "lxqt",
+      "tags": [
+       "lxqt"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "slackel",
@@ -6801,7 +11440,25 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "openbox",
+      "tags": [
+       "openbox"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "slackware",
@@ -7087,6 +11744,41 @@
        "xfce"
       ],
       "iso": "Solus-4.5-XFCE-Beta.iso"
+     },
+     {
+      "release": "4.4",
+      "edition": "Xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "2024-10-14",
+      "edition": "Xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "2025-01-26",
+      "edition": "Xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "2025-11-29",
+      "edition": "Xfce",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "2026-04-18",
+      "edition": "Xfce",
+      "tags": [
+       "xfce"
+      ]
      }
     ]
    }
@@ -7157,7 +11849,62 @@
    "license": "redistributable",
    "boot_mode": "both",
    "support_level": "stable",
-   "scrape": true
+   "scrape": true,
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "kde",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "lxqt",
+      "tags": [
+       "lxqt"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "minimalcli",
+      "tags": [
+       "minimal",
+       "cli-only"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "minimalgui",
+      "tags": [
+       "minimal",
+       "desktop"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "rescue",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "xfce",
+      "tags": [
+       "xfce"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "spirallinux",
@@ -7184,7 +11931,67 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "latest",
+      "edition": "Plasma",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "latest",
+      "edition": "XFCE",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "latest",
+      "edition": "Mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "latest",
+      "edition": "LXQt",
+      "tags": [
+       "lxqt"
+      ]
+     },
+     {
+      "release": "latest",
+      "edition": "Gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "latest",
+      "edition": "Budgie",
+      "tags": [
+       "budgie"
+      ]
+     },
+     {
+      "release": "latest",
+      "edition": "Cinnamon",
+      "tags": [
+       "cinnamon"
+      ]
+     },
+     {
+      "release": "latest",
+      "edition": "Builder",
+      "tags": [
+       "developer"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "springdale",
@@ -7300,7 +12107,25 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "gnome",
+      "tags": [
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "systemrescue",
@@ -7338,7 +12163,158 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "13.02",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "13.01",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "13.00",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "12.03",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "12.02",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "12.01",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "12.00",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "11.03",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "11.02",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "11.01",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "11.00",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "10.02",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "10.01",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "10.00",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "9.06",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "9.05",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "9.04",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "9.03",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "9.02",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "9.01",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     },
+     {
+      "release": "9.00",
+      "edition": "",
+      "tags": [
+       "rescue"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "t1n1wall",
@@ -7455,7 +12431,32 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "minimal",
+      "tags": [
+       "minimal"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "boot",
+      "tags": [
+       "installer"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "everything",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "tinkeros",
@@ -7499,7 +12500,18 @@
    "license": "redistributable",
    "boot_mode": "both",
    "support_level": "community",
-   "scrape": true
+   "scrape": true,
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "Core",
+      "tags": [
+       "minimal"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "toaruos",
@@ -7557,7 +12569,46 @@
    "license": "redistributable",
    "boot_mode": "both",
    "support_level": "community",
-   "scrape": true
+   "scrape": true,
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "mate",
+      "tags": [
+       "mate"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "lxde",
+      "tags": [
+       "lxde"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "kde",
+      "tags": [
+       "kde-plasma"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "sugar",
+      "tags": [
+       "sugar"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "netinst",
+      "tags": [
+       "network-installer"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "truenas-core",
@@ -7727,7 +12778,18 @@
     "zoneminder"
    ],
    "scrape": true,
-   "status": "active"
+   "status": "active",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "core",
+      "tags": [
+       "minimal"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "turnkeylinux",
@@ -7832,7 +12894,18 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "core",
+      "tags": [
+       "minimal"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "tuxedo-os",
@@ -7889,7 +12962,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "gnome"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "ubuntu-cloud",
@@ -7944,7 +13028,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "budgie"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "ubuntu-core",
@@ -7998,7 +13093,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "mate"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "ubuntu-server",
@@ -8029,7 +13135,35 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "cli-only"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "os": "ubuntu-touch",
+   "releases": [
+    "latest"
+   ],
+   "editions": [],
+   "arch": [
+    "amd64"
+   ],
+   "scrape": true,
+   "status": "active",
+   "image_type": "raw",
+   "download_mode": "direct",
+   "license": "redistributable",
+   "boot_mode": "both",
+   "support_level": "community"
   },
   {
    "os": "ubuntu-unity",
@@ -8054,7 +13188,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "ubuntuce",
@@ -8098,7 +13243,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "cinnamon"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "ubuntudde",
@@ -8147,7 +13303,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "ubuntustudio",
@@ -8179,7 +13346,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "ubuntusway",
@@ -8335,7 +13513,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "community"
+   "support_level": "community",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "standard",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "vinix",
@@ -8404,7 +13593,25 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "xfce-glibc",
+      "tags": [
+       "xfce"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "xfce-musl",
+      "tags": [
+       "xfce"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "voyager",
@@ -8520,7 +13727,18 @@
    "download_mode": "direct",
    "license": "restricted",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "desktop"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "windows-server",
@@ -8539,7 +13757,18 @@
    "download_mode": "direct",
    "license": "restricted",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "cli-only"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "wubuntu",
@@ -8645,7 +13874,18 @@
    "download_mode": "direct",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "xfce"
+      ]
+     }
+    ]
+   }
   },
   {
    "os": "yunohost",
@@ -8751,7 +13991,45 @@
    "download_mode": "mirror",
    "license": "redistributable",
    "boot_mode": "both",
-   "support_level": "stable"
+   "support_level": "stable",
+   "metadata": {
+    "artifacts": [
+     {
+      "release": "",
+      "edition": "core64",
+      "tags": [
+       "minimal",
+       "x86_64",
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "lite64",
+      "tags": [
+       "lightweight",
+       "x86_64",
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "education64",
+      "tags": [
+       "desktop",
+       "x86_64",
+       "gnome"
+      ]
+     },
+     {
+      "release": "",
+      "edition": "",
+      "tags": [
+       "gnome"
+      ]
+     }
+    ]
+   }
   }
  ]
 }

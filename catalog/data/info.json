@@ -350,9 +350,9 @@
   },
   "canaima": {
    "credentials": "-",
-   "homepage": "",
-   "info": "",
-   "name": ""
+   "homepage": "https://canaima.softwarelibre.gob.ve/",
+   "info": "Venezuelan Debian-based distribution for education and public administration, developed by the CNTI.",
+   "name": "Canaima GNU/Linux"
   },
   "centos": {
    "credentials": "-",
@@ -590,9 +590,9 @@
   },
   "emmabuntus": {
    "credentials": "-",
-   "homepage": "",
-   "info": "",
-   "name": ""
+   "homepage": "https://emmabuntus.org/",
+   "info": "Ubuntu-based educational distribution designed for children, featuring the Emma learning environment.",
+   "name": "Emmabuntus"
   },
   "endeavouros": {
    "credentials": "-",
@@ -1080,6 +1080,12 @@
    "info": "Linux for Education (Ubuntu MATE based, India).",
    "name": "Li-f-e"
   },
+  "lineageos": {
+   "credentials": "-",
+   "homepage": "https://lineageos.org/",
+   "info": "Unofficial LineageOS TV builds for x86_64 PCs (SourceForge: lineageos-tv-x86); Android TV UI, not the phone build.",
+   "name": "LineageOS (x86 unofficial)"
+  },
   "linkat": {
    "credentials": "-",
    "homepage": "https://projectes.xtec.cat/linkat/",
@@ -1157,6 +1163,12 @@
    "homepage": "https://www.apple.com/macos/",
    "info": "Work and play on your Mac are even more powerful. Elevate your presence on video calls. Access information in all-new ways. Boost gaming performance. And discover even more ways to personalize your Mac.",
    "name": "macOS"
+  },
+  "macos-golden": {
+   "credentials": "-",
+   "homepage": "https://github.com/cocoonstack/cocoon-macos",
+   "info": "Pre-imaged macOS qcow2 disks (Sequoia/Tahoe) published by CocoonStack on GHCR for quickemu VMs.",
+   "name": "macOS Golden Image"
   },
   "mageia": {
    "credentials": "-",
@@ -1502,9 +1514,9 @@
   },
   "os2warp": {
    "credentials": "-",
-   "homepage": "",
-   "info": "",
-   "name": ""
+   "homepage": "https://archive.org/details/IBMOS2Warp4Collection",
+   "info": "IBM's graphical desktop operating system from the 1990s; historical releases preserved on archive.org.",
+   "name": "IBM OS/2 Warp"
   },
   "osgeolive": {
    "credentials": "-",
@@ -1577,6 +1589,12 @@
    "homepage": "https://www.pfsense.org/",
    "info": "FreeBSD-based firewall and router distribution (Netgate CE).",
    "name": "pfSense"
+  },
+  "phoenix-os": {
+   "credentials": "-",
+   "homepage": "https://www.phoenixos.com/",
+   "info": "Android-x86 derivative for PCs and tablets by Chaozhuo Technology; last release 3.6.1 (2019), Android 7.1.",
+   "name": "Phoenix OS"
   },
   "photonos": {
    "credentials": "-",
@@ -1823,6 +1841,12 @@
    "homepage": "https://github.com/krustowski/rou2exOS",
    "info": "Hobby protected-mode operating system (Rust/assembly)",
    "name": "Rou2exOS"
+  },
+  "sailfish-x86": {
+   "credentials": "UI: 123456 / root: 123456",
+   "homepage": "https://sailfish-x86.yeheng.org/",
+   "info": "Community port of Sailfish OS to x86_64 PCs and tablets (Sailfish 4.0.1.48 base); official Sailfish images are paid.",
+   "name": "Sailfish x86"
   },
   "salix": {
    "credentials": "-",
@@ -2117,6 +2141,12 @@
    "homepage": "https://ubuntu.com/server",
    "info": "Brings economic and technical scalability to your datacentre, public or private. Whether you want to deploy an OpenStack cloud, a Kubernetes cluster or a 50,000-node render farm, Ubuntu Server delivers the best value scale-out performance available.",
    "name": "Ubuntu Server"
+  },
+  "ubuntu-touch": {
+   "credentials": "root/root",
+   "homepage": "https://ubports.com/",
+   "info": "Ubuntu Touch for x86_64 — UBports PDK disk image that runs the full mobile OS in QEMU (same image as `ubuntu-touch-pdk pull`).",
+   "name": "Ubuntu Touch"
   },
   "ubuntu-unity": {
    "credentials": "-",
