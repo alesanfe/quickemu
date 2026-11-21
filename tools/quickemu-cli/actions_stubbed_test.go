@@ -1,4 +1,4 @@
-// act3_test.go — QMP/launch/viewer paths via stub binaries on PATH.
+// actions_stubbed_test.go — QMP/launch/viewer paths via stub binaries on PATH.
 package main
 
 import (

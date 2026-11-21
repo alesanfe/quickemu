@@ -1,4 +1,4 @@
-// lifecycle2_test.go — monitor-channel lifecycle coverage: pause/resume
+// monitor_lifecycle_test.go — monitor-channel lifecycle tests: pause/resume
 // and shutdown/reset through a fake (qemu) monitor socket, screendump
 // via the same channel, telnet attach, proc-ownership and doctor
 // invariants. Raises the package back over the 80% floor.

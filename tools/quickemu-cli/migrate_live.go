@@ -154,7 +154,3 @@ func actMigrateStatus() int {
 	fmt.Printf("vm: %s  status: %s  progress: %.0f%%\n", vmname(), st, pct)
 	return 0
 }
-
-// incomingURIOK gates conf opt incoming= / --incoming the same way
-// (shared regex lives here; the plan emit is in quickemu-launch).
-func incomingURIOK(u string) bool { return migrateURIRe.MatchString(u) }

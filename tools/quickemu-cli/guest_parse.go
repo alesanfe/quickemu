@@ -7,6 +7,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -179,8 +180,9 @@ func guestDuration(v string) time.Duration {
 	return 0
 }
 
-// guestSize accepts byte counts with optional K/M/G suffix.
-func guestSize(v string) int64 {
+// guestSizeValue parses a byte count with optional K/M/G suffix,
+// rejecting values whose product would overflow int64.
+func guestSizeValue(v string) (int64, error) {
 	mult := int64(1)
 	s := strings.ToUpper(strings.TrimSpace(v))
 	for _, suf := range []struct {
@@ -195,9 +197,21 @@ func guestSize(v string) int64 {
 	}
 	n, err := strconv.ParseInt(s, 10, 64)
 	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("invalid size %q", v)
+	}
+	if n > math.MaxInt64/mult {
+		return 0, fmt.Errorf("size %q overflows int64", v)
+	}
+	return n * mult, nil
+}
+
+// guestSize accepts byte counts with optional K/M/G suffix.
+func guestSize(v string) int64 {
+	n, err := guestSizeValue(v)
+	if err != nil {
 		guestFlagErr("invalid size %q (e.g. 1048576, 512K, 10M, 1G).", v)
 	}
-	return n * mult
+	return n
 }
 
 // guestSharedFlags: the --vm/--format subset honoured by every

@@ -32,12 +32,13 @@ type cliCtx struct {
 	dryRunFlag     bool              // --dry-run/--echo
 	guest          guestState        // guest-* verb options
 	ssh            sshState          // ssh/scp/sftp verb options
-	confCache      confCache         // confKV memo
+	confCache      *confCache        // confKV memo
 	exclDepth      int               // nested exclusive holds by this process
 }
 
 var cli = cliCtx{outFmt: "text",
-	confOpts: map[string]string{}, extra: map[string]string{}}
+	confOpts: map[string]string{}, extra: map[string]string{},
+	confCache: &confCache{}}
 
 // confKeyFor maps a --flag name to its .conf key (options.sh parity):
 // the shared case strips dashes into underscores, except

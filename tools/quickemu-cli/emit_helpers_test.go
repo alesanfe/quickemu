@@ -1,4 +1,4 @@
-// misc_cov_test.go — coverage of small emit/parse helpers left at 0%.
+// emit_helpers_test.go — emit/parse helper tests.
 package main
 
 import (

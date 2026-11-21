@@ -1,4 +1,4 @@
-// guest_test.go: guest-verb coverage — intercept/verb parsing,
+// guest_base_test.go: guest-verb tests — intercept/verb parsing,
 // iface filtering, the ip cache, error classification, and the act
 // functions against a scripted fake agent at the real socket path.
 package main
@@ -54,7 +54,7 @@ func guestReset() {
 	cli.guest.ip = guestIPOpts{}
 }
 
-// ---------- parse coverage ----------
+// ---------- parse cases ----------
 func TestGuestInterceptVerbs(t *testing.T) {
 	guestReset()
 	if !guestIntercept([]string{"guest", "ping", "--vm", "x.conf"}) {
@@ -648,3 +648,16 @@ func TestGuestCtxAndStatusProbe(t *testing.T) {
 }
 
 // ---------- exec paths ----------
+
+// guestSizeValue must reject sizes that overflow int64 — the
+// multiply used to wrap, so "17179869185G" became 1 GiB silently.
+func TestGuestSizeValueOverflow(t *testing.T) {
+	for _, in := range []string{"17179869185G", "4611686018427387904G"} {
+		if n, err := guestSizeValue(in); err == nil {
+			t.Fatalf("guestSizeValue(%q) = %d, nil — overflow must error", in, n)
+		}
+	}
+	if n, err := guestSizeValue("3M"); err != nil || n != 3<<20 {
+		t.Fatalf("guestSizeValue(3M) = %d,%v", n, err)
+	}
+}

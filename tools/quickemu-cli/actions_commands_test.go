@@ -1,4 +1,4 @@
-// act2_test.go — second sweep over the action layer: conf parsing,
+// actions_commands_test.go — action-layer command tests: conf parsing,
 // inspect/migrate/events/plugins/stats/hostinfo/capabilities, monitor
 // over a real loopback listener, snapshot dispatch, hotplug persist
 // and the qeEvent/actEvents pair.
@@ -194,7 +194,11 @@ func TestPluginsAndSnapshotDispatch(t *testing.T) {
 
 	// Snapshot dispatch: valid cli.actions shell to quickemu-vm — absent
 	// here, so they must fail nonzero; an unknown action is rejected
-	// by the CLI itself with rc 1.
+	// by the CLI itself with rc 1. PATH is cut to the fixture dir:
+	// FindTool falls back to PATH, and a host-installed quickemu-vm
+	// (~/.local/bin, packaged libexec) would otherwise make the
+	// "absent backend" precondition silently false.
+	t.Setenv("PATH", bin)
 	for _, act := range []string{"tree", "verify", "info"} {
 		cli.snapshotAct = act
 		if rc := actSnapshotCmd(); rc == 0 {

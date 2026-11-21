@@ -1,4 +1,4 @@
-// act4_test.go — doctor/stats/snapshot/migrate/hotplug/main coverage.
+// actions_extended_test.go — doctor/stats/snapshot/migrate/hotplug/main tests.
 package main
 
 import (
@@ -360,7 +360,7 @@ func TestStartViewerVariants(t *testing.T) {
 }
 
 func TestIgnoreMSRs(t *testing.T) {
-	// sudo stub fails fast → deterministic failure path coverage.
+	// sudo stub fails fast → deterministic failure path.
 	d := t.TempDir()
 	os.WriteFile(filepath.Join(d, "sudo"), []byte("#!/bin/sh\nexit 1\n"), 0o755)
 	t.Setenv("PATH", d+string(os.PathListSeparator)+os.Getenv("PATH"))

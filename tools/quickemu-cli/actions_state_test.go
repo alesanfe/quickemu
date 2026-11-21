@@ -1,4 +1,4 @@
-// act_test.go: in-package coverage of the action layer — state
+// actions_state_test.go: in-package tests of the action layer — state
 // detection (stopped/running/paused/stale), allowedOps matrix, list
 // enumeration, vmdir/vmname resolution and runtime cleanup, all on
 // temp VM layouts.
