@@ -90,37 +90,113 @@ func decompressMember(data []byte) (io.Reader, error) {
 // Anything else gets converted through qemu-img to disk.qcow2.
 var vomDiskExtensions = []string{".qcow2", ".vmdk", ".raw", ".img", ".vdi", ".qcow_img"}
 
-// vomPickDisk chooses the guest system disk from extracted files:
-// the largest regular file carrying a known disk-image suffix.
-func vomPickDisk(root string) (string, int64, error) {
-	var best string
-	var bestSize int64
+// vomMediaSuffixes are the image suffixes the museum's img_opts
+// recognises (pc platform): cdrom/hda/fda/hdb + <role><suffix>.
+var vomMediaSuffixes = []string{
+	".qcow2", ".vmdk", ".raw", ".img", ".vdi", ".qcow_img",
+	".iso", ".dsk", ".bin", ".fdi", ".ima", ".hdm", ".fdd", ".tdd",
+}
+
+// vomMedia holds the role-classified payload files of a museum
+// machine package: the hard disk becomes the system disk, the
+// floppy attaches via conf floppy= (raw only) and the cdrom via
+// iso=. hdb payloads have no conf equivalent and are skipped.
+type vomMedia struct {
+	disk   string
+	floppy string
+	cdrom  string
+}
+
+// vomRoleOf maps a basename to its museum drive role, mirroring
+// get_img_name: "<role><suffix>" where role is fda/hda/hdb/cdrom.
+func vomRoleOf(base string) (string, bool) {
+	low := strings.ToLower(base)
+	for _, suf := range vomMediaSuffixes {
+		if !strings.HasSuffix(low, suf) {
+			continue
+		}
+		stem := strings.TrimSuffix(low, suf)
+		// Suffix may itself end in _fd (floppy variant markers).
+		stem = strings.TrimSuffix(stem, "_fd")
+		for _, role := range []string{"cdrom", "fda", "hda", "hdb"} {
+			if stem == role {
+				return role, true
+			}
+		}
+		return "", false
+	}
+	return "", false
+}
+
+// vomClassifyMedia walks extracted files and returns the largest
+// payload per drive role. Files without a role prefix fall back to
+// the historical behaviour: the largest disk-suffix file is the
+// system disk, and a stray .iso is treated as cdrom media.
+func vomClassifyMedia(root string) (vomMedia, error) {
+	var m vomMedia
+	var best map[string]int64 = map[string]int64{}
+	var path map[string]string = map[string]string{}
 	err := filepath.Walk(root, func(p string, fi os.FileInfo, err error) error {
 		if err != nil || fi.IsDir() {
 			return err
 		}
+		base := filepath.Base(p)
+		role, ok := vomRoleOf(base)
 		low := strings.ToLower(p)
-		ok := false
-		for _, ext := range vomDiskExtensions {
-			if strings.HasSuffix(low, ext) {
-				ok = true
-				break
+		if !ok {
+			// Unprefixed payload: .iso → cdrom, known disk suffix
+			// → candidate system disk (only used when no hda exists).
+			switch {
+			case strings.HasSuffix(low, ".iso"):
+				role = "cdrom"
+			default:
+				known := false
+				for _, ext := range vomDiskExtensions {
+					if strings.HasSuffix(low, ext) {
+						known = true
+						break
+					}
+				}
+				if !known {
+					return nil
+				}
+				role = "hda"
 			}
 		}
-		// Plain "disk"/"hda" names without a suffix still count when
-		// nothing better exists — handled by caller fallback.
-		if !ok {
-			return nil
+		if role == "hdb" {
+			return nil // no conf slot for a second hard disk
 		}
-		if fi.Size() > bestSize {
-			best, bestSize = p, fi.Size()
+		if fi.Size() > best[role] {
+			best[role] = fi.Size()
+			path[role] = p
 		}
 		return nil
 	})
-	if best == "" {
+	if err != nil {
+		return m, err
+	}
+	m.disk, m.floppy, m.cdrom = path["hda"], path["fda"], path["cdrom"]
+	if m.disk == "" && m.floppy == "" && m.cdrom == "" {
+		return m, fmt.Errorf("no disk image found")
+	}
+	return m, nil
+}
+
+// vomPickDisk chooses the guest system disk from extracted files:
+// the largest regular file carrying a known disk-image suffix.
+func vomPickDisk(root string) (string, int64, error) {
+	m, err := vomClassifyMedia(root)
+	if err != nil {
+		return "", 0, err
+	}
+	if m.disk == "" {
 		return "", 0, fmt.Errorf("no disk image found")
 	}
-	return best, bestSize, err
+	st, err := os.Stat(m.disk)
+	if err != nil {
+		return "", 0, err
+	}
+	return m.disk, st.Size(), nil
 }
 
 // extractDeb extracts the data.tar payload of a .deb into dest,
@@ -209,15 +285,39 @@ func vomExtractDisk(debPath, vmPath string) (string, bool) {
 		fmt.Println("vom: deb extract failed: " + err.Error())
 		return "", false
 	}
-	disk, _, err := vomPickDisk(tmp)
+	m, err := vomClassifyMedia(tmp)
 	if err != nil {
 		fmt.Println("vom: " + err.Error())
 		return "", false
 	}
-	ext := strings.ToLower(filepath.Ext(disk))
+	// Pure floppy/cdrom machines ship no hda payload — give them an
+	// empty scratch disk so the conf's disk_img= resolves; SeaBIOS
+	// finds no boot sector on it and falls through to fda/cdrom.
+	if m.disk == "" {
+		if err := run("qemu-img", "create", "-f", "qcow2",
+			filepath.Join(vmPath, "disk.qcow2"), "512M"); err != nil {
+			fmt.Println("vom: scratch disk: " + err.Error())
+			return "", false
+		}
+		m.disk = filepath.Join(vmPath, "disk.qcow2")
+	}
+	promoted, ok := vomPromoteMedia(m, vmPath)
+	if !ok {
+		return "", false
+	}
+	return promoted, true
+}
+
+// vomPromote converts one extracted payload to its VM-dir name and
+// returns the system-disk basename for mediaLines. disk<ext> is the
+// boot disk, floppy.img is raw floppy media (conf floppy=), cdrom.iso
+// is cdrom media (conf iso=) — the conf_gen hook wires the extras.
+func vomPromoteMedia(m vomMedia, vmPath string) (string, bool) {
+	ext := strings.ToLower(filepath.Ext(m.disk))
 	if ext == ".qcow_img" {
 		ext = ".qcow2"
 	}
+	diskName := "disk" + ext
 	// mediaLines only recognises a fixed suffix set — convert
 	// anything else (raw .bin/.dsk payloads) to disk.qcow2.
 	known := false
@@ -227,18 +327,69 @@ func vomExtractDisk(debPath, vmPath string) (string, bool) {
 			break
 		}
 	}
-	dst := filepath.Join(vmPath, "disk"+ext)
-	if known {
-		if err := os.Rename(disk, dst); err != nil {
+	if !known {
+		diskName = "disk.qcow2"
+	}
+	// The scratch disk was already created at this name in vmPath;
+	// a real payload always has a different basename (hda.*).
+	if filepath.Base(m.disk) != diskName {
+		if !known {
+			if err := run("qemu-img", "convert", "-O", "qcow2", m.disk,
+				filepath.Join(vmPath, diskName)); err != nil {
+				fmt.Println("vom: qemu-img convert: " + err.Error())
+				return "", false
+			}
+		} else if err := os.Rename(m.disk, filepath.Join(vmPath, diskName)); err != nil {
 			fmt.Println("vom: move disk: " + err.Error())
 			return "", false
 		}
-		return filepath.Base(dst), true
 	}
-	if err := run("qemu-img", "convert", "-O", "qcow2", disk,
-		filepath.Join(vmPath, "disk.qcow2")); err != nil {
-		fmt.Println("vom: qemu-img convert: " + err.Error())
-		return "", false
+	// Aux media are best-effort: a failure loses the floppy/cdrom
+	// attachment but never the system disk.
+	if m.floppy != "" {
+		// conf floppy= always emits -drive if=floppy,format=raw.
+		if strings.HasSuffix(strings.ToLower(m.floppy), ".img") ||
+			strings.HasSuffix(strings.ToLower(m.floppy), ".raw") {
+			if err := os.Rename(m.floppy, filepath.Join(vmPath, "floppy.img")); err != nil {
+				fmt.Println("vom: move floppy: " + err.Error())
+			}
+		} else if err := run("qemu-img", "convert", "-O", "raw", m.floppy,
+			filepath.Join(vmPath, "floppy.img")); err != nil {
+			fmt.Println("vom: floppy convert: " + err.Error())
+		}
 	}
-	return "disk.qcow2", true
+	// CD-ROM media: QEMU's -cdrom accepts ISO9660 and raw sector
+	// images — keep the payload under a cdrom* name; conf_gen wires
+	// it as iso= when the extension is one the launcher handles.
+	if m.cdrom != "" {
+		cext := strings.ToLower(filepath.Ext(m.cdrom))
+		switch cext {
+		case ".iso", ".img", ".bin":
+			if err := os.Rename(m.cdrom,
+				filepath.Join(vmPath, "cdrom"+cext)); err != nil {
+				fmt.Println("vom: move cdrom: " + err.Error())
+			}
+		default:
+			fmt.Println("vom: skipping cdrom payload " + filepath.Base(m.cdrom))
+		}
+	}
+	return diskName, true
+}
+
+// vomExtraMediaLines emits the conf lines for aux media the museum
+// package carried beyond the system disk: floppy.img → floppy=,
+// cdrom.<ext> → iso=. Paths are dir-relative like disk_img=.
+func vomExtraMediaLines(dir string) []string {
+	var out []string
+	if _, err := os.Stat(filepath.Join(dir, "floppy.img")); err == nil {
+		out = append(out, `floppy="`+dir+`/floppy.img"`)
+	}
+	for _, ext := range []string{".iso", ".img", ".bin"} {
+		p := filepath.Join(dir, "cdrom"+ext)
+		if _, err := os.Stat(p); err == nil {
+			out = append(out, `iso="`+dir+"/cdrom"+ext+`"`)
+			break
+		}
+	}
+	return out
 }

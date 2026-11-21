@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -101,7 +102,7 @@ func TestExtractDeb(t *testing.T) {
 func TestVomExtractDisk(t *testing.T) {
 	deb := buildDeb(t, map[string]string{
 		"var/lib/os_museum/images/pcx86/demo/demo_config/hda.qcow2": strings.Repeat("Q", 4096),
-		"var/lib/os_museum/images/pcx86/demo/demo_config/small.img":  "tiny",
+		"var/lib/os_museum/images/pcx86/demo/demo_config/small.img": "tiny",
 	})
 	vmPath := t.TempDir()
 	debPath := filepath.Join(vmPath, "demo-image_1_all.deb")
@@ -137,5 +138,73 @@ func TestVomExtractDiskNoImage(t *testing.T) {
 	}
 	if _, ok := vomExtractDisk(debPath, vmPath); ok {
 		t.Fatal("expected failure for deb without disk image")
+	}
+}
+
+// Museum packages name payloads <role><suffix> (hda/fda/hdb/cdrom) —
+// the same convention get_img_name uses. All roles must land in the
+// VM dir under their quickemu-conf names; hdb has no conf slot.
+func TestVomExtractDiskRoles(t *testing.T) {
+	deb := buildDeb(t, map[string]string{
+		"var/lib/os_museum/images/pcx86/demo/demo_config/hda.qcow2": strings.Repeat("H", 8192),
+		"var/lib/os_museum/images/pcx86/demo/demo_config/fda.img":   "FL2HDISK",
+		"var/lib/os_museum/images/pcx86/demo/demo_config/cdrom.iso": "CDDATA",
+		"var/lib/os_museum/images/pcx86/demo/demo_config/hdb.img":   "SHOULDNOTPROMOTE",
+	})
+	vmPath := t.TempDir()
+	debPath := filepath.Join(vmPath, "demo-image_1_all.deb")
+	if err := os.WriteFile(debPath, deb, 0644); err != nil {
+		t.Fatal(err)
+	}
+	name, ok := vomExtractDisk(debPath, vmPath)
+	if !ok {
+		t.Fatal("vomExtractDisk failed")
+	}
+	if name != "disk.qcow2" {
+		t.Fatalf("want disk.qcow2, got %q", name)
+	}
+	for _, want := range []string{"disk.qcow2", "floppy.img", "cdrom.iso"} {
+		if _, err := os.Stat(filepath.Join(vmPath, want)); err != nil {
+			t.Fatalf("%s not promoted: %v", want, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(vmPath, "hdb.img")); !os.IsNotExist(err) {
+		t.Fatal("hdb payload should not be promoted")
+	}
+	lines := vomExtraMediaLines(vmPath)
+	joined := strings.Join(lines, "\n")
+	if !strings.Contains(joined, `floppy="`+vmPath+`/floppy.img"`) {
+		t.Fatalf("missing floppy line: %v", lines)
+	}
+	if !strings.Contains(joined, `iso="`+vmPath+`/cdrom.iso"`) {
+		t.Fatalf("missing iso line: %v", lines)
+	}
+}
+
+// A floppy-only museum machine ships no hda — extraction must still
+// succeed, leaving an empty scratch disk plus the raw floppy image.
+func TestVomExtractDiskFloppyOnly(t *testing.T) {
+	if _, err := exec.LookPath("qemu-img"); err != nil {
+		t.Skip("qemu-img not on PATH")
+	}
+	deb := buildDeb(t, map[string]string{
+		"var/lib/os_museum/images/pcx86/demo/demo_config/fda.img": "BOOTSECTOR",
+	})
+	vmPath := t.TempDir()
+	debPath := filepath.Join(vmPath, "demo-image_1_all.deb")
+	if err := os.WriteFile(debPath, deb, 0644); err != nil {
+		t.Fatal(err)
+	}
+	name, ok := vomExtractDisk(debPath, vmPath)
+	if !ok {
+		t.Fatal("floppy-only vomExtractDisk failed")
+	}
+	if name != "disk.qcow2" {
+		t.Fatalf("want disk.qcow2, got %q", name)
+	}
+	for _, want := range []string{"disk.qcow2", "floppy.img"} {
+		if _, err := os.Stat(filepath.Join(vmPath, want)); err != nil {
+			t.Fatalf("%s missing: %v", want, err)
+		}
 	}
 }

@@ -37,7 +37,7 @@ var guestTypes = map[string][2]string{
 	"windows-server": {"windows-server", "iso"},
 	// vom guests span DOS→modern Linux; generic linux quirks apply
 	// and the disk-image branch of mediaLines wires disk_img= anyway.
-	"vom":            {"linux", "img"},
+	"vom": {"linux", "img"},
 }
 
 func guestFor(osName, release string) (guest, imgType string) {
@@ -122,7 +122,7 @@ var staticTweaks = map[string][]string{
 	"proxmox-ve":     {`disk_size="20G"`, `ram="4G"`},
 	// Museum guests are overwhelmingly BIOS-era; SeaBIOS boots nearly
 	// everything including the few UEFI-capable stragglers via CSM.
-	"vom":            {`boot="legacy"`},
+	"vom": {`boot="legacy"`},
 	// The live squashfs uncompresses to ~22GiB — the 16G default
 	// cannot hold the cloned install.
 	"parrotsec": {`disk_size="40G"`},
@@ -287,6 +287,13 @@ func mkconf(osName, release, edition, imageFile, isoFile, dir, arch, catTags str
 	}
 	for _, l := range osTweaks(osName, release, edition) {
 		b.WriteString(l + "\n")
+	}
+	// Museum packages can carry floppy/cdrom payloads alongside the
+	// system disk — wire them as aux media when present.
+	if osName == "vom" {
+		for _, l := range vomExtraMediaLines(dir) {
+			b.WriteString(l + "\n")
+		}
 	}
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		fmt.Println(err)
