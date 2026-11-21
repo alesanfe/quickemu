@@ -636,6 +636,13 @@
 "sha256": "7f880a0f66d6989ace17ecdbf1360c0f6dd83b37bf8c18a9c26a7e191c36d2da",
 "size": 409627850
 },
+"ging-debian-gnu-kfreebsd-0.1.0": {
+"deb": "os-museum-machine-ging-debian-gnu-kfreebsd-0.1.0-image_0_all.deb",
+"name": "Debian GNU/kFreeBSD 0.1.0",
+"path": "pool/main/o/os-museum-machine-ging-debian-gnu-kfreebsd-0.1.0-image/os-museum-machine-ging-debian-gnu-kfreebsd-0.1.0-image_0_all.deb",
+"sha256": "d2035a874294cdac7ab888a7463c12d8f13d6c7fa808dab500f619332bc0f707",
+"size": 172367316
+},
 "grid-os-3.3.1": {
 "deb": "os-museum-machine-grid-os-3.3.1-image_0_all.deb",
 "name": "GRiD-OS (InteGRID)",
