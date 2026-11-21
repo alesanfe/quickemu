@@ -1,5 +1,5 @@
-// client2_test.go: handshake edge cases, path helpers and the
-// secondary error branches that keep coverage honest.
+// client_protocol_test.go: handshake edge cases, path helpers and the
+// secondary error branches.
 package qga
 
 import (

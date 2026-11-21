@@ -1,6 +1,6 @@
-// edge_test.go: the residual error branches — dial classification
-// tails, typed-command error/decode paths, exec edge cases and the
-// push/pull failure matrix that a hostile or broken agent can raise.
+// client_errors_test.go: client error paths against a hostile or broken agent — dial
+// classification tails, typed-command error/decode paths, exec edge
+// cases and the push/pull failure matrix.
 package qga
 
 import (
