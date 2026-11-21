@@ -4,7 +4,9 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -15,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/alesanfe/quickemu/tools/qelib"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -98,9 +101,14 @@ func waitSSHDown(ctx context.Context, e *emitter, port int, timeout time.Duratio
 
 // waitPIDGone blocks until the recorded QEMU pid exits — the clean
 // end of a `shutdown: poweroff` autoinstall or a guest poweroff.
+// Install-scale waits (timeout >= 15min — the 3-minute post-step
+// shutdown polls stay below) also arm the boot-stall guard: a guest
+// stuck in firmware (OVMF DVD timeout, dead bootloader) shows zero
+// block activity and would otherwise burn the whole install window.
 func waitPIDGone(ctx context.Context, e *emitter, vmDir, vm string, timeout time.Duration) error {
 	pidFile := filepath.Join(vmDir, vm+".pid")
 	deadline := time.Now().Add(timeout)
+	stall := newBootStallGuard(ctx, vmDir, vm, timeout)
 	for time.Now().Before(deadline) {
 		select {
 		case <-ctx.Done():
@@ -115,10 +123,135 @@ func waitPIDGone(ctx context.Context, e *emitter, vmDir, vm string, timeout time
 		if _, err := fmt.Sscanf(strings.TrimSpace(string(b)), "%d", &pid); err == nil && !pidAlive(pid) {
 			return nil
 		}
+		if stall != nil {
+			if err := stall.check(e); err != nil {
+				return err
+			}
+		}
 		e.progress("wait-poweroff", "qemu still running")
 		time.Sleep(5 * time.Second)
 	}
 	return fmt.Errorf("VM still running after %s", timeout)
+}
+
+// bootStallGuard fails an install wait when the guest's block devices
+// show no read OR write activity for a sustained window — the
+// signature of a VM that never got past firmware. Reads count, so a
+// TCG guest slowly loading its installer keeps the guard quiet; only
+// a truly frozen disk queue trips it. An unreachable QMP monitor
+// reads as "unknown" and disarms the check rather than false-firing.
+//
+// Known blind spot: an installer parked in a long network-only phase
+// (package mirror download into RAM) shows no block I/O either — the
+// window is deliberately generous and the failure is resumable.
+type bootStallGuard struct {
+	ctx     context.Context
+	qmpPath string
+	last    int64
+	lastChg time.Time
+	next    time.Time
+	window  time.Duration
+}
+
+// newBootStallGuard arms only for install-scale waits; short shutdown
+// polls and tiny timeouts get nil (guard off).
+func newBootStallGuard(ctx context.Context, vmDir, vm string, timeout time.Duration) *bootStallGuard {
+	if timeout < 15*time.Minute {
+		return nil
+	}
+	window := 20 * time.Minute
+	if v := os.Getenv("QE_STALL_MINUTES"); v != "" {
+		if m, err := strconv.Atoi(v); err == nil {
+			if m <= 0 {
+				return nil
+			}
+			window = time.Duration(m) * time.Minute
+		}
+	}
+	return &bootStallGuard{
+		ctx:     ctx,
+		qmpPath: qelib.SockPath(vmDir, vm, qelib.SockQMP),
+		lastChg: time.Now(),
+		next:    time.Now(),
+		window:  window,
+	}
+}
+
+// check samples block activity at most every 30s and reports a stall
+// once the activity total has been frozen for the whole window.
+func (g *bootStallGuard) check(e *emitter) error {
+	if g.ctx.Err() != nil || time.Now().Before(g.next) {
+		return nil
+	}
+	g.next = time.Now().Add(30 * time.Second)
+	a := qmpBlockActivity(g.ctx, g.qmpPath)
+	if a < 0 {
+		return nil // monitor unreachable — unknown, not idle
+	}
+	if a != g.last {
+		g.last, g.lastChg = a, time.Now()
+		return nil
+	}
+	if idle := time.Since(g.lastChg); idle > g.window {
+		if e != nil {
+			e.progress("wait-poweroff",
+				fmt.Sprintf("boot stall suspected: block activity frozen for %s", idle.Round(time.Minute)))
+		}
+		return fmt.Errorf("install VM shows no disk activity for %s — "+
+			"probable boot stall (firmware never handed off to the installer); "+
+			"override with QE_STALL_MINUTES=0", idle.Round(time.Minute))
+	}
+	return nil
+}
+
+// qmpBlockActivity returns the summed read+write bytes across the
+// VM's block devices via QMP query-blockstats, or -1 when the monitor
+// socket or handshake fails — same minimal pattern as qmpStatus.
+func qmpBlockActivity(ctx context.Context, path string) int64 {
+	d := net.Dialer{Timeout: 3 * time.Second}
+	conn, err := d.DialContext(ctx, "unix", path)
+	if err != nil {
+		return -1
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	reader := bufio.NewReader(conn)
+	if _, err := reader.ReadString('\n'); err != nil { // greeting
+		return -1
+	}
+	for _, cmd := range []string{
+		`{"execute":"qmp_capabilities"}`,
+		`{"execute":"query-blockstats"}`,
+	} {
+		if _, err := fmt.Fprintf(conn, "%s\n", cmd); err != nil {
+			return -1
+		}
+	}
+	// Replies arrive in order; the capabilities ack is an object
+	// ({"return":{}}), the stats reply a list — take the first list.
+	for i := 0; i < 4; i++ {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			return -1
+		}
+		var resp struct {
+			Return []struct {
+				Stats struct {
+					Rd int64 `json:"rd_bytes"`
+					Wr int64 `json:"wr_bytes"`
+				} `json:"stats"`
+			} `json:"return"`
+		}
+		if json.Unmarshal([]byte(line), &resp) != nil || resp.Return == nil {
+			continue
+		}
+		var total int64
+		for _, s := range resp.Return {
+			total += s.Stats.Rd + s.Stats.Wr
+		}
+		return total
+	}
+	return -1
 }
 
 // serialTap shares the single live serial connection: QEMU's unix
