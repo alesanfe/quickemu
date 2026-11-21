@@ -157,9 +157,6 @@ func opReserve(reg, port, pidS, inst, lease, startTime string) int {
 		return die("BAD_ARGS", "reserve needs --port and --pid")
 	}
 	f := filepath.Join(reg, port)
-	if _, err := os.Stat(f); err == nil {
-		return die("PORT_TAKEN", "port "+port+" reserved")
-	}
 	rec := pidS + " " + strconv.FormatInt(time.Now().Unix(), 10) + " " + inst
 	if lease != "" {
 		if ls, err := strconv.ParseInt(lease, 10, 64); err == nil && ls > 0 {
@@ -174,7 +171,24 @@ func opReserve(reg, port, pidS, inst, lease, startTime string) int {
 		}
 		rec += " " + startTime
 	}
-	if err := os.WriteFile(f, []byte(rec), 0o600); err != nil {
+	// O_EXCL makes the reservation atomic: Stat+WriteFile was a
+	// check-then-act race — concurrent reserves all saw "absent" and
+	// all wrote (and WriteFile's O_TRUNC would even clobber the
+	// winner's record). First creator wins; the rest get EEXIST.
+	fh, err := os.OpenFile(f, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		if os.IsExist(err) {
+			return die("PORT_TAKEN", "port "+port+" reserved")
+		}
+		return die("PORT_PERSIST", err.Error())
+	}
+	if _, err := fh.WriteString(rec); err != nil {
+		fh.Close()
+		os.Remove(f)
+		return die("PORT_PERSIST", err.Error())
+	}
+	if err := fh.Close(); err != nil {
+		os.Remove(f)
 		return die("PORT_PERSIST", err.Error())
 	}
 	return ok(map[string]any{"port": port})

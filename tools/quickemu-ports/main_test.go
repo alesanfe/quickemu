@@ -1,4 +1,4 @@
-// main_test.go: in-process run() coverage via test-binary re-exec —
+// main_test.go: in-process run() tests via test-binary re-exec —
 // envelope shape, exit codes and registry side effects are all
 // asserted, including the reserve/release/find lifecycle.
 package main
