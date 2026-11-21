@@ -346,6 +346,10 @@ type checkProbeResult struct {
 	Status  string `json:"status"`
 	URL     string `json:"url,omitempty"`
 	Reason  string `json:"reason,omitempty"`
+	// ART-001 staged depth — populated by --check-artifact-json;
+	// --check-json leaves them empty (reachable is its ceiling).
+	Level    string `json:"level,omitempty"`
+	Artifact string `json:"artifact,omitempty"`
 }
 
 // runChecksJSON is the machine-readable sibling of runChecks: same
@@ -413,6 +417,49 @@ func runChecksArtifact(osName, release, edition string) int {
 	return rc
 }
 
+// runChecksArtifactJSON is the machine-readable sibling of
+// runChecksArtifact: identical fan-out and gating, but rows carry
+// level/artifact and rc stays 1 unless every pass reached
+// level=="artifact" — reachable-but-unrecognized is REACH, not PASS.
+func runChecksArtifactJSON(osName, release, edition string) int {
+	archs := []string{arch}
+	if checkAllArc {
+		archs = []string{"amd64", "arm64"}
+	}
+	var results []checkProbeResult
+	rc := 0
+	emit := func() int {
+		counts := map[string]int{}
+		for _, r := range results {
+			counts[r.Status+":"+r.Level]++
+			if r.Status == "fail" || r.Status == "error" ||
+				(r.Status == "pass" && r.Level != "artifact") {
+				rc = 1
+			}
+		}
+		qelib.EmitOK("quickget.check", "quickget/"+qelib.QEVersion,
+			map[string]any{
+				"results": results,
+				"summary": counts,
+			})
+		return rc
+	}
+	if osName == "" {
+		for _, a := range archs {
+			for _, e := range loadCatalog() {
+				results = append(results,
+					actCheckArtifactJSON(e.OS, "", "", a)...)
+			}
+		}
+		return emit()
+	}
+	for _, a := range archs {
+		results = append(results,
+			actCheckArtifactJSON(osName, release, edition, a)...)
+	}
+	return emit()
+}
+
 // actCheckArtifact mirrors actCheck but probes one stage deeper
 // (ART-001): each combo must reach the artifact-magic stage for the
 // overall rc to stay 0 — REACH (reachable, unrecognized format) and
@@ -452,6 +499,18 @@ func actCheckArtifact(osName, release, edition, arch string) int {
 // coded results — precheck prose stays off stdout because the caller
 // emits a single JSON envelope.
 func actCheckJSON(osName, release, edition, arch string) []checkProbeResult {
+	return actCheckProbe(osName, release, edition, arch, "check-json")
+}
+
+// actCheckArtifactJSON is the artifact-stage sibling (ART-001): same
+// gating and combo expansion, but each row probes image magic bytes
+// and carries level/artifact — "pass" alone no longer certifies the
+// download, level=="artifact" does.
+func actCheckArtifactJSON(osName, release, edition, arch string) []checkProbeResult {
+	return actCheckProbe(osName, release, edition, arch, "check-artifact-json")
+}
+
+func actCheckProbe(osName, release, edition, arch, probeCmd string) []checkProbeResult {
 	cat := loadCatalog()
 	e := findEntry(cat, osName)
 	if e == nil {
@@ -512,20 +571,23 @@ func actCheckJSON(osName, release, edition, arch string) []checkProbeResult {
 			})
 			continue
 		}
-		out, err := tool("quickget-catalog", "check-json",
+		out, err := tool("quickget-catalog", probeCmd,
 			osName, c[0], c[1], arch)
 		res := checkProbeResult{
 			OS: osName, Release: c[0], Edition: c[1], Arch: arch,
 			Status: "error",
 		}
 		var probe struct {
-			Status string `json:"status"`
-			URL    string `json:"url"`
-			Reason string `json:"reason"`
+			Status   string `json:"status"`
+			URL      string `json:"url"`
+			Reason   string `json:"reason"`
+			Level    string `json:"level"`
+			Artifact string `json:"artifact"`
 		}
 		if err == nil && json.Unmarshal([]byte(out), &probe) == nil {
 			res.Status, res.URL, res.Reason =
 				probe.Status, probe.URL, probe.Reason
+			res.Level, res.Artifact = probe.Level, probe.Artifact
 		} else {
 			res.Reason = strings.TrimSpace(out)
 			if res.Reason == "" {

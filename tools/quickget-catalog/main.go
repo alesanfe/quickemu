@@ -120,7 +120,8 @@ var catCmds = map[string]catCmd{
 	"list": cmdList, "releases": cmdReleases, "releases-all": cmdReleasesAll,
 	"editions": cmdEditions, "arch": cmdArch, "url": cmdURL, "check": cmdCheck,
 	"check-json": cmdCheckJSON, "check-artifact": cmdCheckArtifact,
-	"info": cmdInfo, "info-json": cmdInfoJSON, "trust": cmdTrust,
+	"check-artifact-json": cmdCheckArtifactJSON,
+	"info":                cmdInfo, "info-json": cmdInfoJSON, "trust": cmdTrust,
 	"meta": cmdMeta, "tags": cmdTags,
 }
 
@@ -129,7 +130,8 @@ var catCmds = map[string]catCmd{
 var needsOS = map[string]bool{
 	"releases": true, "editions": true, "arch": true, "url": true,
 	"check": true, "check-json": true, "check-artifact": true,
-	"info": true, "info-json": true, "trust": true,
+	"check-artifact-json": true,
+	"info":                true, "info-json": true, "trust": true,
 	"tags": true,
 }
 
@@ -508,6 +510,21 @@ func cmdCheck(cat *Catalog, args []string) int {
 
 func cmdCheckJSON(cat *Catalog, args []string) int {
 	out, ok := probeCheck(cat, args)
+	if !ok {
+		return 1
+	}
+	b, _ := json.Marshal(out)
+	fmt.Println(string(b))
+	return 0
+}
+
+// cmdCheckArtifactJSON is the machine-readable sibling of
+// cmdCheckArtifact: same probeCheckArtifact verdict as a JSON
+// checkOutcome — status + level ("artifact" only when magic bytes
+// matched) + artifact kind. Machine consumers (url-health sweeps,
+// dashboards) must not parse the PASS/REACH prose.
+func cmdCheckArtifactJSON(cat *Catalog, args []string) int {
+	out, ok := probeCheckArtifact(cat, args)
 	if !ok {
 		return 1
 	}

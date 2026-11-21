@@ -126,29 +126,31 @@ func main() {
 
 // opFlags maps each operation flag to its dispatch op name.
 var opFlags = map[string]string{
-	"--download":       "download",
-	"-download":        "download",
-	"--create-config":  "config",
-	"-create-config":   "config",
-	"--url":            "url",
-	"-url":             "url",
-	"--check":          "check",
-	"-check":           "check",
-	"--check-json":     "checkjson",
-	"-checkjson":       "checkjson",
-	"--check-artifact": "checkartifact",
-	"-check-artifact":  "checkartifact",
-	"--show":           "show",
-	"-show":            "show",
-	"--open-homepage":  "homepage",
-	"-open-homepage":   "homepage",
-	"--update":         "update",
-	"-update":          "update",
-	"--chunkcheck":     "chunkcheck",
-	"-chunkcheck":      "chunkcheck",
-	"chunkcheck":       "chunkcheck",
-	"macos-support":    "macos-support",
-	"macos_support":    "macos-support",
+	"--download":            "download",
+	"-download":             "download",
+	"--create-config":       "config",
+	"-create-config":        "config",
+	"--url":                 "url",
+	"-url":                  "url",
+	"--check":               "check",
+	"-check":                "check",
+	"--check-json":          "checkjson",
+	"-checkjson":            "checkjson",
+	"--check-artifact":      "checkartifact",
+	"-check-artifact":       "checkartifact",
+	"--check-artifact-json": "checkartifactjson",
+	"-check-artifact-json":  "checkartifactjson",
+	"--show":                "show",
+	"-show":                 "show",
+	"--open-homepage":       "homepage",
+	"-open-homepage":        "homepage",
+	"--update":              "update",
+	"-update":               "update",
+	"--chunkcheck":          "chunkcheck",
+	"-chunkcheck":           "chunkcheck",
+	"chunkcheck":            "chunkcheck",
+	"macos-support":         "macos-support",
+	"macos_support":         "macos-support",
 }
 
 // listActions maps --list* flags to their terminal actions.
@@ -253,7 +255,8 @@ func parseArgs() (string, []string) {
 // OSes itself (checkjson → actCheckJSON "unknown os" error row).
 func osGateExempt(op string) bool {
 	switch op {
-	case "config", "homepage", "chunkcheck", "macos-support", "checkjson":
+	case "config", "homepage", "chunkcheck", "macos-support", "checkjson",
+		"checkartifactjson":
 		return true
 	}
 	return false
@@ -290,6 +293,8 @@ func dispatchOp(op, osName, release, edition string, pos []string) int {
 		rc = runChecksJSON(osName, release, edition)
 	case "checkartifact":
 		rc = runChecksArtifact(osName, release, edition)
+	case "checkartifactjson":
+		rc = runChecksArtifactJSON(osName, release, edition)
 	case "download":
 		if osName == "" || release == "" {
 			fmt.Fprintln(os.Stdout, "ERROR! You must specify an OS and release.")
