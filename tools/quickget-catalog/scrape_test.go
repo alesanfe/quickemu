@@ -120,7 +120,7 @@ func TestScrapeUbuntuFlavour(t *testing.T) {
 
 func TestScrapeReleasesEditions(t *testing.T) {
 	fakeFetch(t, map[string]string{
-		"https://www.pureos.net/download/": `"https://a-downloads.puri.sm-x-y-v10"`,
+		"https://www.pureos.net/download/": `"https://storage.puri.sm/pureos/images/crimson/2026.05/gnome/pureos-10-gnome-live-20240101_amd64.iso"`,
 		"https://ftp.halifax.rwth-aachen.de/blackarch/iso/": `
 		  <a href="blackarch-linux-full-2023-x86_64.iso">x</a>
 		  <a href="blackarch-linux-slim-2023-x86_64.iso">y</a>`,

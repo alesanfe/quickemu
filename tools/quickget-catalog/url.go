@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/alesanfe/quickemu/tools/qelib"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -164,6 +165,125 @@ func artifactISO(e *Entry, release, edition string) string {
 		}
 	}
 	return ""
+}
+
+// tagTokenRe bounds catalog_tags values written into generated .conf
+// files: tokens stay free of quotes, whitespace and TOML-hostile bytes.
+var tagTokenRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
+
+// artifactTags collects the taxonomy tag ids declared on the
+// metadata.artifacts rows matching (release,edition), deduplicated.
+// A row field set to "" acts as a wildcard: static catalogs pin exact
+// release+edition rows while scrape-resolved OSes declare edition- or
+// OS-level rows that apply to every release. Rows or tag strings that
+// do not survive tagTokenRe are dropped — the conf writer treats the
+// joined value as already safe.
+//
+// When no row matches the edition exactly, a second pass matches by
+// edition family — the id cut at its first '-' and stripped of a
+// trailing "_preinstalled" (Budgie-Atomic→Budgie, cinnamon-openrc→
+// cinnamon, Xfce_preinstalled→Xfce) — but only for families whose
+// rows all declare the same tags. Families with disagreeing members
+// (bazzite deck-*, peppermint devuan-*) stay exact-only so an
+// ambiguous query cannot union contradictory tags.
+func artifactTags(e *Entry, release, edition string) []string {
+	arts, _ := e.Metadata["artifacts"].([]any)
+	if tags := artifactRows(arts, release, edition, ""); len(tags) > 0 || edition == "" {
+		return tags
+	}
+	return artifactRows(arts, release, edition, editionFamily(edition))
+}
+
+// artifactRows unions the tags of artifact rows matching release and
+// edition. fam == "" means exact (case-insensitive) edition match —
+// "" row editions are wildcards and always match. fam != "" is the
+// family pass: only rows whose own family equals fam and whose family
+// is tag-uniform across the entry may match.
+func artifactRows(arts []any, release, edition, fam string) []string {
+	var tags []string
+	seen := map[string]bool{}
+	var uniform map[string]bool
+	if fam != "" {
+		uniform = uniformArtifactFamilies(arts)
+	}
+	for _, a := range arts {
+		m, _ := a.(map[string]any)
+		ar, _ := m["release"].(string)
+		ae, _ := m["edition"].(string)
+		if ar != "" && ar != release {
+			continue
+		}
+		var match bool
+		if fam == "" {
+			// Edition ids are matched case-insensitively: consumers
+			// spell them differently (quickget_data uses MATE/XFCE,
+			// the catalog mate/xfce) and the tags are descriptive,
+			// not contractual.
+			match = ae == "" || strings.EqualFold(ae, edition)
+		} else {
+			match = ae != "" && uniform[editionFamily(ae)] && editionFamily(ae) == fam
+		}
+		if !match {
+			continue
+		}
+		raw, _ := m["tags"].([]any)
+		for _, t := range raw {
+			s, _ := t.(string)
+			if tagTokenRe.MatchString(s) && !seen[s] {
+				seen[s] = true
+				tags = append(tags, s)
+			}
+		}
+	}
+	return tags
+}
+
+// editionFamily reduces an edition id to its taxonomy family: a
+// trailing "_preinstalled" marker is dropped (preinstalled atomic
+// images carry the same DE tags as the installer edition) and the id
+// is cut at the first '-' so init-system/variant suffixes collapse
+// (cinnamon-openrc→cinnamon, Budgie-Atomic→budgie).
+func editionFamily(ed string) string {
+	ed = strings.TrimSuffix(ed, "_preinstalled")
+	if i := strings.IndexByte(ed, '-'); i >= 0 {
+		ed = ed[:i]
+	}
+	return strings.ToLower(ed)
+}
+
+// uniformArtifactFamilies marks each edition family whose artifact
+// rows all declare the same tag set — only those families may be
+// matched by editionFamily fallback.
+func uniformArtifactFamilies(arts []any) map[string]bool {
+	sig := map[string]string{}
+	ok := map[string]bool{}
+	for _, a := range arts {
+		m, _ := a.(map[string]any)
+		ae, _ := m["edition"].(string)
+		if ae == "" {
+			continue
+		}
+		fam := editionFamily(ae)
+		var ts []string
+		if raw, is := m["tags"].([]any); is {
+			for _, t := range raw {
+				if s, is := t.(string); is && tagTokenRe.MatchString(s) {
+					ts = append(ts, s)
+				}
+			}
+		}
+		sort.Strings(ts)
+		s := strings.Join(ts, ",")
+		if prev, seen := sig[fam]; seen {
+			if prev != s {
+				ok[fam] = false
+			}
+		} else {
+			sig[fam] = s
+			ok[fam] = true
+		}
+	}
+	return ok
 }
 
 // expandVars resolves the residual ${VAR}/parameter-expansion tokens

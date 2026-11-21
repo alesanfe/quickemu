@@ -56,18 +56,24 @@ func scrapeEditions(osName, release string) []string {
 }
 
 func releasesPureOS() []string {
-	// releases_pureos: download page, first puri.sm link, 4th '-' field
+	// releases_pureos: the download page links storage.puri.sm ISOs
+	// named pureos-<rel>-<edition>-live-<yyyymmdd>_amd64.iso — the
+	// release is the PureOS major version.
 	body, err := fetchString("https://www.pureos.net/download/")
 	if err != nil {
 		return nil
 	}
-	for _, m := range regexp.MustCompile(`"([^"]*downloads\.puri[^"]*)"`).FindAllStringSubmatch(body, -1) {
-		f := strings.Split(m[1], "-")
-		if len(f) > 4 {
-			return []string{f[4]}
+	seen := map[string]bool{}
+	var rels []string
+	for _, m := range regexp.MustCompile(
+		`pureos-([0-9]+)-[a-z]+-live-[0-9]+_amd64\.iso`).FindAllStringSubmatch(body, -1) {
+		if !seen[m[1]] {
+			seen[m[1]] = true
+			rels = append(rels, m[1])
 		}
 	}
-	return nil
+	sort.Slice(rels, func(i, j int) bool { return versionLess(rels[j], rels[i]) })
+	return rels
 }
 
 func releasesRocky() []string {
@@ -118,24 +124,28 @@ func releasesArtix() []string {
 }
 
 func releasesSlitaz() []string {
-	// releases_slitaz: rolling index iso filenames, unique versions.
-	body, err := fetchString("https://mirror.slitaz.org/iso/rolling/")
+	// releases_slitaz: /archives/rolling index — slitaz-rolling*.iso
+	// stems are the rolling flavors; upstream ships no version numbers.
+	body, err := fetchString("https://mirror.slitaz.org/archives/rolling/")
 	if err != nil {
 		return nil
 	}
 	seen := map[string]bool{}
 	var rels []string
-	for _, m := range regexp.MustCompile(`class='iso'[^>]*>'?([^'<>]+)`).FindAllStringSubmatch(body, -1) {
-		f := strings.TrimSuffix(m[1], "'")
-		parts := strings.SplitN(f, "-", 3)
-		if len(parts) < 3 || !strings.HasSuffix(f, ".iso") {
-			continue
-		}
-		ver := strings.TrimSuffix(parts[2], ".iso")
-		if !seen[ver] {
-			seen[ver] = true
-			rels = append(rels, ver)
+	for _, m := range regexp.MustCompile(`href="slitaz-([a-z0-9-]+)\.iso"`).FindAllStringSubmatch(body, -1) {
+		if !seen[m[1]] {
+			seen[m[1]] = true
+			rels = append(rels, m[1])
 		}
 	}
+	// "rolling" is the standard ISO — lead with it so `latest` and
+	// the --list ordering put the default flavor first.
+	sort.SliceStable(rels, func(i, j int) bool {
+		ri, rj := rels[i] == "rolling", rels[j] == "rolling"
+		if ri != rj {
+			return ri
+		}
+		return rels[i] < rels[j]
+	})
 	return rels
 }

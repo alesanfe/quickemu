@@ -1,4 +1,4 @@
-// scrape_cloud_extra_test.go — offline coverage for the QE-041 cloud
+// scrape_cloud_extra_test.go — offline tests for the QE-041 cloud
 // catalog resolvers (ubuntu/arch/rocky/alma/opensuse/centos-stream) and
 // the debian-cloud edition split, plus catalog-entry metadata checks
 // for the new qcow2 image_type entries. No network: fakeFetch serves

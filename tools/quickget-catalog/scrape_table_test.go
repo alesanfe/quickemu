@@ -1,4 +1,4 @@
-// scrape2_test.go — offline scrape() table coverage — mega-table + releases/editions (harness in scrape_harness_test.go)
+// scrape_table_test.go — offline scrape() table tests — mega-table + releases/editions (harness in scrape_harness_test.go)
 package main
 
 import (
@@ -334,6 +334,14 @@ func TestScrapeAll(t *testing.T) {
 		{"sortix", "latest", "", "amd64", false},
 		{"postmarketos", "latest", "console", "amd64", false},
 		{"postmarketos", "latest", "plasma-desktop", "amd64", false},
+		{"ubuntu-touch", "24.04-1.x", "", "amd64", false},
+		{"ubuntu-touch", "latest", "", "amd64", false},
+		{"sailfish-x86", "latest", "", "amd64", false},
+		{"sailfish-x86", "0.2", "", "amd64", false},
+		{"sailfish-x86", "9.9", "", "amd64", true},
+		{"lineageos", "21.0", "tv", "amd64", false},
+		{"lineageos", "21.0", "tv-go", "amd64", false},
+		{"lineageos", "21.0", "bogus", "amd64", true},
 		{"ovirt-node", "latest", "el8", "amd64", false},
 		{"ovirt-node", "latest", "el9", "amd64", false},
 		{"ploplinux", "latest", "", "amd64", false},
@@ -465,14 +473,14 @@ func TestScrapeAll(t *testing.T) {
 
 func TestScrapeReleasesAndEditions(t *testing.T) {
 	stubNet(t)
-	if r := scrapeReleases("pureos"); len(r) == 0 || r[0] != "x/" {
+	if r := scrapeReleases("pureos"); len(r) == 0 || r[0] != "11" {
 		t.Fatalf("pureos rels: %v", r)
 	}
 	if r := scrapeReleases("rockylinux"); len(r) != 2 || r[0] != "8.9" {
 		t.Fatalf("rocky rels: %v", r)
 	}
-	if r := scrapeReleases("slitaz"); len(r) == 0 {
-		t.Fatal("slitaz rels empty")
+	if r := scrapeReleases("slitaz"); len(r) == 0 || r[0] != "rolling" {
+		t.Fatalf("slitaz rels: %v", r)
 	}
 	if r := scrapeReleases("nope"); r != nil {
 		t.Fatalf("unknown: %v", r)

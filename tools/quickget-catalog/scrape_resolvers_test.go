@@ -1,4 +1,4 @@
-// scrape_resolvers_test.go — per-OS resolver coverage, batch-2 get_* ports (split of scrape2_test.go)
+// scrape_resolvers_test.go — per-OS resolver tests, get_* ports (split of scrape_table_test.go)
 package main
 
 import (
@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// --- Batch-2 resolver coverage (get_* ports) ---
+// --- Batch-2 resolver tests (get_* ports) ---
 
 func TestScrapeGaruda(t *testing.T) {
 	fakeFetch(t, map[string]string{
@@ -50,12 +50,45 @@ func TestScrapePclinuxos(t *testing.T) {
 
 func TestScrapeRedoxos(t *testing.T) {
 	fakeFetch(t, map[string]string{
-		"https://static.redox-os.org/releases/0.9.0/x86_64/SHA256SUM": "hash111  redox_desktop_0.9.0_a_livedisk.iso.zst\nhash222  redox_desktop_0.9.0_b_livedisk.iso.zst",
+		// Real SHA256SUM marks entries `hash *name` (binary mode).
+		"https://static.redox-os.org/releases/0.9.0/x86_64/SHA256SUM": "hash111 *redox_desktop_0.9.0_a_livedisk.iso.zst\nhash222 *redox_desktop_0.9.0_b_livedisk.iso.zst",
+		// ≤0.8.0 ships plain .iso (no .zst) — VISTA-044 B-2.
+		"https://static.redox-os.org/releases/0.8.0/x86_64/SHA256SUM": "hash333 *redox_desktop_x86_64_2022-11-23_638_harddrive.img\nhash444 *redox_desktop_x86_64_2022-11-23_638_livedisk.iso",
+		// 0.7.0 predates the livedisk layout entirely.
+		"https://static.redox-os.org/releases/0.7.0/x86_64/SHA256SUM": "hash555 *redox_desktop_x86_64_harddrive.img",
 	})
 	u, h, err := scrape("redoxos", "0.9.0", "desktop", "x86_64")
 	// tail -1 picks the LAST livedisk row.
 	if err != nil || !strings.HasSuffix(u, "redox_desktop_0.9.0_b_livedisk.iso.zst") || h != "hash222" {
 		t.Fatalf("redoxos u=%q h=%q err=%v", u, h, err)
+	}
+	// Plain .iso resolves to the file, never the directory.
+	u, h, err = scrape("redoxos", "0.8.0", "desktop", "x86_64")
+	if err != nil || !strings.HasSuffix(u, "redox_desktop_x86_64_2022-11-23_638_livedisk.iso") || strings.HasSuffix(u, "/") || h != "hash444" {
+		t.Fatalf("redoxos 0.8.0 u=%q h=%q err=%v", u, h, err)
+	}
+	// No livedisk artifact → explicit error, not a directory URL.
+	if u, _, err = scrape("redoxos", "0.7.0", "desktop", "x86_64"); err == nil || strings.HasSuffix(u, "/") {
+		t.Fatalf("redoxos 0.7.0 u=%q err=%v", u, err)
+	}
+}
+
+// raspberrypios-desktop: the mirror lists each ISO twice — once in
+// href="…" and again as link text `>name.iso<`. The loose [^"/]* class
+// let a match start at '>', and versionLess preferred '>name' over
+// 'name' ('>' 0x3E > '2' 0x32) → URL shipped a literal '>' (VISTA-044 B-1).
+func TestScrapeRaspberrypiosDesktop(t *testing.T) {
+	row := `<tr><td><a href="2026-10-13-raspios-trixie-amd64.iso">2026-10-13-raspios-trixie-amd64.iso</a></td><td>2.6G</td></tr>`
+	fakeFetch(t, map[string]string{
+		"https://downloads.raspberrypi.org/rpd_x86/images/":                   `<a href="rpd_x86-2024-11-19/">d</a><a href="rpd_x86-2026-10-15/">d</a>`,
+		"https://downloads.raspberrypi.org/rpd_x86/images/rpd_x86-2026-10-15": row + `<a href="2026-10-13-raspios-trixie-amd64.iso.sha256">x</a>`,
+	})
+	u, _, err := scrape("raspberrypios-desktop", "latest", "", "amd64")
+	if err != nil {
+		t.Fatalf("err=%v", err)
+	}
+	if strings.Contains(u, ">") || !strings.HasSuffix(u, "rpd_x86-2026-10-15/2026-10-13-raspios-trixie-amd64.iso") {
+		t.Fatalf("raspios u=%q", u)
 	}
 }
 

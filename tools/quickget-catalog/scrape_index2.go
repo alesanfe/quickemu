@@ -222,7 +222,12 @@ var indexNZResolvers = map[string]osResolver{
 		if err != nil {
 			return "", "", err
 		}
-		return indexISO(d, `[^"/]*\.iso`)
+		// Filename charset, not [^"/]*: the index lists each ISO twice
+		// (href + link text) and a loose class can start the match at
+		// the '>' of `">name.iso<`; versionLess then prefers '>name'
+		// over 'name' ('>' 0x3E > '2' 0x32) and the URL ships a literal
+		// '>' — observed live as `.../rpd_x86-2026-10-15/>2026-10-13-…iso`.
+		return indexISO(d, `[A-Za-z0-9._-]+\.iso`)
 	},
 	"steamos": func(release, edition, arch string) (string, string, error) {
 		return "https://archive.org/download/SteamOSDVD/SteamOSDVD.iso", "", nil
@@ -367,6 +372,27 @@ var indexNZResolvers = map[string]osResolver{
 		}
 		// osgeo-live- <= 11.x, osgeolive- >= 12.x
 		return indexISOsum(base, `osgeo-?live-`+ver+`-amd64\.iso`, ".md5")
+	},
+	"ubuntu-touch": func(release, edition, arch string) (string, string, error) {
+		// UBports PDK image — the same artifact
+		// `ubuntu-touch-pdk pull --release=<rel>` downloads for QEMU:
+		// ci.ubports.com multibranch job ubuntu-touch-rootfs, branch
+		// ubports/<rel>, lastSuccessfulBuild artifact listing.
+		rel := release
+		if rel == "" || rel == "latest" {
+			rel = "24.04-2.x"
+		}
+		base := "https://ci.ubports.com/job/ubuntu-touch-rootfs/job/ubports%252F" +
+			rel + "/lastSuccessfulBuild/artifact/"
+		body, err := fetchString(base)
+		if err != nil {
+			return "", "", err
+		}
+		name := latestMatch(body, `ubuntu-touch-pdk-img-amd64\.raw\.xz`)
+		if name == "" {
+			return "", "", fmt.Errorf("ubuntu-touch: no pdk amd64 image for %s", rel)
+		}
+		return strings.TrimRight(base, "/") + "/" + name, "", nil
 	},
 }
 

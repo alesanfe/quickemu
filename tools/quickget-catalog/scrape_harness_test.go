@@ -1,4 +1,4 @@
-// scrape_harness_test.go — offline scrape() harness: canned pages + seam stubs (split of scrape2_test.go)
+// scrape_harness_test.go — offline scrape() harness: canned pages + seam stubs (split of scrape_table_test.go)
 package main
 
 import (

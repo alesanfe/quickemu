@@ -1,4 +1,4 @@
-// scrape_cloud_test.go — offline coverage for the *-cloud resolvers:
+// scrape_cloud_test.go — offline tests for the *-cloud resolvers:
 // alpine-cloud (sidecar .sha512, nocloud_/bare naming), debian-cloud
 // (SHA512SUMS manifest), fedora-cloud (per-spin CHECKSUM manifest).
 package main

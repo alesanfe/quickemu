@@ -38,9 +38,11 @@ func TestEveryOSHasURLSource(t *testing.T) {
 	// Native downloaders live in quickget-vm (ubuntu pipeline,
 	// Windows MSDL, macOS chunklists) — the same exceptions the Bash
 	// contract spec made for *ubuntu*/windows-server/macos.
+	// macos-golden resolves through the same pipeline's ghcr
+	// goldenImages map, not a catalog URL template.
 	native := func(os string) bool {
 		return strings.HasPrefix(os, "ubuntu") || os == "windows-server" ||
-			os == "windows" || os == "macos"
+			os == "windows" || os == "macos" || os == "macos-golden"
 	}
 	for _, e := range c.Entries {
 		if e.Scrape || native(e.OS) {

@@ -1,4 +1,4 @@
-// scrape_harness2_test.go — bodyFor tail band (split of scrape_harness_test.go)
+// scrape_harness_tail_test.go — bodyFor tail band (split of scrape_harness_test.go)
 package main
 
 // bodyForTail: second half of the URL-keyed fixture switch — bodyFor

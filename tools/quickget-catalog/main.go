@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/alesanfe/quickemu/tools/qelib"
 )
@@ -116,17 +117,19 @@ func main() { os.Exit(run()) }
 type catCmd func(cat *Catalog, args []string) int
 
 var catCmds = map[string]catCmd{
-	"list": cmdList, "releases": cmdReleases, "editions": cmdEditions,
-	"arch": cmdArch, "url": cmdURL, "check": cmdCheck,
-	"info": cmdInfo, "info-json": cmdInfoJSON, "trust": cmdTrust,
-	"meta": cmdMeta,
+	"list": cmdList, "releases": cmdReleases, "releases-all": cmdReleasesAll,
+	"editions": cmdEditions, "arch": cmdArch, "url": cmdURL, "check": cmdCheck,
+	"check-json": cmdCheckJSON,
+	"info":       cmdInfo, "info-json": cmdInfoJSON, "trust": cmdTrust,
+	"meta": cmdMeta, "tags": cmdTags,
 }
 
 // Every subcommand except list indexes args[1] — missing operand
 // is a usage error, not a panic.
 var needsOS = map[string]bool{
 	"releases": true, "editions": true, "arch": true, "url": true,
-	"check": true, "info": true, "info-json": true, "trust": true,
+	"check": true, "check-json": true, "info": true, "info-json": true, "trust": true,
+	"tags": true,
 }
 
 // relArgs unpacks the optional [release] [edition] [arch] tail shared
@@ -148,7 +151,7 @@ func relArgs(args []string) (release, edition, arch string) {
 func run() int {
 	args := os.Args[1:]
 	if len(args) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: quickget-catalog <list|releases|editions|arch|url|check|info|info-json|trust|meta> <os> [release] [edition] [arch]")
+		fmt.Fprintln(os.Stderr, "usage: quickget-catalog <list|releases|releases-all|editions|arch|url|check|info|info-json|trust|meta|tags> [os] [release] [edition] [arch]")
 		return 2
 	}
 	cat, err := loadCatalog(catalogPath())
@@ -174,6 +177,30 @@ func cmdList(cat *Catalog, _ []string) int {
 	return 0
 }
 
+// mergedReleases mirrors `releases <os>`: the static list wins; live
+// scrapes fill empty lists and append unseen entries otherwise —
+// "latest" stays valid for OSes that also accept pinned tags.
+func mergedReleases(static, scraped []string) []string {
+	if len(static) == 0 {
+		return scraped
+	}
+	seen := make(map[string]bool, len(static)+len(scraped))
+	out := make([]string, 0, len(static)+len(scraped))
+	for _, r := range static {
+		if !seen[r] {
+			seen[r] = true
+			out = append(out, r)
+		}
+	}
+	for _, r := range scraped {
+		if !seen[r] {
+			seen[r] = true
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 func cmdReleases(cat *Catalog, args []string) int {
 	{
 		// releases <os> — static list, or live scrape for OSes whose
@@ -182,24 +209,31 @@ func cmdReleases(cat *Catalog, args []string) int {
 		if e == nil {
 			return 1
 		}
-		rels := e.Releases
-		if len(rels) == 0 {
-			rels = scrapeReleases(e.OS)
-		} else {
-			// Entries with a live list keep their static releases AND
-			// expose scraped ones — "latest" stays valid for OSes that
-			// also accept pinned tags (harvester).
-			seen := map[string]bool{}
-			for _, r := range rels {
-				seen[r] = true
-			}
-			for _, r := range scrapeReleases(e.OS) {
-				if !seen[r] {
-					rels = append(rels, r)
-				}
-			}
-		}
-		fmt.Println(strings.Join(rels, " "))
+		fmt.Println(strings.Join(mergedReleases(e.Releases, scrapeReleases(e.OS)), " "))
+	}
+	return 0
+}
+
+// cmdReleasesAll prints "os<TAB>rel rel …" for every entry — the same
+// merged lists `releases <os>` answers, in one process so listers
+// (quickget --list*) don't fork per OS. Live scrapes run concurrently;
+// a failed scrape degrades to the static list like `releases <os>`.
+func cmdReleasesAll(cat *Catalog, _ []string) int {
+	scraped := make([][]string, len(cat.Entries))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 8)
+	for i := range cat.Entries {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			scraped[i] = scrapeReleases(cat.Entries[i].OS)
+		}(i)
+	}
+	wg.Wait()
+	for i, e := range cat.Entries {
+		fmt.Printf("%s\t%s\n", e.OS, strings.Join(mergedReleases(e.Releases, scraped[i]), " "))
 	}
 	return 0
 }
@@ -283,66 +317,113 @@ func cmdURL(cat *Catalog, args []string) int {
 	return 0
 }
 
-func cmdCheck(cat *Catalog, args []string) int {
-	{
-		// check <os> <release> [edition] [arch] — resolve the URL then
-		// validate reachability like web_check: HEAD first, ranged GET
-		// fallback (presigned URLs reject HEAD).
-		e := find(cat, args[1])
-		if e == nil {
-			return 1
-		}
-		release, edition, arch := relArgs(args)
-		label := e.OS + "-" + release
-		if edition != "" {
-			label += "-" + edition
-		}
-		if !archSupported(e, arch) {
-			fmt.Printf("%s: %-35s (not available for %s)\n", "SKIP", label, arch)
-			return 0
-		}
-		// windows/windows-server always SKIP in test mode — the gated
-		// Microsoft flow can't be URL-probed (check.sh windows branch).
-		if e.OS == "windows" || e.OS == "windows-server" {
-			fmt.Printf("%s: %-35s %s\n", "SKIP", label, "")
-			return 0
-		}
-		if e.OS == "macos" {
-			// get_macos test op: recovery session → dmg link, then a
-			// headered web_check (AssetToken cookie); prints PASS/FAIL.
-			link, sess := macosRecoveryLink(release)
-			res := "FAIL"
-			if link != "" && qelib.WebCheck(link, map[string]string{
-				"Host":       "oscdn.apple.com",
-				"Connection": "close",
-				"User-Agent": "InternetRecovery/1.0",
-				"Cookie":     "AssetToken=" + sess,
-			}) {
-				res = "PASS"
-			}
-			fmt.Printf("%s: %-35s %s\n", res, label, link)
-			return 0
-		}
-		full := ""
-		if e.Scrape {
-			// Resolution failures degrade to an empty URL like the
-			// Bash $(get_*) capture — web_check "" fails → FAIL line,
-			// the op still completes rc0. The diagnostic stays on stderr.
-			f, _, err := scrape(e.OS, release, edition, arch)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "scrape:%s %v\n", e.OS, err)
-			} else {
-				full = f
-			}
-		} else {
-			full, _ = resolveURL(e, release, edition, arch)
-		}
-		res := "FAIL"
-		if webCheck(full) {
-			res = "PASS"
-		}
-		fmt.Printf("%s: %-35s %s\n", res, label, full)
+// checkOutcome is the machine-readable result of one artifact probe —
+// check prints it as the historical PASS/FAIL/SKIP line, check-json
+// emits it as JSON for `quickget --check-json` consumers.
+type checkOutcome struct {
+	Status string `json:"status"` // pass|fail|skip
+	Label  string `json:"label"`
+	URL    string `json:"url,omitempty"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// probeCheck resolves the artifact URL for <os> <release> [edition]
+// [arch] and probes reachability — the shared body of check/check-json.
+// Network probes are bounded by the same webCheck timeouts as before.
+func probeCheck(cat *Catalog, args []string) (checkOutcome, bool) {
+	// check <os> <release> [edition] [arch] — resolve the URL then
+	// validate reachability like web_check: HEAD first, ranged GET
+	// fallback (presigned URLs reject HEAD).
+	e := find(cat, args[1])
+	if e == nil {
+		return checkOutcome{}, false
 	}
+	release, edition, arch := relArgs(args)
+	label := e.OS + "-" + release
+	if edition != "" {
+		label += "-" + edition
+	}
+	out := checkOutcome{Label: label}
+	if !archSupported(e, arch) {
+		out.Status, out.Reason = "skip", "not available for "+arch
+		return out, true
+	}
+	// windows/windows-server always SKIP in test mode — the gated
+	// Microsoft flow can't be URL-probed (check.sh windows branch).
+	if e.OS == "windows" || e.OS == "windows-server" {
+		out.Status, out.Reason = "skip", "windows check not supported"
+		return out, true
+	}
+	if e.OS == "macos" {
+		// get_macos test op: recovery session → dmg link, then a
+		// headered web_check (AssetToken cookie); prints PASS/FAIL.
+		link, sess := macosRecoveryLink(release)
+		out.URL = link
+		out.Status = "fail"
+		if link != "" && qelib.WebCheck(link, map[string]string{
+			"Host":       "oscdn.apple.com",
+			"Connection": "close",
+			"User-Agent": "InternetRecovery/1.0",
+			"Cookie":     "AssetToken=" + sess,
+		}) {
+			out.Status = "pass"
+		}
+		return out, true
+	}
+	full := ""
+	if e.Scrape {
+		// Resolution failures degrade to an empty URL like the
+		// Bash $(get_*) capture — web_check "" fails → FAIL line,
+		// the op still completes rc0. The diagnostic stays on stderr.
+		f, _, err := scrape(e.OS, release, edition, arch)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "scrape:%s %v\n", e.OS, err)
+		} else {
+			full = f
+		}
+	} else {
+		full, _ = resolveURL(e, release, edition, arch)
+	}
+	out.URL = full
+	out.Status = "fail"
+	// A resolved directory URL can never be an artifact — listings
+	// answer 200 to HEAD and would read as PASS (the redoxos 0.8.0
+	// regression: scraper emitted `.../x86_64/` and check certified
+	// it). Scrapers must name a file; refuse to certify a bare dir.
+	if full != "" && !strings.HasSuffix(full, "/") && webCheck(full) {
+		out.Status = "pass"
+	}
+	return out, true
+}
+
+func cmdCheck(cat *Catalog, args []string) int {
+	out, ok := probeCheck(cat, args)
+	if !ok {
+		return 1
+	}
+	switch out.Status {
+	case "skip":
+		if out.Reason == "windows check not supported" {
+			// Historical line carries no reason parenthetical.
+			fmt.Printf("%s: %-35s %s\n", "SKIP", out.Label, "")
+		} else {
+			fmt.Printf("%s: %-35s (%s)\n", "SKIP", out.Label, out.Reason)
+		}
+	case "pass":
+		fmt.Printf("%s: %-35s %s\n", "PASS", out.Label, out.URL)
+	default:
+		fmt.Printf("%s: %-35s %s\n", "FAIL", out.Label, out.URL)
+	}
+	return 0
+}
+
+func cmdCheckJSON(cat *Catalog, args []string) int {
+	out, ok := probeCheck(cat, args)
+	if !ok {
+		return 1
+	}
+	b, _ := json.Marshal(out)
+	fmt.Println(string(b))
 	return 0
 }
 
@@ -385,6 +466,26 @@ func cmdMeta(cat *Catalog, args []string) int {
 		fmt.Println(string(b))
 	}
 	return 0
+}
+
+// cmdTags prints the comma-joined taxonomy tag ids declared on the
+// metadata.artifacts row for <os> <release> [edition] — the same
+// lookup artifactISO performs for pinned iso names. quickget-vm
+// stamps the result into generated .conf files as catalog_tags= so
+// a downloaded VM carries its catalog classification with it.
+// No matching artifact row prints nothing and still exits 0.
+func cmdTags(cat *Catalog, args []string) int {
+	{
+		e := find(cat, args[1])
+		if e == nil {
+			return 1
+		}
+		release, edition, _ := relArgs(args)
+		if tags := artifactTags(e, release, edition); len(tags) > 0 {
+			fmt.Println(strings.Join(tags, ","))
+		}
+		return 0
+	}
 }
 
 func cmdInfoJSON(_ *Catalog, args []string) int {

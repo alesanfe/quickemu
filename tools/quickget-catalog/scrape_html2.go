@@ -278,28 +278,38 @@ var htmlNZResolvers = map[string]osResolver{
 		return "https://indir.pardus.org.tr/ISO/Parduslatest/" + iso, "", nil
 	},
 	"pureos": func(release, edition, arch string) (string, string, error) {
-		// get_pureos: live PureName/PureDate from download page.
+		// get_pureos: storage.puri.sm layout — the download page links
+		// /pureos/images/<codename>/<YYYY.MM>/<edition>/pureos-<rel>-<ed>-live-<yyyymmdd>_amd64.iso
+		// with a .checksums_sha256.txt sidecar per ISO.
 		body, err := fetchString("https://www.pureos.net/download/")
 		if err != nil {
 			return "", "", err
 		}
-		pname := findLine(body, `downloads\.puri\.sm/([^/"]+)/`, 1)
-		pdate := findLine(body, `downloads\.puri\.sm/[^/"]+/[^/"]+/([^/"]+)`, 1)
 		ed := strings.ToLower(edition)
-		squashed := strings.ReplaceAll(pdate, "-", "")
-		u := fmt.Sprintf("https://downloads.puri.sm/%s/%s/%s", pname, ed, pdate)
-		iso := fmt.Sprintf("pureos-%s-%s-live-%s_amd64.iso", release, ed, squashed)
+		var isoURL string
+		for _, m := range matchAll(body, `(https://storage\.puri\.sm/[^"'<>\s]+\.iso)`) {
+			if strings.Contains(m, "/"+ed+"/") &&
+				strings.Contains(m, "pureos-"+release+"-"+ed+"-live-") {
+				isoURL = m
+				break
+			}
+		}
+		if isoURL == "" {
+			return "", "", fmt.Errorf("pureos: no %s iso for release %s", edition, release)
+		}
 		sha := ""
-		trimmed := strings.TrimSuffix(iso, ".iso")
-		if b, err := fetchString(u + "/" + trimmed + ".checksums_sha256.txt"); err == nil {
+		sumURL := strings.TrimSuffix(isoURL, ".iso") + ".checksums_sha256.txt"
+		if b, err := fetchString(sumURL); err == nil {
+			name := isoURL[strings.LastIndex(isoURL, "/")+1:]
 			for _, l := range strings.Split(b, "\n") {
-				if strings.Contains(l, ".iso") {
-					sha = strings.SplitN(l, ".", 2)[0]
+				f := strings.Fields(l)
+				if len(f) >= 2 && strings.Trim(f[1], "./*") == name {
+					sha = f[0]
 					break
 				}
 			}
 		}
-		return u + "/" + iso, sha, nil
+		return isoURL, sha, nil
 	},
 	"rosalinux": func(release, edition, arch string) (string, string, error) {
 		// get_rosalinux: ED upper in iso; edition lower in path.

@@ -223,13 +223,19 @@ var miscResolvers = map[string]osResolver{
 	},
 	"redoxos": func(release, edition, arch string) (string, string, error) {
 		// get_redoxos: SHA256SUM grep livedisk tail -1 → f1 hash,
-		// redox_*_livedisk.iso.zst token is the ISO name.
+		// redox_*_livedisk.iso[.zst] token is the ISO name. 0.9.0+
+		// ships .iso.zst but ≤0.8.0 publishes plain .iso — requiring
+		// the .zst suffix resolved 0.8.0 to the bare directory URL,
+		// which --check then certified as PASS (VISTA-044 B-2).
 		base := "https://static.redox-os.org/releases/" + release + "/x86_64"
 		iso, sha := "", ""
+		livedisk := func(s string) bool {
+			return strings.HasSuffix(strings.TrimSuffix(strings.TrimSpace(s), ".zst"), "livedisk.iso")
+		}
 		if b, err := fetchString(base + "/SHA256SUM"); err == nil {
 			var last string
 			for _, l := range strings.Split(b, "\n") {
-				if strings.Contains(l, "redox_"+edition+"_") && strings.HasSuffix(strings.TrimSpace(l), "livedisk.iso.zst") {
+				if strings.Contains(l, "redox_"+edition+"_") && livedisk(l) {
 					last = l
 				}
 			}
@@ -237,11 +243,20 @@ var miscResolvers = map[string]osResolver{
 				f := strings.Fields(last)
 				sha = f[0]
 				for _, t := range f {
-					if strings.HasPrefix(t, "redox_") && strings.HasSuffix(t, "livedisk.iso.zst") {
-						iso = t
+					// SHA256SUM marks binary entries `*name` — the
+					// token carries the marker, strip it before the
+					// redox_ prefix check and the URL join.
+					name := strings.TrimPrefix(t, "*")
+					if strings.HasPrefix(name, "redox_") && livedisk(name) {
+						iso = name
 					}
 				}
 			}
+		}
+		// Never emit the directory itself: an unresolved artifact must
+		// fail loudly, not hand quickget an HTML listing to "download".
+		if iso == "" {
+			return "", "", fmt.Errorf("redoxos: no livedisk iso for %s/%s", release, edition)
 		}
 		return base + "/" + iso, sha, nil
 	},

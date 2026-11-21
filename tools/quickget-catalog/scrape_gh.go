@@ -2,6 +2,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -133,6 +134,48 @@ var ghResolvers = map[string]osResolver{
 	"harvey": func(release, edition, arch string) (string, string, error) {
 		// harvey-cdrom.iso.bz2 under the "latest" tag (Plan 9 fork).
 		return ghISO("Harvey-OS/harvey", `harvey-cdrom\.iso\.bz2`)
+	},
+	"sailfish-x86": func(release, edition, arch string) (string, string, error) {
+		// sailfish-x86/rootfs: community Sailfish OS port for x86_64
+		// tablets/PCs. Assets are bootable disk images
+		// (sailfish-x86_amd64-<ver>.sfos<sfos>.img.bz2, GRUB).
+		// The asset name embeds the SFOS version, not the tag, so the
+		// release must be matched on tag_name — ghISO can't pin it.
+		body, err := fetchString("https://api.github.com/repos/sailfish-x86/rootfs/releases?per_page=20")
+		if err != nil {
+			return "", "", err
+		}
+		var rels []struct {
+			Tag        string `json:"tag_name"`
+			Prerelease bool   `json:"prerelease"`
+			Assets     []struct {
+				Name string `json:"name"`
+				URL  string `json:"browser_download_url"`
+			} `json:"assets"`
+		}
+		if err := json.Unmarshal([]byte(body), &rels); err != nil {
+			return "", "", err
+		}
+		want := release
+		if want == "" || want == "latest" {
+			for _, r := range rels {
+				if !r.Prerelease {
+					want = r.Tag
+					break
+				}
+			}
+		}
+		for _, r := range rels {
+			if r.Tag != want {
+				continue
+			}
+			for _, a := range r.Assets {
+				if strings.HasSuffix(a.Name, ".img.bz2") {
+					return a.URL, "", nil
+				}
+			}
+		}
+		return "", "", fmt.Errorf("sailfish-x86: no .img.bz2 asset in release %q", want)
 	},
 }
 

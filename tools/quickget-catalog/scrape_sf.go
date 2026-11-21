@@ -542,6 +542,41 @@ var sfResolvers = map[string]osResolver{
 		}
 		return u, sha, nil
 	},
+	"lineageos": func(release, edition, arch string) (string, string, error) {
+		// LineageOS TV x86 — unofficial community builds for x86_64
+		// PCs (Android TV UI). SourceForge project lineageos-tv-x86:
+		// files/lineage-<rel>/<tag>/lineage-<rel>-<yyyymmdd>-
+		// UNOFFICIAL-<tag>-signed.iso (+ .sha256sum sidecar), where
+		// tag is x86_64_tv or x86_64_tv_go (Google apps bundled).
+		tag := map[string]string{"": "x86_64_tv", "tv": "x86_64_tv", "tv-go": "x86_64_tv_go"}[edition]
+		if tag == "" {
+			return "", "", fmt.Errorf("lineageos: unknown edition %q", edition)
+		}
+		rel := release
+		base := "https://sourceforge.net/projects/lineageos-tv-x86/files/"
+		if rel == "" || rel == "latest" {
+			d, err := sfLatestDir("lineageos-tv-x86", "", `lineage-[0-9.]+`)
+			if err != nil {
+				return "", "", err
+			}
+			base = strings.TrimSuffix(d, "/") + "/"
+			seg := strings.TrimSuffix(base, "/")
+			rel = strings.TrimPrefix(seg[strings.LastIndex(seg, "/")+1:], "lineage-")
+		} else {
+			base += "lineage-" + rel + "/"
+		}
+		u, _, err := sfISOat(base+tag+"/",
+			`lineage-`+regexp.QuoteMeta(rel)+`-[0-9]+-UNOFFICIAL-`+regexp.QuoteMeta(tag)+`[^"/]*\.iso`)
+		if err != nil {
+			return "", "", err
+		}
+		isoName := u[strings.LastIndex(strings.TrimSuffix(u, "/download"), "/")+1:]
+		sha := ""
+		if b, err := fetchString(strings.TrimSuffix(u, "/download") + ".sha256sum/download"); err == nil {
+			sha = findHash(b, isoName)
+		}
+		return u, sha, nil
+	},
 }
 
 func scrapeSF(osName, release, edition, arch string) (string, string, error) {

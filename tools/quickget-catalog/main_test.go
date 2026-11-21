@@ -53,6 +53,13 @@ func TestFixtureSetup(t *testing.T) {
 	if rc != 0 || strings.TrimSpace(out) != "3.19 3.20" {
 		t.Fatalf("releases rc=%d %q", rc, out)
 	}
+	// releases-all: one "os<TAB>rel rel …" line per entry — the bulk
+	// form quickget --list* consumes (fixture OSes never scrape).
+	out, rc = runTool(t, "releases-all")
+	if rc != 0 || !strings.Contains(out, "alpine\t3.19 3.20") ||
+		!strings.Contains(out, "tiny\t") {
+		t.Fatalf("releases-all rc=%d %q", rc, out)
+	}
 	out, rc = runTool(t, "editions", "alpine")
 	if rc != 0 || strings.TrimSpace(out) != "virt standard" {
 		t.Fatalf("editions rc=%d %q", rc, out)
@@ -119,5 +126,28 @@ func TestFixtureSetup(t *testing.T) {
 	}
 	if _, rc = runTool(t, "bogus"); rc != 2 {
 		t.Fatalf("unknown rc=%d", rc)
+	}
+}
+
+func TestMergedReleases(t *testing.T) {
+	// Empty static → scraped list as-is.
+	if got := mergedReleases(nil, []string{"a", "b"}); len(got) != 2 || got[0] != "a" {
+		t.Fatalf("empty static: %v", got)
+	}
+	// Static order wins; scraped appends unseen only.
+	got := mergedReleases([]string{"s1", "s2"}, []string{"s2", "live1", "s1"})
+	want := []string{"s1", "s2", "live1"}
+	if len(got) != len(want) {
+		t.Fatalf("merged %v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("merged %v want %v", got, want)
+		}
+	}
+	// Static dupes collapse; scraped-empty keeps static.
+	got = mergedReleases([]string{"x", "x"}, nil)
+	if len(got) != 1 || got[0] != "x" {
+		t.Fatalf("dedupe %v", got)
 	}
 }

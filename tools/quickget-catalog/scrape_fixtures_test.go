@@ -53,6 +53,8 @@ var bodyRulesMain = []bodyRule{
 		`[{"browser_download_url":"https://gh/chimeraos-2025.04.21-x86_64.iso"},{"browser_download_url":"https://gh/sha256sum.txt"}]`},
 	{[]string{"harvester"}, "",
 		`{"tag_name":"v1.9.0"}`},
+	{[]string{"sailfish-x86"}, "",
+		`[{"tag_name":"0.3","prerelease":false,"assets":[{"name":"sailfish-x86_amd64-0.3.sfos4.0.1.48.img.bz2","browser_download_url":"https://gh/sailfish-x86_amd64-0.3.sfos4.0.1.48.img.bz2"}]},{"tag_name":"0.2","prerelease":true,"assets":[{"name":"sailfish-x86_amd64-0.2.sfos3.4.img.bz2","browser_download_url":"https://gh/sailfish-0.2.img.bz2"}]}]`},
 	{[]string{"api.github.com"}, "",
 		`[{"browser_download_url":"https://gh/VanillaOS-2.0-oracular.iso"},
 			{"browser_download_url":"https://gh/k3os-amd64.iso"},
@@ -232,9 +234,11 @@ var bodyRulesMain = []bodyRule{
 	{[]string{"rocky"}, "",
 		`<a class="link" href="9.3/">9.3/</a><a class="link" href="8.9/">8.9/</a><a class="link" href="full/">full/</a>`},
 	{[]string{"slitaz"}, "",
-		`<a class='iso' href='slitaz-rolling-core64.iso'>slitaz-rolling-core64.iso</a><a class='iso'>slitaz-rolling-core.iso</a>`},
+		`<a href="slitaz-rolling-core64.iso">x</a><a href="slitaz-rolling-core.iso">y</a><a href="slitaz-rolling.iso">z</a><a href="slitaz.exe">w</a>`},
 	{[]string{"pureos"}, "",
-		`"https://downloads.puri.sm/pureos-10.3-librem-2024-x/"`},
+		`"https://storage.puri.sm/pureos/images/crimson/2026.05/gnome/pureos-10-gnome-live-20240101_amd64.iso"
+		"https://storage.puri.sm/pureos/images/crimson/2026.05/plasma/pureos-10-plasma-live-20240101_amd64.iso"
+		"https://storage.puri.sm/pureos/images/crimson/2026.05/gnome/pureos-11-gnome-live-20260515_amd64.iso"`},
 	{[]string{"springdale", "SHA256SUMS"}, "",
 		shaX + "  Springdale Linux-9.2-x86_64-netinst.iso\n"},
 	{[]string{"springdale"}, "",
@@ -394,6 +398,14 @@ var bodyRulesTail = []bodyRule{
 		`"name":"peppermint_devuan-amd64.iso"`},
 	{[]string{"android-x86"}, "",
 		`"name":"android-x86_64-9.0-r2.iso" "name":"android-x86_64-8.1-r6.iso"`},
+	{[]string{"ci.ubports.com"}, "",
+		`<a href="ubuntu-touch-pdk-img-amd64.raw.xz">x</a><a href="ubuntu-touch-pdk-img-amd64.raw.build">b</a>`},
+	{[]string{"lineageos-tv-x86", "x86_64_tv_go/"}, "",
+		`"name":"lineage-21.0-20260331-UNOFFICIAL-x86_64_tv_go-signed.iso" "name":"lineage-21.0-20260331-UNOFFICIAL-x86_64_tv_go-signed.iso.sha256sum"`},
+	{[]string{"lineageos-tv-x86", "x86_64_tv/"}, "",
+		`"name":"lineage-21.0-20260331-UNOFFICIAL-x86_64_tv-signed.iso" "name":"lineage-21.0-20260331-UNOFFICIAL-x86_64_tv-signed.iso.sha256sum"
+			"name":"lineage-21.0-20260316-UNOFFICIAL-x86_64_tv-signed.iso"
+			` + shaX + `  lineage-21.0-20260331-UNOFFICIAL-x86_64_tv-signed.iso`},
 	{[]string{"armbian"}, "",
 		`<a href="Armbian_26.8.3_Uefi-x86_trixie_edge_7.1.9_minimal.iso">a</a><a href="Armbian_26.8.3_Uefi-x86_resolute_edge_7.1.9_gnome_desktop.iso">b</a><a href="Armbian_26.8.3_Uefi-x86_resolute_edge_7.1.9_kde-plasma_desktop.iso">c</a>`},
 	{[]string{"zentyal", "Old"}, "",
