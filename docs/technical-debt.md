@@ -55,3 +55,30 @@ transactional rename/clone/move, multi-disk/NIC, hotplug, VFIO scan,
 doctor, suite stabilization (65/65), plugin-market .deb packaging,
 deb man pages + shell completions, stale completions regenerated,
 quickemu-launch ≥80% coverage, e2e fixture boot medium.
+
+## Hardening program (post-8.3 → 9.5 roadmap)
+
+Evidence-based status after the ISO/framework evaluation. Items marked
+**infra-blocked** need hardware/CI resources this host lacks (no /dev/kvm,
+no self-hosted runner) — they are specified, not implemented.
+
+| ID | Item | Status | Evidence / blocker |
+|----|------|--------|--------------------|
+| HP-01 | Catalog URL health sweep | **done (tooling)** | `prov-e2e/url-health.py` — probes all 752 os×edition cells via `quickget --check-json`, per-OS circuit breaker for dead scrape mirrors, emits report.json + junit.xml + url-health.md. First run already found opensuse-16.1 (real 404) + nobara/turnkeylinux mirror outages. Wire as weekly GH workflow to meet the 24h SLO. |
+| HP-02 | KVM validation farm (Tier-1/2/3, 100+ boots/week) | infra-blocked | Host has no /dev/kvm (TCG only — solus install ≈80 min). Needs self-hosted runner / Proxmox node / bare-metal. Tier split defined in program doc. |
+| HP-03 | TurnKey mirror chain + metadata cache | open | 243 matrix cases depend on `mirror.turnkeylinux.org` scrape — currently i/o-timeout from this host. Needs fallback mirror list + cache in quickget-catalog scrape layer. |
+| HP-04 | Trust upgrade (checksum/gpg/minisign, A–F grading) | **partial** | trustOf now grades A–E by hash provenance: A = hash_url same-origin https (vendor checksum — verified live: freebsd/netbsd), B = cross-origin/cleartext hash channel (dragonflybsd), C = scrape hash (opaque source), D/E unchanged. Gate ordering preserved (lexicographic level<=min). Remaining for A+/signature grades: per-provider hash-source wiring for the 305 scrape entries + gpg/minisign verification at download time. |
+| HP-05 | Solus install flakiness (usysconf icon-caches/dconf) | **fixed in code, soak pending** | provider_serial_solus.go now tolerates eopkg/usysconf handler failures (`|| true`) and hard-asserts `[ -x /usr/sbin/sshd ]` — the 5/8 failures ran the pre-hardening script; 16:17 run completed all 12 steps. Needs 100-run soak on KVM. |
+| HP-06 | QEMU stderr persistence | **done** | `launch()` now appends full stdout+stderr to `artifacts/launch.log` (all launches of a run, chronological) via `toolOutStreams`; error tail prefers stderr. Fixes "qemu died on start" blind spot (B3). |
+| HP-07 | Failure taxonomy | **done** | scorecard.py `classify()` now maps step→DOWNLOAD/CHECKSUM/BOOT/INSTALL/PROVISION/VERIFY/TIMEOUT/QEMU/USER/INFRA using structured summary.json + signature patterns; infra patterns still win. |
+| HP-08 | events.jsonl timeline | exists | Already the canonical timeline (step.started/completed + durationMs per step); junit.xml + summary.md derived. No work needed. |
+| HP-09 | health-dashboard.html + SLOs | **done** | `prov-e2e/scorecard.py --html` emits health-dashboard.html (per-provider matrix, plan-vs-real split, failure taxonomy) alongside scorecard.json/md. |
+| HP-10 | UDF tooling for Windows ISOs | **partial** | `qelib.ProbeUDF` validates the ECMA-167 descriptor chain (anchor→VDS→terminator, PVD/LVD/PD/FSD required) — verified against the real 5 GiB SERVER_EVAL ISO (`tags=[1 6 5 7 4]` @257); `--check-artifact` relabels iso9660→udf on bridge media. FSD/file-entry tree walk still absent — no bootx64.efi-level proof. |
+| HP-11 | Test artifacts inside repo | **done** | `tools/quickprovision/debian-12/.quickprovision/` relocated to `~/.quickprovision/debian-12-20261120` — tree clean, artifacts preserved. |
+| HP-12 | Catalog drift check (new releases/checksums) | **done (tooling)** | url-health.py drift section flags OS families whose tested cells are all dead (structural drift vs partial outage): 9 suspects on last sweep (turnkey×2 mirror outage, artixlinux edition-resolution, postmarketos, pclinuxos, peppermint, hamonikr, tencentos, nobara). |
+| HP-13 | Boot-probe real runs (50+) | infra-blocked | Implemented + unit-tested; zero visual/appliance runs executed yet — needs KVM batch. |
+| HP-14 | Provider contract++ (url/checksum/release/arch/bootmode) | **done (offline slice)** | provider_media_contract_test.go: every conf key providers write/read/drop must exist in the quickemu-toml declarative schema (extracted from schema.go — self-maintaining); no cleartext http:// remote fetches (10.0.2.2 seed + Apple DTD exempt). Bootmode/media assertions needing real ISOs remain E2E. |
+| HP-15 | Artifact signing (cosign/minisign/gpg) | **done** | `signArtifacts()` in seal()+reconfigure tail: `QE_SIGN_CMD` template ({file}/{dir}, shell-quoted) countersigns the evidence set via any operator-chosen tool; warn-only by default, `QE_SIGN_REQUIRED=1` fails the step. 4 unit tests. |
+| HP-16 | SBOM (SPDX/CycloneDX) + SLSA L3 + secret/deps scanning | **done** | release.yml: `qedev sbom` + cosign sign-blob (SBOM+assets) + `attest-build-provenance` + keyless cosign; hardening.yml: osv-scanner, gitleaks/secrets, codeql, zizmor, actionlint + govulncheck job (GO-2026-6865 fixed via klauspost/compress v1.20.2). |
+| HP-17 | Plan-vs-real coverage split | **done** | scorecard.py joins coverage-report.json (plan: 752 cells, L0/L5/L7 levels, 97.3%) with campaign markers (real: pass/attempted) — planCoverage and realExecutionCoverage reported separately. |
+| HP-18 | Chaos + long-haul + reliability score | **partial** | Offline slices covered: checksum-corrupt/missing/traversal via verifyArtifactsDir tests; fetch/mirror-down via error-path tests; per-provider pass rates in scorecard.py. Remaining: 24–168h soak runs + live mirror-down injection — infra-blocked (needs KVM/runner time). |

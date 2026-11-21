@@ -145,6 +145,11 @@ VyOS/OpenWrt/RouterOS (consolas de appliances), OpenBSD (autoinstall).
 - Genera `autounattend.xml` (todo valor controlado por el usuario pasa
   por `xmlEscape`) y una `unattended.iso`; descarga `virtio-win.iso`
   desde fedorapeople. Completion por poweroff del instalador.
+- Bajo TCG (sin KVM) en `windows-server`, prepare fuerza
+  `boot="bios"` (SeaBIOS por omisión de pflash) y renderiza la
+  variante MBR del answer file — OVMF+BDS expira en el El Torito/UDF
+  del ISO bajo emulación. Con aceleración hardware se mantiene
+  UEFI/GPT. `windows` (11) no tiene fallback: exige UEFI.
 
 ### Visual (`visual`)
 
@@ -210,7 +215,14 @@ Reglas duras:
 - Seed server: allowlist de basenames, sin traversal (`..`,
   `%2e%2e`), sin query strings en logs, `POST /done` exige JSON no
   vacío acotado.
-- `seal()`: borra `id_ed25519` y escribe `SHA256SUMS`.
+- `seal()`: borra `id_ed25519` y escribe `SHA256SUMS`. Si el operador
+  define `QE_SIGN_CMD` (plantilla con `{file}`/`{dir}`, ejecutada vía
+  `sh -c`), cada artefacto de evidencia presente se countersigna con la
+  herramienta que elija (cosign/minisign/gpg/…); los fallos solo
+  advierten salvo `QE_SIGN_REQUIRED=1`, que falla el step. El wait de
+  instalación ≥15 min arma un guard de stall (`query-blockstats` vía
+  QMP cada 30 s; lectura+escritura cuenta como actividad) que aborta
+  tras `QE_STALL_MINUTES` (def. 20) sin I/O de disco.
 - `provision.env = ["VAR", …]`: vars del host que se exportan dentro
   del `sh -c` de cada `provision.command` (opt-in por nombre, valor
   resuelto en runtime, unset = skip). Canal para API keys/secretos:
