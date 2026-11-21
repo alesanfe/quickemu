@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -931,17 +932,26 @@ func phaseLabel(phase string) string {
 // verify-graph.dot (needs-graph for Graphviz/GUIs), verify-drift.json
 // (diff vs the previous run of this VM) and verify-report.json (the
 // versioned envelope consumers should parse — results+drift).
+//
+// Row order contract (VER-001): verifyAll accumulates rows in
+// completion order, which is nondeterministic under the bounded-
+// parallel scheduler. The EXPORTED artifacts always carry rows
+// sorted by sortVerifyRows — phase (install, then post-reboot), then
+// profile declaration order — so evidence diffs and consumers never
+// depend on scheduling. Rows sharing a check name (initial run plus
+// post-repair re-verifications) keep chronological order.
 func (r *runCtx) exportVerifyEvidence(phase string) {
 	if len(r.verifyAll) == 0 {
 		return
 	}
+	rows := sortVerifyRows(r.verifyAll, r.p.Verify)
 	art := r.artDir
-	if b, err := json.MarshalIndent(r.verifyAll, "", "  "); err == nil {
+	if b, err := json.MarshalIndent(rows, "", "  "); err == nil {
 		_ = os.WriteFile(filepath.Join(art, "verify-results.json"), b, 0o644)
 	}
 	writeVerifyGraph(filepath.Join(art, "verify-graph.dot"),
-		r.p.Verify, r.verifyAll)
-	drift := computeVerifyDrift(r, r.verifyAll)
+		r.p.Verify, rows)
+	drift := computeVerifyDrift(r, rows)
 	if b, err := json.MarshalIndent(drift, "", "  "); err == nil {
 		_ = os.WriteFile(filepath.Join(art, "verify-drift.json"), b, 0o644)
 	}
@@ -951,7 +961,7 @@ func (r *runCtx) exportVerifyEvidence(phase string) {
 		"vm":          r.vmName,
 		"generatedAt": time.Now().UTC().Format(time.RFC3339),
 		"phase":       phaseLabel(phase),
-		"results":     r.verifyAll,
+		"results":     rows,
 		"drift":       drift,
 	}
 	if b, err := json.MarshalIndent(report, "", "  "); err == nil {
@@ -971,6 +981,64 @@ func verifyStatusFinal(rows []verifyRuns) map[string]string {
 		out[row.Name] = row.Status
 	}
 	return out
+}
+
+// sortVerifyRows returns a deterministically ordered copy of rows for
+// evidence export (VER-001). Sort key: phase rank (install "" first,
+// then declared phases alphabetically), then the check's index in the
+// profile's Verify declaration, then name — names absent from the
+// profile sort last, alphabetically. The sort is STABLE, so rows that
+// share a check name (initial run, post-repair re-verification)
+// remain in append/chronological order and verifyStatusFinal's
+// last-row-wins semantics are preserved.
+func sortVerifyRows(rows []verifyRuns, checks []VerifyCheck) []verifyRuns {
+	decl := map[string]int{}
+	for i, chk := range checks {
+		if _, ok := decl[chk.Name]; !ok {
+			decl[chk.Name] = i
+		}
+	}
+	phaseRank := func(p string) int {
+		switch verifyPhaseLabel(p) {
+		case "":
+			return 0
+		case "post-reboot":
+			return 1
+		default:
+			return 2
+		}
+	}
+	out := slices.Clone(rows)
+	slices.SortStableFunc(out, func(a, b verifyRuns) int {
+		if c := cmp.Compare(phaseRank(a.Phase), phaseRank(b.Phase)); c != 0 {
+			return c
+		}
+		ia, oka := decl[a.Name]
+		ib, okb := decl[b.Name]
+		if oka != okb {
+			if oka {
+				return -1
+			}
+			return 1
+		}
+		if oka && ia != ib {
+			return cmp.Compare(ia, ib)
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	return out
+}
+
+// verifyRowByName returns the standing (last, chronologically) row
+// for a check — the lookup consumers should use instead of indexing
+// into the exported array positionally.
+func verifyRowByName(rows []verifyRuns, name string) (verifyRuns, bool) {
+	for i := len(rows) - 1; i >= 0; i-- {
+		if rows[i].Name == name {
+			return rows[i], true
+		}
+	}
+	return verifyRuns{}, false
 }
 
 // writeVerifyGraph emits a Graphviz DOT digraph of the check
