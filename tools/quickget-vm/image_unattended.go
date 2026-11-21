@@ -290,6 +290,19 @@ var normRules = map[string]normRule{
 		img := unExt(".gz", decompressGZ)(iso, vmPath)
 		return imgToDisk(img, vmPath)
 	},
+	// Virtual OS Museum machine packages: a .deb whose data.tar
+	// carries the preinstalled guest disk — extract and promote the
+	// disk image to the VM's system disk.
+	"vom": func(iso, vmPath string) string {
+		if !strings.HasSuffix(iso, ".deb") {
+			return iso
+		}
+		if name, ok := vomExtractDisk(filepath.Join(vmPath, iso), vmPath); ok {
+			os.Remove(filepath.Join(vmPath, iso))
+			return name
+		}
+		return iso
+	},
 	"mikrotik-chr": func(iso, vmPath string) string {
 		if !strings.HasSuffix(iso, ".zip") ||
 			!extractZip(filepath.Join(vmPath, iso), vmPath) {

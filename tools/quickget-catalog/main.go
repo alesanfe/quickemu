@@ -26,6 +26,10 @@ type Entry struct {
 	// upstream spin set varies by channel/version (kdeneon dev only
 	// ships on unstable). Keys absent from the map use Editions.
 	ReleaseEditions map[string][]string `json:"release_editions,omitempty"`
+	// ReleaseArches overrides Arch per release (ubuntu-server 20.04.6
+	// never got an arm64 respin; alpine <3.5 has no aarch64 dir).
+	// Releases absent from the map use Arch.
+	ReleaseArches   map[string][]string `json:"release_arches,omitempty"`
 	Arch            []string            `json:"arch"`
 	// URL is the get_<os> result template with %s placeholders for
 	// release/edition where the Bash function interpolates them.
@@ -280,10 +284,16 @@ func cmdArch(cat *Catalog, args []string) int {
 		if e == nil {
 			return 1
 		}
-		if len(e.Arch) == 0 {
+		arch := e.Arch
+		if len(args) > 2 {
+			if a := e.ReleaseArches[args[2]]; len(a) > 0 {
+				arch = a
+			}
+		}
+		if len(arch) == 0 {
 			fmt.Println("amd64")
 		} else {
-			fmt.Println(strings.Join(e.Arch, " "))
+			fmt.Println(strings.Join(arch, " "))
 		}
 	}
 	return 0
@@ -443,6 +453,8 @@ func artifactKind(b []byte) string {
 		return "xz"
 	case len(b) >= 4 && string(b[:4]) == "\x28\xb5\x2f\xfd":
 		return "zstd"
+	case len(b) >= 8 && string(b[:8]) == "!<arch>\n":
+		return "deb"
 	}
 	return ""
 }

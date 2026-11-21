@@ -38,6 +38,7 @@ func TestArtifactKind(t *testing.T) {
 		{"gzip", append([]byte{0x1f, 0x8b, 0x08}, make([]byte, 100)...), "gzip"},
 		{"xz", append([]byte("\xfd7zXZ\x00"), make([]byte, 100)...), "xz"},
 		{"zstd", append([]byte("\x28\xb5\x2f\xfd"), make([]byte, 100)...), "zstd"},
+		{"deb", append([]byte("!<arch>\n"), make([]byte, 100)...), "deb"},
 		{"html", []byte("<html><body>404</body></html>"), ""},
 		{"short", []byte("PK"), ""},
 		{"empty", nil, ""},

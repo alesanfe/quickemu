@@ -27,6 +27,11 @@ func scrapeReleases(osName string) []string {
 		return ghReleaseTags("harvester/harvester")
 	case "artixlinux":
 		return releasesArtix()
+	case "vom":
+		// Single pseudo-release: the museum snapshot the embedded
+		// machine index was taken from; package versions inside the
+		// apt repo move independently.
+		return []string{"latest"}
 	}
 	return nil
 }
@@ -51,6 +56,10 @@ func scrapeEditions(osName, release string) []string {
 			}
 		}
 		return eds
+	case "vom":
+		// Editions are the museum machine slugs — the release arg is
+		// the "latest" pseudo-release above.
+		return vomSlugs()
 	}
 	return nil
 }
