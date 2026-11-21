@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,6 +45,9 @@ func ovaRamMiB(v string) int {
 			n = 1
 		}
 		return n
+	}
+	if n > math.MaxInt/mult {
+		return 2048
 	}
 	return n * mult
 }

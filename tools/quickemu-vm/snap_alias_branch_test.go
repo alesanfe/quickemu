@@ -1,4 +1,4 @@
-// snap04_test.go — SNAP-01 alias layer + SNAP-04 branch ops:
+// snap_alias_branch_test.go — SNAP-01 alias layer + SNAP-04 branch ops:
 // internal-rename→alias, alias resolution, orphan pruning, external
 // fork/apply (branch switch) and graph verification.
 package main

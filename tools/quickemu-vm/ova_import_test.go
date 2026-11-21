@@ -1,4 +1,4 @@
-// ova_import_test.go: OVA/OVF import coverage — hostile-archive gates
+// ova_import_test.go: OVA/OVF import tests — hostile-archive gates
 // run in a helper subprocess because die() terminates via os.Exit;
 // parsers (parseOVF/ovaGuessOS) and the happy path run in-process.
 package main

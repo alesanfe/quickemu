@@ -1,4 +1,4 @@
-// ops2_test.go — second sweep: fs copy helpers, profiles/presets,
+// ops_artifacts_test.go — ops artifact tests: fs copy helpers, profiles/presets,
 // autostart/shortcut artifacts, trash restore, vfio inventory.
 package main
 

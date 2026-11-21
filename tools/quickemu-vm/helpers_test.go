@@ -1,4 +1,4 @@
-// lastmile_test.go — backupList/exitCode/num/vmRunningDir/
+// helpers_test.go — backupList/exitCode/num/vmRunningDir/
 // deletePlanDependents/trashList branches, main via exitFn.
 package main
 

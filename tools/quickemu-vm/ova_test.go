@@ -117,3 +117,16 @@ func TestOvaScanMembers(t *testing.T) {
 		t.Fatalf("ovaScan = %q %q %v", ovf, mf, members)
 	}
 }
+
+// ovaRamMiB must fall back to the 2048 default on overflow instead
+// of returning a wrapped (negative) MiB count.
+func TestOvaRamMiBOverflow(t *testing.T) {
+	for _, in := range []string{
+		"9007199254740993G",    // n*1024 wraps negative
+		"4611686018427387904G", // 2^62 GiB
+	} {
+		if got := ovaRamMiB(in); got != 2048 {
+			t.Fatalf("ovaRamMiB(%q) = %d, want 2048", in, got)
+		}
+	}
+}

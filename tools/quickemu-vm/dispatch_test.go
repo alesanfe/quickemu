@@ -1,4 +1,4 @@
-// dispatch_test.go — run() op coverage via the QE_HELPER harness:
+// dispatch_test.go — run() op tests via the QE_HELPER harness:
 // backup roundtrip, trash lifecycle, snapshot dispatch, delete paths,
 // resize/compact with fake qemu-img, usage and unknown ops.
 package main
