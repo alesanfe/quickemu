@@ -340,6 +340,26 @@ func TestTcgOverrides(t *testing.T) {
 	}
 }
 
+// Regression (Windows Server E2E): under TCG every Windows guest got
+// `-cpu host` — quirkWindowsCPU's flags-only CPUFlags (",+hypervisor,…")
+// blocked the baseModel fallback, and QEMU died on start ("CPU model
+// 'host' requires KVM or HVF"). The fix must emit the TCG model AND
+// keep the Windows flag suffixes.
+func TestTCGCpuModelKeepsGuestFlags(t *testing.T) {
+	c := richConf(t, "guest_os=\"windows-server\"\nqemu_accel=\"tcg\"\n" +
+		"display=\"none\"\nnetwork=\"none\"\nspice_port=\"5933\"\n")
+	out, rc := launch(t, nil, c, "--dry-run")
+	if rc != 0 {
+		t.Fatalf("rc=%d %s", rc, out)
+	}
+	if strings.Contains(out, "-cpu host") {
+		t.Fatalf("TCG must not emit -cpu host: %s", out)
+	}
+	if !strings.Contains(out, "-cpu qemu64,+hypervisor") {
+		t.Fatalf("TCG windows must emit qemu64 + hypervisor flags: %s", out)
+	}
+}
+
 // virtio-balloon: default for all guests; only dropped for pre-virtio
 // macOS releases (os_quirks BALLOON="").
 func TestBalloonPerGuest(t *testing.T) {

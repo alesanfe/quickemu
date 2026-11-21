@@ -224,8 +224,15 @@ func resolveAccel(conf Conf, arch string) (accel, hypervisor, baseModel string) 
 // returned arg slices are appended below in vm_boot order.
 func (p *launchPlan) configure() {
 	conf, osName, arch := p.conf, p.osName, p.arch
-	if p.baseModel != "" && !strings.HasPrefix(p.t.CPUFlags, "@") && p.t.CPUFlags == "" {
-		p.t.CPUFlags = "@" + p.baseModel
+	// baseModel (TCG/cross-arch/aarch64) replaces the "host" CPU
+	// model — but only when CPUFlags doesn't already pin one (@).
+	// Flags-only tuning (",+hypervisor,…" — every Windows guest)
+	// used to block this entirely: the old =="" guard left
+	// `-cpu host` under TCG and QEMU died on start. The @ form
+	// takes the whole tail as the -cpu string, so appending the
+	// flag suffix keeps model AND flags: "@qemu64,+hypervisor,…".
+	if p.baseModel != "" && !strings.HasPrefix(p.t.CPUFlags, "@") {
+		p.t.CPUFlags = "@" + p.baseModel + p.t.CPUFlags
 	}
 	p.cpuA = cpuArgs(conf, osName, arch, p.t)
 	// MSR alert (ignore_msrs_alert inside configure_cpu): macOS/
