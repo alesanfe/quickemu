@@ -1,4 +1,4 @@
-// cmd_test.go — coverage for the qedev subcommands using the classic
+// cmd_test.go — qedev subcommand tests using the classic
 // Go helper-process stub: execCommand is replaced by a command that
 // re-executes the test binary, whose stdout/exit-code come from env.
 package main

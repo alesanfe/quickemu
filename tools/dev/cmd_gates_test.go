@@ -1,4 +1,4 @@
-// lastmile_test.go — cmdQuality gate, goCoverage aggregation,
+// cmd_gates_test.go — cmdQuality gate, goCoverage aggregation,
 // cmdCheck/cmdBench error branches.
 package main
 
@@ -47,7 +47,7 @@ func TestGoCoverageAggregation(t *testing.T) {
 	if got := goCoverage(root()); got != "88%" && got != "87%" {
 		t.Fatalf("goCoverage=%q", got)
 	}
-	// No parseable coverage lines → "0%".
+	// No parseable cover output → "0%".
 	stubExec(t, "FAIL pkg\n", 1)
 	if got := goCoverage(root()); got != "0%" {
 		t.Fatalf("empty goCoverage=%q", got)

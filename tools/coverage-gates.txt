@@ -1,0 +1,27 @@
+# BL-0003 progressive coverage gates — `qedev covreport --gate`.
+# Format: <module> <min-percent>. Values start at the measured floor
+# (2026-11-21 baseline) rounded down; raise them as modules improve —
+# never lower them to make a regression pass.
+dev                     80
+qelib                   83
+qespec                  68
+quickemu-api            96
+quickemu-archive        85
+quickemu-cli            76
+quickemu-env            98
+quickemu-launch         82
+quickemu-net            30
+quickemu-ops            85
+quickemu-plugin-market  81
+quickemu-ports          81
+quickemu-proc           91
+quickemu-qga            97
+quickemu-qmp            85
+quickemu-toml           85
+quickemu-vm             73
+quickget-catalog        86
+quickget-cli            83
+quickget-vm             74
+quickgetc               80
+quickprovision          86
+quickreport             74

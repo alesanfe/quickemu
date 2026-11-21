@@ -6,6 +6,7 @@
 //	qedev test                   go test -race -cover per module
 //	qedev specs                  run the Go spec suite (tools/qespec)
 //	qedev quality [--full]       single root gate: gofmt + check [+ specs] + coverage summary
+//	qedev covreport [--gate]     per-module coverage baseline report (+ threshold gate)
 //	qedev metrics chaoss         CHAOSS snapshot from git history
 //	qedev metrics record [k=v..] append a record to docs/quality/history.jsonl
 //	qedev metrics teststats <report> spec stats from a go test -json report
@@ -87,6 +88,8 @@ func main() {
 		rc = cmdSpecs()
 	case "quality":
 		rc = cmdQuality(os.Args[2:])
+	case "covreport":
+		rc = cmdCovreport(os.Args[2:])
 	case "metrics":
 		rc = cmdMetrics(os.Args[2:])
 	case "probe":
