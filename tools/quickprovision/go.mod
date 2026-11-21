@@ -8,7 +8,7 @@ require (
 	github.com/diskfs/go-diskfs v1.9.4
 	github.com/google/uuid v1.6.0
 	github.com/kdomanski/iso9660 v0.4.0
-	github.com/klauspost/compress v1.18.5
+	github.com/klauspost/compress v1.20.2
 	github.com/pierrec/lz4/v4 v4.1.26
 	github.com/simia-tech/crypt v0.5.1
 	github.com/ulikunitz/xz v0.5.15

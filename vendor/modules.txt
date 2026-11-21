@@ -105,18 +105,15 @@ github.com/jaypipes/pcidb
 # github.com/kdomanski/iso9660 v0.4.0 => ./third_party/kdomanski-iso9660
 ## explicit; go 1.19
 github.com/kdomanski/iso9660
-# github.com/klauspost/compress v1.17.11
-## explicit; go 1.24
-# github.com/klauspost/compress v1.18.5
-## explicit; go 1.24
-# github.com/klauspost/compress v1.19.0
-## explicit; go 1.24
+# github.com/klauspost/compress v1.20.2
+## explicit; go 1.25
 github.com/klauspost/compress
 github.com/klauspost/compress/flate
 github.com/klauspost/compress/fse
 github.com/klauspost/compress/huff0
 github.com/klauspost/compress/internal/cpuinfo
 github.com/klauspost/compress/internal/le
+github.com/klauspost/compress/internal/regmask
 github.com/klauspost/compress/internal/snapref
 github.com/klauspost/compress/zstd
 github.com/klauspost/compress/zstd/internal/xxhash
@@ -180,8 +177,6 @@ github.com/tklauser/go-sysconf
 # github.com/tklauser/numcpus v0.6.1
 ## explicit; go 1.13
 github.com/tklauser/numcpus
-# github.com/ulikunitz/xz v0.5.12
-## explicit; go 1.12
 # github.com/ulikunitz/xz v0.5.15
 ## explicit; go 1.12
 github.com/ulikunitz/xz
