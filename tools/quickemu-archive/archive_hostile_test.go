@@ -1,4 +1,4 @@
-// qe090_test.go: the hostile-archive corpus — absolute paths, ..
+// archive_hostile_test.go: the hostile-archive corpus — absolute paths, ..
 // traversal, symlink escapes, member-count bombs, disk-full,
 // no-clobber imports, the recovery journal and v2 manifests.
 // Seam-level tests call runExtraction in-process (stubs never reach

@@ -1,4 +1,4 @@
-// qe090b_test.go: coverage for the uncovered branches — link
+// archive_ops_test.go: archive operation edges — link
 // materialisation failures, stageFile error paths, layout mapping,
 // journal/recover variants, installOne force semantics, usage and
 // seam stubs (mkdirTemp, freeSpace).
@@ -364,7 +364,7 @@ func TestRecoverVariants(t *testing.T) {
 	}
 }
 
-// --- runExtraction uncovered branches ---
+// --- runExtraction error branches ---
 
 func TestRunExtractionBranches(t *testing.T) {
 	dest := t.TempDir()
