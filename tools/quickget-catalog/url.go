@@ -92,8 +92,16 @@ func findLine(body, re string, field int) string {
 // %RELEASE%/%EDITION%/%ARCH% placeholders captured at dump time; hash_src
 // is the checksum-file URL pattern.
 func resolveURL(e *Entry, release, edition, arch string) (string, string) {
+	full, hash, _ := resolveURLSrc(e, release, edition, arch)
+	return full, hash
+}
+
+// resolveURLSrc additionally returns the substituted checksum-source
+// URL ("" when the entry declares none) so trust grading can compare
+// artifact and hash origins.
+func resolveURLSrc(e *Entry, release, edition, arch string) (string, string, string) {
 	if e.URL == "" {
-		return "", ""
+		return "", "", ""
 	}
 	archTok := arch
 	if e.QArch {
@@ -128,11 +136,13 @@ func resolveURL(e *Entry, release, edition, arch string) (string, string) {
 		iso = ov
 	}
 	hash := ""
+	hashSrc := ""
 	if e.HashURL != "" {
 		// %ISO% expands to the resolved ISO filename; ${URL}/${BASE} to
 		// the resolved base (hash_url templates dumped with raw vars).
 		src := strings.ReplaceAll(sub(e.HashURL), "%ISO%", iso)
 		src = expandVars(src, base, iso, release, edition)
+		hashSrc = src
 		if body, err := fetchString(src); err == nil {
 			if re := e.HashRE; re != "" {
 				hash = findLine(body, re, 1)
@@ -147,7 +157,7 @@ func resolveURL(e *Entry, release, edition, arch string) (string, string) {
 	} else if iso != "" {
 		full = base + iso
 	}
-	return full, hash
+	return full, hash, hashSrc
 }
 
 // artifactISO looks up the metadata.artifacts row matching

@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
 func TestFindLine(t *testing.T) {
@@ -129,21 +131,64 @@ func TestFindHash(t *testing.T) {
 	}
 }
 
-// TestTrustOf: trust_os parity — hash-bearing sources grade C, sources
-// whose probe returns no hash grade D (including fetch failures).
+// TestTrustOf: HP-04 A–E rubric — hash provenance decides the grade:
+// same-origin https hash_url → A, weaker hash channels → B, scrape →
+// C (opaque), no hash → D, unresolvable → E.
 func TestTrustOf(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("img-1.iso  deadbeef" + strings.Repeat("0", 56) + "\n"))
-	}))
-	defer srv.Close()
-	e := &Entry{URL: "https://cdn/", ISO: "img-%RELEASE%.iso",
-		HashURL: srv.URL + "/SUMS"}
-	if got := trustOf(e, "1", "", "amd64"); got != "C" {
-		t.Fatalf("trusted source %q", got)
+	sums := "img-1.iso  deadbeef" + strings.Repeat("0", 56) + "\n"
+	stubSums := func() {
+		old := fetchString
+		fetchString = func(string) (string, error) { return sums, nil }
+		t.Cleanup(func() { fetchString = old })
+	}
+
+	// Same-origin https hash source → A.
+	stubSums()
+	a := &Entry{URL: "https://cdn.example.com/dl/", ISO: "img-%RELEASE%.iso",
+		HashURL: "https://cdn.example.com/SHA256SUMS"}
+	if got := trustOf(a, "1", "", "amd64"); got != "A" {
+		t.Fatalf("same-origin https = %q, want A", got)
+	}
+	// Sub/super-domain counts as same publishing origin → A.
+	sub := &Entry{URL: "https://cdn.example.com/x.iso",
+		HashURL: "https://example.com/SHA256SUMS"}
+	if got := trustOf(sub, "", "", "amd64"); got != "A" {
+		t.Fatalf("subdomain origin = %q, want A", got)
+	}
+	// Cross-origin hash source → B.
+	cross := &Entry{URL: "https://cdn/x.iso",
+		HashURL: "https://sums.other.org/SHA256SUMS"}
+	if got := trustOf(cross, "", "", "amd64"); got != "B" {
+		t.Fatalf("cross-origin = %q, want B", got)
+	}
+	// Cleartext hash channel → B even on the same host.
+	clr := &Entry{URL: "https://cdn/x.iso",
+		HashURL: "http://cdn/SHA256SUMS"}
+	if got := trustOf(clr, "", "", "amd64"); got != "B" {
+		t.Fatalf("cleartext hash src = %q, want B", got)
 	}
 	// No hash source at all → D.
 	if got := trustOf(&Entry{URL: "https://cdn/x.iso"}, "", "", "amd64"); got != "D" {
 		t.Fatalf("hashless source %q", got)
+	}
+	// Unresolvable entry → E.
+	if got := trustOf(&Entry{}, "", "", "amd64"); got != "E" {
+		t.Fatalf("empty entry %q, want E", got)
+	}
+
+	// Live fetch path: a real httptest server proves the hash
+	// actually resolves — cleartext http srv grades B.
+	old := fetchString
+	defer func() { fetchString = old }()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(sums))
+	}))
+	defer srv.Close()
+	fetchString = func(u string) (string, error) { return qelib.FetchString(u, 4<<20) }
+	e := &Entry{URL: "https://cdn/", ISO: "img-%RELEASE%.iso",
+		HashURL: srv.URL + "/SUMS"}
+	if got := trustOf(e, "1", "", "amd64"); got != "B" {
+		t.Fatalf("live http hash src = %q, want B", got)
 	}
 	// Broken hash source → probe yields no hash → D.
 	bad := &Entry{URL: "https://cdn/", ISO: "i.iso", HashURL: srv.URL + "/gone"}

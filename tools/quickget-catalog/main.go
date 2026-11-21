@@ -9,6 +9,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -657,18 +658,59 @@ func cmdTrust(cat *Catalog, args []string) int {
 	return 0
 }
 
-// trustOf resolves the entry like get_<os> and reports C when a hash
-// field comes back, D otherwise (trust_os parity — a failed probe
-// yields no hash, same as an empty get_* output in Bash).
+// trustOf grades the resolved media on the HP-04 A–E rubric using
+// only evidence available at resolve time. The ordering stays
+// lexicographic so the quickget-cli trust gate (level <= minimum)
+// keeps working unchanged:
+//
+//	E  nothing resolvable (scrape error, empty resolution)
+//	D  resolved but no hash obtained (absent source or failed probe)
+//	C  hash via scrape resolver — live-fetched but provenance opaque
+//	B  hash via hash_url on a different origin, or over cleartext
+//	A  hash via hash_url on the artifact's own origin over https —
+//	   same host or a sub/super-domain (vendor-published checksum)
+//
+// Transport scheme deliberately stays out of the grade: a checksum
+// verifies content integrity regardless of whether the artifact
+// itself arrived over http or https.
 func trustOf(e *Entry, release, edition, arch string) string {
-	hash := ""
 	if e.Scrape {
-		_, hash, _ = scrape(e.OS, release, edition, arch)
-	} else {
-		_, hash = resolveURL(e, release, edition, arch)
+		url, hash, _ := scrape(e.OS, release, edition, arch)
+		if url == "" {
+			return "E"
+		}
+		if hash != "" {
+			return "C"
+		}
+		return "D"
 	}
-	if hash != "" {
-		return "C"
+	full, hash, hashSrc := resolveURLSrc(e, release, edition, arch)
+	if full == "" {
+		return "E"
 	}
-	return "D"
+	if hash == "" {
+		return "D"
+	}
+	if hashSrc != "" && strings.HasPrefix(hashSrc, "https://") &&
+		sameOrigin(full, hashSrc) {
+		return "A"
+	}
+	return "B"
+}
+
+// sameOrigin reports whether two URLs share a host or a
+// sub/super-domain relation — cdn.example.com and example.com count
+// as the same publishing origin; unrelated hosts do not.
+func sameOrigin(a, b string) bool {
+	ha, hb := urlHost(a), urlHost(b)
+	return ha != "" && hb != "" &&
+		(ha == hb || strings.HasSuffix(ha, "."+hb) || strings.HasSuffix(hb, "."+ha))
+}
+
+func urlHost(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Hostname())
 }
