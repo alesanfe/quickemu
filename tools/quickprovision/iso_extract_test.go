@@ -457,3 +457,25 @@ func TestISOWalkResourceLimits(t *testing.T) {
 		t.Fatalf("total cap: got %v", err)
 	}
 }
+
+// ISO-R-002: a real ISO nested as deep as the writer allows (diskfs
+// caps ISO9660 dirs at ~8 levels) must trip a shrunken depth cap
+// MID-WALK — proving the recursion passes an incrementing depth, not
+// a constant. A hostile hand-crafted ISO can nest far deeper than
+// diskfs ever writes, which is exactly what the default cap of 64
+// guards; the reader itself has no depth limit of its own.
+func TestISODepthBombMidWalk(t *testing.T) {
+	// 8 nested dirs — the deepest diskfs will emit.
+	deep := "/" + strings.Repeat("d/", 8) + "leaf"
+	iso := isoFixture(t, "BOMB", map[string]string{deep: "x"})
+	defer func() { isoMaxDepth = 64 }()
+	isoMaxDepth = 4
+	if _, err := listISODir(iso, ""); !errors.Is(err, errISOLimit) {
+		t.Fatalf("8-deep ISO under cap 4 must trip mid-walk, got %v", err)
+	}
+	// Sanity: at the default cap the same ISO walks clean.
+	isoMaxDepth = 64
+	if _, err := listISODir(iso, ""); err != nil {
+		t.Fatalf("8-deep ISO under default cap must pass: %v", err)
+	}
+}
