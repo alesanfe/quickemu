@@ -36,9 +36,24 @@ func actListJSON() int {
 	// list_json = list_csv through jq — object keys keep the CSV
 	// column order (a Go map would marshal alphabetically).
 	keys := []string{"Display Name", "OS", "Release", "Option", "Downloader", "PNG", "SVG"}
+	cat := loadCatalog()
+	info := loadInfo()
+	architectures := make(map[string][]string, len(cat))
+	artifacts := make(map[string]any, len(cat))
+	facts := make(map[string]map[string]string, len(cat))
+	for _, entry := range cat {
+		architectures[entry.OS] = entry.Arch
+		artifacts[entry.OS] = entry.Metadata["artifacts"]
+		facts[entry.OS] = map[string]string{
+			"status": entry.Status, "imageType": entry.ImageType,
+			"downloadMode": entry.DownloadMode, "license": entry.License,
+			"bootMode": entry.BootMode, "supportLevel": entry.SupportLevel,
+			"homepage": info[entry.OS].Homepage,
+		}
+	}
 	var b strings.Builder
 	b.WriteString("[\n")
-	for i, r := range csvRows(loadCatalog(), loadInfo()) {
+	for i, r := range csvRows(cat, info) {
 		if i > 0 {
 			b.WriteString(",\n")
 		}
@@ -51,6 +66,14 @@ func actListJSON() int {
 			vb, _ := json.Marshal(r[j])
 			b.WriteString(string(kb) + ": " + string(vb))
 		}
+		metadata, _ := json.Marshal(map[string]any{
+			"schemaVersion":       1,
+			"artifacts":           artifacts[r[1]],
+			"systemArchitectures": architectures[r[1]],
+			"facts":               facts[r[1]],
+			"source":              "quickget catalog declarations; not release-specific test evidence",
+		})
+		b.WriteString(", \"Metadata\": " + string(metadata))
 		b.WriteString("}")
 	}
 	b.WriteString("\n]\n")
@@ -66,7 +89,7 @@ func actShow(osName string) int {
 		return 1
 	}
 	fmt.Println()
-	fmt.Println(inf.Name)
+	fmt.Println(displayName(inf, osName))
 	fmt.Println(" - Credentials:\t" + inf.Credentials)
 	fmt.Println(" - Website:\t" + inf.Homepage)
 	fmt.Println(" - Description:\t" + inf.Info)

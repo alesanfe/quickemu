@@ -1,4 +1,4 @@
-// cli_test.go — in-package coverage of quickget-cli's pure logic:
+// cli_test.go — in-package tests of quickget-cli's pure logic:
 // CSV row generation, trust grading, combinations, wrap, validation.
 package main
 
@@ -39,6 +39,10 @@ func TestLoadAndFind(t *testing.T) {
 
 func TestCsvRows(t *testing.T) {
 	fixtureCatalog(t)
+	// Static path: no live resolver (offline, old sibling, timeout).
+	oldLive := liveReleasesAll
+	liveReleasesAll = func() map[string][]string { return nil }
+	t.Cleanup(func() { liveReleasesAll = oldLive })
 	rows := csvRows(loadCatalog(), loadInfo())
 	if len(rows) == 0 {
 		t.Fatal("empty rows")
@@ -60,6 +64,59 @@ func TestCsvRows(t *testing.T) {
 		t.Fatal("no windows rows")
 	}
 	// Sorted by OS column.
+	for i := 1; i < len(rows); i++ {
+		if rows[i-1][1] > rows[i][1] {
+			t.Fatal("rows not sorted")
+		}
+	}
+}
+
+// TestCsvRowsLive: releases-all output drives the row set — an OS
+// with empty static releases but live-scraped ones must appear, a
+// live superset replaces the static list, and a missing map entry
+// falls back to static. Blank info names fall back to the OS code.
+func TestCsvRowsLive(t *testing.T) {
+	dir := t.TempDir()
+	cat := `{"entries":[
+	  {"os":"liveos","releases":[],"editions":["gnome","plasma"],"arch":["amd64"]},
+	  {"os":"static","releases":["1"],"editions":[],"arch":[]},
+	  {"os":"noname","releases":["2"],"editions":[],"arch":[]}]}`
+	info := `{"entries":{"liveos":{"Name":"Live OS"},"static":{"Name":"Static"},"noname":{"Name":""}}}`
+	os.WriteFile(filepath.Join(dir, "catalog.json"), []byte(cat), 0o600)
+	os.WriteFile(filepath.Join(dir, "info.json"), []byte(info), 0o600)
+	t.Setenv("QUICKEMU_CATALOG_DIR", dir)
+
+	oldLive := liveReleasesAll
+	liveReleasesAll = func() map[string][]string {
+		return map[string][]string{
+			"liveos": {"11", "10"},
+			"static": {"1", "2"}, // live superset of the static ["1"]
+			// "noname" absent → static fallback
+		}
+	}
+	t.Cleanup(func() { liveReleasesAll = oldLive })
+
+	rows := csvRows(loadCatalog(), loadInfo())
+	count := map[string]int{}
+	var nonameName string
+	for _, r := range rows {
+		count[r[1]]++
+		if r[1] == "noname" {
+			nonameName = r[0]
+		}
+	}
+	if count["liveos"] != 4 { // 2 releases × 2 editions
+		t.Fatalf("liveos rows %d", count["liveos"])
+	}
+	if count["static"] != 2 {
+		t.Fatalf("static rows %d", count["static"])
+	}
+	if count["noname"] != 1 {
+		t.Fatalf("noname rows %d", count["noname"])
+	}
+	if nonameName != "noname" {
+		t.Fatalf("blank name fallback %q", nonameName)
+	}
 	for i := 1; i < len(rows); i++ {
 		if rows[i-1][1] > rows[i][1] {
 			t.Fatal("rows not sorted")

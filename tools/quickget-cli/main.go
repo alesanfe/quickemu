@@ -74,6 +74,7 @@ Arguments:
    --minimum-trust  <A-E>                     : Require minimum download source trust (default: D)
    --url            [os] [release] [edition]  : Show image URL(s)
    --check          [os] [release] [edition]  : Check image URL(s)
+   --check-json     [os] [release] [edition]  : Check image URL(s), v1 JSON envelope
    --check-all-arch [os] [release] [edition]  : Check downloads for all architectures (amd64 and arm64)
    --list                                     : List all supported systems
    --list-csv                                 : List everything in csv format
@@ -113,7 +114,10 @@ func main() {
 	// os_supported gate (main.sh:194): any positional OS is validated
 	// before dispatch. --create-config positionals are vm-path+input
 	// and chunkcheck's is a vmdir — neither is an OS, so exempt.
-	if osName != "" && op != "config" && op != "homepage" && op != "chunkcheck" && op != "macos-support" && !validateOS(osName) {
+	// checkjson is exempt too: actCheckJSON codes unknown OSes as
+	// {status:error} rows inside the envelope — prose here would break
+	// the machine-readable contract the GUI parses fail-closed.
+	if osName != "" && !osGateExempt(op) && !validateOS(osName) {
 		os.Exit(1)
 	}
 	os.Exit(dispatchOp(op, osName, release, edition, pos))
@@ -129,6 +133,8 @@ var opFlags = map[string]string{
 	"-url":            "url",
 	"--check":         "check",
 	"-check":          "check",
+	"--check-json":    "checkjson",
+	"-checkjson":      "checkjson",
 	"--show":          "show",
 	"-show":           "show",
 	"--open-homepage": "homepage",
@@ -218,8 +224,10 @@ func parseArgs() (string, []string) {
 					os.Exit(1)
 				}
 			case "--check-all-arch", "-check-all-arch":
-				op = "check"
 				checkAllArc = true
+				if op == "" {
+					op = "check"
+				}
 			default:
 				if strings.HasPrefix(a, "-") {
 					// error_not_supported_argument: no arg echo, help hint.
@@ -234,6 +242,18 @@ func parseArgs() (string, []string) {
 		i++
 	}
 	return op, pos
+}
+
+// osGateExempt lists ops that skip the prose os_supported gate:
+// positionals that aren't OS names (config/homepage/chunkcheck/
+// macos-support) and ops whose machine-readable path codes unknown
+// OSes itself (checkjson → actCheckJSON "unknown os" error row).
+func osGateExempt(op string) bool {
+	switch op {
+	case "config", "homepage", "chunkcheck", "macos-support", "checkjson":
+		return true
+	}
+	return false
 }
 
 func dispatchOp(op, osName, release, edition string, pos []string) int {
@@ -263,6 +283,8 @@ func dispatchOp(op, osName, release, edition string, pos []string) int {
 		rc = actURL(osName, release, edition, arch)
 	case "check":
 		rc = runChecks(osName, release, edition)
+	case "checkjson":
+		rc = runChecksJSON(osName, release, edition)
 	case "download":
 		if osName == "" || release == "" {
 			fmt.Fprintln(os.Stdout, "ERROR! You must specify an OS and release.")

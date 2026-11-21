@@ -2,6 +2,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -176,7 +177,7 @@ func archSupport(e *Entry, arch string) bool {
 
 func prettyName(osName string) string {
 	if inf, ok := loadInfo()[osName]; ok {
-		return inf.Name
+		return displayName(inf, osName)
 	}
 	return osName
 }
@@ -235,7 +236,7 @@ func printOSInfo(osName string) {
 	info := loadInfo()
 	if inf, ok := info[osName]; ok {
 		fmt.Println()
-		fmt.Println(inf.Name)
+		fmt.Println(displayName(inf, osName))
 		fmt.Println(" - Credentials:	" + inf.Credentials)
 		fmt.Println(" - Website:	" + inf.Homepage)
 		fmt.Println(" - Description:	" + inf.Info)
@@ -297,7 +298,7 @@ func validateRelease(osName, release string) bool {
 	}
 	name := osName
 	if inf, ok := loadInfo()[osName]; ok {
-		name = inf.Name
+		name = displayName(inf, osName)
 	}
 	fmt.Fprintf(os.Stdout, "ERROR! %s %s is not a supported release.\n\n - Supported releases: %s\n", name, release, out)
 	return false
@@ -313,7 +314,7 @@ func resolveEdition(osName, edition string) bool {
 	eds := strings.Fields(out)
 	name := osName
 	if inf, ok := loadInfo()[osName]; ok {
-		name = inf.Name
+		name = displayName(inf, osName)
 	}
 	if edition == "" {
 		specifyReleaseInfo(osName)
@@ -332,4 +333,166 @@ func resolveEdition(osName, edition string) bool {
 
 func specifyReleaseInfo(osName string) {
 	printOSInfo(osName)
+}
+
+// checkProbeResult is one artifact's structured preflight verdict —
+// the row `quickget --check-json` emits per release/edition/arch
+// combination. Status vocabulary: pass|fail|skip|error.
+type checkProbeResult struct {
+	OS      string `json:"os"`
+	Release string `json:"release"`
+	Edition string `json:"edition,omitempty"`
+	Arch    string `json:"arch"`
+	Status  string `json:"status"`
+	URL     string `json:"url,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// runChecksJSON is the machine-readable sibling of runChecks: same
+// arch/release/edition expansion, but every combination resolves to a
+// coded result inside the v1 envelope instead of prose lines. Exit
+// code mirrors --check: 1 when any probe failed or errored.
+func runChecksJSON(osName, release, edition string) int {
+	archs := []string{arch}
+	if checkAllArc {
+		archs = []string{"amd64", "arm64"}
+	}
+	var results []checkProbeResult
+	rc := 0
+	emit := func() int {
+		counts := map[string]int{}
+		for _, r := range results {
+			counts[r.Status]++
+			if r.Status == "fail" || r.Status == "error" {
+				rc = 1
+			}
+		}
+		qelib.EmitOK("quickget.check", "quickget/"+qelib.QEVersion,
+			map[string]any{
+				"results": results,
+				"summary": counts,
+			})
+		return rc
+	}
+	if osName == "" {
+		for _, a := range archs {
+			for _, e := range loadCatalog() {
+				results = append(results, actCheckJSON(e.OS, "", "", a)...)
+			}
+		}
+		return emit()
+	}
+	for _, a := range archs {
+		results = append(results, actCheckJSON(osName, release, edition, a)...)
+	}
+	return emit()
+}
+
+// actCheckJSON mirrors actCheck's gating (arch support, trust,
+// release/edition validation, check-all-arch windows skip) but returns
+// coded results — precheck prose stays off stdout because the caller
+// emits a single JSON envelope.
+func actCheckJSON(osName, release, edition, arch string) []checkProbeResult {
+	cat := loadCatalog()
+	e := findEntry(cat, osName)
+	if e == nil {
+		return []checkProbeResult{{
+			OS: osName, Arch: arch, Status: "error",
+			Reason: "unknown os",
+		}}
+	}
+	combos := combinations(e, release, edition)
+	if release != "" && checkAllArc {
+		if ok, msg := validateReleaseQuiet(osName, release); !ok {
+			return []checkProbeResult{{
+				OS: osName, Release: release, Edition: edition,
+				Arch: arch, Status: "error", Reason: msg,
+			}}
+		}
+		combos = [][2]string{{release, edition}}
+	} else if release != "" {
+		// Structured releaseScopedPrecheck: same gates, coded results.
+		if len(e.Editions) == 0 && !archSupport(e, arch) {
+			return []checkProbeResult{{
+				OS: osName, Release: release, Arch: arch,
+				Status: "skip",
+				Reason: "not available for " + arch,
+			}}
+		}
+		lvl := trustLevel(osName, release, edition, arch)
+		if !trustOK(lvl, minTrust) {
+			return []checkProbeResult{{
+				OS: osName, Release: release, Edition: edition,
+				Arch: arch, Status: "error",
+				Reason: fmt.Sprintf(
+					"source trust level %s below --minimum-trust %s",
+					lvl, minTrust),
+			}}
+		}
+		warnTrust(lvl, osName)
+		if ok, msg := validateReleaseQuiet(osName, release); !ok {
+			return []checkProbeResult{{
+				OS: osName, Release: release, Edition: edition,
+				Arch: arch, Status: "error", Reason: msg,
+			}}
+		}
+		if len(e.Editions) > 0 && edition == "" {
+			return []checkProbeResult{{
+				OS: osName, Release: release, Arch: arch,
+				Status: "error", Reason: "edition required",
+			}}
+		}
+	}
+	var results []checkProbeResult
+	for _, c := range combos {
+		if checkAllArc && release != "" &&
+			(osName == "windows" || osName == "windows-server") && archSupport(e, arch) {
+			results = append(results, checkProbeResult{
+				OS: osName, Release: c[0], Edition: c[1], Arch: arch,
+				Status: "skip", Reason: "windows check not supported",
+			})
+			continue
+		}
+		out, err := tool("quickget-catalog", "check-json",
+			osName, c[0], c[1], arch)
+		res := checkProbeResult{
+			OS: osName, Release: c[0], Edition: c[1], Arch: arch,
+			Status: "error",
+		}
+		var probe struct {
+			Status string `json:"status"`
+			URL    string `json:"url"`
+			Reason string `json:"reason"`
+		}
+		if err == nil && json.Unmarshal([]byte(out), &probe) == nil {
+			res.Status, res.URL, res.Reason =
+				probe.Status, probe.URL, probe.Reason
+		} else {
+			res.Reason = strings.TrimSpace(out)
+			if res.Reason == "" {
+				res.Reason = "check probe failed"
+			}
+		}
+		results = append(results, res)
+	}
+	return results
+}
+
+// validateReleaseQuiet mirrors validateRelease without the prose —
+// JSON consumers get the failure as a coded reason instead.
+func validateReleaseQuiet(osName, release string) (bool, string) {
+	out, err := tool("quickget-catalog", "releases", osName)
+	if err != nil {
+		return true, ""
+	}
+	for _, r := range strings.Fields(out) {
+		if r == release {
+			return true, ""
+		}
+	}
+	name := osName
+	if inf, ok := loadInfo()[osName]; ok {
+		name = displayName(inf, osName)
+	}
+	return false, fmt.Sprintf("%s %s is not a supported release", name, release)
 }

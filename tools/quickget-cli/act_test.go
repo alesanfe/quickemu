@@ -1,4 +1,4 @@
-// act_test.go — act* dispatch coverage: catalog fixtures via
+// act_test.go — act* dispatch tests: catalog fixtures via
 // QUICKEMU_CATALOG_DIR and a stub quickget-catalog in PATH.
 package main
 
@@ -17,7 +17,7 @@ import (
 func setupCatalog(t *testing.T) []string {
 	t.Helper()
 	dir := t.TempDir()
-	cat := `{"entries":[{"os":"alpine","releases":["3.19","3.20"],"editions":["virt","standard"],"arch":["amd64","arm64"]},{"os":"plain","releases":["1"],"editions":[],"arch":["amd64"]},{"os":"fedora","releases":["39","40"],"editions":["Onyx","Sericea","Kinoite"],"arch":["amd64","arm64"]},{"os":"windows","releases":["10","11"],"editions":[],"arch":["amd64"]}]}`
+	cat := `{"entries":[{"os":"alpine","releases":["3.19","3.20"],"editions":["virt","standard"],"arch":["amd64","arm64"],"status":"active","image_type":"iso","download_mode":"mirror","license":"redistributable","boot_mode":"both","support_level":"stable"},{"os":"plain","releases":["1"],"editions":[],"arch":["amd64"],"status":"active","image_type":"iso","download_mode":"direct","license":"unknown","boot_mode":"bios","support_level":"community"},{"os":"fedora","releases":["39","40"],"editions":["Onyx","Sericea","Kinoite"],"arch":["amd64","arm64"],"status":"active","image_type":"iso","download_mode":"direct","license":"redistributable","boot_mode":"both","support_level":"stable"},{"os":"windows","releases":["10","11"],"editions":[],"arch":["amd64"],"status":"active","image_type":"iso","download_mode":"direct","license":"restricted","boot_mode":"uefi","support_level":"stable"}]}`
 	info := `{"entries":{"alpine":{"Name":"Alpine Linux","Credentials":"root","Homepage":"https://alpine.example","Info":"Small distro"},"plain":{"Name":"Plain","Credentials":"","Homepage":"","Info":""},"fedora":{"Name":"Fedora","Credentials":"","Homepage":"","Info":""},"windows":{"Name":"Windows","Credentials":"","Homepage":"","Info":""}}}`
 	os.WriteFile(filepath.Join(dir, "catalog.json"), []byte(cat), 0o644)
 	os.WriteFile(filepath.Join(dir, "info.json"), []byte(info), 0o644)
@@ -31,6 +31,7 @@ case "$1" in
  arch) echo "${QC_ARCH:-amd64 arm64}";;
  url) echo "${QC_URL:-https://x/a.iso}";;
  check) echo "${QC_CHECK:-PASS}";;
+ check-json) echo "${QC_CHECKJSON}";;
  trust) echo "${QC_TRUST:-A}";;
  *) exit ${QC_RC:-0};;
 esac

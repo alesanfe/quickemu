@@ -24,10 +24,17 @@ func dataPath(name string) string {
 }
 
 type Entry struct {
-	OS       string   `json:"os"`
-	Releases []string `json:"releases"`
-	Editions []string `json:"editions"`
-	Arch     []string `json:"arch"`
+	OS           string         `json:"os"`
+	Releases     []string       `json:"releases"`
+	Editions     []string       `json:"editions"`
+	Arch         []string       `json:"arch"`
+	Status       string         `json:"status"`
+	ImageType    string         `json:"image_type"`
+	DownloadMode string         `json:"download_mode"`
+	License      string         `json:"license"`
+	BootMode     string         `json:"boot_mode"`
+	SupportLevel string         `json:"support_level"`
+	Metadata     map[string]any `json:"metadata,omitempty"`
 }
 
 type catalogFile struct {
@@ -76,6 +83,17 @@ func findEntry(cat []Entry, name string) *Entry {
 		}
 	}
 	return nil
+}
+
+// displayName: info.json Name with an OS-code fallback — a blank or
+// missing name must never render an empty label (canaima, os2warp,
+// emmabuntus, macos-golden shipped "" before their info rows were
+// filled; the fallback keeps future gaps harmless).
+func displayName(inf InfoEntry, osName string) string {
+	if inf.Name != "" {
+		return inf.Name
+	}
+	return osName
 }
 
 // findTool resolves a sibling Go tool (PATH → exe dir → dev-tree).

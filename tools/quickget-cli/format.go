@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/alesanfe/quickemu/tools/qelib"
 )
@@ -26,36 +27,72 @@ func iconFunc(osName string) string {
 	return osName
 }
 
+// releasesAllTimeout bounds the releases-all sibling call: it fans
+// out live release scrapes (parallel inside quickget-catalog), so a
+// wedged network must degrade to the static catalog lists rather than
+// hang --list/--list-json. Scrape fetches are ProbeClient-bounded
+// (30s), so 60s covers the slowest legit run with margin.
+const releasesAllTimeout = 60 * time.Second
+
+// liveReleasesAll resolves merged static+live release lists for the
+// whole catalog in one `quickget-catalog releases-all` process —
+// scrape:true entries (artixlinux, pureos, slitaz, …) have empty
+// static releases and only exist through live resolution, matching
+// what `releases <os>` answers per-OS. Nil → csvRows falls back to
+// the static Entry.Releases (offline, old sibling binary, timeout).
+// Var seam: tests stub it instead of forking the tool.
+var liveReleasesAll = func() map[string][]string {
+	out, err := qelib.ToolT("quickget-catalog", releasesAllTimeout, nil, "releases-all")
+	if err != nil {
+		return nil
+	}
+	m := make(map[string][]string)
+	for _, line := range strings.Split(out, "\n") {
+		name, rest, ok := strings.Cut(line, "\t")
+		if !ok {
+			continue // stderr noise merged by CombinedOutput
+		}
+		m[name] = strings.Fields(rest)
+	}
+	return m
+}
+
 func csvRows(cat []Entry, info map[string]InfoEntry) [][]string {
 	hasZsync := false
 	if _, err := exec.LookPath("zsync"); err == nil {
 		hasZsync = true
 	}
+	live := liveReleasesAll()
 	var rows [][]string
 	for _, e := range cat {
 		inf := info[e.OS]
+		name := displayName(inf, e.OS)
 		fn := iconFunc(e.OS)
 		png := "https://quickemu-project.github.io/quickemu-icons/png/" + fn + "/" + fn + "-quickemu-white-pinkbg.png"
 		svg := "https://quickemu-project.github.io/quickemu-icons/svg/" + fn + "/" + fn + "-quickemu-white-pinkbg.svg"
-		for _, rel := range e.Releases {
+		rels := e.Releases
+		if r, ok := live[e.OS]; ok {
+			rels = r
+		}
+		for _, rel := range rels {
 			dl := ""
 			if hasZsync && strings.Contains(e.OS, "ubuntu") && strings.Contains(rel, "daily") {
 				dl = "zsync"
 			}
 			if len(e.Editions) > 0 {
 				for _, ed := range e.Editions {
-					rows = append(rows, []string{inf.Name, e.OS, rel, ed, dl, png, svg})
+					rows = append(rows, []string{name, e.OS, rel, ed, dl, png, svg})
 				}
 			} else if e.OS == "windows" {
 				for _, l := range winLangs {
-					rows = append(rows, []string{inf.Name, e.OS, rel, l, dl, png, svg})
+					rows = append(rows, []string{name, e.OS, rel, l, dl, png, svg})
 				}
 			} else if e.OS == "windows-server" {
 				for _, l := range winSrvLangs {
-					rows = append(rows, []string{inf.Name, e.OS, rel, l, dl, png, svg})
+					rows = append(rows, []string{name, e.OS, rel, l, dl, png, svg})
 				}
 			} else {
-				rows = append(rows, []string{inf.Name, e.OS, rel, "", dl, png, svg})
+				rows = append(rows, []string{name, e.OS, rel, "", dl, png, svg})
 			}
 		}
 	}
