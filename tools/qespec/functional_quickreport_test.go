@@ -15,7 +15,7 @@ func TestQuickreportComposition(t *testing.T) {
 	if r.Failed() {
 		t.Fatalf("quickreport rc=%d\n%s", r.Code, r.Combined())
 	}
-	r.Contains(t, "Quickemu", "Memory", "QEMU", "CPU", "Quickemu 5.0.0")
+	r.Contains(t, "Quickemu", "Memory", "QEMU", "CPU", "Quickemu 5.1.0")
 }
 
 func TestQuickreportMissingQuickemu(t *testing.T) {

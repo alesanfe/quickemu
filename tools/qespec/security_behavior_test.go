@@ -13,11 +13,11 @@ import (
 
 // ---- spec/security/adversarial_download_spec.sh ----
 //
-// Behavioral adversarial coverage: the real quickgetc binary against
+// Behavioral adversarial tests: the real quickgetc binary against
 // hostile local HTTP servers — the defenses web.sh enforced are proven
 // by what the download DOES (refuse, bound, verify, confine), not by
 // grepping source for the pattern that used to implement them. The
-// client-level redirect/scheme guard also has unit coverage in
+// client-level redirect/scheme guard also has unit tests in
 // tools/qelib/http_test.go; this file proves the wiring end-to-end.
 
 // qgcHostileEnv is qgcSetup's hermetic shape pointed at a caller-chosen

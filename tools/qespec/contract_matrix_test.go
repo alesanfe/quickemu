@@ -11,7 +11,7 @@ import (
 )
 
 // ---- QE-001..007: v1 contract matrix, malformed rejection, version
-// gate and schema coverage audit. The consumer contract (Quickgui)
+// gate and schema audit. The consumer contract (Quickgui)
 // decodes exactly this envelope — every rule pinned here is a rule a
 // real client relies on.
 

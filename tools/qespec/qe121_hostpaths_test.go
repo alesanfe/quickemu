@@ -1,4 +1,4 @@
-// qe121_test.go — QE-121 filesystem/host-path matrix: VM dirs and
+// qe121_hostpaths_test.go — QE-121 filesystem/host-path matrix: VM dirs and
 // confs under hostile-but-legal host paths must behave identically
 // across naming edge cases. Runs against the real binaries.
 package qespec
@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -227,8 +228,11 @@ func TestFSMatrixConcurrentReserve(t *testing.T) {
 
 	// Four simultaneous reserves of the same port — the registry must
 	// stay consistent: every process exits, the port ends up busy,
-	// and release restores it.
+	// and release restores it. The owner pid must be LIVE: a dead pid
+	// makes each fresh reservation legitimately stale, so the next
+	// contender's pruneStale sweep reaps it and every racer "wins".
 	portsBin := Bin(t, "quickemu-ports")
+	livePID := strconv.Itoa(os.Getpid())
 	const n = 4
 	var wg sync.WaitGroup
 	codes := make([]int, n)
@@ -238,7 +242,7 @@ func TestFSMatrixConcurrentReserve(t *testing.T) {
 			defer wg.Done()
 			cmd := exec.Command(portsBin, "reserve",
 				"--registry", reg, "--port", "7654",
-				"--pid", "4242", "--instance", string(rune('a'+i)))
+				"--pid", livePID, "--instance", string(rune('a'+i)))
 			err := cmd.Run()
 			if err == nil {
 				codes[i] = 0

@@ -1,6 +1,6 @@
 package qespec
 
-// e2e_provision_test.go — end-to-end coverage of the quickprovision
+// e2e_provision_test.go — end-to-end tests of the quickprovision
 // pipeline over the principal VM families.
 //
 // Two layers:
@@ -63,10 +63,16 @@ type provisionCase struct {
 	minFreeGB  int    // host free-space floor in the provision dir — skips instead of ENOSPC'ing the host
 	installMin int    // install timeout, minutes
 	sshMin     int    // ssh-wait timeout, minutes
+	// postReboot adds a phase="post-reboot" hostname check — the
+	// runner reboots the guest and re-verifies, so the sealed image
+	// is proven stable across a real restart (certify depth), not
+	// just freshly provisioned. Costs one extra boot cycle; only
+	// meaningful on install-completing cases.
+	postReboot bool
 	notes      string // documented risk, kept with the case
 }
 
-var provisionMatrix = []provisionCase{
+var provisionMatrixBase = []provisionCase{
 	{
 		name: "ubuntu-server", os: "ubuntu-server", release: "24.04",
 		wantProvide: "ubuntu-autoinstall",
@@ -398,7 +404,7 @@ var provisionMatrix = []provisionCase{
 		wantProvide: "macos-recovery",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  180, sshMin: 30, minRAM: "8G", minDisk: "64G", minFreeGB: 40,
-		notes: "wizard path — catalog name regression coverage (was " +
+		notes: "wizard path — catalog name regression pin (was " +
 			"routed to startosinstall before the name fix)",
 	},
 	{
@@ -420,7 +426,7 @@ var provisionMatrix = []provisionCase{
 		wantProvide: "macos-recovery",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  180, sshMin: 30, minRAM: "8G", minDisk: "64G", minFreeGB: 40,
-		notes: "wizard path — catalog name regression coverage; " +
+		notes: "wizard path — catalog name regression pin; " +
 			"limOpenCoreOld: OpenCore boot on 10.8 unverified",
 	},
 	{
@@ -1007,6 +1013,228 @@ var provisionMatrix = []provisionCase{
 		notes: "first-login dialog (license/password) varies across " +
 			"RouterOS releases",
 	},
+	// --- turnkeylinux app SKUs (edition = payload, provider proven on core) ---
+	{
+		name: "turnkeylinux-wordpress", os: "turnkeylinux", release: "19.0", edition: "wordpress",
+		wantProvide: "turnkey-live",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  60, sshMin: 30, postReboot: true,
+		notes: "19.x routes to turnkey-live (tkl-installer --unattended); " +
+			"same squashfs-clone mechanism as core, app payload differs",
+	},
+	{
+		name: "turnkeylinux-nextcloud", os: "turnkeylinux", release: "19.0", edition: "nextcloud",
+		wantProvide: "turnkey-live",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  60, sshMin: 30, minRAM: "8G", minDisk: "30G",
+		notes: "nextcloud SKU — heavier php/mysql stack than core",
+	},
+	{
+		name: "turnkeylinux-gitlab", os: "turnkeylinux", release: "19.0", edition: "gitlab",
+		wantProvide: "turnkey-live",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  90, sshMin: 30, minRAM: "8G", minDisk: "40G",
+		notes: "gitlab SKU — omnibus rails stack, heaviest turnkey app",
+	},
+	{
+		name: "turnkeylinux-gitea", os: "turnkeylinux", release: "19.0", edition: "gitea",
+		wantProvide: "turnkey-live",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  60, sshMin: 30,
+		notes: "gitea SKU — lightweight go git forge",
+	},
+	{
+		name: "turnkeylinux-mediawiki", os: "turnkeylinux", release: "19.0", edition: "mediawiki",
+		wantProvide: "turnkey-live",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  60, sshMin: 30,
+		notes: "mediawiki SKU — php+mysql LAMP variant",
+	},
+	{
+		name: "turnkeylinux-owncloud", os: "turnkeylinux", release: "19.0", edition: "owncloud",
+		wantProvide: "turnkey-live",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  60, sshMin: 30, minRAM: "8G", minDisk: "30G",
+		notes: "owncloud SKU — php stack, file-sync workload",
+	},
+	{
+		name: "turnkeylinux-mattermost", os: "turnkeylinux", release: "19.0", edition: "mattermost",
+		wantProvide: "turnkey-live",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  60, sshMin: 30,
+		notes: "mattermost SKU — go chat server + postgres",
+	},
+	{
+		name: "turnkeylinux-matomo", os: "turnkeylinux", release: "19.0", edition: "matomo",
+		wantProvide: "turnkey-live",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  60, sshMin: 30,
+		notes: "matomo SKU — php analytics stack",
+	},
+	{
+		name: "turnkeylinux-wordpress-18", os: "turnkeylinux", release: "18.1", edition: "wordpress",
+		wantProvide: "turnkey-clone",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  60, sshMin: 30,
+		notes: "18.x routes to turnkey-clone — covers the clone path on an app SKU",
+	},
+	{
+		name: "turnkeylinux-nextcloud-18", os: "turnkeylinux", release: "18.1", edition: "nextcloud",
+		wantProvide: "turnkey-clone",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  60, sshMin: 30, minRAM: "8G", minDisk: "30G",
+		notes: "18.x clone path on a heavier SKU",
+	},
+	{
+		name: "turnkey-wordpress", os: "turnkey", release: "latest", edition: "wordpress",
+		wantProvide: "turnkey-live",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  60, sshMin: 30,
+		notes: "turnkey twin of turnkeylinux — upstream SKU namespace",
+	},
+	// --- anaconda-kickstart edition variants (provider proven on dvd/minimal) ---
+	{
+		name: "alma-minimal", os: "alma", release: "latest", edition: "minimal",
+		wantProvide: "anaconda-kickstart",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  45, sshMin: 20, minDisk: "10G", postReboot: true,
+		notes: "minimal netinstall — no DE, fastest anaconda path",
+	},
+	{
+		name: "rockylinux-dvd", os: "rockylinux", release: "latest", edition: "dvd",
+		wantProvide: "anaconda-kickstart",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  60, sshMin: 20, minDisk: "20G",
+		notes: "full DVD spin vs the minimal case already covered",
+	},
+	{
+		name: "centos-stream-boot", os: "centos-stream", release: "latest", edition: "boot",
+		wantProvide: "anaconda-kickstart",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  60, sshMin: 20, minDisk: "20G",
+		notes: "boot ISO netinstalls from mirror — different payload than dvd1",
+	},
+	{
+		name: "xcp-ng", os: "xcp-ng", release: "8.3",
+		wantProvide: "anaconda-kickstart",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  60, sshMin: 20, minDisk: "40G", minRAM: "8G",
+		notes: "Citrix hypervisor on CentOS base — anaconda with xs-host roles; " +
+			"heavy install, pinned release (no latest alias)",
+	},
+	{
+		name: "openeuler-everything", os: "openeuler", release: "latest", edition: "everything",
+		wantProvide: "anaconda-kickstart",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  90, sshMin: 20, minDisk: "30G",
+		notes: "everything spin — full package set, longest anaconda install",
+	},
+	{
+		name: "tencentos-everything", os: "tencentos", release: "latest", edition: "everything",
+		wantProvide: "anaconda-kickstart",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  90, sshMin: 20, minDisk: "30G",
+		notes: "everything spin vs minimal already covered",
+	},
+	{
+		name: "nobara-steam-htpc", os: "nobara", release: "44", edition: "Steam-HTPC",
+		wantProvide: "anaconda-kickstart",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  90, sshMin: 20, minDisk: "40G", minRAM: "8G",
+		notes: "gaming HTPC spin — large package payload",
+	},
+	{
+		name: "koozali-netinstall", os: "koozali", release: "latest", edition: "netinstall",
+		wantProvide: "anaconda-kickstart",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  60, sshMin: 20, minDisk: "20G",
+		notes: "netinstall ISO vs standard DVD already covered",
+	},
+	// --- provider-variant coverage on proven mechanisms ---
+	{
+		name: "kali-purple", os: "kali", release: "current", edition: "purple",
+		wantProvide: "debian-preseed",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  120, sshMin: 30, minDisk: "30G",
+		notes: "purple (stealth) live-build flavour — same d-i path as netinst",
+	},
+	{
+		name: "canaima-xfce", os: "canaima", release: "9.0", edition: "xfce",
+		wantProvide: "debian-preseed",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  60, sshMin: 30, minRAM: "4G", postReboot: true,
+		notes: "xfce spin vs gnome already covered",
+	},
+	{
+		name: "ubuntu-unity", os: "ubuntu-unity", release: "24.04",
+		wantProvide: "casper-clone",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "25G",
+		notes: "Unity flavour live ISO — squashfs clone like lubuntu",
+	},
+	{
+		name: "solus-plasma", os: "solus", release: "4.4", edition: "Plasma",
+		wantProvide: "solus-clone",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  60, sshMin: 20, minRAM: "4G", postReboot: true,
+		notes: "Plasma spin vs Budgie already covered — same clone mechanism",
+	},
+	{
+		name: "void-xfce", os: "void", release: "latest", edition: "xfce-glibc",
+		wantProvide: "void-xbps",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  60, sshMin: 20,
+		notes: "xfce variant of the glibc builder ISO already covered",
+	},
+	{
+		name: "freebsd-dvd1", os: "freebsd", release: "latest", edition: "dvd1",
+		wantProvide: "freebsd-shell",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  60, sshMin: 20, minDisk: "20G", postReboot: true,
+		notes: "dvd1 full installer vs disc1 netinst already covered",
+	},
+	{
+		name: "parrotsec-home", os: "parrotsec", release: "7.4", edition: "home",
+		wantProvide: "parrot-live",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  90, sshMin: 30, minDisk: "40G",
+		notes: "home (desktop) flavour vs security already covered",
+	},
+	{
+		name: "debian-cloud-nocloud", os: "debian-cloud", release: "latest", edition: "nocloud",
+		wantProvide: "nocloud-image",
+		wantSteps:   []string{"acquire-image", "prepare", "launch", "wait-ssh", "verify", "seal"},
+		installMin:  30, sshMin: 20,
+		notes: "nocloud qcow2 vs genericcloud already covered — same datasource path",
+	},
+	{
+		name: "zorin-lite64", os: "zorin", release: "18", edition: "lite64",
+		wantProvide: "ubiquity-preseed",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  120, sshMin: 30, minDisk: "30G",
+		notes: "lite flavour on newer release vs core64@17 already covered",
+	},
+	{
+		name: "linuxmint-xfce", os: "linuxmint", release: "22.2", edition: "xfce",
+		wantProvide: "ubiquity-preseed",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  90, sshMin: 30, minDisk: "25G", postReboot: true,
+		notes: "xfce spin vs cinnamon already covered — same ubiquity path",
+	},
+	{
+		name: "artixlinux-base-runit", os: "artixlinux", release: "latest", edition: "base-runit",
+		wantProvide: "artix-basestrap",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  60, sshMin: 20,
+		notes: "runit variant vs base-openrc already covered",
+	},
+	{
+		name: "nixos-graphical", os: "nixos", release: "latest", edition: "graphical",
+		wantProvide: "nixos-serial",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  90, sshMin: 20, minDisk: "24G", minRAM: "4G", postReboot: true,
+		notes: "graphical ISO vs minimal already covered — same serial install path",
+	},
 	// --- launch-ended shapes ------------------------------------------
 	{
 		name: "dietpi", os: "dietpi", release: "bookworm", edition: "bios",
@@ -1024,7 +1252,122 @@ var provisionMatrix = []provisionCase{
 		notes: "zip bootcd — nothing in the catalog maps it, so the " +
 			"visual fallback launches it for a manual install",
 	},
+	// --- appliance-image: prebuilt images, evidence = download+launch ---
+	{
+		name: "dietpi-uefi", os: "dietpi", release: "bookworm", edition: "uefi",
+		wantProvide: "appliance-image",
+		wantSteps:   []string{"launch"},
+		installMin:  15, minFreeGB: 4, selfCompletes: true,
+		notes: "UEFI raw image — bios edition already covered; same " +
+			"self-completing path, different boot firmware",
+	},
+	{
+		name: "ubuntu-core-24", os: "ubuntu-core", release: "24",
+		wantProvide: "appliance-image",
+		wantSteps:   []string{"launch"},
+		installMin:  15, minFreeGB: 3, selfCompletes: true,
+		notes: "Ubuntu Core raw image — snap-based appliance, qcow2/raw path",
+	},
+	{
+		name: "postmarketos-phosh", os: "postmarketos", release: "latest", edition: "phosh",
+		wantProvide: "appliance-image",
+		wantSteps:   []string{"launch"},
+		installMin:  20, minFreeGB: 4, selfCompletes: true,
+		notes: "postmarketOS phosh raw image — mobile Linux on x86",
+	},
+	{
+		name: "libreelec-12", os: "libreelec", release: "12.2.1",
+		wantProvide: "appliance-image",
+		wantSteps:   []string{"launch"},
+		installMin:  10, minFreeGB: 2, selfCompletes: true,
+		notes: "LibreELEC media-centre raw image — smallest appliance sample",
+	},
+	{
+		name: "zimaos", os: "zimaos", release: "latest",
+		wantProvide: "appliance-image",
+		wantSteps:   []string{"launch"},
+		installMin:  15, minFreeGB: 3, selfCompletes: true,
+		notes: "ZimaOS home-server raw image",
+	},
+	{
+		name: "easyos-5.9", os: "easyos", release: "5.9",
+		wantProvide: "appliance-image",
+		wantSteps:   []string{"launch"},
+		installMin:  20, minFreeGB: 6, selfCompletes: true,
+		notes: "EasyOS raw image — larger appliance payload",
+	},
+	{
+		name: "haos", os: "haos", release: "latest",
+		wantProvide: "appliance-image",
+		wantSteps:   []string{"launch"},
+		installMin:  20, minFreeGB: 5, selfCompletes: true,
+		notes: "Home Assistant OS ova — exercises the ova image-type path",
+	},
+	{
+		name: "kicksecure", os: "kicksecure", release: "latest",
+		wantProvide: "appliance-image",
+		wantSteps:   []string{"launch"},
+		installMin:  20, minFreeGB: 8, selfCompletes: true,
+		notes: "Kicksecure qcow2 — hardened Debian appliance, qcow2 path",
+	},
+	// --- visual: representative sample of the manual-install bucket ---
+	{
+		name: "mxlinux-xfce", os: "mxlinux", release: "25.3", edition: "Xfce",
+		wantProvide: "visual",
+		wantSteps:   []string{"launch"},
+		installMin:  45, interactive: true, minFreeGB: 8,
+		notes: "popular antiX-family live ISO — download+launch evidence only; " +
+			"install stays manual (representative of the visual bucket)",
+	},
+	{
+		name: "deepin", os: "deepin", release: "25.2.0",
+		wantProvide: "visual",
+		wantSteps:   []string{"launch"},
+		installMin:  45, interactive: true, minFreeGB: 8,
+		notes: "deepin desktop live ISO — launch evidence only",
+	},
+	{
+		name: "garuda-xfce", os: "garuda", release: "latest", edition: "xfce",
+		wantProvide: "visual",
+		wantSteps:   []string{"launch"},
+		installMin:  45, interactive: true, minFreeGB: 8,
+		notes: "Garuda xfce snapshot — launch evidence only",
+	},
+	{
+		name: "tails", os: "tails", release: "stable",
+		wantProvide: "visual",
+		wantSteps:   []string{"launch"},
+		installMin:  45, interactive: true, minFreeGB: 8,
+		notes: "Tails amnesic live ISO — launch evidence only",
+	},
+	{
+		name: "finnix", os: "finnix", release: "latest",
+		wantProvide: "visual",
+		wantSteps:   []string{"launch"},
+		installMin:  30, interactive: true, minFreeGB: 6,
+		notes: "Finnix install media — launch evidence only",
+	},
+	{
+		name: "caine", os: "caine", release: "14.0",
+		wantProvide: "visual",
+		wantSteps:   []string{"launch"},
+		installMin:  45, interactive: true, minFreeGB: 8,
+		notes: "CAINE forensics live ISO — launch evidence only",
+	},
+	{
+		name: "gentoo-livegui", os: "gentoo", release: "latest", edition: "livegui",
+		wantProvide: "visual",
+		wantSteps:   []string{"launch"},
+		installMin:  45, interactive: true, minFreeGB: 8,
+		notes: "live GUI DVD — gatedProvider routes it to visual; the " +
+			"stage3 flow only exists on the minimal ISO (regression pin)",
+	},
 }
+
+// provisionMatrix is the full campaign queue: the hand-tuned base
+// cases plus the catalog-coverage expansion generated into
+// e2e_provision_matrix_extra_test.go (provisionMatrixExtra).
+var provisionMatrix = slices.Concat(provisionMatrixBase, provisionMatrixExtra)
 
 // ---------- always-on, offline: the matrix must resolve ----------
 
@@ -1051,7 +1394,7 @@ func TestProvisionPlanMatrix(t *testing.T) {
 			assertStepSubset(t, ids, tc.wantSteps)
 			// selfCompletes shares the interactive shape (base+launch)
 			// while keeping interactive=false in the plan data.
-			assertPipelineShape(t, ids, tc.interactive || tc.selfCompletes)
+			assertPipelineShape(t, ids, tc.interactive || tc.selfCompletes, tc.postReboot)
 			if got, _ := data["interactive"].(bool); got != tc.interactive {
 				t.Fatalf("interactive=%v want %v", got, tc.interactive)
 			}
@@ -1081,9 +1424,15 @@ func assertStepSubset(t *testing.T, got, want []string) {
 // pipeline shape, else a description of the deviation. The shapes are
 // the closed contract planSteps declares: base(3) + middle + tail(5),
 // middle ∈ {[launch], second-boot quad}, interactive = base+launch.
-func pipelineShapeViolation(ids []string, interactive bool) string {
+func pipelineShapeViolation(ids []string, interactive, postReboot bool) string {
 	base := []string{"resolve", "acquire-image", "prepare"}
 	tail := []string{"wait-ssh", "provision", "verify", "shutdown", "seal"}
+	if postReboot {
+		// phase="post-reboot" checks insert the reboot triple
+		// between verify and shutdown — runner.go planSteps.
+		tail = []string{"wait-ssh", "provision", "verify",
+			"guest-reboot", "await-reboot", "verify-post", "shutdown", "seal"}
+	}
 	if interactive {
 		want := append(append([]string{}, base...), "launch")
 		if !slices.Equal(ids, want) {
@@ -1128,9 +1477,9 @@ func pipelineShapeViolation(ids []string, interactive bool) string {
 // assertPipelineShape enforces the closed step contract — rejects
 // absent steps, undeclared extras, duplicates and reordering without
 // hardcoding a pipeline length (QEM-035/036).
-func assertPipelineShape(t *testing.T, ids []string, interactive bool) {
+func assertPipelineShape(t *testing.T, ids []string, interactive, postReboot bool) {
 	t.Helper()
-	if v := pipelineShapeViolation(ids, interactive); v != "" {
+	if v := pipelineShapeViolation(ids, interactive, postReboot); v != "" {
 		t.Fatal(v)
 	}
 }
@@ -1182,17 +1531,23 @@ func TestPipelineShapeViolation(t *testing.T) {
 		}
 		return out
 	}
+	rebootTail := []string{
+		"guest-reboot", "await-reboot", "verify-post",
+	}
+	certify := cat(oneBoot[:7], rebootTail, oneBoot[7:])
 	valid := []struct {
 		name        string
 		ids         []string
 		interactive bool
+		postReboot  bool
 	}{
-		{"one-boot", oneBoot, false},
-		{"second-boot", secondBoot, false},
-		{"interactive", visual, true},
+		{"one-boot", oneBoot, false, false},
+		{"second-boot", secondBoot, false, false},
+		{"interactive", visual, true, false},
+		{"certify", certify, false, true},
 	}
 	for _, c := range valid {
-		if v := pipelineShapeViolation(c.ids, c.interactive); v != "" {
+		if v := pipelineShapeViolation(c.ids, c.interactive, c.postReboot); v != "" {
 			t.Errorf("%s: valid pipeline rejected: %s", c.name, v)
 		}
 	}
@@ -1200,18 +1555,27 @@ func TestPipelineShapeViolation(t *testing.T) {
 		name        string
 		ids         []string
 		interactive bool
+		postReboot  bool
 	}{
-		{"absent middle", cat(oneBoot[:3], oneBoot[4:]), false},
-		{"undeclared extra", cat(oneBoot[:4], []string{"teleport"}, oneBoot[4:]), false},
-		{"duplicate", cat(oneBoot[:4], []string{"launch"}, oneBoot[4:]), false},
+		{"absent middle", cat(oneBoot[:3], oneBoot[4:]), false, false},
+		{"undeclared extra", cat(oneBoot[:4], []string{"teleport"}, oneBoot[4:]), false, false},
+		{"duplicate", cat(oneBoot[:4], []string{"launch"}, oneBoot[4:]), false, false},
 		{"reordered tail", cat(oneBoot[:4],
-			[]string{"provision", "wait-ssh", "verify", "shutdown", "seal"}), false},
-		{"visual leak", cat(visual, []string{"wait-ssh", "provision"}), true},
-		{"visual reordered", []string{"acquire-image", "resolve", "prepare", "launch"}, true},
-		{"truncated", oneBoot[:5], false},
+			[]string{"provision", "wait-ssh", "verify", "shutdown", "seal"}), false, false},
+		{"visual leak", cat(visual, []string{"wait-ssh", "provision"}), true, false},
+		{"visual reordered", []string{"acquire-image", "resolve", "prepare", "launch"}, true, false},
+		{"truncated", oneBoot[:5], false, false},
+		// Reboot triple is only legal when the case declared it —
+		// a stray guest-reboot on a plain case must be rejected, and
+		// a declared postReboot case missing verify-post must fail.
+		{"reboot without flag", certify, false, false},
+		{"certify missing verify-post", cat(oneBoot[:7],
+			[]string{"guest-reboot", "await-reboot"}, oneBoot[7:]), false, true},
+		{"certify reordered", cat(oneBoot[:7],
+			[]string{"verify-post", "await-reboot", "guest-reboot"}, oneBoot[7:]), false, true},
 	}
 	for _, c := range invalid {
-		if v := pipelineShapeViolation(c.ids, c.interactive); v == "" {
+		if v := pipelineShapeViolation(c.ids, c.interactive, c.postReboot); v == "" {
 			t.Errorf("%s: bad pipeline accepted: %v", c.name, c.ids)
 		}
 	}
@@ -1284,6 +1648,13 @@ func writeProvisionProfile(t *testing.T, tc provisionCase) string {
 		fmt.Fprintf(&b, "[[verify]]\nname = \"hostname\"\nrun = \"uname -n\"\nexpect = %q\n",
 			host)
 	}
+	if tc.postReboot && !strings.HasPrefix(tc.os, "windows") && tc.os != "mikrotik-chr" {
+		// Certify depth: hostname is written at install time, so
+		// uname -n answering it after a real reboot proves the
+		// sealed image keeps its identity — not just a fresh boot.
+		fmt.Fprintf(&b, "[[verify]]\nname = \"post-reboot-hostname\"\nrun = \"uname -n\"\nexpect = %q\nphase = \"post-reboot\"\n",
+			host)
+	}
 	b.WriteString("[finalize]\nshutdown = true\nsnapshot = \"prepared\"\n")
 	dir := t.TempDir()
 	f := filepath.Join(dir, "profile.toml")
@@ -1326,7 +1697,7 @@ var wanProbeAddrs = []string{
 }
 
 // wanDial is a var so tests can stub the network — the probe logic
-// (any-endpoint-wins, retry-under-load) is what needs coverage, not
+// (any-endpoint-wins, retry-under-load) is what needs exercising, not
 // DNS. wanRetryDelay likewise keeps the all-fail path fast in tests.
 var wanDial = func(addr string, timeout time.Duration) (net.Conn, error) {
 	return net.DialTimeout("tcp", addr, timeout)
@@ -1498,7 +1869,7 @@ func TestProvisionRunE2E(t *testing.T) {
 				if last := evs[len(evs)-1]["event"]; last != "run.completed" {
 					t.Fatalf("launch-ended run finished on %v", last)
 				}
-				assertPipelineShape(t, done, true)
+				assertPipelineShape(t, done, true, false)
 				return
 			}
 
@@ -1514,7 +1885,7 @@ func TestProvisionRunE2E(t *testing.T) {
 			if last := evs[len(evs)-1]["event"]; last != "run.completed" {
 				t.Fatalf("run ended on %v — tail: %s", last, stdoutTail(r.Stdout, 8))
 			}
-			assertPipelineShape(t, done, false)
+			assertPipelineShape(t, done, false, tc.postReboot)
 
 			// 6. the sealed snapshot must be visible to quickemu —
 			// the .conf sits beside its vm dir in the standard layout.
@@ -1888,22 +2259,22 @@ func stdoutTail(out string, n int) string {
 
 // provisionFamilyTotals is the reconciled case inventory (QEM-040):
 // every matrix case resolves to exactly one primary provider, and
-// these per-provider totals are the auditable sum — 127 cases. The
+// these per-provider totals are the auditable sum — 782 cases. The
 // evaluation's "~75" was a stale approximation; this table is the
 // canonical count. Adding or removing a case fails here until the
 // totals are consciously re-pinned.
 var provisionFamilyTotals = map[string]int{
 	"alpine-unattended":          1,
-	"anaconda-kickstart":         21,
-	"appliance-image":            1,
+	"anaconda-kickstart":         42,
+	"appliance-image":            26,
 	"arch-pacstrap":              2,
-	"artix-basestrap":            1,
+	"artix-basestrap":            15,
 	"calculate-clinstall":        1,
-	"casper-clone":               3,
+	"casper-clone":               6,
 	"coreos-ignition":            1,
-	"debian-preseed":             11,
+	"debian-preseed":             16,
 	"flatcar-ignition":           1,
-	"freebsd-shell":              1,
+	"freebsd-shell":              3,
 	"gentoo-stage3":              1,
 	"guix-serial":                1,
 	"hardenedbsd-shell":          1,
@@ -1913,25 +2284,25 @@ var provisionFamilyTotals = map[string]int{
 	"macos-recovery":             15,
 	"mageia-autoinst":            1,
 	"netbsd-sets":                1,
-	"nixos-serial":               1,
-	"nocloud-image":              12,
+	"nixos-serial":               2,
+	"nocloud-image":              13,
 	"openbsd-autoinstall":        1,
 	"opensuse-autoyast":          2,
 	"openwrt-serial":             1,
-	"parrot-live":                1,
+	"parrot-live":                2,
 	"photon-kickstart":           1,
 	"proxmox-autoinstall":        4,
 	"routeros-chr":               1,
 	"slackware-live":             1,
-	"solus-clone":                1,
-	"turnkey-clone":              1,
-	"turnkey-live":               1,
+	"solus-clone":                4,
+	"turnkey-clone":              3,
+	"turnkey-live":               176,
 	"ubuntu-autoinstall":         1,
 	"ubuntu-desktop-autoinstall": 7,
-	"ubiquity-preseed":           12,
+	"ubiquity-preseed":           26,
 	"ultramarine-live":           2,
-	"visual":                     1,
-	"void-xbps":                  1,
+	"visual":                     386,
+	"void-xbps":                  4,
 	"vyos-live":                  1,
 	"windows-autounattend":       6,
 }
@@ -1939,7 +2310,7 @@ var provisionFamilyTotals = map[string]int{
 // TestProvisionMatrixInventory pins the reconciled inventory: unique
 // case IDs, non-empty provider per case, and per-provider totals that
 // must sum to the pinned table — the mathematical check QEM-040 asks
-// for so sharding/coverage math never drifts from reality.
+// for so sharding math never drifts from reality.
 func TestProvisionMatrixInventory(t *testing.T) {
 	seen := map[string]bool{}
 	got := map[string]int{}
@@ -2127,6 +2498,22 @@ func TestProvisionMatrixGatingCoherence(t *testing.T) {
 			}
 			if tc.interactive && tc.selfCompletes {
 				t.Error("interactive && selfCompletes — contradictory run ends")
+			}
+			if tc.postReboot && (tc.interactive || tc.selfCompletes) {
+				t.Error("postReboot on a launch-ended case — nothing installs to reboot")
+			}
+			// A postReboot case must actually assert the reboot
+			// triple, otherwise the flag is decorative.
+			if tc.postReboot {
+				var sawVerifyPost bool
+				for _, s := range tc.wantSteps {
+					if s == "verify-post" {
+						sawVerifyPost = true
+					}
+				}
+				if !sawVerifyPost {
+					t.Error("postReboot set but wantSteps lacks verify-post")
+				}
 			}
 			// Launch-ended pipelines end at launch — they must not
 			// declare post-launch steps as required.

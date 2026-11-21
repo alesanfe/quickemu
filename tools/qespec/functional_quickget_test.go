@@ -197,7 +197,15 @@ func TestQuickgetCreateConfig(t *testing.T) {
 func TestQuickgetDownloadFlow(t *testing.T) {
 	d := qgSetup(t)
 	www := t.TempDir()
-	Write(t, www, "tiny.iso", "iso-bytes")
+	// Minimal ISO9660: fetch()'s magic-byte gate rejects non-ISO
+	// payloads (HTML error pages used to pass as "ISOs"). One primary
+	// volume descriptor at sector 16 is enough to pass it.
+	iso := make([]byte, 17*2048)
+	iso[16*2048] = 1 // PVD type
+	copy(iso[16*2048+1:], "CD001")
+	if err := os.WriteFile(filepath.Join(www, "tiny.iso"), iso, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	srv := HTTPServer(t, www)
 
 	r := qg(t, d, "--create-config", "dlvm", srv.URL+"/tiny.iso")

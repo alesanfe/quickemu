@@ -1,4 +1,4 @@
-// qe_provision_helpers_test.go — QEM-038/039: offline coverage for the
+// qe_provision_helpers_test.go — QEM-038/039: offline tests for the
 // provision-run helpers that only execute inside gated e2e runs.
 // Artifact stashing, ISO cleanup, shard/only parsing, WAN probe
 // retries, pidfile scanning and JSONL event parsing are all testable

@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// --- Result/RunOpt surface coverage ---------------------------------------
+// --- Result/RunOpt surface -------------------------------------------------
 
 func TestResultAccessors(t *testing.T) {
 	r := Result{Stdout: "o", Stderr: "e", Code: 0}

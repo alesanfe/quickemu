@@ -1,4 +1,4 @@
-// qe122_test.go — QE-122: extended fake QMP/QGA wire coverage.
+// qe122_qmp_wire_test.go — QE-122: extended fake QMP/QGA wire tests.
 // In-process unix-socket fakes answer real protocol so the shipped
 // binaries (quickemu-qmp execute, quickemu guest) run end-to-end.
 package qespec

@@ -218,6 +218,10 @@ func buildTargets(importPaths []string, entries map[string]string) []toolTarget 
 func buildOne(root, dir string, tg toolTarget) error {
 	cmd := exec.Command(goBin(), "build", "-o", filepath.Join(dir, tg.name), tg.importPath)
 	cmd.Dir = root
+	// Import-path builds need the workspace: `qedev check` runs this
+	// suite with GOWORK=off, and the repo root has no go.mod of its
+	// own — pin go.work explicitly so the child resolves packages.
+	cmd.Env = append(os.Environ(), "GOWORK="+filepath.Join(root, "go.work"))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("build %s (%s): %v\n%s", tg.name, tg.importPath, err, out)
 	}

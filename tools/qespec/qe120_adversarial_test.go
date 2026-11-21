@@ -1,4 +1,4 @@
-// qe120_test.go — QE-120 adversarial cases: hostile inputs thrown at
+// qe120_adversarial_test.go — QE-120 adversarial cases: hostile inputs thrown at
 // the real binaries must be refused or sanitised before they reach
 // monitor commands, QEMU options, blob paths or the conf.
 //
@@ -77,7 +77,7 @@ func TestAdversarialSnapshotTags(t *testing.T) {
 		// shell variables and substitution forms
 		"${HOME}", "$HOME", "~root", "a`id`b", "$(id)",
 		// unicode and confusable codepoints (U+202E RTL override)
-		"täg", "ｔａｇ", "‮tag", "tаg",
+		"täg", "ｔａｇ", "\u202etag", "tаg",
 		// qemu option-list metacharacters
 		"a,b", "a=b", "a:b",
 	} {
