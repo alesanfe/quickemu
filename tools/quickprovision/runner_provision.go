@@ -2787,6 +2787,12 @@ func (r *runCtx) seal() error {
 	// every log. Written before the inventory so the files are
 	// listed as artifacts too.
 	writeRunSummary(r, manifest, snapErr)
+	// HP-15: optional external countersignature of the evidence set —
+	// QE_SIGN_CMD unset means SHA256SUMS stays the only integrity
+	// layer (self-generated); set means a third party vouches too.
+	if err := r.signArtifacts(); err != nil {
+		return err
+	}
 	// AUT-EVI-001: the sealed artifact inventory as a structured
 	// event — consumers render an evidence browser without scanning
 	// the filesystem or parsing SHA256SUMS themselves.

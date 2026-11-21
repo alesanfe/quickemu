@@ -190,6 +190,9 @@ func reconfigureRun(p *Profile, prov provider, profileDir,
 	// Same integrity tail a sealed run gets — minus the snapshot and
 	// manifest (there is no install to snapshot).
 	writeSHA256SUMS(artDir)
+	if err := r.signArtifacts(); err != nil {
+		return r.failRun("STEP_FAILED", err)
+	}
 	r.emitArtifactsManifest(true)
 	r.e.emit("run.completed", map[string]any{
 		"vm": vmName, "dir": vmdir, "artifacts": artDir})
