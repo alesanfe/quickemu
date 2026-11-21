@@ -20,7 +20,7 @@ import (
 )
 
 // helperExec re-runs the test binary so main() (and its os.Exit calls)
-// execute in-process under coverage. QE_HELPER=1 is the dedicated mode
+// execute in-process under instrumentation. QE_HELPER=1 is the dedicated mode
 // flag; -test.run=^$ prevents the helper from re-running the suite.
 func TestMain(m *testing.M) {
 	if os.Getenv("QE_HELPER") == "1" {

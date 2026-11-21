@@ -88,9 +88,15 @@ func makeVMConfig(e *OSEntry, entry *Release, vmPath string, images map[string]s
 	if guest == "" {
 		guest = "linux"
 	}
+	// Catalog taxonomy tags for this artifact — stamped so the VM
+	// carries its classification (see quickget-vm). Best-effort.
+	catTags := ""
+	if cat, err := qelib.FindTool("quickget-catalog"); err == nil {
+		catTags = resolveCatalogTags(cat, e.Name, entry.Release, entry.Edition)
+	}
 	// Every catalog-derived string lands inside a quoted conf line —
 	// a field carrying quotes or control bytes would inject entries.
-	for _, v := range []string{guest, entry.Arch, vmPath} {
+	for _, v := range []string{guest, entry.Arch, vmPath, catTags} {
 		if !confSafe(v) {
 			fmt.Printf("ERROR! Unsafe catalog value for conf: %q\n", v)
 			return 1
@@ -111,6 +117,9 @@ func makeVMConfig(e *OSEntry, entry *Release, vmPath string, images map[string]s
 	b.WriteString("guest_os=\"" + guest + "\"\n")
 	b.WriteString("disk_img=\"" + vmPath + "/disk.qcow2\"\n")
 	b.WriteString("arch_vm=\"" + entry.Arch + "\"\n")
+	if catTags != "" {
+		b.WriteString("catalog_tags=\"" + catTags + "\"\n")
+	}
 	fmt.Println("Making " + conf)
 	for _, t := range imageTypes {
 		if v, ok := images[t]; ok {
@@ -126,6 +135,33 @@ func makeVMConfig(e *OSEntry, entry *Release, vmPath string, images map[string]s
 	}
 	fmt.Println(" - Setting " + conf + " executable")
 	return 0
+}
+
+// resolveCatalogTags asks quickget-catalog for the taxonomy tag ids
+// matching (name,release,edition) and returns them comma-joined for
+// the conf's catalog_tags= line. quickget_data names mostly equal
+// catalog OS names; the ubuntu-* flavors are concatenated upstream
+// (ubuntu-cinnamon → ubuntucinnamon), so an empty result retries with
+// hyphens stripped. Any failure yields "" — tags never block a VM.
+func resolveCatalogTags(cat, name, release, edition string) string {
+	lookup := func(osName string) string {
+		args := []string{"tags", osName, release}
+		if edition != "" {
+			args = append(args, edition)
+		}
+		out, err := execCommand(cat, args...).Output()
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(out))
+	}
+	if tags := lookup(name); tags != "" {
+		return tags
+	}
+	if strings.Contains(name, "-") {
+		return lookup(strings.ReplaceAll(name, "-", ""))
+	}
+	return ""
 }
 
 // createConfig: --create-config <vm-path> <path|url> — simple image

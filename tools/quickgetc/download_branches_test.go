@@ -1,4 +1,4 @@
-// lastmile_test.go — copyFile, testResult/testAll branches.
+// download_branches_test.go — copyFile, testResult/testAll branches.
 package main
 
 import (
