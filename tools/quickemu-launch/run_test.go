@@ -1,4 +1,4 @@
-// run_test.go — daemon lifecycle coverage with real processes:
+// run_test.go — daemon lifecycle tests with real processes:
 // renamed sleep as a fake virtiofsd/swtpm, python3 unix-socket stubs,
 // dead-pid reap, and the runQEMU spawn path.
 package main

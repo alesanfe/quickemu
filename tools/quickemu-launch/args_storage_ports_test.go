@@ -1,4 +1,4 @@
-// args2_test — storage/conf/ports arg-generation tests (split of args2_test.go).
+// args_storage_ports_test — storage/conf/ports arg-generation tests (split of args_storage_ports_test.go).
 package main
 
 import (
@@ -68,7 +68,10 @@ func TestUsbAndStorageArgs(t *testing.T) {
 	}
 	// iso/fixed_iso emit moved to bootMediaArgs (vm_boot_media order).
 	bm := bootMediaArgs(sc, dir)
-	for _, want := range []string{"index=0", "index=1", "f.iso", "i.iso"} {
+	// Generic ISO now rides index=2 (ide2-cd0 → guest sr0): index=0
+	// left an empty ide2-cd0 racing for sr0 and installers saw "No
+	// medium found". fixed_iso keeps index=1.
+	for _, want := range []string{"index=2", "index=1", "f.iso", "i.iso"} {
 		if !has(bm, want) {
 			t.Fatalf("bootMediaArgs missing %q in %v", want, bm)
 		}
@@ -111,6 +114,38 @@ func TestBootChannelPassthruArgs(t *testing.T) {
 	if !has(a, filepath.Join(sub, "unattended.iso")) {
 		t.Fatalf("unattended _vmdir %v", a)
 	}
+	// Windows unattended must attach three distinct cdroms: the install
+	// ISO (index=2, boot), virtio-win fixed_iso (index=1), and the answer
+	// media (index=3). A second drive at index=2 makes QEMU refuse the
+	// whole launch ("drive with bus=2, unit=0 exists") and a missed
+	// unattended stat leaves Setup interactive forever.
+	wdir := t.TempDir()
+	install := filepath.Join(wdir, "install.iso")
+	virtio := filepath.Join(wdir, "virtio-win.iso")
+	unatt := filepath.Join(wdir, "unattended.iso")
+	for _, f := range []string{install, virtio, unatt} {
+		os.WriteFile(f, []byte("x"), 0o600)
+	}
+	wc := Conf{
+		"iso":            install,
+		"fixed_iso":      virtio,
+		"unattended_iso": unatt,
+		"guest_os":       "windows",
+	}
+	wa := bootMediaArgs(wc, wdir)
+	joined := strings.Join(wa, " ")
+	for _, want := range []string{"index=2", "index=1", "index=3"} {
+		if n := strings.Count(joined, want); n != 1 {
+			t.Fatalf("%s must appear exactly once, got %d in %v", want, n, wa)
+		}
+	}
+	for _, f := range []string{install, virtio, unatt} {
+		if n := strings.Count(joined, f); n != 1 {
+			t.Fatalf("%s must attach once, got %d in %v", f, n, wa)
+		}
+	}
+	// Three distinct indices for three files proves no slot collision —
+	// QEMU rejects a second drive on an occupied bus/unit pair.
 	a = bootMediaArgs(Conf{"floppy": "f.img", "fixed_iso": "d.iso"}, dir)
 	if !has(a, "if=floppy") || !has(a, "index=1") {
 		t.Fatalf("floppy/fixed_iso %v", a)

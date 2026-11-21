@@ -34,8 +34,14 @@ func bootMediaArgs(c Conf, dir string) []string {
 			a = append(a, "-device", "scsi-cd,drive=cd0,bus=scsi0.0,bootindex=1",
 				"-drive", "id=cd0,if=none,format=raw,media=cdrom,readonly=on,file="+qemuOptEsc(joinConf(dir, d)))
 		} else {
-			// Bash: plain cdrom drive (IDE), indexed.
-			a = append(a, "-drive", "media=cdrom,index=0,file="+qemuOptEsc(joinConf(dir, d)))
+			// index=2 (the AHCI cdrom → guest /dev/sr0): index=0 lands
+			// the media on ide0-cd0 while QEMU still creates an empty
+			// ide2-cd0 — whichever the guest probes first wins sr0, so
+			// the installer intermittently sees "No medium found"
+			// (verified live: ubuntu-server autoinstall stalled at the
+			// casper prompt until the ISO was moved to ide2-cd0).
+			// Same slot kolibrios/reactos/windows already use.
+			a = append(a, "-drive", "media=cdrom,index=2,file="+qemuOptEsc(joinConf(dir, d)))
 		}
 	}
 	if d := c.get("fixed_iso", ""); d != "" {
@@ -98,15 +104,38 @@ func bootOrderArgs(a []string, c Conf, dir, iso, osn string) []string {
 		// unattended.iso is runtime media: quickget/quickprovision drop
 		// it next to the disk image (the _vmdir), which differs from the
 		// conf dir under quickget's flat <name>.conf + <name>/ layout.
-		// Checking the conf dir too keeps hand-made single-dir confs
-		// working.
+		// An explicit unattended_iso= conf key wins — it names the exact
+		// file the provider wrote, so the attach never depends on the
+		// _vmdir/conf-dir stat guessing the right directory. The stat
+		// probe stays as the fallback for quickget's --unattended flow,
+		// which writes the ISO beside the disk without a conf key.
+		// index=3: index=2 is the install ISO's slot — a second drive
+		// there makes QEMU refuse the whole launch ("drive with
+		// bus=2, unit=0 exists"), and a missed stat leaves Setup
+		// interactive forever. index=3 is a free cdrom slot.
+		if p := existingFile(c.get("unattended_iso", "")); p != "" {
+			return append(a, "-drive", "media=cdrom,index=3,file="+qemuOptEsc(p))
+		}
 		vd := c.get("_vmdir", dir)
 		for _, d := range []string{vd, dir} {
 			p := filepath.Join(d, "unattended.iso")
 			if _, err := os.Stat(p); err == nil {
-				return append(a, "-drive", "media=cdrom,index=2,file="+qemuOptEsc(p))
+				return append(a, "-drive", "media=cdrom,index=3,file="+qemuOptEsc(p))
 			}
 		}
 	}
 	return a
+}
+
+// existingFile returns path when it names a real file — conf keys that
+// point at runtime media go stale after the file is cleaned up, and a
+// -drive arg for a missing file would abort the whole launch.
+func existingFile(path string) string {
+	if path == "" {
+		return ""
+	}
+	if st, err := os.Stat(path); err == nil && !st.IsDir() {
+		return path
+	}
+	return ""
 }

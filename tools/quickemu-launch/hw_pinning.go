@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -66,7 +65,7 @@ func applyCPUPinning(pid int, c Conf) {
 	}
 	sort.Strings(tids)
 	var guestCPUs []string
-	idx := 0
+	idx, pinned, failed := 0, 0, 0
 	for _, td := range tids {
 		comm, err := os.ReadFile(filepath.Join(td, "comm"))
 		if err != nil || !strings.HasPrefix(string(comm), "CPU") {
@@ -75,9 +74,14 @@ func applyCPUPinning(pid int, c Conf) {
 		coreIdx := idx / threads
 		if coreIdx < len(mapping) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			exec.CommandContext(ctx, "taskset", "-cp", fmt.Sprint(mapping[coreIdx]),
-				filepath.Base(td)).Run()
+			err := execCommandContext(ctx, "taskset", "-cp",
+				fmt.Sprint(mapping[coreIdx]), filepath.Base(td)).Run()
 			cancel()
+			if err != nil {
+				failed++
+			} else {
+				pinned++
+			}
 		}
 		if idx%threads == 0 {
 			guestCPUs = append(guestCPUs, fmt.Sprint(coreIdx))
@@ -85,7 +89,15 @@ func applyCPUPinning(pid int, c Conf) {
 		idx++
 	}
 	if idx > 0 {
-		fmt.Printf(" - CPU Pinning: Bind guest cores to host cores (%s -> %s)\n",
-			strings.Join(guestCPUs, ","), c.get("cpu_pinning", ""))
+		switch {
+		case failed == 0:
+			fmt.Printf(" - CPU Pinning: Bind guest cores to host cores (%s -> %s)\n",
+				strings.Join(guestCPUs, ","), c.get("cpu_pinning", ""))
+		case pinned == 0:
+			fmt.Printf(" - CPU Pinning: WARNING! taskset failed for all %d vCPU thread(s) — guest is NOT pinned\n", idx)
+		default:
+			fmt.Printf(" - CPU Pinning: WARNING! taskset failed for %d/%d vCPU thread(s) — partial pinning\n",
+				failed, idx)
+		}
 	}
 }

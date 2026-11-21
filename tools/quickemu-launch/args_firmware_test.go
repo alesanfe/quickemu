@@ -1,4 +1,4 @@
-// args_firmware_test — firmware/BIOS/cpu/ram arg-generation tests (split of args2_test.go).
+// args_firmware_test — firmware/BIOS/cpu/ram arg-generation tests (split of args_storage_ports_test.go).
 package main
 
 import (
@@ -502,5 +502,23 @@ func TestParamCheckFirmwareMissing(t *testing.T) {
 	// aarch64 likewise errors without an AAVMF pair.
 	if err := paramCheckFirmware(Conf{"guest_os": "linux"}, "linux", "aarch64"); err == nil {
 		t.Fatal("missing AAVMF must error")
+	}
+}
+
+// The min-RAM gate must understand M/K suffixes, not just "G":
+// ram="3072M" is 3 GiB — valid QEMU syntax — and used to slip under
+// the Windows floor because the check only stripped "G".
+func TestRamMinGuestGateNonGSuffix(t *testing.T) {
+	warn := captureStdout(t, func() {
+		_ = ramArgs(Conf{"ram": "3072M"}, "windows", "vm.conf")
+	})
+	if !strings.Contains(warn, "WARNING! You have allocated less than the recommended amount of RAM to run Windows.") {
+		t.Fatalf("windows 3072M (3G) must warn: %q", warn)
+	}
+	ok := captureStdout(t, func() {
+		_ = ramArgs(Conf{"ram": "4096M"}, "windows", "vm.conf")
+	})
+	if strings.Contains(ok, "WARNING") || strings.Contains(ok, "ERROR") {
+		t.Fatalf("windows 4096M (4G) should be silent: %q", ok)
 	}
 }

@@ -163,7 +163,10 @@ func ramArgs(c Conf, osName, vm string) []string {
 		osPretty, minRAM = "macOS", 8
 	}
 	if minRAM > 0 {
-		if n, err := strconv.Atoi(strings.ReplaceAll(ram, "G", "")); err == nil && n < minRAM {
+		// MemMB understands G/M/K — the old ${RAM_VM//G/} strip
+		// only caught bare-G values, so "3072M" (3 GiB, valid QEMU
+		// syntax) slipped under the Windows/macOS floor.
+		if mb := qelib.MemMB(ram); mb > 0 && mb < minRAM*1024 {
 			if c.get("ram", "") == "" {
 				fmt.Printf("             ERROR! The guest virtual machine has been allocated insufficient RAM to run %s.\n", osPretty)
 				fmt.Printf("             You can override the guest RAM allocation by adding 'ram=%dG' to %s\n", minRAM, vm)

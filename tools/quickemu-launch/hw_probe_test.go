@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// Host-probe coverage: the probes degrade gracefully when their
+// Host-probe tests: the probes degrade gracefully when their
 // /proc, /sys or PATH sources are absent, so every branch below runs
 // on a plain Linux CI host without KVM/usb/DMI fixtures.
 

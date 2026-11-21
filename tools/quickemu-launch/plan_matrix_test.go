@@ -1,4 +1,4 @@
-// plan2_test.go — second sweep: quirks matrix, presets, spice/usb/
+// plan_matrix_test.go — plan-builder matrix: quirks matrix, presets, spice/usb/
 // input args, toml conf parsing, ports registry, misc helpers.
 package main
 

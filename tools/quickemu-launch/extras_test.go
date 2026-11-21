@@ -230,7 +230,8 @@ func TestInternalNetworkEmit(t *testing.T) {
 		t.Fatalf("internal extra_nic missing: %v", b)
 	}
 	// Deterministic: equal names → equal group; different → different.
-	if internalMcast("lab") != internalMcast("lab") {
+	mcastA, mcastB := internalMcast("lab"), internalMcast("lab")
+	if mcastA != mcastB {
 		t.Fatal("internalMcast not deterministic")
 	}
 	if internalMcast("lab") == internalMcast("prod") {
@@ -427,8 +428,11 @@ func TestSockPreflightTooDeep(t *testing.T) {
 // <vm>-agent.sock past sun_path; .s/<kind> keeps every emitted path
 // short regardless.
 func TestSockPathsStayShort(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "prov-e2e-20261101",
-		"debian-cloud-13-genericcloud")
+	// Keep the workdir shallow: sun_path bounds the ABSOLUTE path, and
+	// t.TempDir() length varies by host (a deep TMPDIR would overflow
+	// before .s/<kind> is even reached — that over-long case is the
+	// launcher's clean ERROR in plan_setup, not this mechanism's job).
+	dir := filepath.Join(t.TempDir(), "debian-cloud-13-genericcloud")
 	vm := "debian-cloud-13-genericcloud"
 	for _, a := range qgaArgs(Conf{}, dir, vm) {
 		if i := strings.Index(a, "path="); i >= 0 {

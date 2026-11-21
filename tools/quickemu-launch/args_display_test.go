@@ -1,4 +1,4 @@
-// args_display_test — display/audio/input arg-generation tests (split of args2_test.go).
+// args_display_test — display/audio/input arg-generation tests (split of args_storage_ports_test.go).
 package main
 
 import (

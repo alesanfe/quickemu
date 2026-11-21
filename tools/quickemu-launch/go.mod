@@ -17,4 +17,6 @@ require (
 
 require github.com/alesanfe/quickemu/tools/qelib v0.0.0
 
+require github.com/google/renameio/v2 v2.0.0 // indirect
+
 replace github.com/alesanfe/quickemu/tools/qelib => ../qelib
