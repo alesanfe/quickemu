@@ -4,6 +4,7 @@ package qelib
 import (
 	"crypto/rand"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -22,9 +23,10 @@ func HostArch() string {
 }
 
 // MemMB parses a "4G"/"512M"/"256K" memory value into megabytes.
+// Unparseable or overflowing inputs return 0.
 func MemMB(s string) int {
 	s = strings.TrimSpace(s)
-	mult := 1
+	mult := int64(1)
 	if strings.HasSuffix(s, "G") {
 		mult, s = 1024, s[:len(s)-1]
 	} else if strings.HasSuffix(s, "M") {
@@ -32,14 +34,17 @@ func MemMB(s string) int {
 	} else if strings.HasSuffix(s, "K") {
 		return 0 // <1M
 	}
-	n := 0
+	var n int64
 	for _, r := range s {
-		if r < '0' || r > '9' {
+		if r < '0' || r > '9' || n > (math.MaxInt64-9)/10 {
 			return 0
 		}
-		n = n*10 + int(r-'0')
+		n = n*10 + int64(r-'0')
 	}
-	return n * mult
+	if n > math.MaxInt64/mult || n*mult > math.MaxInt {
+		return 0
+	}
+	return int(n * mult)
 }
 
 // HostFreeMemMB: host_free_mem_mb — available memory via gopsutil,

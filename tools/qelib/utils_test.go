@@ -1,4 +1,4 @@
-// misc_test.go — sendkey keymap, HotplugPersist conf/toml,
+// utils_test.go — sendkey keymap, HotplugPersist conf/toml,
 // UbuntuDailyCodename via injected fetch/probe, Tool, DataFile and
 // HostFreeMemMB.
 package qelib

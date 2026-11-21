@@ -3,6 +3,7 @@ module github.com/alesanfe/quickemu/tools/qelib
 go 1.22
 
 require (
+	github.com/google/renameio/v2 v2.0.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.1
 	github.com/shirou/gopsutil/v4 v4.24.9
 	golang.org/x/sys v0.26.0

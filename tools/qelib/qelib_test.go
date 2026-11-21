@@ -116,7 +116,7 @@ func TestCmdName(t *testing.T) {
 	}
 }
 
-// --- extended coverage: sys helpers, envelope emit, http probes ---
+// --- extended surface: sys helpers, envelope emit, http probes ---
 
 func TestXDGData(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", "/xdg")
@@ -266,5 +266,24 @@ func TestParamCheckConf(t *testing.T) {
 	}
 	if errs := ParamCheckConf(map[string]string{"macaddr": "de:ad:be:ef:00:01"}); len(errs) != 0 {
 		t.Fatalf("valid MAC: %v", errs)
+	}
+}
+
+// MemMB must not wrap on absurd inputs: the digit loop and the
+// G-suffix multiply both overflowed int64, returning garbage
+// (negative or small-positive) instead of 0.
+func TestMemMBOverflow(t *testing.T) {
+	for _, in := range []string{
+		"9007199254740993G",     // 2^53+1 GiB → n*1024 wraps negative
+		"99999999999999999999G", // 20 digits overflow the accumulator itself
+		"4611686018427387904G",  // 2^62 GiB
+	} {
+		if got := MemMB(in); got != 0 {
+			t.Fatalf("MemMB(%q) = %d, want 0 (overflow)", in, got)
+		}
+	}
+	// Largest sane value still parses: 1 PiB in MB fits int32+.
+	if got := MemMB("1048576G"); got != 1073741824 {
+		t.Fatalf("MemMB(1048576G) = %d, want 1073741824", got)
 	}
 }

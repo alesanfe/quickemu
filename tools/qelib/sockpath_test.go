@@ -12,7 +12,12 @@ import (
 )
 
 func TestSockBindShortAndFixed(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "debian-cloud-13-genericcloud")
+	// Fixed representative dir, NOT t.TempDir(): the assertion is a
+	// byte budget against the 107-byte sun_path limit, and TempDir
+	// depth varies with TMPDIR (a deep TMPDIR made this flaky). The
+	// product boundary for genuinely deeper workdirs is the launcher's
+	// sockPreflight, which fails fast with an actionable error.
+	dir := "/home/user/Virtual Machines/quickemu/prov-e2e-1234567890/debian-cloud-13-genericcloud"
 	for _, k := range []string{SockAgent, SockQMP, SockMonitor, SockSerial,
 		SockSpice, SockVirtiofsd, SockSwtpm} {
 		p := SockBind(dir, k)
