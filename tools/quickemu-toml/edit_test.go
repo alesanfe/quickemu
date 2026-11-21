@@ -1,4 +1,4 @@
-// edit_test.go: QE-112 — transactional edit coverage: validation,
+// edit_test.go: QE-112 — transactional edit tests: validation,
 // selective patching, permission preservation, concurrent-modification
 // guard and .hist history.
 package main

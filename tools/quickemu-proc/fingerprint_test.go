@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestVerifyExePathAndArgsHash(t *testing.T) {
@@ -19,7 +20,18 @@ func TestVerifyExePathAndArgsHash(t *testing.T) {
 	defer kill()
 	sp := strconv.Itoa(pid)
 
-	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+	// /proc/<pid>/cmdline reads empty in the window between fork and
+	// execve completing — poll briefly instead of skipping on the
+	// first miss, or the whole fingerprint matrix flakes away.
+	var raw []byte
+	var err error
+	for i := 0; i < 100; i++ {
+		raw, err = os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+		if err == nil && len(raw) > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	if err != nil || len(raw) == 0 {
 		t.Skip("/proc cmdline unreadable")
 	}

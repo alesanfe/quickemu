@@ -49,6 +49,7 @@ type keySpec struct {
 // tomlKeyOrder; extras follow in the order callers typically emit.
 var declarativeKeys = map[string]keySpec{
 	"guest_os":            {kindStr, nil},
+	"catalog_tags":        {kindStr, nil},
 	"arch":                {kindEnum, []string{"x86_64", "aarch64"}},
 	"disk_img":            {kindPath, nil},
 	"disk_format":         {kindEnum, []string{"qcow2", "raw", "vmdk", "vdi", "vhdx", "vhd", "vpc"}},
@@ -148,8 +149,9 @@ var declarativeKeys = map[string]keySpec{
 	"ipv6":              {kindBool, nil},
 	"ipv6_net":          {kindStr, nil}, // slirp prefix override
 	"spice_tls":         {kindBool, nil},
-	"mac_addr":          {kindMAC, nil}, // alias of macaddr
-	"vlan":              {kindInt, nil}, // 802.1Q VID — launcher range-checks 1-4094
+	"mac_addr":          {kindMAC, nil},  // alias of macaddr
+	"vlan":              {kindInt, nil},  // 802.1Q VID — launcher range-checks 1-4094
+	"unattended_iso":    {kindPath, nil}, // provider-written unattended install media
 }
 
 // sectionNames: the only TOML tables the schema defines. [extra]

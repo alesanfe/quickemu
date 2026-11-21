@@ -4,7 +4,7 @@ go 1.22
 
 require (
 	github.com/BurntSushi/toml v1.4.0
-	github.com/google/renameio/v2 v2.0.0
+	github.com/google/renameio/v2 v2.0.0 // indirect
 )
 
 require github.com/alesanfe/quickemu/tools/qelib v0.0.0

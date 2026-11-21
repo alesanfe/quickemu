@@ -1,5 +1,5 @@
 // main_test.go: run() is exercised in-process through a re-exec of the
-// instrumented test binary so coverage counts and exit codes are
+// instrumented test binary so execution metrics and exit codes are
 // preserved (QE_HELPER_* env carries args in and the rc file out).
 package main
 
