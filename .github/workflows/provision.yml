@@ -62,7 +62,17 @@ jobs:
           QESPEC_PROVISION_ONLY: ${{ github.event_name == 'schedule' && 'cirros,alpine,debian-netinst,ubuntu-server,openbsd,mikrotik-chr' || inputs.only }}
           QESPEC_PROVISION_DIR: /tmp/prov-artifacts
         run: |
-          go test -count=1 -timeout 6h -v \
+          # Nightly stratification (E2E backlog): the smoke canary
+          # stays constant, and one rotating deep case per weekday
+          # (date +%u → line N of the rotation file) spreads real-KVM
+          # evidence across provider families instead of observing
+          # only the same 6 cases forever.
+          ONLY="$QESPEC_PROVISION_ONLY"
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            ROT="$(grep -vE '^\s*(#|$)' .github/provision-nightly-rotation.txt | sed -n "$(( $(date +%u) ))p" | tr -d '[:space:]')"
+            if [ -n "$ROT" ]; then ONLY="$ONLY,$ROT"; fi
+          fi
+          QESPEC_PROVISION_ONLY="$ONLY" go test -count=1 -timeout 6h -v \
             -run 'TestProvisionRunE2E' ./tools/qespec/
       - name: Record quality metrics
         if: always()

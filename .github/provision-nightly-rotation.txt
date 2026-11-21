@@ -1,0 +1,13 @@
+# Nightly provision rotation — one deep case per weekday (date +%u:
+# 1=Mon … 7=Sun), appended to the fixed smoke canary in provision.yml.
+# Keep entries to unattended (non-visual) L7 cases with moderate
+# media (<~2GB) so the 360min budget holds; rotate provider families
+# the smoke set does not cover. Case names must exist in
+# tools/qespec provisionMatrix (name or provider also matches ONLY).
+ubuntu-cloud
+debian-cloud
+void
+nixos
+rocky-cloud
+archlinux
+opensuse-cloud
