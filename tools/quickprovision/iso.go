@@ -7,6 +7,7 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -83,6 +84,50 @@ func isoChildren(dir *iso9660.File) (kids []*iso9660.File, err error) {
 	return dir.GetChildren()
 }
 
+// isoLimits bounds a single ISO tree walk (ISO-R-004): hostile or
+// corrupt media must not exhaust host stack, memory or disk. The
+// values are vars (not consts) so tests can shrink them — generous
+// for real installer media (tens of thousands of entries, shallow
+// trees) while still failing fast on ISO bombs.
+var (
+	isoMaxEntries = 200_000
+	isoMaxDepth   = 64
+	isoMaxFile    = int64(2 << 30) // 2 GiB per extracted file
+	isoMaxTotal   = int64(4 << 30) // 4 GiB across one walk
+)
+
+var errISOLimit = errors.New("ISO9660 resource limit exceeded")
+
+// isoBudget tracks entries visited and bytes copied during one walk.
+type isoBudget struct {
+	entries int
+	bytes   int64
+}
+
+// enter records one directory visit at the given depth.
+func (b *isoBudget) enter(depth int) error {
+	b.entries++
+	if b.entries > isoMaxEntries || depth > isoMaxDepth {
+		return errISOLimit
+	}
+	return nil
+}
+
+// copy streams r to w enforcing the per-file and total byte caps.
+// size is the ISO-declared extent length — a cheap pre-check before
+// reading; the LimitReader still catches understated extents.
+func (b *isoBudget) copy(w io.Writer, r io.Reader, size int64) error {
+	if size > isoMaxFile {
+		return errISOLimit
+	}
+	n, err := io.Copy(w, io.LimitReader(r, isoMaxFile+1))
+	b.bytes += n
+	if n > isoMaxFile || b.bytes > isoMaxTotal {
+		return errISOLimit
+	}
+	return err
+}
+
 func extractBootfiles(isoPath, dirPrefix, outDir string, want []string) (got map[string]string, err error) {
 	defer isoPanicGuard(isoPath, &err)
 	f, err := os.Open(isoPath)
@@ -107,8 +152,12 @@ func extractBootfiles(isoPath, dirPrefix, outDir string, want []string) (got map
 		inMatch bool   // parent dir matched the prefix
 	}
 	cands := map[string][]cand{}
-	var walk func(dir *iso9660.File, parentMatch bool) error
-	walk = func(dir *iso9660.File, parentMatch bool) error {
+	budget := &isoBudget{}
+	var walk func(dir *iso9660.File, parentMatch bool, depth int) error
+	walk = func(dir *iso9660.File, parentMatch bool, depth int) error {
+		if err := budget.enter(depth); err != nil {
+			return err
+		}
 		kids, err := isoChildren(dir)
 		if err != nil {
 			// A malformed dir record (non-canonical LSB/MSB field,
@@ -124,7 +173,7 @@ func extractBootfiles(isoPath, dirPrefix, outDir string, want []string) (got map
 			// it compares equal to the wanted basename.
 			name = strings.TrimSuffix(name, ".")
 			if k.IsDir() {
-				if err := walk(k, dirMatch(name, dirPrefix)); err != nil {
+				if err := walk(k, dirMatch(name, dirPrefix), depth+1); err != nil {
 					return err
 				}
 				continue
@@ -151,7 +200,7 @@ func extractBootfiles(isoPath, dirPrefix, outDir string, want []string) (got map
 			if err != nil {
 				return err
 			}
-			_, err = io.Copy(w, k.Reader())
+			err = budget.copy(w, k.Reader(), k.Size())
 			w.Close()
 			if err != nil {
 				return err
@@ -165,7 +214,7 @@ func extractBootfiles(isoPath, dirPrefix, outDir string, want []string) (got map
 		}
 		return nil
 	}
-	if err := walk(root, dirPrefix == ""); err != nil {
+	if err := walk(root, dirPrefix == "", 0); err != nil {
 		return nil, err
 	}
 	got = map[string]string{}
@@ -232,8 +281,12 @@ func extractISODir(isoPath, dirName, outDir string) (names []string, err error) 
 		return nil, err
 	}
 	want := strings.ToLower(dirName)
-	var walk func(dir *iso9660.File, inWant bool) error
-	walk = func(dir *iso9660.File, inWant bool) error {
+	budget := &isoBudget{}
+	var walk func(dir *iso9660.File, inWant bool, depth int) error
+	walk = func(dir *iso9660.File, inWant bool, depth int) error {
+		if err := budget.enter(depth); err != nil {
+			return err
+		}
 		kids, err := isoChildren(dir)
 		if err != nil {
 			return nil // malformed dir record — skip subtree (see extractBootfiles)
@@ -242,7 +295,7 @@ func extractISODir(isoPath, dirName, outDir string) (names []string, err error) 
 			name := strings.ToLower(strings.SplitN(k.Name(), ";", 2)[0])
 			name = strings.TrimSuffix(name, ".")
 			if k.IsDir() {
-				if err := walk(k, inWant || name == want); err != nil {
+				if err := walk(k, inWant || name == want, depth+1); err != nil {
 					return err
 				}
 				continue
@@ -261,7 +314,7 @@ func extractISODir(isoPath, dirName, outDir string) (names []string, err error) 
 			if err != nil {
 				return err
 			}
-			_, err = io.Copy(w, k.Reader())
+			err = budget.copy(w, k.Reader(), k.Size())
 			w.Close()
 			if err != nil {
 				return err
@@ -270,7 +323,7 @@ func extractISODir(isoPath, dirName, outDir string) (names []string, err error) 
 		}
 		return nil
 	}
-	if err := walk(root, false); err != nil {
+	if err := walk(root, false, 0); err != nil {
 		return nil, err
 	}
 	sort.Strings(names)
@@ -305,8 +358,12 @@ func extractNixosBootfiles(isoPath, outDir string) (got map[string]string, err e
 		node *iso9660.File
 	}
 	var files []file
-	var walk func(dir *iso9660.File) error
-	walk = func(dir *iso9660.File) error {
+	budget := &isoBudget{}
+	var walk func(dir *iso9660.File, depth int) error
+	walk = func(dir *iso9660.File, depth int) error {
+		if err := budget.enter(depth); err != nil {
+			return err
+		}
 		kids, err := isoChildren(dir)
 		if err != nil {
 			return nil // malformed dir record — skip subtree (see extractBootfiles)
@@ -315,7 +372,7 @@ func extractNixosBootfiles(isoPath, outDir string) (got map[string]string, err e
 			name := strings.ToLower(strings.SplitN(k.Name(), ";", 2)[0])
 			name = strings.TrimSuffix(name, ".")
 			if k.IsDir() {
-				if err := walk(k); err != nil {
+				if err := walk(k, depth+1); err != nil {
 					return err
 				}
 				continue
@@ -333,7 +390,7 @@ func extractNixosBootfiles(isoPath, outDir string) (got map[string]string, err e
 		}
 		return nil
 	}
-	if err := walk(root); err != nil {
+	if err := walk(root, 0); err != nil {
 		return nil, err
 	}
 	// versionExt is the trailing ".NN" the ISO9660 name-truncation leaves
@@ -372,7 +429,7 @@ func extractNixosBootfiles(isoPath, outDir string) (got map[string]string, err e
 			if err != nil {
 				return nil, err
 			}
-			if _, err := io.Copy(w, node.Reader()); err != nil {
+			if err := budget.copy(w, node.Reader(), node.Size()); err != nil {
 				w.Close()
 				return nil, err
 			}
@@ -526,8 +583,12 @@ func listISODir(isoPath, dirPrefix string) (out []string, err error) {
 		return nil, err
 	}
 	var names []string
-	var walk func(dir *iso9660.File, parentMatch bool) error
-	walk = func(dir *iso9660.File, parentMatch bool) error {
+	budget := &isoBudget{}
+	var walk func(dir *iso9660.File, parentMatch bool, depth int) error
+	walk = func(dir *iso9660.File, parentMatch bool, depth int) error {
+		if err := budget.enter(depth); err != nil {
+			return err
+		}
 		kids, err := isoChildren(dir)
 		if err != nil {
 			return nil // malformed dir record — skip subtree (see extractBootfiles)
@@ -539,7 +600,7 @@ func listISODir(isoPath, dirPrefix string) (out []string, err error) {
 			// it compares equal to the wanted basename.
 			name = strings.TrimSuffix(name, ".")
 			if k.IsDir() {
-				if err := walk(k, dirMatch(name, dirPrefix)); err != nil {
+				if err := walk(k, dirMatch(name, dirPrefix), depth+1); err != nil {
 					return err
 				}
 				continue
@@ -553,7 +614,7 @@ func listISODir(isoPath, dirPrefix string) (out []string, err error) {
 		}
 		return nil
 	}
-	if err := walk(root, dirPrefix == ""); err != nil {
+	if err := walk(root, dirPrefix == "", 0); err != nil {
 		return nil, err
 	}
 	return names, nil

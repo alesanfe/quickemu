@@ -6,6 +6,7 @@ package main
 
 import (
 	"encoding/binary"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -405,5 +406,54 @@ func TestKdomanskiReadsP1282Names(t *testing.T) {
 	}
 	if strings.Contains(joined, "USER_DAT") || strings.Contains(joined, "META_DAT") {
 		t.Fatalf("mangled ISO9660 names leaked through: %v", names)
+	}
+}
+
+// ISO-R-004: every ISO tree walk is bounded — entries visited,
+// recursion depth and extracted bytes. A hostile or corrupt image
+// must fail fast with errISOLimit instead of exhausting host stack,
+// memory or disk. The caps are package vars precisely so this test
+// can shrink them against a small fixture.
+func TestISOWalkResourceLimits(t *testing.T) {
+	iso := isoFixture(t, "LIMITS", map[string]string{
+		"/boot/vmlinuz": "k",
+		"/boot/initrd":  "i",
+		"/other/file":   "o",
+	})
+	// Save+restore the package-level caps.
+	defer func() {
+		isoMaxEntries, isoMaxDepth = 200_000, 64
+		isoMaxFile, isoMaxTotal = int64(2 << 30), int64(4 << 30)
+	}()
+
+	// Entry cap: only the root dir visit is allowed → the walk hits
+	// the cap descending into /boot.
+	isoMaxEntries = 1
+	if _, err := listISODir(iso, ""); !errors.Is(err, errISOLimit) {
+		t.Fatalf("entry cap: got %v", err)
+	}
+	isoMaxEntries = 200_000
+
+	// Depth cap: /boot and /other sit at depth 1 — cap 0 rejects them.
+	isoMaxDepth = 0
+	if _, err := extractBootfiles(iso, "boot", t.TempDir(),
+		[]string{"vmlinuz"}); !errors.Is(err, errISOLimit) {
+		t.Fatalf("depth cap: got %v", err)
+	}
+	isoMaxDepth = 64
+
+	// Per-file cap: a 1-byte payload exceeds a 0-byte limit.
+	isoMaxFile = 0
+	if _, err := extractBootfiles(iso, "boot", t.TempDir(),
+		[]string{"vmlinuz"}); !errors.Is(err, errISOLimit) {
+		t.Fatalf("file cap: got %v", err)
+	}
+	isoMaxFile = int64(2 << 30)
+
+	// Total cap: two tiny files exceed a 1-byte walk budget.
+	isoMaxTotal = 1
+	if _, err := extractBootfiles(iso, "", t.TempDir(),
+		[]string{"vmlinuz", "initrd", "file"}); !errors.Is(err, errISOLimit) {
+		t.Fatalf("total cap: got %v", err)
 	}
 }
