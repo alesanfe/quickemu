@@ -1,4 +1,4 @@
-// main2_test.go — run() dispatch paths via the QE_HELPER re-exec
+// dispatch_test.go — run() dispatch paths via the QE_HELPER re-exec
 // (guarded flag + -test.run=^$), exercising list/show/install/usage
 // against a MARKET_CATALOG fixture.
 package main
