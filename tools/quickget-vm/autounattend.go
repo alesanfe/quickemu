@@ -1,6 +1,6 @@
 // autounattend.go: the unattend.xml template — verbatim copy of the
 // heredoc in lib/quickget/image/windows.sh with ${CULTURE}, ${LANGID},
-// ${DRIVER_DIR} and ${QXLDOD_PATH} placeholders.
+// ${DRIVER_DIR} and ${DRIVER_PATHS} placeholders.
 package main
 
 const unattendXML = `<?xml version="1.0" encoding="utf-8"?>
@@ -181,34 +181,7 @@ const unattendXML = `<?xml version="1.0" encoding="utf-8"?>
            https://github.com/virtio-win/virtio-win-pkg-scripts/blob/master/README.md
       -->
       <DriverPaths>
-        <PathAndCredentials wcm:action="add" wcm:keyValue="1">
-          <Path>E:\qemufwcfg\${DRIVER_DIR}\amd64</Path>
-        </PathAndCredentials>
-        <PathAndCredentials wcm:action="add" wcm:keyValue="2">
-          <Path>E:\vioinput\${DRIVER_DIR}\amd64</Path>
-        </PathAndCredentials>
-        <PathAndCredentials wcm:action="add" wcm:keyValue="3">
-          <Path>E:\vioscsi\${DRIVER_DIR}\amd64</Path>
-        </PathAndCredentials>
-        <PathAndCredentials wcm:action="add" wcm:keyValue="4">
-          <Path>E:\viostor\${DRIVER_DIR}\amd64</Path>
-        </PathAndCredentials>
-        <PathAndCredentials wcm:action="add" wcm:keyValue="5">
-          <Path>E:\vioserial\${DRIVER_DIR}\amd64</Path>
-        </PathAndCredentials>
-${QXLDOD_PATH}
-        <PathAndCredentials wcm:action="add" wcm:keyValue="7">
-          <Path>E:\viorng\${DRIVER_DIR}\amd64</Path>
-        </PathAndCredentials>
-        <PathAndCredentials wcm:action="add" wcm:keyValue="8">
-          <Path>E:\NetKVM\${DRIVER_DIR}\amd64</Path>
-        </PathAndCredentials>
-        <PathAndCredentials wcm:action="add" wcm:keyValue="9">
-          <Path>E:\viofs\${DRIVER_DIR}\amd64</Path>
-        </PathAndCredentials>
-        <PathAndCredentials wcm:action="add" wcm:keyValue="10">
-          <Path>E:\Balloon\${DRIVER_DIR}\amd64</Path>
-        </PathAndCredentials>
+${DRIVER_PATHS}
       </DriverPaths>
     </component>
   </settings>

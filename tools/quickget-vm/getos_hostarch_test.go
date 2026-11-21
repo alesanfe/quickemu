@@ -1,4 +1,4 @@
-// net6_test.go — last-mile: checkChunklist signature branches (v2 valid,
+// getos_hostarch_test.go — checkChunklist signature branches (v2 valid,
 // v1 RSA-mismatch, digest/chunk/trailing errors), getOS noConf/unattended/
 // auto-dir branches, hostArch arm64.
 package main
@@ -91,7 +91,7 @@ func TestCheckChunklistV2(t *testing.T) {
 }
 
 func TestGetOSBranchCoverage(t *testing.T) {
-	payload := []byte("generic-os-image")
+	payload := isoTestPayload("generic-os-image")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write(payload)
 	}))

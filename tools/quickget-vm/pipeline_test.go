@@ -19,7 +19,7 @@ import (
 )
 
 func TestFetchPaths(t *testing.T) {
-	payload := []byte("fake-iso-bytes-0123456789")
+	payload := isoTestPayload("fake-iso-bytes-0123456789")
 	sum := fmt.Sprintf("%x", sha256.Sum256(payload))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/missing") {
@@ -70,7 +70,7 @@ func TestFetchPaths(t *testing.T) {
 }
 
 func TestGetOSPipeline(t *testing.T) {
-	payload := []byte("vm-image-content")
+	payload := isoTestPayload("vm-image-content")
 	sum := fmt.Sprintf("%x", sha256.Sum256(payload))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -195,16 +195,16 @@ func TestMkconfRejectsUnsafeValues(t *testing.T) {
 	}
 	defer os.Chdir(cwd)
 	for _, dir := range []string{"we\"ird", "two\nlines", "cr\ret"} {
-		if rc := mkconf("linux", "24.04", "", "", "", dir, "amd64"); rc == 0 {
+		if rc := mkconf("linux", "24.04", "", "", "", dir, "amd64", ""); rc == 0 {
 			t.Fatalf("mkconf accepted unsafe dir %q", dir)
 		}
 	}
 	// release is interpolated into macos_release="..." — same vector.
-	if rc := mkconf("macos", "ventu\"ra", "", "", "", "", "amd64"); rc == 0 {
+	if rc := mkconf("macos", "ventu\"ra", "", "", "", "", "amd64", ""); rc == 0 {
 		t.Fatal("mkconf accepted unsafe release")
 	}
 	// A sane dir must still work and produce a valid conf.
-	if rc := mkconf("linux", "24.04", "", "", "", "good-name", "amd64"); rc != 0 {
+	if rc := mkconf("linux", "24.04", "", "", "", "good-name", "amd64", ""); rc != 0 {
 		t.Fatal("mkconf rejected a sane dir")
 	}
 	b, err := os.ReadFile(filepath.Join(base, "good-name.conf"))
@@ -227,7 +227,7 @@ func TestMkconfCloudInit(t *testing.T) {
 	defer os.Chdir(cwd)
 	t.Setenv("HOME", base)
 	t.Setenv("USER", "tester")
-	if rc := mkconf("linux", "24.04", "", "", "", "ci-vm", "amd64", true); rc != 0 {
+	if rc := mkconf("linux", "24.04", "", "", "", "ci-vm", "amd64", "", true); rc != 0 {
 		t.Fatal("mkconf with cloudInit failed")
 	}
 	b, err := os.ReadFile(filepath.Join(base, "ci-vm.conf"))

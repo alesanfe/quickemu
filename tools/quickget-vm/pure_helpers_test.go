@@ -1,4 +1,4 @@
-// pure_test.go — in-process coverage of quickget-vm's pure helpers:
+// pure_helpers_test.go — in-process tests of quickget-vm's pure helpers:
 // decompressors (stdlib roundtrips), zip extraction, ISO9660 writer,
 // sums picking, filename/culture detection and misc generators.
 package main

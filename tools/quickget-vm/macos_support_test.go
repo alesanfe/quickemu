@@ -186,6 +186,10 @@ func TestProbeGoldenDigestDrift(t *testing.T) {
 }
 
 func TestProbeGoldenAvailableUnverified(t *testing.T) {
+	// Isolate from any real E2E evidence on the host — a fresh
+	// verification record for this combo would (correctly) promote
+	// the row to verified.
+	seedEvidence(t, map[string]supportEvidenceEntry{})
 	stubGoldenManifest(t, goldenImages["tahoe"].digest)
 	row := probeGolden("tahoe", time.Now())
 	if row.SupportLevel != SupportAvailableUnverified {

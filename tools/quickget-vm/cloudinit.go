@@ -33,6 +33,10 @@ type seedOptions struct {
 	timezone     string
 	locale       string
 	regen        bool
+	// userDataVerbatim embeds vmPath/user-data as-is: the caller already
+	// wrote it (autoinstall path) and regenerating would drop content
+	// the stock template does not know about (the autoinstall: section).
+	userDataVerbatim bool
 }
 
 var seedOpts seedOptions

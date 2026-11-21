@@ -118,6 +118,12 @@ func getUbuntu(osName, release, dir, arch string) int {
 	if dir == "" {
 		dir = osName + "-" + release
 	}
+	// customPipeline runs before the generic MkdirAll — the fetch path
+	// below (unlike zsyncGet) never creates the dir itself.
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		fmt.Printf("ERROR! Unable to create directory %s\n", dir)
+		return 1
+	}
 	iso, hash := ubuntuSumsPick(url, isServer, release, arch)
 	if iso == "" || hash == "" {
 		fmt.Printf("%s %s is currently unavailable. Please select other OS/Release combination\n", osName, release)
@@ -134,7 +140,7 @@ func getUbuntu(osName, release, dir, arch string) int {
 		if zsyncGet(url+"/"+iso, dir, osName+"-devel.iso", prettyNameFor(osName)+" "+release+" ", hash) != 0 {
 			return 1
 		}
-		return mkconf(osName, release, "", osName+"-devel.iso", "", dir, arch, cloudInitFlag)
+		return finishUbuntu(osName, release, osName+"-devel.iso", dir, arch)
 	}
 	// web_get echo parity (ubuntu is not in the excluded-OS list).
 	fmt.Printf("Downloading %s %s \n", prettyNameFor(osName), release)
@@ -142,7 +148,24 @@ func getUbuntu(osName, release, dir, arch string) int {
 	if fetch(url+"/"+iso, filepath.Join(dir, iso), hash) != 0 {
 		return 1
 	}
-	return mkconf(osName, release, "", iso, "", dir, arch, cloudInitFlag)
+	return finishUbuntu(osName, release, iso, dir, arch)
+}
+
+// finishUbuntu runs mkconf then the --unattended post-step. The
+// generic pipeline tail in main.go never sees customPipeline OSes,
+// so the ubuntu flow must do it here or the flag is silently ignored.
+func finishUbuntu(osName, release, imageName, dir, arch string) int {
+	rc := mkconf(osName, release, "", imageName, "", dir, arch, catalogTagsFor(osName, release, ""), cloudInitFlag)
+	if rc != 0 {
+		return rc
+	}
+	if unattendedFlag {
+		if osName == "ubuntu-server" {
+			return genUbuntuAutoinstall(dir, filepath.Join(dir, imageName), dir+".conf")
+		}
+		fmt.Println("WARNING! --unattended is only supported for ubuntu-server; ignoring.")
+	}
+	return 0
 }
 
 // ubuntuReleaseURL resolves the download base URL for the flavour —

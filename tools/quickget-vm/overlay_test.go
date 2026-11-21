@@ -1,4 +1,4 @@
-// overlay_test.go — QE-042 base-image overlay coverage: installBase
+// overlay_test.go — QE-042 base-image overlay tests: installBase
 // read-only install/reuse, makeOverlay qemu-img arg flow, backing-chain
 // validation (missing/writable/corrupt base), explicit rebase and
 // flatten. Uses real qemu-img when on PATH; the getOS --overlay

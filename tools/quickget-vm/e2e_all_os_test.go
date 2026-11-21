@@ -1,4 +1,4 @@
-// e2e_allos_test.go — end-to-end matrix over the real catalog: for
+// e2e_all_os_test.go — end-to-end matrix over the real catalog: for
 // every OS entry, run the complete get pipeline, verify the produced
 // VM directory + conf + image, delete it, then move to the next one.
 // Generic OSes download through the real fetch path against a local
@@ -54,7 +54,7 @@ func readCatalog(t *testing.T) []catEntry {
 
 func TestDownloadEveryOSThenDelete(t *testing.T) {
 	entries := readCatalog(t)
-	payload := []byte("e2e-fake-image-bytes")
+	payload := isoTestPayload("e2e-fake-image-bytes")
 	sum := fmt.Sprintf("%x", sha256.Sum256(payload))
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -74,6 +74,20 @@ func TestDownloadEveryOSThenDelete(t *testing.T) {
 	stub := t.TempDir()
 	os.WriteFile(filepath.Join(stub, "quickget-catalog"),
 		[]byte("#!/bin/sh\necho '"+srv.URL+"/img.iso "+srv.URL+"/SHA256SUMS'\n"), 0o755)
+	// Fake zsync for the daily-live pipeline: zsyncGet prefers the
+	// real binary when present, and the execCommand→true stub would
+	// leave no .part for fetchVerify. This shim writes the payload
+	// to the -o target so daily-live completes offline on hosts
+	// that DO ship zsync (and is simply unused where they don't).
+	os.WriteFile(filepath.Join(stub, "payload.img"), payload, 0o644)
+	os.WriteFile(filepath.Join(stub, "zsync"), []byte(`#!/bin/sh
+out=""
+while [ $# -gt 0 ]; do
+  case "$1" in -o) out="$2"; shift 2;; *) shift;; esac
+done
+[ -n "$out" ] && cat "$(dirname "$0")/payload.img" > "$out"
+exit 0
+`), 0o755)
 	oldPath := os.Getenv("PATH")
 	os.Setenv("PATH", stub+string(os.PathListSeparator)+oldPath)
 	t.Cleanup(func() { os.Setenv("PATH", oldPath) })
@@ -112,8 +126,10 @@ func TestDownloadEveryOSThenDelete(t *testing.T) {
 			// qcow2 pipeline resolves through the catalog subprocess —
 			// the ubuntu branch's execCommand stub would no-op it.
 			rc = getOS(e.OS, rel, ed, vmDir, "amd64")
-		case strings.Contains(e.OS, "ubuntu"):
+		case strings.Contains(e.OS, "ubuntu") && e.OS != "ubuntu-touch":
 			// SUMS resolution stubbed; release URLs hardcode ubuntu.com.
+			// ubuntu-touch is the UBports PDK disk image — it takes the
+			// generic catalog pipeline like every other scrape OS.
 			// execCommand→true makes the real zsync binary a no-op so
 			// daily-live releases also complete offline.
 			isServer := e.OS == "ubuntu-server"
@@ -127,6 +143,18 @@ func TestDownloadEveryOSThenDelete(t *testing.T) {
 			fetch = offlineFetch
 			oldEC := execCommand
 			execCommand = func(name string, args ...string) *exec.Cmd {
+				// zsyncGet prefers a real zsync binary: answer it with
+				// a cp of the payload onto the -o target so the
+				// daily-live branch verifies offline too (plain
+				// `true` would leave no .part for fetchVerify).
+				if filepath.Base(name) == "zsync" {
+					for i, a := range args {
+						if a == "-o" && i+1 < len(args) {
+							return exec.Command("cp",
+								filepath.Join(stub, "payload.img"), args[i+1])
+						}
+					}
+				}
 				return exec.Command("true")
 			}
 			rc = getOS(e.OS, rel, "", vmDir, "amd64")
@@ -137,6 +165,19 @@ func TestDownloadEveryOSThenDelete(t *testing.T) {
 			})
 			fetch = offlineFetch
 			os.MkdirAll(vmDir, 0o755)
+			// Pre-stage RecoveryImage.img: the dmg+chunklist pull and
+			// the qemu-img convert need Apple's CDN and a real DMG —
+			// outside the offline matrix (macos-golden seeds its
+			// artifacts the same way). getMacOS stats the .img and
+			// skips macosFetchRecovery; firmware fetch + mkconf still
+			// run for real. Shape satisfies verifyRawImgSeed too:
+			// ≥16 MiB, nonzero blocks, 55AA signature.
+			img := make([]byte, 20<<20)
+			for i := range img {
+				img[i] = 0xA5
+			}
+			img[510], img[511] = 0x55, 0xAA
+			os.WriteFile(filepath.Join(vmDir, "RecoveryImage.img"), img, 0o644)
 			rc = getOS("macos", rel, "", vmDir, "amd64")
 			fetch = realFetch
 		case e.OS == "windows" || e.OS == "windows-server":
@@ -217,8 +258,8 @@ func TestDownloadEveryOSThenDelete(t *testing.T) {
 					runEd = ""
 				}
 				j := job{e, rel, ed, runEd}
-				if strings.Contains(e.OS, "ubuntu") || e.OS == "macos" ||
-					e.OS == "windows" || e.OS == "windows-server" {
+				if (strings.Contains(e.OS, "ubuntu") && e.OS != "ubuntu-touch") ||
+					e.OS == "macos" || e.OS == "windows" || e.OS == "windows-server" {
 					special = append(special, j)
 				} else {
 					generic = append(generic, j)

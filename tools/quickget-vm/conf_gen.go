@@ -38,7 +38,10 @@ var guestTypes = map[string][2]string{
 }
 
 func guestFor(osName, release string) (guest, imgType string) {
-	if strings.HasPrefix(osName, "ubuntu") {
+	// ubuntu-touch is a UBports PDK disk image, not a cdimage ISO —
+	// the *buntu release-number heuristic would misfile it as
+	// linux_old; it takes the generic linux guest like mobian.
+	if strings.HasPrefix(osName, "ubuntu") && osName != "ubuntu-touch" {
 		if !strings.Contains(release, "daily") {
 			num := strings.ReplaceAll(release, ".", "")
 			n := 0
@@ -105,12 +108,23 @@ var staticTweaks = map[string][]string{
 	"templeos":      {`boot="legacy"`, `disk_size="2G"`, `ram="512M"`},
 	"slint":         {`disk_size="50G"`},
 	"slitaz":        {`boot="legacy"`, `disk_size="4G"`, `ram="512M"`},
-	"vanillaos":     {`disk_size="64G"`},
-	"reactos":       {`boot="legacy"`, `disk_size="12G"`, `ram="2048M"`},
-	"proxmox-ve":    {`disk_size="20G"`, `ram="4G"`},
+	// OMV's d-i cannot satisfy partman constraints under OVMF —
+	// its ISO's installer never produces a working ESP layout in a
+	// VM (real KVM: "Unable to satisfy all constraints on the
+	// partition"), while the identical preseed completes unattended
+	// under SeaBIOS. OMV is a server OS; legacy boot is supported.
+	"openmediavault": {`boot="legacy"`},
+	"vanillaos":      {`disk_size="64G"`},
+	"reactos":        {`boot="legacy"`, `disk_size="12G"`, `ram="2048M"`},
+	"proxmox-ve":     {`disk_size="20G"`, `ram="4G"`},
 	// The live squashfs uncompresses to ~22GiB — the 16G default
 	// cannot hold the cloned install.
 	"parrotsec": {`disk_size="40G"`},
+	// Fedora Core 1–6 (2003–2006) predate UEFI entirely — their
+	// El Torito media is BIOS-only, so the default efi firmware
+	// finds no boot option and falls through to network boot
+	// (real KVM: "No bootable option or device was found").
+	"fedoracore": {`boot="legacy"`},
 }
 
 // gatedTweaks resolves tweaks that depend on the release or edition.
@@ -215,7 +229,7 @@ func diskFormatFor(dir, imageFile string) string {
 	return format
 }
 
-func mkconf(osName, release, edition, imageFile, isoFile, dir, arch string, cloudInit ...bool) int {
+func mkconf(osName, release, edition, imageFile, isoFile, dir, arch, catTags string, cloudInit ...bool) int {
 	if dir == "" {
 		dir = osName + "-" + release
 		if edition != "" {
@@ -224,7 +238,7 @@ func mkconf(osName, release, edition, imageFile, isoFile, dir, arch string, clou
 	}
 	// Values below land inside key="value" conf lines: a quote or
 	// newline would corrupt the file or inject extra settings.
-	for _, v := range []string{dir, osName, release, edition, imageFile, isoFile, arch} {
+	for _, v := range []string{dir, osName, release, edition, imageFile, isoFile, arch, catTags} {
 		if strings.ContainsAny(v, "\"\n\r") {
 			fmt.Printf("invalid VM configuration value %q\n", v)
 			return 1
@@ -241,6 +255,12 @@ func mkconf(osName, release, edition, imageFile, isoFile, dir, arch string, clou
 	var b strings.Builder
 	b.WriteString("#!" + resolveQuickemu() + " --vm\n")
 	b.WriteString("guest_os=\"" + guest + "\"\n")
+	// catalog_tags carries the artifact's taxonomy ids (desktop env,
+	// installer kind, category…) resolved from catalog metadata —
+	// instance-level provenance distinct from user-managed tags=.
+	if catTags != "" {
+		b.WriteString("catalog_tags=\"" + catTags + "\"\n")
+	}
 	if arch != "" && arch != hostArch() {
 		if arch == "arm64" {
 			b.WriteString("arch=\"aarch64\"\n")

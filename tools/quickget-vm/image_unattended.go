@@ -41,7 +41,7 @@ func customConf(vmPath, input, flag string) int {
 		return rc
 	}
 	fmt.Printf("Selecting OS: %s. If this is incorrect, please modify the config file to include the correct OS.\n\n", customOS)
-	return mkconf(customOS, "", "", input, fixedISO, vmPath, "")
+	return mkconf(customOS, "", "", input, fixedISO, vmPath, "", "")
 }
 
 // stageCustomInput lands the image inside vmPath — fetched for URLs,
@@ -146,16 +146,30 @@ func genUbuntuAutoinstall(vmPath, iso, confFile string) int {
 		return 1
 	}
 	userName := safeUsername(os.Getenv("USER"))
+	// Passwordless sudo goes through autoinstall.user-data → the
+	// installed system's first-boot cloud-init ("None" datasource),
+	// NOT late-commands: subiquity runs late-commands via `sh -c` in
+	// its own mount context where /target writes do not reach the
+	// installed filesystem (verified live on 24.04: exit 0, file
+	// absent from /dev/vda2). user-data is merged into the first-boot
+	// userdata_raw by subiquity's UserdataController — the designed
+	// extension point, and it also sets the sudoers mode correctly.
 	userData := "#cloud-config\nautoinstall:\n  version: 1\n  identity:\n" +
 		"    hostname: " + safeHostname(vmPath) + "\n    username: " + userName +
 		"\n    password: \"" + pwHash + "\"\n  ssh:\n    install-server: true\n" +
 		"    allow-pw: true\n  storage:\n    layout:\n      name: direct\n" +
-		"  late-commands:\n    - echo \"" + userName + " ALL=(ALL) NOPASSWD:ALL\" > /target/etc/sudoers.d/" + userName + "\n"
+		"  user-data:\n    write_files:\n" +
+		"      - path: /etc/sudoers.d/" + userName + "\n" +
+		"        owner: root:root\n        permissions: '0440'\n" +
+		"        content: |\n          " + userName + " ALL=(ALL) NOPASSWD:ALL\n"
 	if err := os.WriteFile(filepath.Join(vmPath, "user-data"), []byte(userData), 0644); err != nil {
 		fmt.Println(err)
 		return 1
 	}
-	if rc := genSeedISO(vmPath, confFile); rc != 0 {
+	// Verbatim: the autoinstall user-data written above must reach the
+	// seed untouched — the stock template would drop the autoinstall:
+	// section and the install would come up interactive.
+	if rc := genSeedISOOpts(vmPath, confFile, &seedOptions{userDataVerbatim: true}); rc != 0 {
 		return rc
 	}
 	f, err := os.OpenFile(confFile, os.O_APPEND|os.O_WRONLY, 0644)
@@ -168,7 +182,18 @@ func genUbuntuAutoinstall(vmPath, iso, confFile string) int {
 		fmt.Println("ERROR! Could not record kernel/initrd in " + confFile + ": " + err.Error())
 		return 1
 	}
-	if _, err := fmt.Fprintf(f, "boot_args=\"autoinstall ds=nocloud;s=/cdrom/\"\n"); err != nil {
+	// NoCloud without s=: the seed.iso is a SECOND cdrom — /cdrom is
+	// the install ISO, so s=/cdrom/ pointed the datasource at a
+	// filesystem with no user-data and the install came up
+	// interactive (verified live: curtin ran unattended only after
+	// dropping it). ds=nocloud alone scans block devices for the
+	// cidata volume label, which the seed carries.
+	// console=ttyS0: the launcher's serial socket is the only
+	// observable console on a headless unattended install — without
+	// it kernel/curtin output goes to the (display=none) virtio-gpu
+	// and progress is invisible. It only shapes the installer boot
+	// cmdline; the installed system's grub is written by curtin.
+	if _, err := fmt.Fprintf(f, "boot_args=\"autoinstall ds=nocloud console=ttyS0\"\n"); err != nil {
 		f.Close()
 		fmt.Println("ERROR! Could not record boot_args in " + confFile + ": " + err.Error())
 		return 1
@@ -239,6 +264,10 @@ var normRules = map[string]normRule{
 	"dietpi":      unExt(".xz", decompressXZ),
 	"bastillebsd": unExt(".xz", decompressXZ),
 	"mobian":      unExt(".xz", decompressXZ),
+	// UBports PDK raw disk image ships xz-compressed.
+	"ubuntu-touch": unExt(".xz", decompressXZ),
+	// sailfish-x86 disk image ships bz2-compressed.
+	"sailfish-x86": unExt(".bz2", decompressBZ2),
 	// Pre-installed OS images ship as .qcow2.xz — decompress so the
 	// .qcow2 suffix reaches mediaLines' disk_img branch, never an
 	// attached cdrom.
@@ -330,6 +359,38 @@ var winCultures = map[string][2]string{
 	"Ukrainian": {"uk-UA", "0422"},
 }
 
+// winDriverPathsXML emits the DriverPaths block. Windows assigns
+// optical-drive letters by device-enumeration order, which shifts
+// with the attached media — a single hardcoded letter silently drops
+// every virtio driver when it guesses wrong. Only virtio-win.iso
+// carries these directories, so listing each driver under every
+// plausible letter (D:–H:) costs a few KB and Setup skips the paths
+// that don't exist.
+func winDriverPathsXML(driverDir string) string {
+	cats := []string{"qemufwcfg", "vioinput", "vioscsi", "viostor",
+		"vioserial", "viorng", "NetKVM", "viofs", "Balloon"}
+	var b strings.Builder
+	n := 0
+	add := func(letter, cat string) {
+		n++
+		fmt.Fprintf(&b, `        <PathAndCredentials wcm:action="add" wcm:keyValue="%d">
+          <Path>%s:\%s\%s\amd64</Path>
+        </PathAndCredentials>
+`, n, letter, cat, driverDir)
+	}
+	for _, c := range cats {
+		for _, l := range []string{"D", "E", "F", "G", "H"} {
+			add(l, c)
+		}
+	}
+	if driverDir == "w10" {
+		for _, l := range []string{"D", "E", "F", "G", "H"} {
+			add(l, "qxldod")
+		}
+	}
+	return b.String()
+}
+
 // unattendedWindows: write autounattend.xml (culture + driver dir
 // substitutions), download the SPICE guest tools, and build
 // unattended.iso via mkisofs.
@@ -339,12 +400,6 @@ func unattendedWindows(vmPath, driverDir, i18n string) int {
 	if driverDir == "" {
 		driverDir = "w10"
 	}
-	qxldod := ""
-	if driverDir == "w10" {
-		qxldod = `        <PathAndCredentials wcm:action="add" wcm:keyValue="6">
-          <Path>E:\qxldod\w10\amd64</Path>
-        </PathAndCredentials>`
-	}
 	cult := [2]string{"en-US", "0409"}
 	if c, ok := winCultures[i18n]; ok {
 		cult = c
@@ -352,7 +407,7 @@ func unattendedWindows(vmPath, driverDir, i18n string) int {
 	xml := strings.ReplaceAll(unattendXML, "${CULTURE}", cult[0])
 	xml = strings.ReplaceAll(xml, "${LANGID}", cult[1])
 	xml = strings.ReplaceAll(xml, "${DRIVER_DIR}", driverDir)
-	xml = strings.ReplaceAll(xml, "${QXLDOD_PATH}", qxldod)
+	xml = strings.ReplaceAll(xml, "${DRIVER_PATHS}", winDriverPathsXML(driverDir))
 	if err := os.WriteFile(filepath.Join(dir, "autounattend.xml"), []byte(xml), 0644); err != nil {
 		fmt.Println(err)
 		return 1

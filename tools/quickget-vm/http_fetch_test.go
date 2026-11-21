@@ -1,4 +1,4 @@
-// net_test.go — offline coverage for the HTTP flows: httpProbe's
+// http_fetch_test.go — offline tests for the HTTP flows: httpProbe's
 // Transport is swapped for a canned RoundTripper, fetch/fetchString
 // for hermetic stubs.
 package main
@@ -244,8 +244,7 @@ func TestGetMacos(t *testing.T) {
 	if rc := getMacos("nope", filepath.Join(dir, "m"), "amd64"); rc != 1 {
 		t.Fatal("unknown release should fail")
 	}
-	// Every real release row — rc varies per board/flow, coverage is
-	// the goal (must not hang/panic).
+	// Every real release row — rc varies per board/flow; the goal (must not hang/panic).
 	for rel := range macBoards {
 		_ = getMacos(rel, filepath.Join(dir, rel), "amd64")
 	}
@@ -302,6 +301,42 @@ func TestGetWindowsEvalFallback(t *testing.T) {
 	}
 	if !strings.Contains(string(conf), "CLIENTENTERPRISEEVAL_x64FRE_en-us.iso") {
 		t.Fatalf("conf does not reference eval ISO:\n%s", conf)
+	}
+}
+
+func TestGetWindowsCreatesTargetDir(t *testing.T) {
+	// Regression: getWindows bypasses the generic pipeline's MkdirAll,
+	// so the eval fetch wrote <dir>/<iso>.part into a dir that did not
+	// exist yet → ENOENT on a fresh checkout. stubFetchers masks this
+	// by creating the dir inside the stub; this stub mimics the real
+	// fetch, which stages <dest>.part and fails when the parent dir is
+	// absent — exactly the production failure mode.
+	stubProbe(t, map[string]string{
+		"evalcenter": `<a href="https://go.microsoft.com/fwlink/p/?linkid=7&amp;clcid=0x409&amp;culture=en-us&amp;country=US">iso</a>`,
+		"linkid=7":   "→https://software-static.download.prss.microsoft.com/dbazure/x/SERVER_EVAL_x64FRE_en-us.iso",
+	})
+	oldF := fetch
+	fetch = func(url, dest, sha string) int {
+		part := dest + ".part"
+		f, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+		if err != nil {
+			return 1
+		}
+		_, _ = f.WriteString("img")
+		_ = f.Close()
+		if err := os.Rename(part, dest); err != nil {
+			return 1
+		}
+		return 0
+	}
+	t.Cleanup(func() { fetch = oldF })
+	dir := filepath.Join(t.TempDir(), "fresh-ws")
+	if rc := getWindows("windows-server", "2019", "",
+		dir, "amd64"); rc != 0 {
+		t.Fatalf("getWindows rc=%d — target dir %s was not created", rc, dir)
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("target dir missing after getWindows: %v", err)
 	}
 }
 

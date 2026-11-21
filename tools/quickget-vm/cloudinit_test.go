@@ -1,4 +1,4 @@
-// cloudinit_test.go — QE-040 cloud-init coverage: merge contract
+// cloudinit_test.go — QE-040 cloud-init tests: merge contract
 // (user wins, ssh_authorized_keys union, users merge by name), minimal
 // YAML validation, secret redaction, --regen-seed diff, flag parsing.
 package main

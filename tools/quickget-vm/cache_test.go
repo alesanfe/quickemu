@@ -1,4 +1,4 @@
-// cache_test.go — QE-043 secure download-cache coverage, all offline
+// cache_test.go — QE-043 secure download-cache tests, all offline
 // via httptest: ETag/Last-Modified persistence + conditional
 // revalidation, Range resume on .part, tmp+verify+rename, per-URL
 // lock serialisation, LRU eviction and --offline.
@@ -405,5 +405,27 @@ func TestCacheStoreDirect(t *testing.T) {
 	}
 	if _, err := os.Stat(data2); !os.IsNotExist(err) {
 		t.Fatal("failed verify must not rename")
+	}
+}
+
+// parseSize must reject values whose byte count overflows int64 —
+// "17179869185G" (2^34+1) used to wrap to exactly 1 GiB and return
+// a nil error, silently shrinking the cache limit.
+func TestParseSizeOverflow(t *testing.T) {
+	for _, in := range []string{
+		"17179869185G",         // wraps to 1 GiB
+		"4611686018427387904G", // 2^62 GiB
+		"9223372036854775807",  // MaxInt64 bare — *1 is fine, but…
+	} {
+		n, err := parseSize(in)
+		if in == "9223372036854775807" {
+			if err != nil || n != 9223372036854775807 {
+				t.Fatalf("parseSize(%q) = %d,%v — MaxInt64 bare must pass", in, n, err)
+			}
+			continue
+		}
+		if err == nil {
+			t.Fatalf("parseSize(%q) = %d, nil — overflow must error", in, n)
+		}
 	}
 }

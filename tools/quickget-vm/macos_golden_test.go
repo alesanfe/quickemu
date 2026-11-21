@@ -1,4 +1,4 @@
-// macos_golden_test.go — coverage for the cocoon-macos golden-image
+// macos_golden_test.go — tests for the cocoon-macos golden-image
 // pipeline: the release→image table, digest verification, the ghcr
 // Range-resume fetcher and customPipeline routing. The multi-GB blob
 // itself is exercised by the live e2e, not unit tests.

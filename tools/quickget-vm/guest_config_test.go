@@ -1,4 +1,4 @@
-// net3_test.go — osTweaks matrix, real-ISO extraction, normalize and
+// guest_config_test.go — osTweaks matrix, real-ISO extraction, normalize and
 // customConf unattended branches.
 package main
 
@@ -27,6 +27,7 @@ func TestOsTweaksMatrix(t *testing.T) {
 		{"qubes", "", "", `disk_size="128G"`},
 		{"openbsd", "", "", `boot="legacy"`},
 		{"slackware", "", "", `boot="legacy"`},
+		{"fedoracore", "6", "", `boot="legacy"`},
 		{"debian", "12", "", `tpm="on"`},
 		{"debian", "11", "", `secureboot="on"`},
 		{"deepin", "", "", `ram="4G"`},

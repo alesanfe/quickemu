@@ -112,9 +112,18 @@ func genSeedISOOpts(vmPath, confFile string, o *seedOptions) int {
 }
 
 // writeUserData renders user-data (options + overlay) and writes it,
-// diffing against the previous file on regen.
+// diffing against the previous file on regen. In verbatim mode the
+// caller already wrote vmPath/user-data — it is embedded untouched.
 func writeUserData(o *seedOptions, vmPath, hostName string) (string, int) {
 	userData := filepath.Join(vmPath, "user-data")
+	if o.userDataVerbatim {
+		b, err := os.ReadFile(userData)
+		if err != nil || len(b) == 0 {
+			fmt.Println("ERROR! verbatim user-data missing or empty: " + userData)
+			return "", 1
+		}
+		return userData, 0
+	}
 	ud, err := o.userDataWithOverlay(hostName)
 	if err != nil {
 		fmt.Println(err)

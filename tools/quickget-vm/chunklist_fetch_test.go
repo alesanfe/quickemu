@@ -1,4 +1,4 @@
-// net5_test.go — last-mile: chunklist errors, macos cached-img path,
+// chunklist_fetch_test.go — chunklist error paths, the macos cached-img
 // getOS unattended branches, fetchOnce range handling.
 package main
 

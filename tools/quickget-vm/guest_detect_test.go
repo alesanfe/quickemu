@@ -1,4 +1,4 @@
-// net4_test.go — final coverage push: guestFor matrix, copyFile,
+// guest_detect_test.go — guest detection: guestFor matrix, copyFile,
 // decompressor error paths, macFetch/RecoverySession errors, hostArch.
 package main
 

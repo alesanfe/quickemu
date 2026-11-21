@@ -107,7 +107,7 @@ func runMkconf() {
 		os.Exit(2)
 	}
 	_ = filepath.Separator
-	os.Exit(mkconf(osName, release, edition, image, iso, dir, arch, cloudInit))
+	os.Exit(mkconf(osName, release, edition, image, iso, dir, arch, catalogTagsFor(osName, release, edition), cloudInit))
 }
 
 // getOS: the quickget pipeline — resolve url+hash via the catalog
@@ -286,6 +286,10 @@ func getOS(osName, release, edition, dir, arch string) int {
 	if rc != 0 {
 		return rc
 	}
+	// Catalog taxonomy tags for this exact artifact — stamped into the
+	// generated conf so the VM carries its classification. Best-effort:
+	// a lookup failure never blocks the download.
+	catTags := resolveArtifactTags(cat, osName, release, edition)
 	if dir == "" {
 		dir = osName + "-" + release
 		if edition != "" {
@@ -338,7 +342,7 @@ func getOS(osName, release, edition, dir, arch string) int {
 	if rc != 0 {
 		return rc
 	}
-	if rc := mkconf(osName, release, edition, imageName, fixedISO, dir, arch, cloudInitFlag); rc != 0 {
+	if rc := mkconf(osName, release, edition, imageName, fixedISO, dir, arch, catTags, cloudInitFlag); rc != 0 {
 		return rc
 	}
 	// --unattended: ubuntu-server subiquity seed (config.sh flow).
@@ -362,10 +366,11 @@ func customPipeline(osName, release, edition, dir, arch string) (rc int, hit boo
 		return getMacosGolden(release, dir, arch), true
 	case osName == "ubuntu-server":
 		return getUbuntu(osName, release, dir, arch), true
-	case strings.Contains(osName, "ubuntu") && osName != "ubuntu-cloud":
+	case strings.Contains(osName, "ubuntu") && osName != "ubuntu-cloud" && osName != "ubuntu-touch":
 		// Every *buntu desktop flavour lives on cdimage/releases —
 		// ubuntu-cloud is a qcow2 cloud image resolved by the catalog
-		// scraper, not a cdimage ISO.
+		// scraper, and ubuntu-touch is the UBports PDK disk image,
+		// not a cdimage ISO.
 		return getUbuntu(osName, release, dir, arch), true
 	case osName == "windows" || osName == "windows-server":
 		// For windows, the positional 'edition' is the I18N language.
@@ -408,6 +413,37 @@ func resolveImageURL(cat, osName, release, edition, arch string) (string, string
 		hashURL = parts[1]
 	}
 	return url, hashURL, 0
+}
+
+// catalogTagsFor resolves taxonomy tags for (os,release,edition)
+// best-effort — "" when the catalog tool is absent or the lookup
+// fails. Used by the custom pipelines that bypass the generic
+// getOS flow (macos recovery, windows, ubuntu sums, mkconf CLI).
+func catalogTagsFor(osName, release, edition string) string {
+	cat, err := qelib.FindTool("quickget-catalog")
+	if err != nil {
+		return ""
+	}
+	return resolveArtifactTags(cat, osName, release, edition)
+}
+
+// resolveArtifactTags asks quickget-catalog for the taxonomy tag ids
+// declared on the metadata.artifacts row matching (os,release,edition)
+// and returns them comma-joined for the conf's catalog_tags= line.
+// Any failure yields "" — tags are descriptive metadata, not a gate.
+func resolveArtifactTags(cat, osName, release, edition string) string {
+	args := []string{"tags", osName}
+	if release != "" {
+		args = append(args, release)
+	}
+	if edition != "" {
+		args = append(args, edition)
+	}
+	out, err := execCommand(cat, args...).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // resolveSHA turns the catalog's checksum hint into the expected

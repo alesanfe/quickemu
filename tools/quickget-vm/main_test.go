@@ -84,7 +84,7 @@ func TestMainSubcommands(t *testing.T) {
 	os.WriteFile(img, []byte("x"), 0o644)
 
 	// real HTTP — the URL crosses into the helper process via args.
-	payload := []byte("img-bytes")
+	payload := isoTestPayload("img-bytes")
 	srv := newTestServer(payload)
 	defer srv.Close()
 

@@ -403,6 +403,13 @@ func getWindows(osName, release, i18n, dir, arch string) int {
 			dir += "-" + suffix
 		}
 	}
+	// getWindows bypasses the generic pipeline's MkdirAll — the eval/
+	// connector fetch writes <dir>/<iso>.part and fails ENOENT on a
+	// fresh checkout otherwise.
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		fmt.Println(err)
+		return 1
+	}
 	var fileName string
 	var err error
 	if osName == "windows-server" {
@@ -435,7 +442,7 @@ func getWindows(osName, release, i18n, dir, arch string) int {
 	if fileName == "" {
 		fileName = "windows-" + release + ".iso"
 	}
-	rc := mkconf(osName, release, "", fileName, "virtio-win.iso", dir, arch, cloudInitFlag)
+	rc := mkconf(osName, release, "", fileName, "virtio-win.iso", dir, arch, catalogTagsFor(osName, release, ""), cloudInitFlag)
 	if err != nil && rc == 0 {
 		// Bash parity: a blocked download still writes the conf for
 		// the manually-downloaded ISO, but exits nonzero so callers

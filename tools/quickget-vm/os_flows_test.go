@@ -1,4 +1,4 @@
-// net2_test.go — deep offline coverage: Windows Mido flow, macOS
+// os_flows_test.go — deep offline tests: Windows Mido flow, macOS
 // recovery pipeline, customConf, autoinstall, imageNormalize.
 package main
 
@@ -198,6 +198,29 @@ func TestGenUbuntuAutoinstallReal(t *testing.T) {
 		if !strings.Contains(string(b), k) {
 			t.Fatalf("conf lacks %s", k)
 		}
+	}
+	// The seed must carry the autoinstall user-data verbatim — the
+	// stock cloud-init template would drop the autoinstall: section
+	// and the install would come up interactive.
+	ud, err := os.ReadFile(filepath.Join(vm, "user-data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"autoinstall:", "version: 1", "identity:"} {
+		if !strings.Contains(string(ud), k) {
+			t.Fatalf("seed user-data lacks %q:\n%s", k, ud)
+		}
+	}
+	// Passwordless sudo must ride autoinstall.user-data → first-boot
+	// cloud-init write_files — late-commands /target writes do not
+	// persist into the installed filesystem (verified live on 24.04).
+	for _, k := range []string{"user-data:", "write_files:", "/etc/sudoers.d/"} {
+		if !strings.Contains(string(ud), k) {
+			t.Fatalf("seed user-data lacks %q:\n%s", k, ud)
+		}
+	}
+	if strings.Contains(string(ud), "late-commands") {
+		t.Fatalf("late-commands must not carry the sudoers write:\n%s", ud)
 	}
 	// bad iso → error.
 	rc = genUbuntuAutoinstall(filepath.Join(dir, "v2"),
