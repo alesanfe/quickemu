@@ -464,6 +464,11 @@ type runSummary struct {
 	OpID         string `json:"opId,omitempty"`
 	Origin       string `json:"origin,omitempty"`
 	ProfileHash  string `json:"profileHash,omitempty"`
+	// JournalState is the ops journal's raw verdict for OpID
+	// (ops/<id>.json `state`) — emitted inline so a GUI can skip a
+	// per-run `status` subprocess for terminal verdicts. Empty on
+	// pre-journal runs and missing/corrupt ops files.
+	JournalState string `json:"journalState,omitempty"`
 	// Provider is the run's provider id — "attach" marks a
 	// --attach provisioning of an already-installed VM.
 	Provider       string `json:"provider,omitempty"`
@@ -547,8 +552,9 @@ func listRunSummaries(vmdir string) []runSummary {
 			RunID: st.RunID, Profile: st.Profile, Workdir: st.Workdir,
 			VMDir: vmdir, ArtifactsDir: filepath.Dir(m), OpID: st.OpID,
 			Origin: st.Origin, ProfileHash: st.ProfileHash,
-			Provider: st.Provider,
-			SSHPort:  st.SSHPort, CompletedIndex: st.CompletedIndex,
+			Provider:     st.Provider,
+			JournalState: opJournalState(vmdir, st.OpID),
+			SSHPort:      st.SSHPort, CompletedIndex: st.CompletedIndex,
 			Status:    status,
 			Resumable: status != "completed",
 			External:  true, // discovered, not launched by this process
@@ -752,6 +758,32 @@ func latestUnfinishedRun(vmdir string) (*runState, error) {
 		return nil, fmt.Errorf("no unfinished runs under %s", vmdir)
 	}
 	return best, nil
+}
+
+// opJournalState returns the ops journal's raw `state` for opID —
+// "" when the id is unsafe, the file is absent/corrupt, or the read
+// fails. Read-only and bounded like state.json: ops files are
+// user-writable, so an oversized one is skipped rather than parsed.
+func opJournalState(vmdir, opID string) string {
+	if opID == "" || !safeJournalID(opID) {
+		return ""
+	}
+	p := filepath.Join(vmdir, "ops", opID+".json")
+	fi, err := os.Stat(p)
+	if err != nil || fi.Size() > 1<<20 {
+		return ""
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return ""
+	}
+	var o struct {
+		State string `json:"state"`
+	}
+	if json.Unmarshal(b, &o) != nil {
+		return ""
+	}
+	return o.State
 }
 
 // runAppearsLive reports whether the runner that owns this run state

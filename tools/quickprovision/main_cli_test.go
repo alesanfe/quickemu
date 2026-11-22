@@ -105,6 +105,76 @@ func TestListRunSummariesOpID(t *testing.T) {
 	}
 }
 
+// AUT-DISC-003b: `list` emits the ops journal's raw verdict inline
+// (journalState) — the same ops/<id>.json `status` reads — so a GUI
+// can skip the per-run status subprocess for terminal verdicts.
+func TestListRunSummariesJournalState(t *testing.T) {
+	vmdir := t.TempDir()
+	for _, id := range []string{"run-js", "run-nojs"} {
+		d := filepath.Join(vmdir, ".quickprovision", id)
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		st := runState{RunID: id, Status: "failed", OpID: "op-" + id}
+		b, _ := json.Marshal(st)
+		if err := os.WriteFile(filepath.Join(d, "state.json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(vmdir, "ops"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(vmdir, "ops", "op-run-js.json"),
+		[]byte(`{"state":"failed","workerPid":4321}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runs := listRunSummaries(vmdir)
+	byID := map[string]runSummary{}
+	for _, r := range runs {
+		byID[r.RunID] = r
+	}
+	if byID["run-js"].JournalState != "failed" {
+		t.Fatalf("journalState = %q, want failed", byID["run-js"].JournalState)
+	}
+	if byID["run-nojs"].JournalState != "" {
+		t.Fatalf("missing ops file leaked state: %+v", byID["run-nojs"])
+	}
+}
+
+func TestOpJournalState(t *testing.T) {
+	dir := t.TempDir()
+	// Unsafe/empty ids never reach the filesystem.
+	for _, id := range []string{"", "../escape", "a/b", ".."} {
+		if got := opJournalState(dir, id); got != "" {
+			t.Fatalf("opJournalState(%q) = %q, want empty", id, got)
+		}
+	}
+	ops := filepath.Join(dir, "ops")
+	if err := os.MkdirAll(ops, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ops, "op-ok.json"),
+		[]byte(`{"state":"cancelled","workerPid":7}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ops, "op-bad.json"),
+		[]byte("{oops"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ops, "op-big.json"),
+		make([]byte, 1<<20+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := opJournalState(dir, "op-ok"); got != "cancelled" {
+		t.Fatalf("op-ok = %q, want cancelled", got)
+	}
+	for _, id := range []string{"op-missing", "op-bad", "op-big"} {
+		if got := opJournalState(dir, id); got != "" {
+			t.Fatalf("opJournalState(%s) = %q, want empty", id, got)
+		}
+	}
+}
+
 // AUT-LIF-003: a runner killed mid-step leaves state.json frozen at
 // "running" — `list` must reconcile on read (dead worker = failed,
 // still resumable) instead of reporting a phantom live run forever.

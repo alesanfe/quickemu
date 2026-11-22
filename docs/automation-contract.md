@@ -625,14 +625,20 @@ call while a run is live:
 
 - `quickprovision list --vmdir <vmDir>` → JSON array of
   `runSummary{runId, profile, workdir, vmDir, artifactsDir, opId?,
-  origin?, profileHash?, sshPort, completedIndex, status, resumable,
-  external, currentStep?, lastError?, createdAt?, updatedAt?}`.
+  origin?, profileHash?, journalState?, sshPort, completedIndex,
+  status, resumable, external, currentStep?, lastError?,
+  createdAt?, updatedAt?}`.
   `currentStep`/`lastError` carry the in-flight step id and the error
   that failed the run (AUT-STA-003); `createdAt`/`updatedAt` are the
   RFC3339 lifecycle timestamps (AUT-RUN-003). `opId` is present once
   the runner registered its
   ops-journal entry (empty for pre-journal state files and for runs
-  that died before `launch`). `origin` is the launcher's declared
+  that died before `launch`). `journalState` is the ops journal's raw
+  `state` for that `opId` — the same `ops/<id>.json` verdict
+  `status --id` returns — emitted inline so a consumer can skip the
+  per-run `status` subprocess when it is already terminal
+  (`completed|failed|cancelled`); empty on missing/corrupt ops files
+  and pre-journal runs. `origin` is the launcher's declared
   `QUICKPROVISION_ORIGIN` (`gui`, `cli`, `batch`, … — empty when the
   launcher didn't set it); `profileHash` is the sha256 of the profile
   file at run start. Both also appear in `run.started`/`run.resumed`
