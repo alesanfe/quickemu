@@ -634,6 +634,9 @@ func pipelineEnv(t *testing.T, script string) (workdir, confPath string, srv *ss
 	}
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("QE_MIN_HOST_FREE_MB", "0")
+	// The stub quickemu writes a reaped pid — no real VM exists to
+	// probe, so launch-ended runs skip the boot-evidence settle window.
+	t.Setenv("QP_BOOT_PROBE", "0")
 	oldDwell := minPoweroffDwell
 	minPoweroffDwell = 0
 	t.Cleanup(func() { minPoweroffDwell = oldDwell })

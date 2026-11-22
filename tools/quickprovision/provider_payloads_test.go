@@ -364,10 +364,9 @@ func TestProviderConfigCoverage(t *testing.T) {
 		"solus-clone": {payloads["solus-clone"], map[string][]string{
 			"user": anyUser, "sudo": anySudo, "sshd": {"ssh-keygen", "sshd"},
 			"keys": anyKey, "host": anyHost, "serial": {"ttyS0"},
-			"boot": {"clr-boot-manager", "grub"}},
+			"boot": {"clr-boot-manager", "grub"}, "agent": {"qemu-ga"}},
 			map[string]string{
-				"net":   "cloned live rootfs ships NetworkManager — enabled via systemctl",
-				"agent": "qemu-guest-agent installed by the post-boot provision lane (eopkg)"}},
+				"net": "cloned live rootfs ships NetworkManager — enabled via systemctl"}},
 		"turnkey-live": {payloads["turnkey-live"], map[string][]string{
 			"user": anyUser, "sudo": anySudo, "sshd": {"systemctl enable", "ssh"},
 			"keys": anyKey, "host": anyHost, "net": {"DHCP", "networkd"},

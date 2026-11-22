@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"gopkg.in/yaml.v3"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -61,50 +62,69 @@ var api0Resolvers = map[string]osResolver{
 		return "https://geo.mirror.pkgbuild.com/" + j.Releases[0].IsoURL, j.Releases[0].Sha256, nil
 	},
 	"manjaro": func(release, edition, arch string) (string, string, error) {
-		// get_manjaro: file-info.json manifest; sway uses its own feed;
-		// cinnamon|i3 are community. minimal edition is a .-suffix.
-		typ := "official"
-		manifest := "https://gitlab.manjaro.org/web/iso-info/-/raw/master/file-info.json"
+		// gitlab.manjaro.org (old file-info.json manifest) is gone and
+		// manjaro-sway.download is dead DNS. Current sources:
+		//   desktop flavors — download links embedded in
+		//   manjaro.org/products/download/x86
+		//   (manjaro-<flavor>-<ver>-<build>-linux<K>.iso; minimal inserts
+		//   -minimal after the version, verified live).
+		//   sway — github.com/manjaro-sway releases; SHA256SUMS asset
+		//   yields the filename and the hash.
 		if release == "sway" {
-			manifest = "https://mirror.manjaro-sway.download/manjaro-sway/release.json"
-			typ = "sway"
-		} else if release == "cinnamon" || release == "i3" {
-			typ = "community"
+			// GH tags carry only SHA256SUMS; the ISO moved to
+			// sway.manjaro.download/iso/<tag>/ (GET 302s to the CDN
+			// backend). Take the tag from the releases page and the
+			// filename+sha from the GH-side sums asset.
+			page, err := fetchString("https://github.com/manjaro-sway/manjaro-sway/releases")
+			if err != nil {
+				return "", "", err
+			}
+			tag := ""
+			for _, m := range matchAll(page, `expanded_assets/([0-9]+)`) {
+				tag = m
+				break
+			}
+			if tag == "" {
+				return "", "", fmt.Errorf("manjaro-sway: no release tag")
+			}
+			body, err := fetchString("https://github.com/manjaro-sway/manjaro-sway/releases/latest/download/SHA256SUMS")
+			if err != nil {
+				return "", "", err
+			}
+			var sha, name string
+			for _, ln := range strings.Split(body, "\n") {
+				f := strings.Fields(ln)
+				if len(f) >= 2 && strings.HasSuffix(f[len(f)-1], ".iso") {
+					sha, name = f[0], strings.TrimPrefix(f[len(f)-1], "./")
+					break
+				}
+			}
+			if name == "" {
+				return "", "", fmt.Errorf("manjaro-sway: no iso in SHA256SUMS")
+			}
+			return "https://sway.manjaro.download/iso/" + tag + "/" + name, sha, nil
 		}
-		body, err := fetchString(manifest)
+		flavor := release
+		if release == "plasma" {
+			flavor = "kde"
+		}
+		body, err := fetchString("https://manjaro.org/products/download/x86")
 		if err != nil {
 			return "", "", err
 		}
 		url := ""
-		if release == "sway" {
-			var arr []struct {
-				Name string `json:"name"`
-				URL  string `json:"url"`
-			}
-			if json.Unmarshal([]byte(body), &arr) == nil {
-				for _, it := range arr {
-					if strings.HasPrefix(it.Name, "manjaro-sway-") && strings.HasSuffix(it.Name, ".iso") {
-						url = it.URL
-						break
-					}
-				}
-			}
-		} else {
-			suffix := ""
-			if edition == "minimal" {
-				suffix = ".minimal"
-			}
-			var doc map[string]any
-			if json.Unmarshal([]byte(body), &doc) == nil {
-				if sec, ok := doc[typ].(map[string]any); ok {
-					if rel, ok := sec[release+suffix].(map[string]any); ok {
-						url, _ = rel["image"].(string)
-					}
-				}
-			}
+		for _, m := range matchAll(body, `(download\.manjaro\.org/`+regexp.QuoteMeta(flavor)+`/[0-9][^" ]*manjaro-`+regexp.QuoteMeta(flavor)+`-[0-9][^" ]*\.iso)`) {
+			url = "https://" + m
+			break
 		}
 		if url == "" {
 			return "", "", fmt.Errorf("manjaro: no image for %s/%s", release, edition)
+		}
+		if edition == "minimal" {
+			// manjaro-<f>-<ver>-<build>-linux<K>.iso →
+			// manjaro-<f>-<ver>-minimal-<build>-linux<K>.iso
+			re := regexp.MustCompile(`(manjaro-` + regexp.QuoteMeta(flavor) + `-[0-9.]+)-`)
+			url = re.ReplaceAllString(url, `${1}-minimal-`)
 		}
 		sha := ""
 		if b, err := fetchString(url + ".sha512"); err == nil {
@@ -202,7 +222,7 @@ var api0Resolvers = map[string]osResolver{
 	},
 	"tails": func(release, edition, arch string) (string, string, error) {
 		// get_tails: latest.json installations[0] iso target-files[0].
-		body, err := fetchString("https://tails.boum.org/install/v2/Tails/amd64/" + release + "/latest.json")
+		body, err := fetchString("https://tails.net/install/v2/Tails/amd64/" + release + "/latest.json")
 		if err != nil {
 			return "", "", err
 		}

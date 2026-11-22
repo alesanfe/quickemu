@@ -177,14 +177,14 @@ func actGet(osName, release, edition string, noConf bool) int {
 	if !validateRelease(osName, release) {
 		return 1
 	}
-	if !resolveEdition(osName, edition) {
+	if !resolveEdition(osName, release, edition) {
 		return 1
 	}
 	// catalog_resolve_edition parity: edition OSes gate arch after the
 	// edition resolves; handle_missing rejects the Fedora pre-40
 	// Onyx/Sericea combinations.
 	if e != nil && len(e.Editions) > 0 {
-		if !archSupport(e, arch) {
+		if !archSupportFor(e, release, edition, arch) {
 			fmt.Fprintf(os.Stdout, "ERROR! %s %s is not available for %s architecture.\n", prettyName(osName), edition, arch)
 			return 1
 		}

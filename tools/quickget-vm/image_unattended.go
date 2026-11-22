@@ -303,6 +303,53 @@ var normRules = map[string]normRule{
 		}
 		return iso
 	},
+	// openSUSE Aeon appliance: .raw.xz disk image — decompress to the
+	// raw payload (decompressXZ leaves the .xz behind; drop the 2GiB
+	// compressed copy) and let mediaLines wire .raw as system disk.
+	"opensuse-aeon": func(iso, vmPath string) string {
+		if strings.HasSuffix(iso, ".xz") && decompressXZ(filepath.Join(vmPath, iso)) {
+			os.Remove(filepath.Join(vmPath, iso))
+			return strings.TrimSuffix(iso, ".xz")
+		}
+		return iso
+	},
+	// AROS nightly boot ISO ships as a zip wrapping the .iso — extract
+	// and promote the payload so mediaLines wires it as cdrom media.
+	"aros": func(iso, vmPath string) string {
+		if !strings.HasSuffix(iso, ".zip") ||
+			!extractZip(filepath.Join(vmPath, iso), vmPath) {
+			return iso
+		}
+		os.Remove(filepath.Join(vmPath, iso))
+		if name := findLargestExt(vmPath, ".iso"); name != "" {
+			return name
+		}
+		return iso
+	},
+	// webOS OSE QEMU image: tar.bz2 carrying a bootable .wic.vmdk —
+	// extract and promote it to the system disk.
+	"webos-ose": func(iso, vmPath string) string {
+		if !strings.HasSuffix(iso, ".tar.bz2") {
+			return iso
+		}
+		if name, ok := tarballExtractDisk(filepath.Join(vmPath, iso), vmPath); ok {
+			os.Remove(filepath.Join(vmPath, iso))
+			return name
+		}
+		return iso
+	},
+	// MenuetOS M64CD downloads via Google Drive — the saved name is
+	// the usercontent query string; restore the real ISO filename.
+	"menuetos": func(iso, vmPath string) string {
+		if strings.HasPrefix(iso, "download?") {
+			const real = "M64CD-1.64.00.ISO"
+			if err := os.Rename(filepath.Join(vmPath, iso),
+				filepath.Join(vmPath, real)); err == nil {
+				return real
+			}
+		}
+		return iso
+	},
 	"mikrotik-chr": func(iso, vmPath string) string {
 		if !strings.HasSuffix(iso, ".zip") ||
 			!extractZip(filepath.Join(vmPath, iso), vmPath) {
@@ -314,6 +361,32 @@ var normRules = map[string]normRule{
 		}
 		return iso
 	},
+}
+
+// findLargestExt walks vmPath for the largest regular file ending in
+// ext and moves it to the VM dir root, returning its basename — used
+// after archive extraction when the payload may sit in a subdirectory.
+func findLargestExt(vmPath, ext string) string {
+	var best string
+	var bestSize int64
+	filepath.Walk(vmPath, func(p string, fi os.FileInfo, err error) error {
+		if err != nil || fi.IsDir() {
+			return err
+		}
+		if strings.HasSuffix(strings.ToLower(p), ext) && fi.Size() > bestSize {
+			best, bestSize = p, fi.Size()
+		}
+		return nil
+	})
+	if best == "" {
+		return ""
+	}
+	if filepath.Dir(best) != vmPath {
+		if err := os.Rename(best, filepath.Join(vmPath, filepath.Base(best))); err != nil {
+			return ""
+		}
+	}
+	return filepath.Base(best)
 }
 
 // imgToDisk converts a downloaded raw disk image to disk.qcow2 in the

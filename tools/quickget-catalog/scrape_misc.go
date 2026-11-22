@@ -98,24 +98,21 @@ var miscResolvers = map[string]osResolver{
 		return u, sha, nil
 	},
 	"peppermint": func(release, edition, arch string) (string, string, error) {
-		// get_peppermint: edition picks both the iso name AND the
-		// SourceForge subdirectory (XFCE vs Gnome_FlashBack).
-		var iso, dir string
+		// isos/ now ships only XFCE spins renamed to
+		// peppermint_<base>-amd64.iso with .sha512/.sig sidecars;
+		// the Gnome_FlashBack dir is gone upstream.
+		var iso string
 		switch edition {
 		case "devuan-xfce":
-			iso, dir = "PeppermintOS-devuan_64_xfce.iso", "XFCE"
+			iso = "peppermint_devuan-amd64.iso"
 		case "debian-xfce":
-			iso, dir = "PeppermintOS-Debian-64.iso", "XFCE"
-		case "devuan-gnome":
-			iso, dir = "PeppermintOS-devuan_64_gfb.iso", "Gnome_FlashBack"
-		case "debian-gnome":
-			iso, dir = "PeppermintOS-Debian_64_gfb.iso", "Gnome_FlashBack"
+			iso = "peppermint_debian-amd64.iso"
 		default:
 			return "", "", nil
 		}
-		u := fmt.Sprintf("https://sourceforge.net/projects/peppermintos/files/isos/%s/%s", dir, iso)
+		u := "https://sourceforge.net/projects/peppermintos/files/isos/XFCE/" + iso
 		sha := ""
-		if b, err := fetchString(u + "-sha512.checksum"); err == nil {
+		if b, err := fetchString(u + ".sha512"); err == nil {
 			sha = sumForISO(b, iso)
 		}
 		return u, sha, nil
@@ -192,26 +189,33 @@ var miscResolvers = map[string]osResolver{
 		return base + "/" + iso, sha, nil
 	},
 	"kdeneon": func(release, edition, arch string) (string, string, error) {
-		// get_kdeneon: neon-<rel>-<ed>-current.sha256sum is a single
-		// "hash iso" line (IFS read: first field hash, second iso).
+		// Neon renamed artifacts: current/ ships
+		// neon-<channel>-<variant>-current.iso plus a .sha256sum
+		// sidecar ("hash dated-iso" line; -current is the stable
+		// alias of the dated build). Edition→variant is not
+		// identity: bigscreen→big, desktop→desk.
+		variant := map[string]string{
+			"bigscreen": "big", "desktop": "desk", "dev": "dev",
+			"ko": "ko", "mobile": "mobile",
+		}[edition]
+		if variant == "" {
+			return "", "", nil
+		}
+		stem := fmt.Sprintf("neon-%s-%s-current", release, variant)
 		base := fmt.Sprintf("https://files.kde.org/neon/images/%s/%s/current", edition, release)
-		iso, sha := "", ""
-		if b, err := fetchString(base + "/neon-" + release + "-" + edition + "-current.sha256sum"); err == nil {
-			f := strings.Fields(b)
-			if len(f) > 0 {
+		sha := ""
+		if b, err := fetchString(base + "/" + stem + ".sha256sum"); err == nil {
+			if f := strings.Fields(b); len(f) > 0 {
 				sha = f[0]
 			}
-			if len(f) > 1 {
-				iso = f[1]
-			}
 		}
-		return base + "/" + iso, sha, nil
+		return base + "/" + stem + ".iso", sha, nil
 	},
 	"pclinuxos": func(release, edition, arch string) (string, string, error) {
 		// get_pclinuxos: newest pclinuxos64-<ed>-<ver>.iso in the index;
 		// hash is the first 32 chars of <iso>.md5sum.
-		base := "https://ftp.fau.de/pclinuxos/pclinuxos/iso"
-		u, _, err := indexISO(base+"/", `pclinuxos64-`+regexp.QuoteMeta(edition)+`-[0-9.]+\.iso`)
+		base := "https://ftp.fau.de/pclinuxos/iso"
+		u, _, err := indexISO(base+"/", `(?i)pclinuxos64-`+regexp.QuoteMeta(edition)+`-[0-9.]+\.iso`)
 		if err != nil || u == "" {
 			return "", "", nil // Bash echoes " " when no ISO matches.
 		}
@@ -276,10 +280,13 @@ var miscResolvers = map[string]osResolver{
 				if !strings.Contains(l, "64bit-") {
 					continue
 				}
-				if f := strings.Fields(l); len(f) >= 3 {
-					sha, iso = f[0], f[2]
+				if f := strings.Fields(l); len(f) >= 2 {
+					sha, iso = f[0], f[len(f)-1]
 				}
 			}
+		}
+		if iso == "" {
+			return "", "", fmt.Errorf("slax: no 64bit iso in md5.txt for %s", edition)
 		}
 		return dir + "/" + iso, sha, nil
 	},
@@ -302,11 +309,18 @@ var miscResolvers = map[string]osResolver{
 		// kali-linux-*-installer-<suffix> in the M-sorted index;
 		// SHA256SUMS minus torrents, hash-first field.
 		suffix := "amd64.iso"
+		if arch == "arm64" {
+			suffix = "arm64.iso"
+		}
 		switch edition {
 		case "purple":
 			suffix = "purple-amd64.iso"
 		case "netinst":
-			suffix = "netinst-amd64.iso"
+			if arch == "arm64" {
+				suffix = "netinst-arm64.iso"
+			} else {
+				suffix = "netinst-amd64.iso"
+			}
 		}
 		base := "https://cdimage.kali.org/" + release
 		// [^"<>] keeps the match inside one quoted attribute — a
@@ -350,9 +364,10 @@ var miscResolvers = map[string]osResolver{
 		return "https://downloads.sourceforge.net/project/blissos-x86/" + best, "", nil
 	},
 	"nobara": func(release, edition, arch string) (string, string, error) {
-		// get_nobara: newest Nobara-<rel>-<ed>-<date>.iso on the
-		// download page; images live on the nobara-images host.
-		body, err := fetchString("https://nobaraproject.org/download-nobara/")
+		// newest Nobara-<rel>-<ed>-<date>.iso on the download page;
+		// images live on the nobara-images host (canonical page is
+		// /download.html on www since the 2026 site rework).
+		body, err := fetchString("https://www.nobaraproject.org/download.html")
 		if err != nil {
 			return "", "", err
 		}
@@ -363,7 +378,11 @@ var miscResolvers = map[string]osResolver{
 				best = m
 			}
 		}
-		return "https://nobara-images.nobaraproject.org/" + best, "", nil
+		if best == "" {
+			return "", "", fmt.Errorf("nobara: no %s %s iso on download page", release, edition)
+		}
+		u := "https://nobara-images.nobaraproject.org/" + best
+		return u, sumAt(u + ".sha256"), nil
 	},
 	"q4os": func(release, edition, arch string) (string, string, error) {
 		// get_q4os: edition picks the suffix; rss grep newest
@@ -438,7 +457,13 @@ var miscResolvers = map[string]osResolver{
 		// get_gentoo: the <release>-iso.txt manifest names the ISO,
 		// then <ISO>.DIGESTS carries the sha512 (line after the SHA512
 		// header, iso-named, skipping the CONTENTS entry).
-		base := "https://mirrors.kernel.org/gentoo/releases/amd64/autobuilds"
+		// Upstream dir layout is amd64/arm64 (no aarch64 spelling);
+		// livegui is amd64-only (catalog edition_arches gates it).
+		garch := "amd64"
+		if arch == "arm64" {
+			garch = "arm64"
+		}
+		base := "https://mirrors.kernel.org/gentoo/releases/" + garch + "/autobuilds"
 		want := "install"
 		if edition == "livegui" {
 			want = "livegui"

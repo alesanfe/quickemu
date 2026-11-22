@@ -108,22 +108,22 @@ func TestActUpdateSpecifyResolve(t *testing.T) {
 	}
 	// resolveEdition: no editions OS → true; missing edition → false;
 	// valid → true; invalid → false.
-	if !resolveEdition("plain", "") {
+	if !resolveEdition("plain", "", "") {
 		t.Fatal("plain should pass through")
 	}
-	if resolveEdition("alpine", "") {
+	if resolveEdition("alpine", "3.20", "") {
 		t.Fatal("missing edition should fail")
 	}
-	if !resolveEdition("alpine", "virt") {
+	if !resolveEdition("alpine", "3.20", "virt") {
 		t.Fatal("virt should resolve")
 	}
-	if resolveEdition("alpine", "kde") {
+	if resolveEdition("alpine", "3.20", "kde") {
 		t.Fatal("kde should not resolve")
 	}
 	// editions tool failure → pass-through true.
 	t.Setenv("QC_RC", "1")
 	t.Setenv("QC_ED", "")
-	if !resolveEdition("alpine", "virt") {
+	if !resolveEdition("alpine", "3.20", "virt") {
 		t.Fatal("tool failure should pass")
 	}
 }

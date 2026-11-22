@@ -24,6 +24,11 @@ var ghResolvers = map[string]osResolver{
 		return ghISO("dahliaOS/releases", `\.(img|zip)$`)
 	},
 	"haos": func(release, edition, arch string) (string, string, error) {
+		// arm64: HAOS ships the generic-aarch64 board image (qcow2)
+		// instead of the x86 OVA appliance.
+		if arch == "arm64" {
+			return ghISO("home-assistant/operating-system", `haos_generic-aarch64-.*\.qcow2\.xz`)
+		}
 		return ghISO("home-assistant/operating-system", `haos_ova-.*\.ova`)
 	},
 	"harvester": func(release, edition, arch string) (string, string, error) {
@@ -48,10 +53,18 @@ var ghResolvers = map[string]osResolver{
 		return ghISO("rancher/k3os", `k3os-amd64\.iso`)
 	},
 	"kairos": func(release, edition, arch string) (string, string, error) {
-		return ghISO("kairos-io/kairos", `kairos-.*amd64.*\.iso`)
+		karch := "amd64"
+		if arch == "arm64" {
+			karch = "arm64"
+		}
+		return ghISO("kairos-io/kairos", `kairos-.*`+karch+`.*\.iso`)
 	},
 	"taloslinux": func(release, edition, arch string) (string, string, error) {
-		return ghISO("siderolabs/talos", `metal-amd64\.iso`)
+		tarch := "amd64"
+		if arch == "arm64" {
+			tarch = "arm64"
+		}
+		return ghISO("siderolabs/talos", `metal-`+tarch+`\.iso`)
 	},
 	"toaruos": func(release, edition, arch string) (string, string, error) {
 		return ghISO("klange/toaruos", `\.iso$`)

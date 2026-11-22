@@ -1,0 +1,21 @@
+# quickemu module dependency graph (internal edges)
+qespec -> qelib
+quickemu-api -> qelib
+quickemu-archive -> qelib
+quickemu-cli -> qelib, quickemu-qga
+quickemu-env -> qelib
+quickemu-launch -> qelib
+quickemu-net -> qelib
+quickemu-ops -> qelib
+quickemu-plugin-market -> qelib
+quickemu-ports -> qelib
+quickemu-proc -> qelib
+quickemu-qmp -> qelib
+quickemu-toml -> qelib
+quickemu-vm -> qelib
+quickget-catalog -> qelib
+quickget-cli -> qelib
+quickget-vm -> qelib
+quickgetc -> qelib
+quickprovision -> qelib
+quickreport -> qelib

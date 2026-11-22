@@ -138,8 +138,13 @@ actualizar este documento y el test.
   `provider_misc.go` y el censo original de "ocho" lo omitió;
   solus-clone es el décimo (init=/bin/sh + clonado del squashfs
   dmsquash-live, mismo patrón que artix/turnkey).
-- **404 casos** de matriz `qespec` sobre 41 de los 43 providers
-  registrados (los launch-ended cubren appliance-image y visual;
+- **725 casos** de matriz `qespec` sobre 41 de los 43 providers
+  registrados — una por celda `os×edición` del catálogo COMPLETO
+  (617 celdas; experimental/archived/discontinued incluidas porque
+  sus URLs siguen resolviendo — `quickget --check` lo confirma;
+  las 65 ya cubiertas por los 173 casos base a mano más 552 generadas
+  por `gen-matrix-cases.py`), re-pineado tras la regen completa
+  (los launch-ended cubren appliance-image y visual;
   `attach` es la herramienta --attach sobre VM existente, no un
   provider de instalación; el único provider de instalación sin lane
   es `combustion`: la imagen MicroOS kvm del catálogo no dispara
@@ -147,7 +152,8 @@ actualizar este documento y el test.
 - Completion: **poweroff 32**, serial-regex 5 (alpine, flatcar,
   openbsd, slackware, ubuntu-desktop), webhook 1 (proxmox); los
   launch-ended (appliance-image, visual) completan en el propio
-  launch — sin wait posterior.
+  launch — sin wait posterior — pero desde el boot-probe registran
+  evidencia real de arranque (`boot-evidence.json`, ver abajo).
 - Concentración de casos (denominador = 107 casos): anaconda 21 (19,6 %),
   ubiquity 13 (12,1 %), nocloud 12 (11,2 %), debian 11 (10,3 %),
   ubuntu-desktop 7 (6,5 %) → top-5 = **64 casos (59,8 %)**. El "44 %"
@@ -191,7 +197,7 @@ bootloader (B).
 | proxmox-autoinstall | appliance | | ● | ●² | ● | ● | ● | ● | root+UI web por diseño |
 | routeros-chr | appliance | | ● | · | ● | ● | ● | ● | RouterOS sin qga |
 | slackware-live | ● | ● | ● | · | ● | ● | ● | ● | qga fuera de repos oficiales |
-| solus-clone | ● | ● | ● | ● | ● | ● | ● | ● | qga vía eopkg en provision post-boot; net = NetworkManager del rootfs clonado |
+| solus-clone | ● | ● | ● | ● | ● | ● | ● | ● | sshd+qga desde bundle eopkg local (sin solver); ldd -r de los binarios nuevos decide si hace falta upgradear el resto del bundle; net = NetworkManager del rootfs clonado |
 | turnkey-live | ● | ● | ● | ● | ● | ● | ● | ● | chroot en extra_commands (base64) |
 | turnkey-clone | ● | ● | ● | ● | ●² | ● | ● | ● | qga apt best-effort; net = interfaces de la imagen (eth0 fijado) |
 | ubiquity-preseed | ● | ● | ● | ● | ● | ● | ● | ● | qp-sshd oneshot + grub serial |
@@ -416,18 +422,50 @@ madurez) y `manual` (bucket visual, techo honesto = download+launch).
 Cada fila propone el os×edition representante y estima descarga y
 runtime; el `.md` las lista como tabla "Recommended next batch".
 
-Estado final de la auditoría (404 casos): 752 celdas →
-**exact=185, latest=189, none=378 — y las 378 restantes son
-exclusivamente `visual`** (live/desktop sin vía unattended:
-deuda de automatización, no de tests). La cola `nextBatch`
-quedó reducida a ese único grupo manual; todos los providers
-automatizables tienen cobertura completa de catálogo.
+Estado final de la auditoría (782 casos): 752 celdas →
+**exact=403, latest=349, none=0 — cobertura de catálogo completa**.
+Las 378 celdas `visual` tienen caso propio: cada una ejerce
+descarga + prepare + launch + boot-probe (evidencia de arranque
+real), pero NO instalación unattended, SSH, verify ni seal — ese
+sigue siendo su techo honesto. La cola `nextBatch` quedó vacía
+(`null` en el JSON): no quedan celdas sin caso ni providers
+automatizables sin lane.
+
+### Boot-probe de runs launch-ended
+
+Los providers que terminan en `launch` (visual interactivo,
+appliance-image auto-completado) ya no certifican solo "el spawn
+volvió": tras la ventana de asentamiento el runner ejecuta
+`bootProbe` (`runner_vm.go`) que:
+
+- espera `QP_BOOT_PROBE_SEC` segundos (default 60; `0` = snapshot
+  inmediato) sondeando cada 5 s — un qemu que muere pronto falla
+  rápido en vez de quemar toda la ventana;
+- verifica `pidAlive` del pidfile, hace handshake QMP mínimo
+  (`query-status` → running/paused/shutdown) sobre el socket QMP y
+  registra bytes+tail de `serial.log`;
+- escribe `boot-evidence.json` en el directorio de artefactos del
+  run (`waitedSec`, `qemuPid`, `qemuAlive`, `qmpStatus`,
+  `serialBytes`, `serialTail`);
+- **falla el run** si qemu ya no está vivo — media que no bootea
+  no es un pase. `serialBytes=0` NO es fallo: los boots gráficos
+  raramente emiten serie.
+
+`QP_BOOT_PROBE=0` desactiva el probe por completo (los tests
+herméticos de pipeline lo usan: su pidfile stub lleva un pid
+reaped y no hay VM real que observar). La evidencia es
+launch+boot, nunca instalación: un caso visual PASS significa
+"ISO descargada, conf generada, qemu arrancó y siguió vivo" — la
+instalación sigue siendo manual por diseño.
 
 La matriz se divide en `provisionMatrixBase` (casos
 hand-tuned en `e2e_provision_test.go`) + `provisionMatrixExtra`
-(generada en `e2e_provision_matrix_extra_test.go` desde el
-coverage report — una case por celda os×edition con provider
-automatizable; regenerable, no editar a mano).
+(generada en `e2e_provision_matrix_extra_test.go`: 231 casos de
+providers automatizables + 378 casos visual de evidencia
+launch/boot — regenerable desde catálogo+base, no editar a mano;
+el generador idempotente vive en `prov-e2e/gen-matrix-cases.py`
+(sibling del repo, junto a scorecard.py — requiere
+`bin/quickprovision` recién compilado).
 
 **Profundidad certify**: 7 casos representativos (uno por familia
 de provider: anaconda, debian-preseed, ubiquity, turnkey-live,

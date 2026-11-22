@@ -141,23 +141,21 @@ var htmlNZResolvers = map[string]osResolver{
 		if err != nil {
 			return "", "", err
 		}
-		md5line := ""
-		for _, l := range strings.Split(page, "\n") {
-			if strings.Contains(l, ".iso.md5") {
-				md5line = l
-				break
-			}
+		// Upstream renamed hash sidecars .iso.md5 → .iso.sha256 +
+		// .manifest — reconstructing the filename from the md5 line
+		// left version/date empty. The .iso href itself already
+		// carries version/codename/edition/date: use it verbatim.
+		iso := findLine(page, `siduction-[^"<>\s]+\.iso`, 0)
+		if iso == "" {
+			return "", "", fmt.Errorf("no siduction iso in %s", u)
 		}
-		version, date := "", ""
-		if f := strings.Split(md5line, "-"); len(f) >= 6 {
-			version = f[1]
-			date = strings.SplitN(f[5], ".", 2)[0]
-		}
-		iso := fmt.Sprintf("siduction-%s-%s-%s-amd64-%s.iso", version, name, edition, date)
 		sha := ""
-		if b, err := fetchString(u + "/" + iso + ".md5"); err == nil {
-			if f := strings.Fields(b); len(f) > 0 {
-				sha = f[0]
+		for _, suf := range []string{".sha256", ".md5"} {
+			if b, err := fetchString(u + "/" + iso + suf); err == nil {
+				if f := strings.Fields(b); len(f) > 0 {
+					sha = f[0]
+					break
+				}
 			}
 		}
 		return u + "/" + iso, sha, nil
@@ -229,21 +227,41 @@ var htmlNZResolvers = map[string]osResolver{
 	},
 	"opensuse": func(release, edition, arch string) (string, string, error) {
 		// get_opensuse: release→product URL/iso map; hash = .sha256 line 4.
+		// arm64: Leap media names switch x86_64→aarch64 in the same
+		// distribution/leap dirs; tumbleweed-family ISOs move under
+		// ports/aarch64 (Aeon ships no aarch64 build).
+		qarch := "x86_64"
+		if arch == "arm64" {
+			qarch = "aarch64"
+		}
 		var u, iso string
 		switch release {
 		case "tumbleweed":
-			u, iso = "https://download.opensuse.org/tumbleweed/iso", "openSUSE-Tumbleweed-DVD-x86_64-Current.iso"
+			u = "https://download.opensuse.org/tumbleweed/iso"
+			if arch == "arm64" {
+				u = "https://download.opensuse.org/ports/aarch64/tumbleweed/iso"
+			}
+			iso = "openSUSE-Tumbleweed-DVD-" + qarch + "-Current.iso"
 		case "microos":
-			u, iso = "https://download.opensuse.org/tumbleweed/iso", "openSUSE-MicroOS-DVD-x86_64-Current.iso"
+			u = "https://download.opensuse.org/tumbleweed/iso"
+			if arch == "arm64" {
+				u = "https://download.opensuse.org/ports/aarch64/tumbleweed/iso"
+			}
+			iso = "openSUSE-MicroOS-DVD-" + qarch + "-Current.iso"
+		case "aeon":
+			// Aeon moved to a raw.xz appliance image and is covered by
+			// the dedicated opensuse-aeon OS entry — the old
+			// opensuse-aeon*.iso installers no longer exist upstream.
+			return "", "", fmt.Errorf("opensuse: aeon is opensuse-aeon (raw appliance image)")
 		case "15.0", "15.1":
 			u = "https://download.opensuse.org/distribution/leap/" + release + "/iso"
-			iso = fmt.Sprintf("openSUSE-Leap-%s-DVD-x86_64.iso", release)
+			iso = fmt.Sprintf("openSUSE-Leap-%s-DVD-%s.iso", release, qarch)
 		case "16.0":
 			u = "https://download.opensuse.org/distribution/leap/" + release + "/offline"
-			iso = fmt.Sprintf("Leap-%s-offline-installer-x86_64.install.iso", release)
+			iso = fmt.Sprintf("Leap-%s-offline-installer-%s.install.iso", release, qarch)
 		default:
 			u = "https://download.opensuse.org/distribution/leap/" + release + "/iso"
-			iso = fmt.Sprintf("openSUSE-Leap-%s-DVD-x86_64-Current.iso", release)
+			iso = fmt.Sprintf("openSUSE-Leap-%s-DVD-%s-Current.iso", release, qarch)
 		}
 		sha := ""
 		if b, err := fetchString(u + "/" + iso + ".sha256"); err == nil {
@@ -318,15 +336,16 @@ var htmlNZResolvers = map[string]osResolver{
 		return fmt.Sprintf("https://mirror.rosa.ru/rosa/rosa13/iso/ROSA.FRESH.13/%s/%s", edition, iso), "", nil
 	},
 	"slint": func(release, edition, arch string) (string, string, error) {
-		// get_slint: MAJ_VER unused for url; hash = <iso>.sha256 field 4.
+		// get_slint: upstream renamed slint-<rel>-x86_64.iso →
+		// slint64-<rel>.iso; <iso>.sha256 is a standard hash file.
 		u := "https://slackware.uk/slint/x86_64/slint-" + strings.SplitN(release, "-", 2)[0] + "/iso"
-		iso := fmt.Sprintf("slint-%s-x86_64.iso", release)
+		iso := fmt.Sprintf("slint64-%s.iso", release)
 		sha := ""
 		if b, err := fetchString(u + "/" + iso + ".sha256"); err == nil {
 			for _, l := range strings.Split(b, "\n") {
 				f := strings.Fields(l)
-				if len(f) >= 4 {
-					sha = f[3]
+				if len(f) >= 2 && f[1] == iso {
+					sha = f[0]
 					break
 				}
 			}
@@ -371,28 +390,41 @@ var htmlNZResolvers = map[string]osResolver{
 		return fmt.Sprintf("%s/%s/%s/%s", base, dir, vdir, iso), sha, nil
 	},
 	"vanillaos": func(release, edition, arch string) (string, string, error) {
-		// get_vanillaos: GH releases API, first download_url matching release.
-		body, err := fetchString("https://api.github.com/repos/Vanilla-OS/live-iso/releases")
+		// expanded_assets HTML — the GH API rate-limits anonymous IPs.
+		// 3.x assets: Vanilla-OS-3-stable-<amd64|arm64>.<date>.iso;
+		// 22.10 line ships arch-agnostic VanillaOS-<rel>-all.<date>.iso.
+		body, err := fetchString("https://github.com/Vanilla-OS/live-iso/releases/expanded_assets/" + release)
 		if err != nil {
 			return "", "", err
 		}
-		iso := ""
-		for _, m := range matchAll(body, `"browser_download_url": ?"([^"]+)"`) {
-			if strings.Contains(m, release) {
+		want := "amd64"
+		if arch == "arm64" || arch == "aarch64" {
+			want = "arm64"
+		}
+		iso, fallback := "", ""
+		dl := "releases/download/" + release + "/"
+		for _, m := range matchAll(body, `href="([^"]+\.iso)"`) {
+			if !strings.Contains(m, dl) {
+				continue
+			}
+			if strings.Contains(m, want) {
 				iso = m
 				break
 			}
-		}
-		if iso == "" {
-			for _, m := range matchAll(body, `"(https://[^"]*download_url[^"]*|https://github\.com/[^"]*\.iso)"`) {
-				if strings.Contains(m, release) {
-					iso = m
-					break
-				}
+			if fallback == "" {
+				fallback = m
 			}
 		}
+		// The -all asset is amd64-era (22.10); only arm64-pinned assets
+		// satisfy an arm64 request — falling back would fake the arch.
+		if iso == "" && want == "amd64" {
+			iso = fallback
+		}
 		if iso == "" {
-			return "", "", fmt.Errorf("vanillaos: no iso for %s", release)
+			return "", "", fmt.Errorf("vanillaos: no iso asset for %s", release)
+		}
+		if strings.HasPrefix(iso, "/") {
+			iso = "https://github.com" + iso
 		}
 		sha := ""
 		if b, err := fetchString(strings.TrimSuffix(iso, ".iso") + ".sha256.txt"); err == nil {
@@ -404,20 +436,32 @@ var htmlNZResolvers = map[string]osResolver{
 	},
 	"void": func(release, edition, arch string) (string, string, error) {
 		// get_void: edition→iso variant under live/<release>/.
+		// aarch64 ships only the 20250202 respin (base+xfce, no
+		// enterprise) — catalog release_arches/edition_arches gate it.
+		varch := "x86_64"
+		if arch == "arm64" {
+			varch = "aarch64"
+		}
 		var iso string
 		switch edition {
 		case "glibc":
-			iso = fmt.Sprintf("void-live-x86_64-%s-base.iso", release)
+			iso = fmt.Sprintf("void-live-%s-%s-base.iso", varch, release)
 		case "musl":
-			iso = fmt.Sprintf("void-live-x86_64-musl-%s-base.iso", release)
+			iso = fmt.Sprintf("void-live-%s-musl-%s-base.iso", varch, release)
 		case "xfce-glibc":
-			iso = fmt.Sprintf("void-live-x86_64-%s-xfce.iso", release)
+			iso = fmt.Sprintf("void-live-%s-%s-xfce.iso", varch, release)
 		case "xfce-musl":
-			iso = fmt.Sprintf("void-live-x86_64-musl-%s-xfce.iso", release)
+			iso = fmt.Sprintf("void-live-%s-musl-%s-xfce.iso", varch, release)
+		case "enterprise-glibc":
+			iso = fmt.Sprintf("void-live-%s-%s-enterprise.iso", varch, release)
+		case "enterprise-musl":
+			iso = fmt.Sprintf("void-live-%s-musl-%s-enterprise.iso", varch, release)
 		}
 		u := "https://repo-default.voidlinux.org/live/" + release
 		sha := ""
-		if b, err := fetchString("https://repo-default.voidlinux.org/live/sha256sum.txt"); err == nil {
+		// sha256sums are per-release: live/<rel>/sha256sum.txt — the
+		// live/ root has no such file (404 → unverifiable downloads).
+		if b, err := fetchString(u + "/sha256sum.txt"); err == nil {
 			for _, l := range strings.Split(b, "\n") {
 				if strings.Contains(l, iso) {
 					if f := strings.Fields(l); len(f) >= 4 {

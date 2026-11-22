@@ -8,6 +8,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -32,31 +33,31 @@ var htmlAMResolvers = map[string]osResolver{
 		return u + "/" + iso, sha, nil
 	},
 	"cachyos": func(release, edition, arch string) (string, string, error) {
-		// get_cachyos: download page, token after & containing
-		// ISO/<edition>, cut ; field2; hash from <url>.sha256
+		// get_cachyos: the download page embeds JSON with ws= mirror
+		// params; the CDN canonical path is
+		// cdn77.cachyos.org/ISO/<ed>/<build>/cachyos-<ed>-linux-<build>.iso
+		// with a .sha256 sidecar.
 		body, err := fetchString("https://cachyos.org/download/")
 		if err != nil {
 			return "", "", err
 		}
-		url := ""
-		for _, tok := range strings.Split(strings.ReplaceAll(body, "&", "\n"), "\n") {
-			if strings.Contains(tok, "ISO/"+edition) && !strings.Contains(tok, "iso.sha") && !strings.Contains(tok, "iso.sig") {
-				if f := strings.SplitN(tok, ";", 3); len(f) >= 2 {
-					url = f[1]
-					break
-				}
-			}
+		name := ""
+		for _, m := range matchAll(body, `(cachyos-`+regexp.QuoteMeta(edition)+`-linux-[0-9]+\.iso)`) {
+			name = m
+			break
 		}
-		if url == "" {
+		if name == "" {
 			return "", "", fmt.Errorf("cachyos: no ISO/%s link", edition)
 		}
+		build := strings.TrimSuffix(name[strings.LastIndex(name, "-linux-")+7:], ".iso")
+		u := fmt.Sprintf("https://cdn77.cachyos.org/ISO/%s/%s/%s", edition, build, name)
 		sha := ""
-		if b, err := fetchString(url + ".sha256"); err == nil {
+		if b, err := fetchString(u + ".sha256"); err == nil {
 			if f := strings.Fields(b); len(f) > 0 {
 				sha = f[0]
 			}
 		}
-		return url, sha, nil
+		return u, sha, nil
 	},
 	"9front": func(release, edition, arch string) (string, string, error) {
 		// get_9front: index page, latest 9front-*.amd64.iso.gz
@@ -232,19 +233,33 @@ var htmlAMResolvers = map[string]osResolver{
 		return u + "/" + iso, sha, nil
 	},
 	"crunchbang++": func(release, edition, arch string) (string, string, error) {
-		// get_crunchbang++: GH releases API (CBPP/cbpp), first amd64
-		// browser_download_url matching the release; no hash upstream.
-		body, err := fetchString("https://api.github.com/repos/CBPP/cbpp/releases")
+		// get_crunchbang++: expanded_assets HTML — the GH API
+		// rate-limits anonymous IPs. Upstream tags diverge from
+		// release names for 10/9 (v10→10.1, v9→9.0); no hash upstream.
+		tag := map[string]string{"10.1": "v10", "9.0": "v9"}[release]
+		if tag == "" && release != "" && release != "latest" {
+			tag = "v" + release
+		}
+		if tag == "" {
+			page, err := fetchString("https://github.com/CBPP/cbpp/releases")
+			if err != nil {
+				return "", "", err
+			}
+			tag = latestMatch(page, `expanded_assets/[^"/]+`)
+			tag = strings.TrimPrefix(tag, "expanded_assets/")
+			if tag == "" {
+				return "", "", fmt.Errorf("crunchbang++: no release tag")
+			}
+		}
+		body, err := fetchString("https://github.com/CBPP/cbpp/releases/expanded_assets/" + tag)
 		if err != nil {
 			return "", "", err
 		}
-		for _, m := range matchAll(body, `"browser_download_url": ?"([^"]+)"`) {
-			if !strings.Contains(m, "amd64") {
-				continue
+		for _, m := range matchAll(body, `href="([^"]*cbpp-[^"]*-amd64-[^"]*\.iso)"`) {
+			if strings.HasPrefix(m, "/") {
+				m = "https://github.com" + m
 			}
-			if release == "" || release == "latest" || strings.Contains(m, "cbpp-"+release+"-") {
-				return m, "", nil
-			}
+			return m, "", nil
 		}
 		return "", "", fmt.Errorf("crunchbang++: no amd64 iso for %s", release)
 	},
@@ -281,11 +296,18 @@ var htmlAMResolvers = map[string]osResolver{
 	},
 	"deepin": func(release, edition, arch string) (string, string, error) {
 		// get_deepin: 20.9 lacks the /amd64 dir; newer releases have it.
+		// arm64 builds exist for 23.1+ under /arm64 (20.9 is amd64-only,
+		// catalog release_arches gates it).
 		u := "https://cdimage.deepin.com/releases/" + release
-		if release != "20.9" {
+		darch := "amd64"
+		switch {
+		case arch == "arm64":
+			darch = "arm64"
+			u += "/arm64"
+		case release != "20.9":
 			u += "/amd64"
 		}
-		iso := fmt.Sprintf("deepin-desktop-community-%s-amd64.iso", release)
+		iso := fmt.Sprintf("deepin-desktop-community-%s-%s.iso", release, darch)
 		sha := ""
 		if b, err := fetchString(u + "/SHA256SUMS"); err == nil {
 			for _, l := range strings.Split(b, "\n") {
@@ -469,10 +491,17 @@ var htmlAMResolvers = map[string]osResolver{
 			}[edition]; e != "" {
 				iso = e
 			} else {
+				// 19.07 flavors use Catalan names: desktop→escriptori
+				if edition == "desktop" {
+					edition = "escriptori"
+				}
 				iso = "lliurex-" + edition + "_64bits_19_latest.iso"
 			}
 			base = "http://lliurex.net/isos/19.07_64bits"
 		case "16.06":
+			if edition == "desktop" {
+				edition = "escriptori" // same Catalan rename
+			}
 			iso = "lliurex-" + edition + "_64bits_16_latest.iso"
 			base = "http://lliurex.net/isos/16.06_64bits"
 		}

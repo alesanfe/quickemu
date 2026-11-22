@@ -2283,18 +2283,18 @@ func stdoutTail(out string, n int) string {
 
 // provisionFamilyTotals is the reconciled case inventory (QEM-040):
 // every matrix case resolves to exactly one primary provider, and
-// these per-provider totals are the auditable sum — 782 cases. The
+// these per-provider totals are the auditable sum — 725 cases. The
 // evaluation's "~75" was a stale approximation; this table is the
 // canonical count. Adding or removing a case fails here until the
 // totals are consciously re-pinned.
 var provisionFamilyTotals = map[string]int{
 	"alpine-unattended":          1,
 	"anaconda-kickstart":         42,
-	"appliance-image":            26,
+	"appliance-image":            19,
 	"arch-pacstrap":              2,
 	"artix-basestrap":            15,
 	"calculate-clinstall":        1,
-	"casper-clone":               6,
+	"casper-clone":               4,
 	"coreos-ignition":            1,
 	"debian-preseed":             16,
 	"flatcar-ignition":           1,
@@ -2306,7 +2306,7 @@ var provisionFamilyTotals = map[string]int{
 	"kairos-configurl":           1,
 	"macos-golden":               2,
 	"macos-recovery":             15,
-	"mageia-autoinst":            1,
+	"mageia-autoinst":            2,
 	"netbsd-sets":                1,
 	"nixos-serial":               2,
 	"nocloud-image":              13,
@@ -2318,15 +2318,15 @@ var provisionFamilyTotals = map[string]int{
 	"proxmox-autoinstall":        4,
 	"routeros-chr":               1,
 	"slackware-live":             1,
-	"solus-clone":                4,
+	"solus-clone":                5,
 	"turnkey-clone":              3,
-	"turnkey-live":               176,
+	"turnkey-live":               181,
 	"ubuntu-autoinstall":         1,
 	"ubuntu-desktop-autoinstall": 7,
-	"ubiquity-preseed":           26,
+	"ubiquity-preseed":           25,
 	"ultramarine-live":           2,
-	"visual":                     386,
-	"void-xbps":                  4,
+	"visual":                     330,
+	"void-xbps":                  6,
 	"vyos-live":                  1,
 	"windows-autounattend":       6,
 }

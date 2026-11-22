@@ -23,10 +23,10 @@ func TestScrapeGaruda(t *testing.T) {
 
 func TestScrapeKdeneon(t *testing.T) {
 	fakeFetch(t, map[string]string{
-		"https://files.kde.org/neon/images/user/6.0/current/neon-6.0-user-current.sha256sum": "aaaabbbb  neon-user-6.0-20240101-1234.iso",
+		"https://files.kde.org/neon/images/bigscreen/user/current/neon-user-big-current.sha256sum": "aaaabbbb  neon-user-big-20261025-0729.iso",
 	})
-	u, h, err := scrape("kdeneon", "6.0", "user", "x86_64")
-	if err != nil || u != "https://files.kde.org/neon/images/user/6.0/current/neon-user-6.0-20240101-1234.iso" {
+	u, h, err := scrape("kdeneon", "user", "bigscreen", "x86_64")
+	if err != nil || u != "https://files.kde.org/neon/images/bigscreen/user/current/neon-user-big-current.iso" {
 		t.Fatalf("kdeneon url=%q err=%v", u, err)
 	}
 	if h != "aaaabbbb" {
@@ -36,8 +36,8 @@ func TestScrapeKdeneon(t *testing.T) {
 
 func TestScrapePclinuxos(t *testing.T) {
 	fakeFetch(t, map[string]string{
-		"https://ftp.fau.de/pclinuxos/pclinuxos/iso/":                                    `<a href="pclinuxos64-kde5-2024.01.iso">x</a><a href="pclinuxos64-kde5-2024.05.iso">y</a>`,
-		"https://ftp.fau.de/pclinuxos/pclinuxos/iso/pclinuxos64-kde5-2024.05.iso.md5sum": "0123456789abcdef0123456789abcdef  pclinuxos64-kde5-2024.05.iso",
+		"https://ftp.fau.de/pclinuxos/iso/":                                    `<a href="pclinuxos64-kde5-2024.01.iso">x</a><a href="pclinuxos64-kde5-2024.05.iso">y</a>`,
+		"https://ftp.fau.de/pclinuxos/iso/pclinuxos64-kde5-2024.05.iso.md5sum": "0123456789abcdef0123456789abcdef  pclinuxos64-kde5-2024.05.iso",
 	})
 	u, h, err := scrape("pclinuxos", "", "kde5", "x86_64")
 	if err != nil || !strings.HasSuffix(u, "pclinuxos64-kde5-2024.05.iso") {
@@ -149,7 +149,7 @@ func TestScrapeBlissos(t *testing.T) {
 
 func TestScrapeNobara(t *testing.T) {
 	fakeFetch(t, map[string]string{
-		"https://nobaraproject.org/download-nobara/": `href=Nobara-39-Official-2024-01-05.iso href=Nobara-39-Official-2024-03-01.iso`,
+		"https://www.nobaraproject.org/download.html": `href=Nobara-39-Official-2024-01-05.iso href=Nobara-39-Official-2024-03-01.iso`,
 	})
 	u, _, err := scrape("nobara", "39", "Official", "x86_64")
 	if err != nil || u != "https://nobara-images.nobaraproject.org/Nobara-39-Official-2024-03-01.iso" {
@@ -224,10 +224,10 @@ func TestScrapeMxlinux(t *testing.T) {
 func TestScrapePeppermint(t *testing.T) {
 	sha512 := strings.Repeat("ab", 64)
 	fakeFetch(t, map[string]string{
-		"https://sourceforge.net/projects/peppermintos/files/isos/Gnome_FlashBack/PeppermintOS-Debian_64_gfb.iso-sha512.checksum": sha512 + "  PeppermintOS-Debian_64_gfb.iso",
+		"https://sourceforge.net/projects/peppermintos/files/isos/XFCE/peppermint_debian-amd64.iso.sha512": sha512 + "  peppermint_debian-amd64.iso",
 	})
-	u, h, err := scrape("peppermint", "latest", "debian-gnome", "x86_64")
-	if err != nil || u != "https://sourceforge.net/projects/peppermintos/files/isos/Gnome_FlashBack/PeppermintOS-Debian_64_gfb.iso" || h != sha512 {
+	u, h, err := scrape("peppermint", "latest", "debian-xfce", "x86_64")
+	if err != nil || u != "https://sourceforge.net/projects/peppermintos/files/isos/XFCE/peppermint_debian-amd64.iso" || h != sha512 {
 		t.Fatalf("peppermint u=%q h=%q err=%v", u, h, err)
 	}
 }

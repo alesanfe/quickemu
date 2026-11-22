@@ -22,6 +22,8 @@ func combinations(e *Entry, release, edition string) [][2]string {
 		switch {
 		case edition != "":
 			return []string{edition}
+		case len(e.ReleaseEditions[rel]) > 0:
+			return e.ReleaseEditions[rel]
 		case len(e.Editions) > 0:
 			return e.Editions
 		}
@@ -89,9 +91,19 @@ func actURL(osName, release, edition, arch string) int {
 // its bottom flow for ops with an explicit release (test/show/download).
 // Returns an exit code when the op should terminate, -1 to continue.
 func releaseScopedPrecheck(osName, release, edition, arch string, e *Entry) int {
-	if len(e.Editions) == 0 && !archSupport(e, arch) {
+	if len(e.Editions) == 0 && !archSupportFor(e, release, edition, arch) {
 		// catalog_check_os_arch → test/show ops SKIP instead of dying.
 		label := osName + "-" + release
+		fmt.Printf("%s: %-35s (not available for %s)\n", "SKIP", label, arch)
+		return 0
+	}
+	// edition-ful OSes gate only cells the catalog explicitly declares
+	// (fedora amd64-only spins); other arch mismatches reach resolution.
+	if gated, ok := archGateExplicit(e, release, edition, arch); gated && !ok {
+		label := osName + "-" + release
+		if edition != "" {
+			label += "-" + edition
+		}
 		fmt.Printf("%s: %-35s (not available for %s)\n", "SKIP", label, arch)
 		return 0
 	}
@@ -173,6 +185,33 @@ func trustLevel(osName, release, edition, arch string) string {
 // Bash default (amd64 only).
 func archSupport(e *Entry, arch string) bool {
 	return qelib.ArchSupported(e.Arch, arch)
+}
+
+// archSupportFor gates arch per release/edition: entries declaring
+// release_arches or edition_arches apply the matching map's list,
+// falling back to the global Arch otherwise.
+func archSupportFor(e *Entry, release, edition, arch string) bool {
+	if a := e.ReleaseArches[release]; len(a) > 0 {
+		return qelib.ArchSupported(a, arch)
+	}
+	if a := e.EditionArches[edition]; len(a) > 0 {
+		return qelib.ArchSupported(a, arch)
+	}
+	return archSupport(e, arch)
+}
+
+// archGateExplicit reports whether a release_arches/edition_arches map
+// declares this cell and, if so, whether the arch is allowed. The
+// global Arch fallback stays with archSupportFor so edition-ful OSes
+// only gate cells the catalog explicitly declares.
+func archGateExplicit(e *Entry, release, edition, arch string) (gated, ok bool) {
+	if a := e.ReleaseArches[release]; len(a) > 0 {
+		return true, qelib.ArchSupported(a, arch)
+	}
+	if a := e.EditionArches[edition]; len(a) > 0 {
+		return true, qelib.ArchSupported(a, arch)
+	}
+	return false, true
 }
 
 func prettyName(osName string) string {
@@ -305,9 +344,14 @@ func validateRelease(osName, release string) bool {
 }
 
 // resolveEdition: catalog_resolve_edition parity — OSes with an
-// editions list require a valid edition argument.
-func resolveEdition(osName, edition string) bool {
-	out, err := tool("quickget-catalog", "editions", osName)
+// editions list require a valid edition argument. The release arg
+// narrows the list for release_editions catalogs (kdeneon dev).
+func resolveEdition(osName, release, edition string) bool {
+	args := []string{"editions", osName}
+	if release != "" {
+		args = append(args, release)
+	}
+	out, err := tool("quickget-catalog", args...)
 	if err != nil || strings.TrimSpace(out) == "" {
 		return true // no editions for this OS
 	}
@@ -530,9 +574,16 @@ func actCheckProbe(osName, release, edition, arch, probeCmd string) []checkProbe
 		combos = [][2]string{{release, edition}}
 	} else if release != "" {
 		// Structured releaseScopedPrecheck: same gates, coded results.
-		if len(e.Editions) == 0 && !archSupport(e, arch) {
+		if len(e.Editions) == 0 && !archSupportFor(e, release, edition, arch) {
 			return []checkProbeResult{{
 				OS: osName, Release: release, Arch: arch,
+				Status: "skip",
+				Reason: "not available for " + arch,
+			}}
+		}
+		if gated, ok := archGateExplicit(e, release, edition, arch); gated && !ok {
+			return []checkProbeResult{{
+				OS: osName, Release: release, Edition: edition, Arch: arch,
 				Status: "skip",
 				Reason: "not available for " + arch,
 			}}

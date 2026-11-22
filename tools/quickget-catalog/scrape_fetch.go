@@ -202,6 +202,31 @@ func indexISOsum(base, re, ext string) (string, string, error) {
 	return u, sumAt(u + ext), nil
 }
 
+// indexISOChain tries each index base in order and returns the first
+// ISO+sidecar-hash resolution that succeeds — mirror failover for
+// single-master hosts. A reachable-but-stale mirror that lacks the
+// file also falls through, so chains prefer fresher listings later
+// only when earlier ones cannot serve the request.
+func indexISOChain(bases []string, re, sumExt string) (string, string, error) {
+	var lastErr error
+	for _, base := range bases {
+		u, _, err := indexISO(base, re)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		sha := ""
+		if sumExt != "" {
+			sha = sumAt(u + sumExt)
+		}
+		return u, sha, nil
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("indexISOChain: no bases")
+	}
+	return "", "", lastErr
+}
+
 // indexISOsums is indexISO plus a digest lookup for the resolved file
 // inside a multi-file sums manifest (SHA256SUMS, CHECKSUM, MANIFEST).
 func indexISOsums(base, isoRe, sumsName string) (string, string, error) {

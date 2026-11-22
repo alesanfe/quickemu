@@ -295,6 +295,13 @@ func mkconf(osName, release, edition, imageFile, isoFile, dir, arch, catTags str
 			b.WriteString(l + "\n")
 		}
 	}
+	// webOS OSE images may ship kernel/initrd payloads next to the
+	// disk for direct boot — wire them when the tarball carried them.
+	if osName == "webos-ose" {
+		for _, l := range webosBootLines(dir) {
+			b.WriteString(l + "\n")
+		}
+	}
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		fmt.Println(err)
 		return 1

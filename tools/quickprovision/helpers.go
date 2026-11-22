@@ -45,6 +45,35 @@ func toolOut(ctx context.Context, name string, args ...string) (string, error) {
 	return buf.String(), err
 }
 
+// appendFile appends data to path, creating it — used for the
+// chronological launch.log that accumulates every VM launch.
+func appendFile(path, data string) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.WriteString(data)
+	return err
+}
+
+// toolOutStreams is toolOut with the streams separated — callers that
+// persist launch evidence need the full stderr, not just the 8-line
+// error tail (a bare "qemu died on start" hid the real cause once).
+func toolOutStreams(ctx context.Context, name string, args ...string) (string, string, error) {
+	bin, err := qelib.FindTool(name)
+	if err != nil {
+		return "", "", err
+	}
+	cmd := exec.CommandContext(ctx, bin, args...)
+	groupKill(cmd)
+	var buf, sbuf bytes.Buffer
+	cmd.Stdout = &buf
+	cmd.Stderr = &sbuf
+	err = cmd.Run()
+	return buf.String(), sbuf.String(), err
+}
+
 // toolRun streams a sibling's stdout through fn line by line — used
 // for quickget downloads whose progress belongs in events. Same
 // process-group contract as toolOut.

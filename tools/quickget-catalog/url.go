@@ -103,6 +103,10 @@ func resolveURLSrc(e *Entry, release, edition, arch string) (string, string, str
 	if e.URL == "" {
 		return "", "", ""
 	}
+	// %EDITION% carries the filename spelling: users pass lowercase
+	// (solus budgie → Solus-Budgie-…), so substitute the canonical
+	// catalog spelling before templating.
+	edition = canonicalEdition(e, release, edition)
 	archTok := arch
 	if e.QArch {
 		// ${QEMU_ARCH} parity: amd64→x86_64, arm64→aarch64.
@@ -117,9 +121,30 @@ func resolveURLSrc(e *Entry, release, edition, arch string) (string, string, str
 		s = strings.ReplaceAll(s, "%RELEASE%", release)
 		s = strings.ReplaceAll(s, "%EDITION%", edition)
 		s = strings.ReplaceAll(s, "%ARCH%", archTok)
+		// Arch-derived upstream spellings that are neither amd64/arm64
+		// (%ARCH%) nor x86_64/aarch64 (qarch):
+		//   %TARGETARCH%   FreeBSD port:  amd64 | aarch64
+		//   %BSDISOARCH%   FreeBSD ISO:   amd64 | arm64-aarch64
+		//   %NBPORT%       NetBSD port:   amd64 | evbarm-aarch64
+		//   %OWRT_DIR%     OpenWrt target: x86 | armsr
+		//   %OWRT_SUB%     OpenWrt subtarget: 64 | armv8
+		//   %FLATCAR_ART%  Flatcar artifact: live ISO | qemu UEFI image
+		//                  (arm64-usr publishes no iso_image)
+		tgt, bsd, nb, owdir, owsub := "amd64", "amd64", "amd64", "x86", "64"
+		fcart := "flatcar_production_iso_image.iso"
+		if arch == "arm64" {
+			tgt, bsd, nb, owdir, owsub = "aarch64", "arm64-aarch64", "evbarm-aarch64", "armsr", "armv8"
+			fcart = "flatcar_production_qemu_uefi_image.img"
+		}
+		s = strings.ReplaceAll(s, "%TARGETARCH%", tgt)
+		s = strings.ReplaceAll(s, "%BSDISOARCH%", bsd)
+		s = strings.ReplaceAll(s, "%NBPORT%", nb)
+		s = strings.ReplaceAll(s, "%OWRT_DIR%", owdir)
+		s = strings.ReplaceAll(s, "%OWRT_SUB%", owsub)
+		s = strings.ReplaceAll(s, "%FLATCAR_ART%", fcart)
 		return s
 	}
-	base := sub(e.URL)
+	base := expandVars(sub(e.URL), "", "", release, edition)
 	iso := ""
 	if e.ISO != "" {
 		iso = sub(e.ISO)
@@ -160,6 +185,33 @@ func resolveURLSrc(e *Entry, release, edition, arch string) (string, string, str
 	return full, hash, hashSrc
 }
 
+// canonicalEdition maps a user-supplied edition to the catalog's
+// canonical spelling: release_editions/Editions win, then artifact
+// rows (their "edition" field is itself a filename token). Unknown
+// spellings pass through unchanged so scrape entries keep working.
+func canonicalEdition(e *Entry, release, edition string) string {
+	if edition == "" {
+		return edition
+	}
+	eds := e.ReleaseEditions[release]
+	if len(eds) == 0 {
+		eds = e.Editions
+	}
+	for _, ed := range eds {
+		if strings.EqualFold(ed, edition) {
+			return ed
+		}
+	}
+	arts, _ := e.Metadata["artifacts"].([]any)
+	for _, a := range arts {
+		m, _ := a.(map[string]any)
+		if ae, _ := m["edition"].(string); strings.EqualFold(ae, edition) {
+			return ae
+		}
+	}
+	return edition
+}
+
 // artifactISO looks up the metadata.artifacts row matching
 // (release,edition) and returns its pinned "iso" filename, if any.
 // The artifacts list is optional metadata; absent or malformed rows
@@ -168,7 +220,8 @@ func artifactISO(e *Entry, release, edition string) string {
 	arts, _ := e.Metadata["artifacts"].([]any)
 	for _, a := range arts {
 		m, _ := a.(map[string]any)
-		if m["release"] == release && m["edition"] == edition {
+		ae, _ := m["edition"].(string)
+		if m["release"] == release && strings.EqualFold(ae, edition) {
 			if s, _ := m["iso"].(string); s != "" {
 				return s
 			}

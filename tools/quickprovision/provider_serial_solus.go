@@ -45,10 +45,26 @@ func (s *solusClone) sshUser(p *Profile) string { return p.Identity.Username }
 
 func (s *solusClone) prepare(r *runCtx) error {
 	iso := confGet(r.confPath, "iso")
+	reattachISO := ""
 	if iso == "" {
-		return fmt.Errorf("conf %s has no iso= — is this a Solus ISO VM?", r.confPath)
+		// Re-run after a completed install: dropConfKeys removed
+		// iso= but acquire-image already downloaded the medium
+		// into vmDir — reattach it so the live boot has media.
+		if ents, e := os.ReadDir(r.vmDir); e == nil {
+			for _, en := range ents {
+				if strings.HasSuffix(strings.ToLower(en.Name()), ".iso") {
+					reattachISO = filepath.Join(r.vmDir, en.Name())
+					break
+				}
+			}
+		}
+		if reattachISO == "" {
+			return fmt.Errorf("conf %s has no iso= — is this a Solus ISO VM?", r.confPath)
+		}
+		iso = reattachISO
+	} else {
+		iso = resolveConfPath(r.confPath, iso)
 	}
-	iso = resolveConfPath(r.confPath, iso)
 	got, err := extractCandidates(iso, r.vmDir, [][]string{
 		// Confirmed on Solus-4.4-Budgie.iso (Rock Ridge): the kernel
 		// ships as /boot/kernel with no extension; initrd is
@@ -115,6 +131,11 @@ func (s *solusClone) prepare(r *runCtx) error {
 	// partially-written clone disk (observed: second run booted with
 	// no cdrom, dracut timed out on /dev/disk/by-label/SolusLiveBudgie).
 	edits["keep_media"] = "on"
+	// Reattach the medium a prior dropConfKeys removed — without it
+	// the live boot has nothing to mount.
+	if reattachISO != "" {
+		edits["iso"] = reattachISO
+	}
 	// Solus live media is dual-mode but the cloned system's
 	// bootloader path is unverified — SeaBIOS until proven otherwise.
 	if r.p.Machine.Boot == "" {
@@ -319,8 +340,8 @@ mount "${DISK}1" /mnt/dst
 # tar preserves mode/symlinks/mtimes without touching libattr paths.
 tar -C "$SRC" -cf - . | tar -C /mnt/dst -xf - || { echo "${TM}FAILED cp"; exit 1; }
 sync
-[ "$SRC" = /mnt/root ] && umount /mnt/root
-umount /mnt/src
+# Keep SRC mounted through the chroot — the soname-compat pass below
+# restores from it whatever versioned libs a forced upgrade dropped.
 
 mkdir -p /mnt/dst/boot /mnt/dst/proc /mnt/dst/sys /mnt/dst/dev/pts
 mount --bind /dev /mnt/dst/dev
@@ -352,6 +373,7 @@ mkdir -p /mnt/dst/tmp/qp-pkgs
 	b.WriteString(`chroot /mnt/dst /bin/bash -s <<'CHROOT'
 set -ex
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+TM="QP-SOLUS-"
 `)
 	fmt.Fprintf(&b, "QPUSER='%s'\n", u)
 	if u != "root" {
@@ -387,10 +409,38 @@ eopkg -y add-repo --ignore-check Solus https://packages.getsol.us/unstable/eopkg
 # no longer exists in the repo so it can't be co-upgraded — the flag
 # lets 3.x win the shared paths while 1.1's compat libs stay for
 # revdeps elsewhere in the desktop payload).
-eopkg install -y --ignore-file-conflicts /tmp/qp-pkgs/*.eopkg 2>&1 | tail -15 || true
+# --ignore-dependency: the bundle is already the full BFS closure, so
+# eopkg's python dep-solver (30-45min parsing the 40MB index under
+# TCG — observed: two await-install timeouts at exactly 45m) buys us
+# nothing; skipping it turns the install into a pure local unpack.
+# Install ONLY what the snapshot lacks: handing eopkg a package that
+# is already installed upgrades it in place and drops the old soname
+# the cloned binaries still link (observed on the real run — the
+# batch's libffi 7->8 upgrade removed libffi.so.7, which broke
+# slick-greeter, budgie-daemon and budgie-wm; the desktop could never
+# render). missing ∩ closure stays dep-closed, so the batch remains
+# fully local — and --ignore-safety keeps eopkg's safety switch from
+# escalating this into a ~500-package distro upgrade.
+eopkg list-installed 2>/dev/null | awk '{print $1}' > /tmp/qp-installed
+inst=""
+for f in /tmp/qp-pkgs/*.eopkg; do
+  n=$(basename "$f" .eopkg)
+  grep -qx "$n" /tmp/qp-installed || inst="$inst $f"
+done
+eopkg install -y --ignore-dependency --ignore-file-conflicts --ignore-safety $inst 2>&1 | tail -15 || true
 # Pipe-through-tail masks eopkg's rc — assert the binary itself so
 # a failed install can never read as success.
 [ -x /usr/sbin/sshd ] || { echo "${TM}FAILED nosshd"; exit 1; }
+# --ignore-dependency also skipped versioned deps: a fresh binary can
+# still need a newer glibc/openssl/etc than the 2024 snapshot ships.
+# ldd -r surfaces that as "not found" or "undefined symbol" — in that
+# case fall back to installing the whole local bundle (real upgrades,
+# still offline); the soname-compat pass outside then restores any
+# old-versioned library the payload binaries still link.
+if ldd -r /usr/sbin/sshd /usr/sbin/qemu-ga /usr/bin/qemu-ga 2>/dev/null | grep -qE 'not found|undefined'; then
+  eopkg install -y --ignore-dependency --ignore-file-conflicts --ignore-safety /tmp/qp-pkgs/*.eopkg 2>&1 | tail -10 || true
+  ldd -r /usr/sbin/sshd 2>/dev/null | grep -qE 'not found|undefined' && { echo "${TM}FAILED sshdlink"; exit 1; }
+fi
 # usysconf materializes the stateless /etc defaults (Solus keeps
 # package configs under /usr/share/defaults/etc and syncs missing
 # files at boot; in a cold clone that sync has not run yet).
@@ -466,6 +516,24 @@ dd if="$GRUBDEV" bs=440 count=1 2>/dev/null | od -An -vtx1 | tr -d ' \n' | grep 
 [ -s /boot/grub/grub.cfg ] || { echo "${TM}FAILED nogrubcfg"; exit 1; }
 sync
 CHROOT
+
+# Soname-compat pass: if eopkg still upgraded a lib the frozen payload
+# binaries link (version-floored dep, file-conflict winner), the old
+# soname is gone and every binary needing it fails to start — the real
+# run lost libffi.so.7 this way. Restore any versioned .so the live
+# rootfs has that the target lost, then re-index: soname-versioned
+# libraries are built to coexist.
+for d in lib lib64 usr/lib usr/lib64; do
+  [ -d "$SRC/$d" ] || continue
+  for l in "$SRC/$d"/*.so.*; do
+    [ -e "$l" ] || continue
+    n=${l##*/}
+    [ -e "/mnt/dst/$d/$n" ] || cp -a "$l" "/mnt/dst/$d/$n" 2>/dev/null || true
+  done
+done
+chroot /mnt/dst /sbin/ldconfig 2>/dev/null || chroot /mnt/dst /usr/sbin/ldconfig 2>/dev/null || true
+[ "$SRC" = /mnt/root ] && umount /mnt/root 2>/dev/null || true
+umount /mnt/src 2>/dev/null || true
 
 echo "QP-SOLUS-DONE"
 sync

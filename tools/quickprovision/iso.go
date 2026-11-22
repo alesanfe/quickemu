@@ -979,3 +979,41 @@ func extractCasperBootfiles(isoPath, vmDir string) (map[string]string, error) {
 	}
 	return map[string]string{"vmlinuz": got[kern], "initrd": got[init]}, nil
 }
+
+// isoHasTopDir reports whether any of names appears as a directory
+// entry in the ISO's root (normalised name matching). Cheap marker
+// probe for family detection — manjaro media carries a top-level
+// MISO or MANJARO dir where stock archiso has ARCH/.
+func isoHasTopDir(isoPath string, names ...string) (hit bool, err error) {
+	defer isoPanicGuard(isoPath, &err)
+	f, err := os.Open(isoPath)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	img, err := iso9660.OpenImage(f)
+	if err != nil {
+		return false, err
+	}
+	root, err := img.RootDir()
+	if err != nil {
+		return false, err
+	}
+	kids, err := isoChildren(root)
+	if err != nil {
+		return false, err
+	}
+	for _, k := range kids {
+		if !k.IsDir() {
+			continue
+		}
+		name := strings.SplitN(k.Name(), ";", 2)[0]
+		name = strings.TrimSuffix(name, ".")
+		for _, want := range names {
+			if dirMatch(name, want) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}

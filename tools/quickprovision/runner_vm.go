@@ -159,11 +159,28 @@ func (r *runCtx) launch(ctx context.Context) error {
 		"boot wiring: kernel=%q initrd=%q args=%q",
 		confGet(r.confPath, "kernel"), confGet(r.confPath, "initrd"),
 		confGet(r.confPath, "boot_args")))
-	if out, err := toolOut(ctx, "quickemu", "--vm", r.confPath); err != nil {
+	stdout, stderr, err := toolOutStreams(ctx, "quickemu", "--vm", r.confPath)
+	// Persist the FULL launcher output — stdout carries the boot
+	// banner, stderr the real qemu diagnostics. Append mode keeps
+	// every launch of a multi-boot run (install + installed) in one
+	// chronological log; the 8-line error tail alone left "qemu died
+	// on start" undiagnosable.
+	if lerr := appendFile(filepath.Join(r.artDir, "launch.log"),
+		fmt.Sprintf("=== quickemu --vm %s @ %s ===\n--- stdout ---\n%s\n--- stderr ---\n%s\n",
+			r.confPath, time.Now().UTC().Format(time.RFC3339),
+			stdout, stderr)); lerr != nil {
+		r.e.progress("launch", fmt.Sprintf("launch.log write: %v", lerr))
+	}
+	if err != nil {
 		// The launcher's failure envelope holds the real reason
 		// (qemu stderr, missing firmware, RAM guard) — an exit
-		// status alone leaves triage blind.
-		return fmt.Errorf("quickemu --vm: %w: %s", err, tailLines(out, 8))
+		// status alone leaves triage blind. stderr carries it;
+		// fall back to stdout when stderr is empty.
+		detail := stderr
+		if strings.TrimSpace(detail) == "" {
+			detail = stdout
+		}
+		return fmt.Errorf("quickemu --vm: %w: %s", err, tailLines(detail, 8))
 	}
 	// wait for the pidfile/sockets to materialise — and remember the
 	// pid WE spawned: a stale quickprovision sharing the VM must never
@@ -198,6 +215,11 @@ const bootProbeWait = 60 * time.Second
 // Graphical boots often emit no serial bytes — serialBytes=0 is
 // recorded honestly, not treated as failure.
 func (r *runCtx) bootProbe(ctx context.Context) error {
+	// QP_BOOT_PROBE=0 opts out entirely — hermetic pipeline tests stub
+	// the pidfile with a reaped pid and have no real VM to observe.
+	if os.Getenv("QP_BOOT_PROBE") == "0" {
+		return nil
+	}
 	wait := bootProbeWait
 	if s := os.Getenv("QP_BOOT_PROBE_SEC"); s != "" {
 		if n, err := strconv.Atoi(s); err == nil && n >= 0 {
@@ -205,12 +227,23 @@ func (r *runCtx) bootProbe(ctx context.Context) error {
 		}
 	}
 	r.e.progress("launch", fmt.Sprintf("boot probe: settling %v", wait))
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(wait):
-	}
+	// Poll during the settle window — a qemu that dies early fails
+	// fast instead of burning the whole budget on dead media.
 	pid := int(r.qemuPID.Load())
+	deadline := time.Now().Add(wait)
+	for {
+		if pid > 0 && !pidAlive(pid) {
+			break
+		}
+		if !time.Now().Before(deadline) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Second):
+		}
+	}
 	alive := pid > 0 && pidAlive(pid)
 	ev := map[string]any{
 		"waitedSec": int(wait.Seconds()), "qemuPid": pid, "qemuAlive": alive,

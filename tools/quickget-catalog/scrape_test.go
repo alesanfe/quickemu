@@ -64,21 +64,24 @@ func TestScrapeArchlinux(t *testing.T) {
 
 func TestScrapeVanillaos(t *testing.T) {
 	fakeFetch(t, map[string]string{
-		"https://api.github.com/repos/Vanilla-OS/live-iso/releases": `[
-		  {"browser_download_url":"https://dl/vanilla-2.0.iso"}]`,
+		"https://github.com/Vanilla-OS/live-iso/releases/expanded_assets/3.0":   `<a href="/Vanilla-OS/live-iso/releases/download/3.0/Vanilla-OS-3-stable-amd64.20261106.iso">i</a><a href="/Vanilla-OS/live-iso/releases/download/3.0/Vanilla-OS-3-stable-arm64.20261106.iso">j</a>`,
+		"https://github.com/Vanilla-OS/live-iso/releases/expanded_assets/22.10": `<a href="/Vanilla-OS/live-iso/releases/download/22.10/VanillaOS-22.10-all.20221229.iso">i</a>`,
 	})
-	u, _, err := scrape("vanillaos", "2.0", "", "amd64")
-	if err != nil || !strings.Contains(u, "vanilla-2.0") {
-		t.Fatalf("vanillaos %q %v", u, err)
+	u, _, err := scrape("vanillaos", "3.0", "", "arm64")
+	if err != nil || !strings.Contains(u, "arm64.20261106") {
+		t.Fatalf("vanillaos arm64 %q %v", u, err)
+	}
+	u, _, err = scrape("vanillaos", "22.10", "", "amd64")
+	if err != nil || !strings.Contains(u, "22.10-all") {
+		t.Fatalf("vanillaos -all %q %v", u, err)
 	}
 }
 
 func TestScrapeCrunchbangPP(t *testing.T) {
 	fakeFetch(t, map[string]string{
-		"https://api.github.com/repos/CBPP/cbpp/releases": `[
-		  {"browser_download_url":"https://github.com/CBPP/cbpp/releases/download/v12.0/cbpp-12.0-amd64-20230611.iso"},
-		  {"browser_download_url":"https://github.com/CBPP/cbpp/releases/download/v12.0/cbpp-12.0-i386-20230611.iso"},
-		  {"browser_download_url":"https://github.com/CBPP/cbpp/releases/download/v10/cbpp-10.1-amd64-20190713.iso"}]`,
+		"https://github.com/CBPP/cbpp/releases":                       `<a href="expanded_assets/v11.2">a</a><a href="expanded_assets/v12.0">b</a><a href="expanded_assets/v10">c</a>`,
+		"https://github.com/CBPP/cbpp/releases/expanded_assets/v12.0": `<a href="/CBPP/cbpp/releases/download/v12.0/cbpp-12.0-amd64-20230611.iso">a</a><a href="/CBPP/cbpp/releases/download/v12.0/cbpp-12.0-i386-20230611.iso">b</a>`,
+		"https://github.com/CBPP/cbpp/releases/expanded_assets/v10":   `<a href="/CBPP/cbpp/releases/download/v10/cbpp-10.1-amd64-20190713.iso">a</a>`,
 	})
 	u, h, err := scrape("crunchbang++", "10.1", "", "amd64")
 	if err != nil || !strings.HasSuffix(u, "cbpp-10.1-amd64-20190713.iso") || h != "" {
@@ -295,7 +298,7 @@ func TestScrapeAPIScrapers(t *testing.T) {
 		"https://api.pop-os.org/builds/22.04/intel":                                           `{"url":"https://iso/pop.iso","sha_sum":"popsha"}`,
 		"https://meta.cdn.soulharsh007.dev/RebornOS-ISO?format=json":                          `{"url":"https://cdn/rb.iso","md5":"rbmd5"}`,
 		"https://api.github.com/repos/Security-Onion-Solutions/securityonion/releases/latest": `{"tag_name": "3.3.0"}`,
-		"https://tails.boum.org/install/v2/Tails/amd64/stable/latest.json":                    `{"installations":[{"installation-paths":[{"type":"iso","target-files":[{"url":"https://dl/tails.iso","sha256":"tsha"}]}]}]}`,
+		"https://tails.net/install/v2/Tails/amd64/stable/latest.json":                    `{"installations":[{"installation-paths":[{"type":"iso","target-files":[{"url":"https://dl/tails.iso","sha256":"tsha"}]}]}]}`,
 	})
 	cases := []struct{ os, rel, ed, want string }{
 		{"mageia", "9", "Plasma", "mirror/Mageia-9-Live-Plasma-x86_64.iso"},
@@ -331,5 +334,25 @@ func TestScrapeGentoo(t *testing.T) {
 	u, h, err := scrape("gentoo", "latest", "minimal", "amd64")
 	if err != nil || !strings.HasSuffix(u, "install-amd64-minimal-20260101T000000Z.iso") || h != sha {
 		t.Fatalf("gentoo u=%q h=%q err=%v", u, h, err)
+	}
+}
+
+func TestScrapeTurnkeyMirrorChain(t *testing.T) {
+	// The master mirror URL is left unmapped so fetchString errors on
+	// it — the chain must fall through to the fau.de mirror, whose
+	// listing resolves both the ISO and its signed .hash sidecar.
+	fakeFetch(t, map[string]string{
+		"https://ftp.fau.de/turnkeylinux/images/iso/":                                               `<a href="turnkey-wordpress-19.0.4-trixie-amd64.iso">w</a>`,
+		"https://ftp.fau.de/turnkeylinux/images/iso/turnkey-wordpress-19.0.4-trixie-amd64.iso.hash": shaX + "  turnkey-wordpress-19.0.4-trixie-amd64.iso",
+	})
+	u, h, err := scrape("turnkey", "latest", "wordpress", "amd64")
+	if err != nil || !strings.HasSuffix(u, "turnkey-wordpress-19.0.4-trixie-amd64.iso") {
+		t.Fatalf("turnkey chain u=%q err=%v", u, err)
+	}
+	if h != shaX {
+		t.Fatalf("turnkey chain hash=%q", h)
+	}
+	if _, _, err := scrape("turnkey", "latest", "nosuchapp", "amd64"); err == nil {
+		t.Fatal("turnkey chain must fail when no mirror has the file")
 	}
 }

@@ -27,6 +27,47 @@ func TestPlanSteps(t *testing.T) {
 	}
 }
 
+// The resume rewind walks back to the launch step whose qemu died —
+// the helper must find the LAST launch before the resume point, or a
+// two-boot plan would rewind past launch-installed into a reinstall.
+func TestLastLaunchBefore(t *testing.T) {
+	steps := planSteps(&ubuntuAutoinstall{}, &Profile{})
+	if li := lastLaunchBefore(steps, 8); li != 6 || steps[li] != "launch-installed" {
+		t.Fatalf("wait-ssh resume must rewind to launch-installed: %d", li)
+	}
+	if li := lastLaunchBefore(steps, 5); li != 3 || steps[li] != "launch-install" {
+		t.Fatalf("await-install resume must rewind to launch-install: %d", li)
+	}
+	if li := lastLaunchBefore(steps, 3); li != -1 {
+		t.Fatalf("resume at launch-install itself must not rewind: %d", li)
+	}
+	if li := lastLaunchBefore([]string{"attach", "wait-ssh"}, 1); li != -1 {
+		t.Fatalf("attach plan has no launch to rewind to: %d", li)
+	}
+}
+
+// Positive guest-step list: a missed id degrades to the old
+// dead-port wait rather than forcing an unneeded relaunch.
+func TestPlanNeedsGuest(t *testing.T) {
+	steps := planSteps(&ubuntuAutoinstall{}, &Profile{})
+	if !planNeedsGuest(steps[7:]) { // wait-ssh onward
+		t.Fatal("wait-ssh tail needs a live guest")
+	}
+	if planNeedsGuest(steps[10:]) { // shutdown+seal only
+		t.Fatal("shutdown/seal tail must not force a relaunch")
+	}
+	if planNeedsGuest(steps[6:7]) == false {
+		// launch-installed itself launches — not a guest-need, but the
+		// rewind only fires when the last launch BEFORE start is dead.
+	}
+	if planNeedsGuest([]string{"shutdown", "seal"}) {
+		t.Fatal("pure shutdown/seal tail")
+	}
+	if !planNeedsGuest([]string{"await-install"}) {
+		t.Fatal("await-install drives the live install guest")
+	}
+}
+
 func TestPkgInstallCmd(t *testing.T) {
 	for pm, want := range map[string]string{
 		"apt":    "install -y",

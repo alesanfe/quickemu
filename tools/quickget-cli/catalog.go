@@ -24,17 +24,28 @@ func dataPath(name string) string {
 }
 
 type Entry struct {
-	OS           string         `json:"os"`
-	Releases     []string       `json:"releases"`
-	Editions     []string       `json:"editions"`
-	Arch         []string       `json:"arch"`
-	Status       string         `json:"status"`
-	ImageType    string         `json:"image_type"`
-	DownloadMode string         `json:"download_mode"`
-	License      string         `json:"license"`
-	BootMode     string         `json:"boot_mode"`
-	SupportLevel string         `json:"support_level"`
-	Metadata     map[string]any `json:"metadata,omitempty"`
+	OS       string   `json:"os"`
+	Releases []string `json:"releases"`
+	Editions []string `json:"editions"`
+	// ReleaseEditions overrides Editions per release for OSes whose
+	// upstream spin set varies by channel/version (kdeneon dev only
+	// ships on unstable). Keys absent from the map use Editions.
+	ReleaseEditions map[string][]string `json:"release_editions,omitempty"`
+	// ReleaseArches overrides Arch per release for OSes whose upstream
+	// arch set varies by version (ubuntu-server 20.04.6 has no arm64
+	// respin, alpine <3.5 never shipped aarch64). Absent keys use Arch.
+	ReleaseArches map[string][]string `json:"release_arches,omitempty"`
+	// EditionArches overrides Arch per edition for OSes whose upstream
+	// spins never shipped aarch64 (fedora LXDE/Budgie/Cinnamon...).
+	EditionArches map[string][]string `json:"edition_arches,omitempty"`
+	Arch          []string            `json:"arch"`
+	Status        string              `json:"status"`
+	ImageType     string              `json:"image_type"`
+	DownloadMode  string              `json:"download_mode"`
+	License       string              `json:"license"`
+	BootMode      string              `json:"boot_mode"`
+	SupportLevel  string              `json:"support_level"`
+	Metadata      map[string]any      `json:"metadata,omitempty"`
 }
 
 type catalogFile struct {

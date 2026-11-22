@@ -29,8 +29,11 @@ type Entry struct {
 	// ReleaseArches overrides Arch per release (ubuntu-server 20.04.6
 	// never got an arm64 respin; alpine <3.5 has no aarch64 dir).
 	// Releases absent from the map use Arch.
-	ReleaseArches   map[string][]string `json:"release_arches,omitempty"`
-	Arch            []string            `json:"arch"`
+	ReleaseArches map[string][]string `json:"release_arches,omitempty"`
+	// EditionArches overrides Arch per edition for OSes whose upstream
+	// spin arch set differs (fedora spins are amd64-only).
+	EditionArches map[string][]string `json:"edition_arches,omitempty"`
+	Arch          []string            `json:"arch"`
 	// URL is the get_<os> result template with %s placeholders for
 	// release/edition where the Bash function interpolates them.
 	URL     string `json:"url,omitempty"`
@@ -290,6 +293,11 @@ func cmdArch(cat *Catalog, args []string) int {
 				arch = a
 			}
 		}
+		if len(args) > 3 {
+			if a := e.EditionArches[args[3]]; len(a) > 0 {
+				arch = a
+			}
+		}
 		if len(arch) == 0 {
 			fmt.Println("amd64")
 		} else {
@@ -451,6 +459,10 @@ func artifactKind(b []byte) string {
 		return "gzip"
 	case len(b) >= 6 && string(b[:6]) == "\xfd7zXZ\x00":
 		return "xz"
+	case len(b) >= 4 && string(b[:3]) == "BZh" && b[3] >= '1' && b[3] <= '9':
+		return "bzip2"
+	case len(b) >= 6 && string(b[:6]) == "\x37\x7a\xbc\xaf\x27\x1c":
+		return "7z"
 	case len(b) >= 4 && string(b[:4]) == "\x28\xb5\x2f\xfd":
 		return "zstd"
 	case len(b) >= 8 && string(b[:8]) == "!<arch>\n":

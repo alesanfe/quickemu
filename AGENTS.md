@@ -90,7 +90,7 @@ nix-store OVMF/AAVMF firmware without patching sources.
 - Build Go tools: `go run ./tools/dev build` (required before bin/ entries exist)
 - Full Go gate (vet+test+race+coverage+build, all modules): `go run ./tools/dev check`
 - Toolchain note: on hosts without the nix devshell, `go` lives at
-  `/home/alesanfe/go-sdk/go/bin/go` (go1.27.x) — prepend its `bin/`
+  `/home/alesanfe/sdk/go-sdk/go/bin/go` (go1.27.x) — prepend its `bin/`
   to PATH before `go run`/`go build`/`go test`.
 - Run the spec suite: `go run ./tools/dev specs` (or `go test ./tools/qespec`) — contract, functional, security, resilience and e2e tests in Go; needs `qemu-img`/`qemu-system-*` for full coverage, tests self-skip otherwise.
 - TOML hostile-corpus: `go test ./tools/quickemu-toml`

@@ -61,6 +61,9 @@ func scrapeEditions(osName, release string) []string {
 		// the "latest" pseudo-release above.
 		return vomSlugs()
 	}
+	if eds, err := scrapeExtraEditions(osName, release); err == nil {
+		return eds
+	}
 	return nil
 }
 

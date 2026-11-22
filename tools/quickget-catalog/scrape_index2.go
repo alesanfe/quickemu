@@ -9,6 +9,17 @@ import (
 	"strings"
 )
 
+// turnkeyMirrors lists the ISO flat-index bases in preference order:
+// master first, then verified public mirrors (turnkeylinux.org/mirrors).
+// fau.de carries the same /images/iso/ tree; USTC lags a release point
+// or two but stays a valid last resort. First reachable base that
+// resolves the file wins — a live-but-stale mirror falls through.
+var turnkeyMirrors = []string{
+	"https://mirror.turnkeylinux.org/turnkeylinux/images/iso/",
+	"https://ftp.fau.de/turnkeylinux/images/iso/",
+	"https://mirrors.ustc.edu.cn/turnkeylinux/images/iso/",
+}
+
 // indexNZResolvers maps OS name → directory-index/mirror resolver; the
 // bodies are the original scrapeIndexNZ switch cases, verbatim.
 var indexNZResolvers = map[string]osResolver{
@@ -36,12 +47,15 @@ var indexNZResolvers = map[string]osResolver{
 		return indexISO(dir+"/builds/", `sortix-[^"/]*x86_64\.iso`)
 	},
 	"postmarketos": func(release, edition, arch string) (string, string, error) {
-		base := "https://images.postmarketos.org/bpo/edge/generic-x86_64/" + edition + "/"
+		// images.postmarketos.org 301s to images.nura.eco; images are
+		// now <date>-<build>-nura-edge-<ed>-generic-x86_64-lts.img.xz
+		// with .sha256/.sha512 sidecars.
+		base := "https://images.nura.eco/bpo/edge/generic-x86_64/" + edition + "/"
 		dir, err := latestDir(base, `[0-9]{8}-[0-9]+`)
 		if err != nil {
 			return "", "", err
 		}
-		return indexISO(dir+"/", `[0-9]{8}-[0-9]+-postmarketOS-edge-`+regexp.QuoteMeta(edition)+`-generic-x86_64[^"/]*\.img\.xz`)
+		return indexISOsum(dir+"/", `[0-9]{8}-[0-9]+-nura-edge-`+regexp.QuoteMeta(edition)+`-generic-x86_64[^"/]*\.img\.xz`, ".sha256")
 	},
 	"ovirt-node": func(release, edition, arch string) (string, string, error) {
 		return indexISO("https://resources.ovirt.org/pub/ovirt-4.5/iso/ovirt-node-ng-installer/", `ovirt-node-ng-installer-latest-`+regexp.QuoteMeta(edition)+`\.iso`)
@@ -142,11 +156,8 @@ var indexNZResolvers = map[string]osResolver{
 		if edition != "" {
 			ed = edition
 		}
-		u, _, err := indexISO("https://mirror.turnkeylinux.org/turnkeylinux/images/iso/", `turnkey-`+regexp.QuoteMeta(ed)+`-`+regexp.QuoteMeta(release)+`-[a-z]+-amd64\.iso`)
-		if err != nil {
-			return "", "", err
-		}
-		return u, sumAt(u + ".hash"), nil
+		return indexISOChain(turnkeyMirrors,
+			`turnkey-`+regexp.QuoteMeta(ed)+`-`+regexp.QuoteMeta(release)+`(\.[0-9]+)?-[a-z]+-amd64\.iso`, ".hash")
 	},
 	"netrunner": func(release, edition, arch string) (string, string, error) {
 		return indexISO("https://pub.netrunner.com/", `netrunner-[0-9]+-64-bit\.iso`)
@@ -205,6 +216,10 @@ var indexNZResolvers = map[string]osResolver{
 		// combustion/ignition on firstboot, which did not fire on
 		// fw_cfg nor config-drive in e2e; the DVD ISO is a kiwi
 		// selfinstall needing menu interaction.
+		if arch == "arm64" {
+			return indexISO("https://download.opensuse.org/ports/aarch64/tumbleweed/appliances/",
+				`openSUSE-MicroOS\.aarch64-(?:[0-9.]+-)?OpenStack-Cloud(?:-Snapshot\d+)?\.qcow2`)
+		}
 		return indexISO("https://download.opensuse.org/tumbleweed/appliances/",
 			`openSUSE-MicroOS\.x86_64-(?:[0-9.]+-)?OpenStack-Cloud(?:-Snapshot\d+)?\.qcow2`)
 	},
@@ -338,7 +353,7 @@ var indexNZResolvers = map[string]osResolver{
 	"turnkey": func(release, edition, arch string) (string, string, error) {
 		// One flat index: turnkey-<appliance>-<ver>-<codename>-amd64.iso
 		// + signed .hash (sha256 embedded before the PGP armor).
-		return indexISOsum("https://mirror.turnkeylinux.org/turnkeylinux/images/iso/",
+		return indexISOChain(turnkeyMirrors,
 			`turnkey-`+regexp.QuoteMeta(edition)+`-[0-9.]+-[a-z]+-amd64\.iso`, ".hash")
 	},
 	"xebian": func(release, edition, arch string) (string, string, error) {

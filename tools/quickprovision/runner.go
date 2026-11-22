@@ -348,6 +348,23 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 		if b, err := os.ReadFile(filepath.Join(r.artDir, "events.jsonl")); err == nil {
 			r.e.seq = strings.Count(string(b), "\n")
 		}
+		// Volatile side effect: a completed launch step only means its
+		// qemu was running back then — failure cleanup kills it before
+		// the process exits. Resuming straight into wait-ssh would burn
+		// the whole SSH timeout against a dead port, so when any
+		// remaining step still needs a live guest and the pidfile's
+		// qemu is gone, rewind to that launch step so the guest boots
+		// again first.
+		if li := lastLaunchBefore(steps, start); li >= 0 &&
+			planNeedsGuest(steps[start:]) &&
+			!vmProcessAlive(r.vmDir, r.vmName) {
+			r.e.emit("warning", map[string]any{
+				"code": "RESUME_RELAUNCH",
+				"message": "guest from the previous run is no longer " +
+					"running — rewinding resume point to " + steps[li] +
+					" so the VM boots before " + steps[start]})
+			start = li
+		}
 		r.e.emit("run.resumed", map[string]any{
 			"profile": p.Profile.Name, "fromStep": start,
 			"steps": steps, "profileHash": r.profileHash,
@@ -481,6 +498,36 @@ func (r *runCtx) tryVisualFallback(step string, cause error) ([]string, bool) {
 	_ = confDrop(r.confPath, drop...)
 	r.prov = providerCtors["visual"]()
 	return []string{"prepare", "launch"}, true
+}
+
+// lastLaunchBefore returns the index of the most recent launch step
+// in steps[:start] — the step whose completion produced the running
+// guest — or -1 when the resume point precedes every launch.
+func lastLaunchBefore(steps []string, start int) int {
+	for i := start - 1; i >= 0; i-- {
+		switch steps[i] {
+		case "launch", "launch-install", "launch-installed":
+			return i
+		}
+	}
+	return -1
+}
+
+// planNeedsGuest reports whether any step in tail expects a guest
+// that is already running. The list is deliberately positive — an
+// unlisted host-side step means "no guest needed", so a missed entry
+// degrades to the old behaviour (wait on a dead port) rather than a
+// spurious reinstall.
+func planNeedsGuest(tail []string) bool {
+	for _, s := range tail {
+		switch s {
+		case "attach", "await-install", "wait-ssh", "bootstrap-ssh",
+			"guest-reboot", "await-reboot", "verify-post", "provision",
+			"verify", "scrub":
+			return true
+		}
+	}
+	return false
 }
 
 // dispatch maps a step id to its implementation — kept as a switch so
