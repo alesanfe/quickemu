@@ -141,7 +141,7 @@ func getMacos(release, dir, arch string) int {
 	if noConf {
 		return 0
 	}
-	return mkconf("macos", release, "", "RecoveryImage.img", "", dir, arch, catalogTagsFor("macos", release, ""), cloudInitFlag)
+	return mkconf("macos", release, "", "RecoveryImage.img", "", dir, arch, catalogTagsFor("macos", release, ""), "", cloudInitFlag)
 }
 
 // verifyRawImgSeed sanity-checks a QE_FETCH_SEED disk image before it is

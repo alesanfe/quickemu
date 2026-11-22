@@ -235,7 +235,7 @@ func diskFormatFor(dir, imageFile string) string {
 	return format
 }
 
-func mkconf(osName, release, edition, imageFile, isoFile, dir, arch, catTags string, cloudInit ...bool) int {
+func mkconf(osName, release, edition, imageFile, isoFile, dir, arch, catTags, vomAddr string, cloudInit ...bool) int {
 	if dir == "" {
 		dir = osName + "-" + release
 		if edition != "" {
@@ -244,7 +244,7 @@ func mkconf(osName, release, edition, imageFile, isoFile, dir, arch, catTags str
 	}
 	// Values below land inside key="value" conf lines: a quote or
 	// newline would corrupt the file or inject extra settings.
-	for _, v := range []string{dir, osName, release, edition, imageFile, isoFile, arch, catTags} {
+	for _, v := range []string{dir, osName, release, edition, imageFile, isoFile, arch, catTags, vomAddr} {
 		if strings.ContainsAny(v, "\"\n\r") {
 			fmt.Printf("invalid VM configuration value %q\n", v)
 			return 1
@@ -293,6 +293,12 @@ func mkconf(osName, release, edition, imageFile, isoFile, dir, arch, catTags str
 	if osName == "vom" {
 		for _, l := range vomExtraMediaLines(dir) {
 			b.WriteString(l + "\n")
+		}
+		// The museum's -info package can document the guest's
+		// original network address — keep it visible in the conf
+		// as provenance (curator metadata, not live configuration).
+		if vomAddr != "" {
+			b.WriteString("# museum guest address: " + vomAddr + "\n")
 		}
 	}
 	// webOS OSE images may ship kernel/initrd payloads next to the

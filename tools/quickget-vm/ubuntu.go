@@ -155,7 +155,7 @@ func getUbuntu(osName, release, dir, arch string) int {
 // generic pipeline tail in main.go never sees customPipeline OSes,
 // so the ubuntu flow must do it here or the flag is silently ignored.
 func finishUbuntu(osName, release, imageName, dir, arch string) int {
-	rc := mkconf(osName, release, "", imageName, "", dir, arch, catalogTagsFor(osName, release, ""), cloudInitFlag)
+	rc := mkconf(osName, release, "", imageName, "", dir, arch, catalogTagsFor(osName, release, ""), "", cloudInitFlag)
 	if rc != 0 {
 		return rc
 	}

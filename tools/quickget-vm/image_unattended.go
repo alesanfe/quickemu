@@ -35,7 +35,7 @@ func customConf(vmPath, input, flag string) int {
 		return rc
 	}
 	fmt.Printf("Selecting OS: %s. If this is incorrect, please modify the config file to include the correct OS.\n\n", customOS)
-	return mkconf(customOS, "", "", input, fixedISO, vmPath, "", "")
+	return mkconf(customOS, "", "", input, fixedISO, vmPath, "", "", "")
 }
 
 // stageCustomInput lands the image inside vmPath — fetched for URLs,

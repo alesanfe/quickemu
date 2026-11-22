@@ -104,7 +104,7 @@ func getMacosGolden(release, dir, arch string) int {
 	// 3) Conf: osName "macos-golden" routes guestFor/osTweaks to the
 	//    macOS hardware path with the golden tweaks (release + CPU
 	//    recipe); the conf itself still carries guest_os="macos".
-	return mkconf("macos-golden", release, "", "disk.qcow2", "", dir, arch, catalogTagsFor("macos-golden", release, ""), cloudInitFlag)
+	return mkconf("macos-golden", release, "", "disk.qcow2", "", dir, arch, catalogTagsFor("macos-golden", release, ""), "", cloudInitFlag)
 }
 
 // ghcrFetchGolden downloads the golden qcow2 blob into dest, verifying

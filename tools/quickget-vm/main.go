@@ -9,6 +9,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -107,7 +108,7 @@ func runMkconf() {
 		os.Exit(2)
 	}
 	_ = filepath.Separator
-	os.Exit(mkconf(osName, release, edition, image, iso, dir, arch, catalogTagsFor(osName, release, edition), cloudInit))
+	os.Exit(mkconf(osName, release, edition, image, iso, dir, arch, catalogTagsFor(osName, release, edition), vomAddrFor(osName, edition), cloudInit))
 }
 
 // getOS: the quickget pipeline — resolve url+hash via the catalog
@@ -290,6 +291,13 @@ func getOS(osName, release, edition, dir, arch string) int {
 	// generated conf so the VM carries its classification. Best-effort:
 	// a lookup failure never blocks the download.
 	catTags := resolveArtifactTags(cat, osName, release, edition)
+	// Museum machines may document a guest address in their -info
+	// metadata (network_addresses) — stamped as a conf comment so the
+	// operator sees the curator-known IP alongside the generated file.
+	vomAddr := ""
+	if osName == "vom" {
+		vomAddr = resolveVomAddress(cat, edition)
+	}
 	if dir == "" {
 		dir = osName + "-" + release
 		if edition != "" {
@@ -342,7 +350,7 @@ func getOS(osName, release, edition, dir, arch string) int {
 	if rc != 0 {
 		return rc
 	}
-	if rc := mkconf(osName, release, edition, imageName, fixedISO, dir, arch, catTags, cloudInitFlag); rc != 0 {
+	if rc := mkconf(osName, release, edition, imageName, fixedISO, dir, arch, catTags, vomAddr, cloudInitFlag); rc != 0 {
 		return rc
 	}
 	// --unattended: ubuntu-server subiquity seed (config.sh flow).
@@ -427,6 +435,20 @@ func catalogTagsFor(osName, release, edition string) string {
 	return resolveArtifactTags(cat, osName, release, edition)
 }
 
+// vomAddrFor resolves the museum-documented guest address for the
+// standalone mkconf path — same best-effort contract as
+// catalogTagsFor ("" when the tool is absent or lookup fails).
+func vomAddrFor(osName, edition string) string {
+	if osName != "vom" {
+		return ""
+	}
+	cat, err := qelib.FindTool("quickget-catalog")
+	if err != nil {
+		return ""
+	}
+	return resolveVomAddress(cat, edition)
+}
+
 // resolveArtifactTags asks quickget-catalog for the taxonomy tag ids
 // declared on the metadata.artifacts row matching (os,release,edition)
 // and returns them comma-joined for the conf's catalog_tags= line.
@@ -444,6 +466,27 @@ func resolveArtifactTags(cat, osName, release, edition string) string {
 		return ""
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// resolveVomAddress asks quickget-catalog machine-info for the
+// museum-documented guest address (network_addresses from the
+// machine's -info package, e.g. "ip:172.16.0.9"). Best-effort like
+// tags — "" on any failure or when the machine documents none.
+func resolveVomAddress(cat, edition string) string {
+	if edition == "" {
+		return ""
+	}
+	out, err := execCommand(cat, "machine-info", edition).Output()
+	if err != nil {
+		return ""
+	}
+	var rec struct {
+		NetworkAddresses string `json:"network_addresses"`
+	}
+	if json.Unmarshal(out, &rec) != nil {
+		return ""
+	}
+	return rec.NetworkAddresses
 }
 
 // resolveSHA turns the catalog's checksum hint into the expected
