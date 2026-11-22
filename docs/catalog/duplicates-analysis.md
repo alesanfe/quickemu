@@ -165,7 +165,7 @@ Falsos positivos descartados en el barrido: `daphile rt` (realtime),
 | `lmde` vs `linuxmint` | Líneas distintas; `linuxmint` ya modela DEs como ediciones correctamente |
 | `kdelinux` vs `kdeneon` | KDE Linux (immutable) vs KDE neon (Ubuntu LTS) |
 | `windows` vs `windows-server` | Productos distintos |
-| `lakka` vs `libreelec` | Ambos forks de OpenELEC, propósitos distintos (retro-gaming vs Kodi) |
+| `lakka` vs `libreelec` | lakka es LibreELEC-based (no fork directo de OpenELEC — solo libreelec lo es), propósitos distintos (retro-gaming vs Kodi) |
 | `antix` vs `mxlinux` | antiX es la base de MX Linux; productos distintos del mismo equipo |
 | `arch-linux-gui`, `xebian`, derivados Arch/BSD/Android/Ubuntu/RHEL (~200 entradas) | Proyectos downstream independientes |
 | `solydxk` | Una distro, editions `solydx`/`solydk` (Xfce/KDE) — correcto |
@@ -181,6 +181,7 @@ Falsos positivos descartados en el barrido: `daphile rt` (realtime),
 | freenas + truenas-core | 2 | → 1 (opcional) |
 | debian-edu, gnu-hurd, guadalinexedu | 3 | → editions/puerto del padre |
 | macos + macos-golden | 2 | → 1 (`download_mode`) |
+| centos + centos-stream + centos-stream-cloud | 3 | → 1 (releases 5→10 + cloud) |
 
 Fusión completa: **396 → ~362 entradas** (y la semántica pasa a
 `editions`/`image_type`/`download_mode`/`catalog_tags`/`arch`, que es
@@ -329,3 +330,42 @@ nombre — no salen en el substring-scan.
   las relaciones nuevas son linaje (fork/sucesor/based-on), que no se
   fusionan pero merecen un campo `based_on`/`related_to` en el schema si
   se quiere metadata explicable.
+
+## J. Implementado (2026-11-22)
+
+El campo `related_os` propuesto en I ya existe — estado actual:
+
+- **Schema**: `related_os` declarado como array top-level en
+  `catalog-entry.schema.json` (fork/rename/descendiente directo).
+- **Catálogo**: 181 entradas con `related_os` declarado cubriendo los
+  linajes de esta sección (FreeNAS×3, m0n0wall→pfsense→opnsense→t1n1wall,
+  CentOS×3 + rebuilds EL, Slackware family, Arch/Ubuntu/Debian/Fedora/
+  openSUSE/Gentoo/illumos/Android-x86/TempleOS/Plan9 derivados).
+- **vom**: `related_os` derivado por máquina — `base_variant` curado del
+  museo (`os2/ibm`→os2warp, `linux/mandrake`→openmandriva…) + prefijo de
+  slug (`windows-311`→windows). 168/395 máquinas mapeadas.
+- **Superficie**: `ArtifactVariant.related_os` en `--variants` y
+  `metadata.related_os` en `machine-info`/`--list-json` (la vía
+  `detail.related_os` por edición ya la tenía quickget-cli preparada).
+- **Vocabulario**: `beta` (release_level alpha/beta/pre-alpha/rc) y
+  `emulator-*` (boot_script designado por el museo) registrados en
+  `knownArtifactTags` + enum del schema — quickgui ya los tenía.
+- **Gate**: `embeddedEditions` enchufa los 395 slugs en `editionsFor` —
+  `--variants vom` emite las celdas reales y `VariantStatus` rechaza
+  slugs desconocidos offline; `resolveOS` defaultea `""`→primera máquina.
+- **Trust**: `scrapeChecksumSource["vom"]` = Packages.gz → grado **A**
+  (checksum https same-origin) en vez de C.
+- **Schema sanado**: `release_editions`/`release_arches`/`edition_arches`,
+  `metadata.description`/`homepage` y `artifacts[].iso` estaban en uso
+  en catalog.json sin estar declarados — ahora declarados; **396/396
+  entradas validan**.
+- `network_addresses`: las IPs internas del museo (172.16.x) no mapean
+  a QEMU user-net — el "prefill de ssh" no es accionable. Se estampan
+  eso sí como comentario `# museum guest address:` en el conf
+  generado (provenance del curador, no configuración viva) y quedan
+  como metadata en machine-info/detail.
+
+Corrección respecto a G: la fila "lakka vs libreelec — ambos forks de
+OpenELEC" es imprecisa — lakka es **LibreELEC-based** (build system),
+solo libreelec es fork directo de openelec. `related_os` ya lo modela
+correctamente (lakka→libreelec).
