@@ -31,6 +31,14 @@ jobs:
       - name: Catalog probe sweep (SLO)
         run: go run ./tools/dev check-catalog --probe
         if: github.event_name == 'schedule'
+      # A-03: structural ISO validation — the artifact stage fetches
+      # 64 KiB per cell and verifies image magic (CD001/UDF for ISO,
+      # honest "" for raw disk images) without installing anything.
+      # error rows fail the gate; reach-only iso cells print as a
+      # watch-list until a baseline exists.
+      - name: Artifact magic-byte sweep (A-03)
+        run: go run ./tools/dev check-catalog --probe-artifacts
+        if: github.event_name == 'schedule'
 
   mutation:
     # Weekly (Sunday 05:30 UTC) or manual dispatch. gremlins mutates

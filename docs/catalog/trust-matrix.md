@@ -84,6 +84,14 @@ upstream drift), and any previously-`pass` variant flipping to
 cycle. D-grade variants on stable channels are tracked in the
 exception table above, never silently grown.
 
+The artifact stage (`qedev check-catalog --probe-artifacts`, also
+scheduled weekly) goes one probe deeper: a 64 KiB range fetch per
+cell verifies image magic bytes — CD001/UDF for ISO9660 — without
+downloading or installing anything (VISTA A-03). `error` rows fail
+the gate; `pass` rows split into magic-verified vs reach-only, and
+reach-only **iso** cells print as a watch-list (raw/qcow2/vmdk have
+no head magic by design, so reach-only is honest there).
+
 ## Regeneration
 
 The matrix is data-derived; regenerate the static baseline with:

@@ -62,6 +62,9 @@ func cmdCheckCatalog(args []string) int {
 		return 1
 	}
 	fmt.Printf("%d catalog entries OK\n", len(entries))
+	if slices.Contains(args, "--probe-artifacts") {
+		return probeArtifacts(r)
+	}
 	if !slices.Contains(args, "--probe") {
 		return 0
 	}
@@ -112,6 +115,103 @@ func cmdCheckCatalog(args []string) int {
 		rc = 1
 	}
 	return rc
+}
+
+// probeArtifacts is the A-03 structural-ISO gate: runs the
+// --check-artifact-json sweep (HTTP probe + 64 KiB magic-byte fetch
+// per cell — CD001/UDF for ISO9660, no full download, nothing
+// installed) and reports how deep each image_type got. `error` rows
+// are catalog/tool bugs and fail the gate; `pass` rows split into
+// level=="artifact" (magic verified) vs "reach" (URL alive but the
+// head bytes matched nothing — honest for raw/qcow2/vmdk, suspicious
+// for iso). Reach-only iso cells are listed, not gated: the first
+// scheduled runs establish the baseline before a ratio SLO lands.
+func probeArtifacts(r string) int {
+	out, err := execCommand(filepath.Join(r, "bin", "quickget"),
+		"--check-artifact-json").Output()
+	if err != nil && len(out) == 0 {
+		fmt.Fprintln(os.Stderr, "check-catalog: quickget --check-artifact-json failed")
+		return 1
+	}
+	var env struct {
+		Data struct {
+			Results []struct {
+				OS       string `json:"os"`
+				Status   string `json:"status"`
+				Level    string `json:"level"`
+				Artifact string `json:"artifact"`
+			} `json:"results"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(out, &env); err != nil {
+		fmt.Fprintf(os.Stderr, "check-catalog: invalid check-artifact-json: %v\n", err)
+		return 1
+	}
+	isoType := catalogImageTypes(r)
+	type tally struct{ verified, reach, other int }
+	byType := map[string]*tally{}
+	var errs, isoReach []string
+	for _, res := range env.Data.Results {
+		t := byType[isoType[res.OS]]
+		if t == nil {
+			t = &tally{}
+			byType[isoType[res.OS]] = t
+		}
+		switch {
+		case res.Status == "error":
+			errs = append(errs, res.OS)
+			t.other++
+		case res.Status == "pass" && res.Level == "artifact":
+			t.verified++
+		case res.Status == "pass":
+			t.reach++
+			if isoType[res.OS] == "iso" {
+				isoReach = append(isoReach, res.OS)
+			}
+		default:
+			t.other++
+		}
+	}
+	for typ, t := range byType {
+		fmt.Printf("artifact probe %-6s: %d magic-verified / %d reach-only / %d other\n",
+			typ, t.verified, t.reach, t.other)
+	}
+	if len(isoReach) > 0 {
+		fmt.Printf("artifact probe: %d iso entries reachable but magic-unrecognized (baseline watch-list):\n", len(isoReach))
+		for _, os := range isoReach {
+			fmt.Printf("  %s\n", os)
+		}
+	}
+	if len(errs) > 0 {
+		fmt.Fprintf(os.Stderr,
+			"check-catalog: %d artifact-probe error rows — catalog/tool bugs\n", len(errs))
+		return 1
+	}
+	return 0
+}
+
+// catalogImageTypes maps os → image_type from catalog/data/catalog.json
+// — the artifact probe joins on it because raw/qcow2/vmdk legitimately
+// have no head magic while iso cells should verify CD001/UDF.
+func catalogImageTypes(r string) map[string]string {
+	out := map[string]string{}
+	b, err := os.ReadFile(filepath.Join(r, "catalog", "data", "catalog.json"))
+	if err != nil {
+		return out
+	}
+	var cat struct {
+		Entries []struct {
+			OS        string `json:"os"`
+			ImageType string `json:"image_type"`
+		} `json:"entries"`
+	}
+	if json.Unmarshal(b, &cat) != nil {
+		return out
+	}
+	for _, e := range cat.Entries {
+		out[e.OS] = e.ImageType
+	}
+	return out
 }
 
 // cmdSbom replaces scripts/gen-sbom.sh: CycloneDX 1.5 over the shipped
