@@ -66,8 +66,25 @@ func (r *runCtx) probeCaps(c *ssh.Client) {
 		r.pkgMgrName = detectPkgMgr(c)
 		r.svcMgrName = detectSvcMgr(c)
 		r.capsProbed = true
-		r.escProbed = true
+		// escProbed stays false — pm/svc are known but the escalation
+		// prefix is not; priv() probes it lazily via probeEscalation.
+		// Marking it probed here left privPrefix="" and every
+		// privileged command ran unprivileged.
 	}
+}
+
+// probeEscalation fills privPrefix once — sudo, then doas, then a
+// deliberate "sudo " so a guest with neither fails honestly as
+// `sudo: not found` instead of silently running unprivileged.
+func (r *runCtx) probeEscalation(c *ssh.Client) {
+	if _, rc, _ := sshExec(c, "command -v sudo >/dev/null"); rc == 0 {
+		r.privPrefix = "sudo "
+	} else if _, rc, _ := sshExec(c, "command -v doas >/dev/null"); rc == 0 {
+		r.privPrefix = "doas "
+	} else {
+		r.privPrefix = "sudo "
+	}
+	r.escProbed = true
 }
 
 // detectPkgMgr sniffs the guest for a supported package manager.
@@ -127,15 +144,13 @@ func (r *runCtx) priv(c *ssh.Client) string {
 	r.detectMu.Lock()
 	defer r.detectMu.Unlock()
 	if !r.escProbed {
-		if !r.probeGuestCaps(c) {
-			if _, rc, _ := sshExec(c, "command -v sudo >/dev/null"); rc == 0 {
-				r.privPrefix = "sudo "
-			} else if _, rc, _ := sshExec(c, "command -v doas >/dev/null"); rc == 0 {
-				r.privPrefix = "doas "
-			} else {
-				r.privPrefix = "sudo "
-			}
-			r.escProbed = true
+		// probeGuestCaps may short-circuit on capsProbed (pm/svc
+		// already known via the sequential fallback) without
+		// touching privPrefix — check escProbed afterwards either
+		// way and probe the ladder when it is still unset.
+		r.probeGuestCaps(c)
+		if !r.escProbed {
+			r.probeEscalation(c)
 		}
 	}
 	return r.privPrefix
@@ -607,15 +622,21 @@ func (r *runCtx) installDesktopAgent(c *ssh.Client, priv string) {
 	}
 	pm := r.pkgMgr(c)
 	if pm == "" {
+		r.recordSkip(provisionSkip{Section: "tools", Item: "spice-vdagent",
+			Reason: "graphical stack detected but no supported package manager"})
 		return
 	}
 	cmd, err := pkgInstallCmd(pm, "spice-vdagent", priv)
 	if err != nil {
+		r.recordSkip(provisionSkip{Section: "tools", Item: "spice-vdagent",
+			Reason: "no install command for package manager " + pm})
 		return
 	}
 	if out, rc, err := sshExec(c, cmd+" 2>&1"); err != nil || rc != 0 {
 		r.e.progress("provision",
 			"spice-vdagent not installable — skipping: "+tailLines(out, 1))
+		r.recordSkip(provisionSkip{Section: "tools", Item: "spice-vdagent",
+			Reason: "package not installable: " + tailLines(out, 1)})
 		return
 	}
 	mgr := r.svcMgr(c)
@@ -627,6 +648,8 @@ func (r *runCtx) installDesktopAgent(c *ssh.Client, priv string) {
 	// an enable.
 	if mgr == "" {
 		r.e.progress("provision", "spice-vdagent installed (no svc manager detected)")
+		r.recordSkip(provisionSkip{Section: "tools", Item: "spice-vdagent",
+			Reason: "installed but no service manager detected to enable it"})
 		return
 	}
 	// Artix ships the openrc init script as a separate package —
@@ -639,6 +662,8 @@ func (r *runCtx) installDesktopAgent(c *ssh.Client, priv string) {
 		}
 	}
 	r.e.progress("provision", "spice-vdagent installed (no svc manager matched)")
+	r.recordSkip(provisionSkip{Section: "tools", Item: "spice-vdagent",
+		Reason: mgr + " matched but no spice-vdagent unit name enabled"})
 }
 
 // installGuestAgent lands qemu-guest-agent on every guest where a
@@ -653,7 +678,14 @@ func (r *runCtx) installGuestAgent(c *ssh.Client, priv string) {
 	// qemu-guest-agent is a system daemon — per-user managers
 	// (brew/nix-env/guix) can't install it correctly even where a
 	// package exists, and brew doesn't ship one at all.
-	if pm == "" || !pkgMgrPrivileged(pm) {
+	if pm == "" {
+		r.recordSkip(provisionSkip{Section: "tools", Item: "qemu-guest-agent",
+			Reason: "no supported package manager — agent expected from install payload"})
+		return
+	}
+	if !pkgMgrPrivileged(pm) {
+		r.recordSkip(provisionSkip{Section: "tools", Item: "qemu-guest-agent",
+			Reason: pm + " is a per-user manager — cannot install a system daemon"})
 		return
 	}
 	// Package naming: most distros ship qemu-guest-agent; OpenWrt's
@@ -664,12 +696,16 @@ func (r *runCtx) installGuestAgent(c *ssh.Client, priv string) {
 	}
 	cmd, err := pkgInstallCmd(pm, pkg, priv)
 	if err != nil {
+		r.recordSkip(provisionSkip{Section: "tools", Item: "qemu-guest-agent",
+			Reason: "no install command for package manager " + pm})
 		return
 	}
 	out, rc, err := sshExec(c, cmd+" 2>&1")
 	if err != nil || rc != 0 {
 		r.e.progress("provision",
 			"qemu-guest-agent not installable — skipping: "+tailLines(out, 1))
+		r.recordSkip(provisionSkip{Section: "tools", Item: "qemu-guest-agent",
+			Reason: "package not installable: " + tailLines(out, 1)})
 		return
 	}
 	// Enable+start under whatever init the guest runs. The FreeBSD
@@ -679,6 +715,8 @@ func (r *runCtx) installGuestAgent(c *ssh.Client, priv string) {
 	mgr := r.svcMgr(c)
 	if mgr == "" {
 		r.e.progress("provision", "qemu-guest-agent installed (no svc manager detected)")
+		r.recordSkip(provisionSkip{Section: "tools", Item: "qemu-guest-agent",
+			Reason: "installed but no service manager detected to enable it"})
 		return
 	}
 	r.ensureSplitInitScript(c, priv, pm, mgr, "qemu-guest-agent")
@@ -694,6 +732,8 @@ func (r *runCtx) installGuestAgent(c *ssh.Client, priv string) {
 	// "matched" wording used to hide.
 	r.e.progress("provision", "qemu-guest-agent installed ("+mgr+" enable failed — "+
 		"missing virtio agent channel or unit?)")
+	r.recordSkip(provisionSkip{Section: "tools", Item: "qemu-guest-agent",
+		Reason: mgr + " matched but no qemu-guest-agent unit enabled"})
 }
 
 // ensureSplitInitScript lands the service-manager init script for a

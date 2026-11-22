@@ -844,3 +844,130 @@ func TestDesktopDepTables(t *testing.T) {
 // Verify-check expansion: stepChecks renames/propagates, chainChecks
 // needs-links sequentially, groupChecks shares marker needs, and
 // deriveChecks emits each archetype's atomic stack with overrides.
+
+// Regression: probeCaps' sequential fallback used to mark escProbed
+// without probing escalation, so a later priv() returned "" and every
+// privileged command ran unprivileged. priv() must still resolve the
+// sudo/doas ladder after caps are known.
+func TestPrivAfterCapsFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		sudo, doas bool
+		want       string
+	}{
+		{"sudo", true, false, "sudo "},
+		{"doas", false, true, "doas "},
+		{"neither", false, false, "sudo "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := startSSHServer(t, func(cmd string) (string, int) {
+				switch {
+				case strings.Contains(cmd, "pm:${PM"):
+					return "", 1 // caps probe fails → sequential detect
+				case strings.Contains(cmd, "command -v apt-get"):
+					return "", 0 // detectPkgMgr hits apt first
+				case strings.Contains(cmd, "command -v systemctl"):
+					return "", 0 // detectSvcMgr hits systemd
+				case strings.Contains(cmd, "command -v sudo"):
+					if tc.sudo {
+						return "", 0
+					}
+					return "", 1
+				case strings.Contains(cmd, "command -v doas"):
+					if tc.doas {
+						return "", 0
+					}
+					return "", 1
+				}
+				return "", 1
+			})
+			r, _ := testRunCtx(t)
+			r.sshPort = srv.port()
+			c := guestClient(t, r)
+			// pkgMgr first — the fallback path that used to poison
+			// escProbed before priv() ever ran.
+			if pm := r.pkgMgr(c); pm != "apt" {
+				t.Fatalf("pkgMgr=%q want apt", pm)
+			}
+			if got := r.priv(c); got != tc.want {
+				t.Fatalf("priv=%q want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// installGuestAgent must leave a provision-results.json skip row for
+// every outcome that doesn't land an enabled agent — the evidence
+// contract is "measurable", not "a log line".
+func TestInstallGuestAgentSkips(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		caps   string
+		handle func(cmd string) (string, int)
+		want   string
+	}{
+		{"no-pm", "pm:- svc:- esc:-", nil,
+			"no supported package manager"},
+		{"install-fails", "pm:apt svc:systemd esc:sudo",
+			func(cmd string) (string, int) {
+				if strings.Contains(cmd, "apt-get") {
+					return "Unable to locate package\n", 1
+				}
+				return "", 0
+			}, "package not installable"},
+		{"no-svc-mgr", "pm:apt svc:- esc:sudo",
+			func(cmd string) (string, int) {
+				if strings.Contains(cmd, "apt-get") {
+					return "", 0
+				}
+				return "", 1
+			}, "no service manager detected"},
+		{"enable-fails", "pm:apt svc:systemd esc:sudo",
+			func(cmd string) (string, int) {
+				if strings.Contains(cmd, "apt-get") {
+					return "", 0
+				}
+				if strings.Contains(cmd, "systemctl") {
+					return "Unit not found\n", 1
+				}
+				return "", 0
+			}, "no qemu-guest-agent unit enabled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := capsHandler(t, tc.caps, new([]string))
+			handler := func(cmd string) (string, int) {
+				// The caps probe embeds "apt-get"/"systemctl" in its
+				// pm/svc lists — it must be answered before the
+				// case handler or every probe looks like a command.
+				if strings.Contains(cmd, "pm:${PM") {
+					return tc.caps + "\n", 0
+				}
+				if tc.handle != nil {
+					if out, rc := tc.handle(cmd); rc != 0 || out != "" {
+						return out, rc
+					}
+				}
+				return base(cmd)
+			}
+			srv := startSSHServer(t, handler)
+			r, dir := testRunCtx(t)
+			r.artDir = filepath.Join(dir, "art")
+			os.MkdirAll(r.artDir, 0o755)
+			r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+			defer r.e.close()
+			r.sshPort = srv.port()
+			c := guestClient(t, r)
+			r.installGuestAgent(c, "sudo ")
+			found := false
+			for _, s := range r.provSkips {
+				if s.Section == "tools" && s.Item == "qemu-guest-agent" &&
+					strings.Contains(s.Reason, tc.want) {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("skip %q absent: %+v", tc.want, r.provSkips)
+			}
+		})
+	}
+}
