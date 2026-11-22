@@ -3,9 +3,11 @@ package main
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -60,17 +62,72 @@ func buildDeb(t *testing.T, files map[string]string) []byte {
 	return ar.Bytes()
 }
 
-func TestReadAr(t *testing.T) {
-	deb := buildDeb(t, map[string]string{"a/b.txt": "hello"})
-	members, err := readAr(deb)
+// arMemberRaw emits one ar member with an explicit header name field —
+// used to exercise the '//', '/<off>' and '#1/' extended-name forms.
+func arMemberRaw(name string, data []byte) []byte {
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "%-16s%-12d%-6d%-6d%-8o%-10d`\n", name, 0, 0, 0, 0644, len(data))
+	b.Write(data)
+	if len(data)%2 == 1 {
+		b.WriteByte('\n')
+	}
+	return b.Bytes()
+}
+
+func TestArNextMember(t *testing.T) {
+	// GNU '//' long-name table + '/<off>' reference.
+	longName := "control.tar.gz/with/a/very/long/member/name"
+	shortOff := len(longName) + 1
+	tab := []byte(longName + "\nshort-name\n")
+	var ar bytes.Buffer
+	ar.WriteString("!<arch>\n")
+	ar.Write(arMemberRaw("debian-binary", []byte("2.0\n")))
+	ar.Write(arMemberRaw("//", tab))
+	ar.Write(arMemberRaw("/0", []byte("payload")))
+	ar.Write(arMemberRaw(fmt.Sprintf("/%d", shortOff), []byte("x")))
+	br := bufio.NewReader(bytes.NewReader(ar.Bytes()))
+	magic := make([]byte, 8)
+	if _, err := io.ReadFull(br, magic); err != nil {
+		t.Fatal(err)
+	}
+	var longs string
+	name, size, pad, err := arNextMember(br, &longs)
+	if err != nil || name != "debian-binary" || size != 4 {
+		t.Fatalf("member1: %q %d %v", name, size, err)
+	}
+	io.CopyN(io.Discard, br, size+pad)
+	name, size, pad, err = arNextMember(br, &longs)
+	if err != nil || name != longName || size != 7 {
+		t.Fatalf("long-name member: %q %d %v", name, size, err)
+	}
+	io.CopyN(io.Discard, br, size+pad)
+	name, size, pad, err = arNextMember(br, &longs)
+	if err != nil || name != "short-name" || size != 1 {
+		t.Fatalf("second long-name member: %q %d %v", name, size, err)
+	}
+}
+
+func TestArNextMemberBSDName(t *testing.T) {
+	// BSD '#1/<len>': the name is the first len bytes of the payload.
+	payload := append([]byte("data.tar.gz"), []byte("TARDATA")...)
+	var ar bytes.Buffer
+	ar.WriteString("!<arch>\n")
+	ar.Write(arMemberRaw(fmt.Sprintf("#1/%d", len("data.tar.gz")), payload))
+	br := bufio.NewReader(bytes.NewReader(ar.Bytes()))
+	magic := make([]byte, 8)
+	if _, err := io.ReadFull(br, magic); err != nil {
+		t.Fatal(err)
+	}
+	var longs string
+	name, size, _, err := arNextMember(br, &longs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(members) != 2 {
-		t.Fatalf("want 2 members, got %d", len(members))
+	if name != "data.tar.gz" {
+		t.Fatalf("bsd name: %q", name)
 	}
-	if members[0].name != "debian-binary" || members[1].name != "data.tar.gz" {
-		t.Fatalf("bad members: %+v", members)
+	if size != int64(len("TARDATA")) {
+		t.Fatalf("bsd payload size: %d", size)
 	}
 }
 

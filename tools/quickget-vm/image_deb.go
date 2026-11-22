@@ -11,6 +11,7 @@ package main
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"compress/bzip2"
 	"compress/gzip"
@@ -24,65 +25,186 @@ import (
 	"github.com/ulikunitz/xz"
 )
 
-// debMember is one ar archive member.
-type debMember struct {
-	name string
-	data []byte
+// arLongName resolves a GNU '//' table reference: member names are
+// '\n'-separated and "/<off>" points at the name's first byte.
+func arLongName(tab string, off int) string {
+	if off < 0 || off >= len(tab) {
+		return ""
+	}
+	if end := strings.IndexByte(tab[off:], '\n'); end >= 0 {
+		return tab[off : off+end]
+	}
+	return tab[off:]
 }
 
-// readAr parses a .deb ar archive into its members. Member names may
-// use the GNU extended-name table (// member) — debs produced by dpkg
-// don't need it for control/data, but handle "#1/" BSD-style names
-// defensively by falling back to positional lookup.
-func readAr(b []byte) ([]debMember, error) {
-	if len(b) < 8 || string(b[:8]) != "!<arch>\n" {
-		return nil, fmt.Errorf("not an ar archive")
-	}
-	var out []debMember
-	off := 8
-	for off+60 <= len(b) {
-		hdr := b[off : off+60]
+// arNextMember reads the next real ar member header, resolving the
+// GNU '//' long-name table and BSD '#1/' extended names, and returns
+// the member name, remaining payload size and pad bytes. '//'
+// (name table) and '/' (symbol table) pseudo-members are consumed
+// internally. For '#1/' the name bytes are read here so size is the
+// payload left in br; pad still aligns on the header's declared size.
+func arNextMember(br *bufio.Reader, longs *string) (name string, size, pad int64, err error) {
+	for {
+		hdr := make([]byte, 60)
+		if _, err := io.ReadFull(br, hdr); err != nil {
+			return "", 0, 0, err
+		}
 		if hdr[58] != '`' || hdr[59] != '\n' {
-			break
+			return "", 0, 0, fmt.Errorf("bad ar header")
 		}
-		var size int64
-		if _, err := fmt.Sscanf(string(hdr[48:58]), "%d", &size); err != nil || size < 0 {
-			break
+		var dsize int64
+		if _, err := fmt.Sscanf(string(hdr[48:58]), "%d", &dsize); err != nil || dsize < 0 {
+			return "", 0, 0, fmt.Errorf("bad ar member size")
 		}
-		name := strings.TrimSpace(string(hdr[:16]))
-		name = strings.TrimSuffix(name, "/")
-		dataOff := off + 60
-		dataEnd := dataOff + int(size)
-		if dataEnd > len(b) {
-			break
+		pad = 0
+		if dsize%2 == 1 {
+			pad = 1
 		}
-		// GNU long-name member "//" holds '\n'-separated names for
-		// following members; museum debs don't use it, skip tracking.
-		if name != "//" && name != "/" {
-			out = append(out, debMember{name: name, data: b[dataOff:dataEnd]})
-		}
-		off = dataOff + int(size)
-		if size%2 == 1 {
-			off++ // ar pads odd-sized members to even
+		raw := strings.TrimSpace(string(hdr[:16]))
+		switch {
+		case raw == "//":
+			tab := make([]byte, dsize)
+			if _, err := io.ReadFull(br, tab); err != nil {
+				return "", 0, 0, err
+			}
+			*longs = string(tab)
+			br.Discard(int(pad))
+			continue
+		case raw == "/":
+			br.Discard(int(dsize + pad))
+			continue
+		case strings.HasPrefix(raw, "#1/"):
+			var n int
+			if _, err := fmt.Sscanf(raw[3:], "%d", &n); err != nil || n < 0 || int64(n) > dsize {
+				return "", 0, 0, fmt.Errorf("bad ar extended name %q", raw)
+			}
+			nb := make([]byte, n)
+			if _, err := io.ReadFull(br, nb); err != nil {
+				return "", 0, 0, err
+			}
+			return string(nb), dsize - int64(n), pad, nil
+		case strings.HasPrefix(raw, "/") && len(raw) > 1:
+			var off int
+			if _, err := fmt.Sscanf(raw[1:], "%d", &off); err != nil {
+				return "", 0, 0, fmt.Errorf("bad ar long-name ref %q", raw)
+			}
+			return arLongName(*longs, off), dsize, pad, nil
+		default:
+			return strings.TrimSuffix(raw, "/"), dsize, pad, nil
 		}
 	}
-	return out, nil
 }
 
-// decompressMember returns a reader over a possibly-compressed tar
-// payload, sniffing the compression magic rather than the suffix.
-func decompressMember(data []byte) (io.Reader, error) {
+// decompressMemberStream wraps r in the decompressor matching the
+// payload's magic bytes, sniffing through a buffered reader so the
+// caller's stream position is preserved.
+func decompressMemberStream(r io.Reader) (io.ReadCloser, error) {
+	br := bufio.NewReader(r)
+	head, _ := br.Peek(6) // short reads at EOF are fine — checks are len-guarded
 	switch {
-	case len(data) >= 2 && data[0] == 0x1f && data[1] == 0x8b:
-		return gzip.NewReader(bytes.NewReader(data))
-	case len(data) >= 6 && bytes.Equal(data[:6], []byte{0xfd, '7', 'z', 'X', 'Z', 0x00}):
-		return xz.NewReader(bytes.NewReader(data))
-	case len(data) >= 4 && bytes.Equal(data[:4], []byte{0x28, 0xb5, 0x2f, 0xfd}):
-		return zstd.NewReader(bytes.NewReader(data))
-	case len(data) >= 3 && bytes.Equal(data[:3], []byte{'B', 'Z', 'h'}):
-		return bzip2.NewReader(bytes.NewReader(data)), nil
+	case len(head) >= 2 && head[0] == 0x1f && head[1] == 0x8b:
+		return gzip.NewReader(br)
+	case len(head) >= 6 && bytes.Equal(head[:6], []byte{0xfd, '7', 'z', 'X', 'Z', 0x00}):
+		xr, err := xz.NewReader(br)
+		if err != nil {
+			return nil, err
+		}
+		return io.NopCloser(xr), nil
+	case len(head) >= 4 && bytes.Equal(head[:4], []byte{0x28, 0xb5, 0x2f, 0xfd}):
+		zr, err := zstd.NewReader(br)
+		if err != nil {
+			return nil, err
+		}
+		return zr.IOReadCloser(), nil
+	case len(head) >= 3 && bytes.Equal(head[:3], []byte{'B', 'Z', 'h'}):
+		return io.NopCloser(bzip2.NewReader(br)), nil
 	default:
-		return bytes.NewReader(data), nil
+		return io.NopCloser(br), nil
+	}
+}
+
+// extractTarPayload writes the regular-file members of a tar stream
+// into dest — tar-slip safe, symlinks/devices skipped.
+func extractTarPayload(r io.Reader, dest string) error {
+	tr := tar.NewReader(r)
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		// Only regular files — museum symlinks (_boot→scripts) are
+		// launcher plumbing; device nodes/FIFOs are never payload.
+		if hdr.Typeflag != tar.TypeReg {
+			continue
+		}
+		// tar-slip: member names must stay inside dest. Museum tars
+		// carry a leading '/' ("/var/lib/...") — strip it like GNU
+		// tar does, then require the remainder to be local.
+		name := strings.TrimPrefix(hdr.Name, "/")
+		name = strings.TrimPrefix(name, "./")
+		if !filepath.IsLocal(name) {
+			continue
+		}
+		if uint64(hdr.Size) > extractMaxMember {
+			continue
+		}
+		out := filepath.Join(dest, name)
+		if err := os.MkdirAll(filepath.Dir(out), 0755); err != nil {
+			return err
+		}
+		w, err := os.Create(out)
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(w, tr); err != nil {
+			w.Close()
+			return err
+		}
+		if err := w.Close(); err != nil {
+			return err
+		}
+	}
+}
+
+// extractDeb streams the data.tar.* member of a .deb into dest.
+// Members are walked sequentially — non-data members are discarded
+// without buffering, so peak memory stays at the decompressor's
+// window rather than the .deb size (museum debs reach ~2.4 GB).
+func extractDeb(debPath, dest string) error {
+	f, err := os.Open(debPath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	br := bufio.NewReaderSize(f, 1<<20)
+	magic := make([]byte, 8)
+	if _, err := io.ReadFull(br, magic); err != nil || string(magic) != "!<arch>\n" {
+		return fmt.Errorf("not an ar archive")
+	}
+	var longs string
+	for {
+		name, size, pad, err := arNextMember(br, &longs)
+		if err != nil {
+			if err == io.EOF || err == io.ErrUnexpectedEOF {
+				return fmt.Errorf("deb has no data.tar member")
+			}
+			return err
+		}
+		if strings.HasPrefix(name, "data.tar") {
+			rc, err := decompressMemberStream(io.LimitReader(br, size))
+			if err != nil {
+				return err
+			}
+			defer rc.Close()
+			return extractTarPayload(rc, dest)
+		}
+		if _, err := io.CopyN(io.Discard, br, size); err != nil {
+			return err
+		}
+		br.Discard(int(pad))
 	}
 }
 
@@ -199,75 +321,6 @@ func vomPickDisk(root string) (string, int64, error) {
 	return m.disk, st.Size(), nil
 }
 
-// extractDeb extracts the data.tar payload of a .deb into dest,
-// returning the extracted root directory contents (flat files only).
-func extractDeb(debPath, dest string) error {
-	raw, err := os.ReadFile(debPath)
-	if err != nil {
-		return err
-	}
-	members, err := readAr(raw)
-	if err != nil {
-		return err
-	}
-	var dataTar []byte
-	for _, m := range members {
-		if strings.HasPrefix(m.name, "data.tar") {
-			dataTar = m.data
-			break
-		}
-	}
-	if dataTar == nil {
-		return fmt.Errorf("deb has no data.tar member")
-	}
-	r, err := decompressMember(dataTar)
-	if err != nil {
-		return err
-	}
-	tr := tar.NewReader(r)
-	for {
-		hdr, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return err
-		}
-		// Only regular files — museum symlinks (_boot→scripts) are
-		// launcher plumbing; device nodes/FIFOs are never payload.
-		if hdr.Typeflag != tar.TypeReg {
-			continue
-		}
-		// tar-slip: member names must stay inside dest. Museum tars
-		// carry a leading '/' ("/var/lib/...") — strip it like GNU
-		// tar does, then require the remainder to be local.
-		name := strings.TrimPrefix(hdr.Name, "/")
-		name = strings.TrimPrefix(name, "./")
-		if !filepath.IsLocal(name) {
-			continue
-		}
-		if uint64(hdr.Size) > extractMaxMember {
-			continue
-		}
-		out := filepath.Join(dest, name)
-		if err := os.MkdirAll(filepath.Dir(out), 0755); err != nil {
-			return err
-		}
-		w, err := os.Create(out)
-		if err != nil {
-			return err
-		}
-		if _, err := io.Copy(w, tr); err != nil {
-			w.Close()
-			return err
-		}
-		if err := w.Close(); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // vomExtractDisk downloads-extracts a museum .deb inside vmPath,
 // moves the guest disk to vmPath/disk<ext> and returns its basename.
 // Returns "" + error text via ok=false so the normRule can fall back
@@ -370,7 +423,12 @@ func vomPromoteMedia(m vomMedia, vmPath string) (string, bool) {
 				fmt.Println("vom: move cdrom: " + err.Error())
 			}
 		default:
-			fmt.Println("vom: skipping cdrom payload " + filepath.Base(m.cdrom))
+			// Unrecognised cdrom suffix (.dsk/.fdi/…): convert to a
+			// raw image — QEMU -cdrom accepts raw sector payloads.
+			if err := run("qemu-img", "convert", "-O", "raw", m.cdrom,
+				filepath.Join(vmPath, "cdrom.img")); err != nil {
+				fmt.Println("vom: cdrom convert: " + err.Error())
+			}
 		}
 	}
 	return diskName, true
