@@ -906,7 +906,7 @@ func inferProvider(p *Profile) string {
 	// the run acquires, builds the conf and launches; it completes at
 	// first boot, no installer to drive.
 	switch catalogImageType(os) {
-	case "raw", "qcow2", "ova":
+	case "raw", "qcow2", "ova", "vmdk":
 		return "appliance-image"
 	}
 	// Everything else in the catalog is still useful: obtain the
@@ -1023,7 +1023,6 @@ var staticProviders = map[string]string{
 	"ovirt-node":    "anaconda-kickstart",
 	"koozali":       "anaconda-kickstart",
 	"ultramarine":   "ultramarine-live",
-	"nobara":        "anaconda-kickstart",
 	"risios":        "ultramarine-live",
 	"securityonion": "anaconda-kickstart",
 	"freepbx":       "anaconda-kickstart",
@@ -1096,6 +1095,104 @@ var staticProviders = map[string]string{
 	// CHR ships serial console — the first-login dialog is fixed;
 	// ssh key + dhcp + identity land via a fetched .rsc.
 	"mikrotik-chr": "routeros-chr",
+	// ----------------------------------------------------------------
+	// live-clone: Linux live media whose installer (calamares/miso/
+	// alterator/own) has no unattended mode — the live rootfs IS the
+	// installed system, so the provider clones it onto the target
+	// disk over serial. NOT mapped: non-Linux systems (haiku,
+	// kolibrios, reactos, redoxos, openindiana, ghostbsd, furybsd,
+	// android/lineageos/remixos — no POSIX userspace for wait-ssh),
+	// amnesic-by-design tails, frugal tinycore, ostree media
+	// (endless, bazzite, fedora atomic spins — a cloned rootfs
+	// cannot boot the rpm-ostree chain), appliance daphile,
+	// meta-distro t2sde and the supergrub2 rescue tool — those stay
+	// visual as an honest gap, documented in docs/provisioning.md.
+	// archiso-family (merged-root clone via autologin shell):
+	"manjaro":        "live-clone",
+	"garuda":         "live-clone",
+	"cachyos":        "live-clone",
+	"archman":        "live-clone",
+	"arch-linux-gui": "live-clone",
+	"antergos":       "live-clone",
+	"biglinux":       "live-clone",
+	"eznixos":        "live-clone",
+	"nemesis":        "live-clone",
+	"nyarch":         "live-clone",
+	"hefftorlinux":   "live-clone",
+	"justbrowsing":   "live-clone",
+	// debian-live family (boot=live + init=/bin/sh):
+	"deepin":       "live-clone",
+	"openkylin":    "live-clone",
+	"pardus":       "live-clone",
+	"pureos":       "live-clone",
+	"siduction":    "live-clone",
+	"solydxk":      "live-clone",
+	"sparkylinux":  "live-clone",
+	"spirallinux":  "live-clone",
+	"syslinuxos":   "live-clone",
+	"emmabuntus":   "live-clone",
+	"lliurex":      "live-clone",
+	"loc-os":       "live-clone",
+	"lmde":         "live-clone",
+	"minios":       "live-clone",
+	"q4os":         "live-clone",
+	"predator-os":  "live-clone",
+	"peppermint":   "live-clone",
+	"peppermintos": "live-clone",
+	"lernstick":    "live-clone",
+	"grml":         "live-clone",
+	"finnix":       "live-clone",
+	"abora":        "live-clone",
+	"robolinux":    "live-clone",
+	// dracut/dmsquash family (init=/bin/sh into the live rootfs):
+	"nobara":       "live-clone",
+	"openmandriva": "live-clone",
+	"rosa":         "live-clone",
+	"rosalinux":    "live-clone",
+	"pclinuxos":    "live-clone",
+	"mageia":       "live-clone",
+	"fuduntu":      "live-clone",
+	// openSUSE-kiwi live family:
+	"geckolinux": "live-clone",
+	"kamarada":   "live-clone",
+	"regataos":   "live-clone",
+	"vicibox":    "live-clone",
+	"grommunio":  "live-clone",
+	// antiX/modular slackware + misc linux lives:
+	"antix":        "live-clone",
+	"mxlinux":      "live-clone",
+	"slackel":      "live-clone",
+	"slax":         "live-clone",
+	"porteus":      "live-clone",
+	"adelie":       "live-clone",
+	"chimeralinux": "live-clone",
+	"mocaccinoos":  "live-clone",
+	"pentoo":       "live-clone",
+	"altlinux":     "live-clone",
+	"pisilinux":    "live-clone",
+	"clearndr":     "live-clone",
+	"armbian":      "live-clone",
+	// historic ubuntu/debian respins — same clone contract, kept
+	// because an archived ISO can still provision.
+	"gnulinex":      "live-clone",
+	"guadalinex":    "live-clone",
+	"guadalinexedu": "live-clone",
+	"hannahmontana": "live-clone",
+	"kurumin":       "live-clone",
+	"molinux":       "live-clone",
+	"minino":        "live-clone",
+	"nova":          "live-clone",
+	"cuerdos":       "live-clone",
+	// casper-clone: Ubuntu casper live media (same contract as
+	// lubuntu/ubuntu-unity — the clone path already proven there).
+	"popos":       "casper-clone",
+	"rhino-linux": "casper-clone",
+	"rescuezilla": "casper-clone",
+	"galliumos":   "casper-clone",
+	"gecos":       "casper-clone",
+	"pinguy":      "casper-clone",
+	"caelinux":    "casper-clone",
+	"caine":       "casper-clone",
 }
 
 // gatedProvider resolves providers for OSes whose strategy depends
@@ -1108,43 +1205,73 @@ func gatedProvider(p *Profile) (provider string, ok bool) {
 	switch p.System.OS {
 	case "debian":
 		// Only the installer ISOs run d-i; the DE editions are
-		// calamares live images.
+		// calamares live images — clone the live rootfs instead.
 		switch p.System.Edition {
 		case "", "netinst", "standard":
 			return "debian-preseed", true
+		default:
+			return "live-clone", true
 		}
 	case "devuan":
 		// Only the netinstall ISO runs d-i; the desktop-live the
-		// catalog defaults to is refractainstaller.
+		// catalog defaults to is refractainstaller on a live rootfs.
 		if p.System.Edition == "netinst" {
 			return "debian-preseed", true
 		}
+		return "live-clone", true
 	case "trisquel":
 		// Only the netinst ISO runs d-i; the DE editions are live.
 		if p.System.Edition == "netinst" {
 			return "debian-preseed", true
 		}
+		return "live-clone", true
 	case "fedora":
 		// Spins/Workstation resolve to live media — only installer
 		// ISOs run anaconda unattended: the Server DVD or the
-		// Everything netinst.
-		if p.System.Edition == "Server" || p.System.Edition == "Everything" {
+		// Everything netinst. The atomic spins (Silverblue/Kinoite/
+		// *-Atomic) are ostree images — cloning their live rootfs
+		// yields a system with no working rpm-ostree boot chain.
+		switch p.System.Edition {
+		case "Server", "Everything":
 			return "anaconda-kickstart", true
+		case "Silverblue", "Kinoite", "Onyx", "Sericea", "COSMIC-Atomic",
+			"Budgie-Atomic", "Sway-Atomic", "KDE_Mobile":
+			return "visual", true
+		default:
+			return "live-clone", true
 		}
 	case "mageia":
 		// Only the classic DVD runs drakx auto_inst; the Live media
-		// has its own installer.
+		// is a dracut live rootfs the clone lane handles.
 		if p.System.Edition == "DVD" {
 			return "mageia-autoinst", true
 		}
+		return "live-clone", true
 	case "gentoo":
-		// Only the minimal ISO carries the stage3 tarball flow; the
-		// livegui live DVD has no unattended path — launch it for a
-		// manual install instead of driving a script that can never
-		// match the live environment. minimal/"" fall through to the
-		// static gentoo-stage3 mapping.
+		// The livegui DVD is a full live rootfs — clone it; minimal/""
+		// fall through to the static gentoo-stage3 mapping.
 		if p.System.Edition == "livegui" {
+			return "live-clone", true
+		}
+	case "voyager":
+		// The Debian edition is a debian-live medium; the LTS tracks
+		// Xubuntu's casper layout.
+		if p.System.Edition == "debian" {
+			return "live-clone", true
+		}
+		return "casper-clone", true
+	case "altlinux":
+		// ALT's server ISO is an alterator installer-only image —
+		// no live rootfs to clone. Workstation/simply/kworkstation/
+		// education ship live media.
+		if p.System.Edition == "server" {
 			return "visual", true
+		}
+	case "rosa":
+		// ROSA server is an anaconda installer; the desktop editions
+		// are dracut live media.
+		if p.System.Edition == "server" {
+			return "anaconda-kickstart", true
 		}
 	case "opensuse", "opensuse-slowroll":
 		// MicroOS needs combustion, a different mechanism.

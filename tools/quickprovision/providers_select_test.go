@@ -22,7 +22,7 @@ func TestInferProviderMainstream(t *testing.T) {
 		"ubuntudde":                  "casper-clone",
 		"debian":                     "debian-preseed",
 		"kali":                       "debian-preseed",
-		"devuan":                     "visual",
+		"devuan":                     "live-clone",
 		"debian-edu":                 "debian-preseed",
 		"windows":                    "windows-autounattend",
 		"windows-server":             "windows-autounattend",
@@ -69,7 +69,7 @@ func TestInferProviderMainstream(t *testing.T) {
 		"slackware":                  "slackware-live",
 		"artixlinux":                 "artix-basestrap",
 		"calculate-linux":            "calculate-clinstall",
-		"nobara":                     "anaconda-kickstart",
+		"nobara":                     "live-clone",
 		"risios":                     "ultramarine-live",
 		"securityonion":              "anaconda-kickstart",
 		"freepbx":                    "anaconda-kickstart",
@@ -112,8 +112,8 @@ func TestInferProviderMainstream(t *testing.T) {
 	if inferProvider(&ev) != "anaconda-kickstart" {
 		t.Fatal("fedora Everything netinst → kickstart")
 	}
-	if inferProvider(&wk) != "visual" {
-		t.Fatal("fedora Workstation is a live image → visual")
+	if inferProvider(&wk) != "live-clone" {
+		t.Fatal("fedora Workstation is a live image → live-clone")
 	}
 	// qubes runs anaconda with documented kickstart support.
 	var q Profile
@@ -128,8 +128,8 @@ func TestInferProviderMainstream(t *testing.T) {
 	if inferProvider(&dNet) != "debian-preseed" {
 		t.Fatal("debian netinst → preseed")
 	}
-	if inferProvider(&dLive) != "visual" {
-		t.Fatal("debian live → visual")
+	if inferProvider(&dLive) != "live-clone" {
+		t.Fatal("debian live → live-clone")
 	}
 	// devuan: the netinst edition runs d-i; desktop-live does not.
 	var dvNet, dvLive Profile
@@ -138,8 +138,8 @@ func TestInferProviderMainstream(t *testing.T) {
 	if inferProvider(&dvNet) != "debian-preseed" {
 		t.Fatal("devuan netinst → preseed")
 	}
-	if inferProvider(&dvLive) != "visual" {
-		t.Fatal("devuan desktop-live → visual")
+	if inferProvider(&dvLive) != "live-clone" {
+		t.Fatal("devuan desktop-live → live-clone")
 	}
 	// mageia: only the classic DVD runs drakx auto_inst; Live does not.
 	var mgDVD, mgLive Profile
@@ -148,8 +148,8 @@ func TestInferProviderMainstream(t *testing.T) {
 	if inferProvider(&mgDVD) != "mageia-autoinst" {
 		t.Fatal("mageia DVD → mageia-autoinst")
 	}
-	if inferProvider(&mgLive) != "visual" {
-		t.Fatal("mageia Live → visual")
+	if inferProvider(&mgLive) != "live-clone" {
+		t.Fatal("mageia Live → live-clone")
 	}
 	// turnkeylinux is release-gated: <=18.x ships di-live (no
 	// unattended mode) → squashfs clone; 19+ has tkl-installer.
@@ -189,8 +189,8 @@ func TestInferProviderMainstream(t *testing.T) {
 	if inferProvider(&tNet) != "debian-preseed" {
 		t.Fatal("trisquel netinst → preseed")
 	}
-	if inferProvider(&tLive) != "visual" {
-		t.Fatal("trisquel live → visual")
+	if inferProvider(&tLive) != "live-clone" {
+		t.Fatal("trisquel live → live-clone")
 	}
 	// opensuse: tumbleweed/leap autoyast; microos is nocloud-image.
 	var leap, micro Profile

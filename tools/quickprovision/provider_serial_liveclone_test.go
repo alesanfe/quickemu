@@ -1,0 +1,197 @@
+// provider_serial_liveclone_test.go — offline contract tests for the
+// generic live-ISO clone provider: the rendered install script must
+// be syntactically valid POSIX sh, carry every hard FAIL marker and
+// the completion marker, and inferProvider must route every mapped
+// live family to it while leaving the documented non-Linux gaps on
+// visual.
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestLiveCloneScriptParses runs the rendered install script through
+// `sh -n` — a syntax slip inside a heredoc only surfaces at guest
+// runtime otherwise.
+func TestLiveCloneScriptParses(t *testing.T) {
+	p := &Profile{}
+	p.Identity.Username = "u1"
+	p.Identity.Hostname = "h1"
+	p.Identity.Password = "pw"
+	script := renderLiveCloneInstall(p, "$6$x$deadbeef",
+		[]string{"ssh-ed25519 AAAATEST run"})
+	f := filepath.Join(t.TempDir(), "install.sh")
+	if err := os.WriteFile(f, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("sh", "-n", f).CombinedOutput(); err != nil {
+		t.Fatalf("sh -n: %v\n%s", err, out)
+	}
+}
+
+// TestLiveCloneScriptInvariants pins the failure markers the serial
+// driver keys on plus the sections a clone cannot skip — an install
+// that silently misses one reads as success when it must fail.
+func TestLiveCloneScriptInvariants(t *testing.T) {
+	p := &Profile{}
+	p.Identity.Username = "u1"
+	p.Identity.Hostname = "h1"
+	script := renderLiveCloneInstall(p, "$6$x$deadbeef",
+		[]string{"ssh-ed25519 AAAATEST run"})
+	for _, want := range []string{
+		"__LIVECLONE_DONE__",
+		"nosquashfs", "sqmount", "nopart", "cp",
+		"nosshd", "sshdlink", "nogrub", "grubinstall", "nogrubcfg",
+		"filesystem.squashfs", "squashfs.img", "rootfs.img",
+		"airootfs.sfs", "linuxfs", ".xzm",
+		"mkfs.ext4", "grub-install --target=i386-pc",
+		"authorized_keys", "serial-getty@ttyS0", "console=ttyS0",
+		"update-initramfs", "dracut", "mkinitcpio",
+		"qemu-guest-agent",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("install script missing %q", want)
+		}
+	}
+}
+
+// TestLiveCloneBootSpec pins the per-family kernel args — the whole
+// family-detection point is picking an entry mode whose live
+// framework actually assembles the rootfs.
+func TestLiveCloneBootSpec(t *testing.T) {
+	if s := liveBootSpec("archiso", false, "", "h"); !s.merged ||
+		!strings.Contains(s.args, "archisodevice") {
+		t.Fatalf("archiso spec %+v", s)
+	}
+	if s := liveBootSpec("archiso", true, "", "h"); !s.merged ||
+		!strings.Contains(s.args, "misobasedir=manjaro") {
+		t.Fatalf("miso spec %+v", s)
+	}
+	if s := liveBootSpec("debianlive", false, "", "h"); s.merged ||
+		!strings.Contains(s.args, "boot=live") ||
+		!strings.Contains(s.args, "init=/bin/sh") {
+		t.Fatalf("debian-live spec %+v", s)
+	}
+	if s := liveBootSpec("casper", false, "", "h"); s.merged ||
+		!strings.Contains(s.args, "boot=casper") {
+		t.Fatalf("casper spec %+v", s)
+	}
+	if s := liveBootSpec("modular", false, "", "h"); !s.merged ||
+		strings.Contains(s.args, "init=/bin/sh") {
+		t.Fatalf("modular spec must boot merged, got %+v", s)
+	}
+	if s := liveBootSpec("generic", false, "LIVE", "h"); s.merged ||
+		!strings.Contains(s.args, "root=live:CDLABEL=LIVE") ||
+		!strings.Contains(s.args, "rd.retry") {
+		t.Fatalf("dracut spec %+v", s)
+	}
+}
+
+// TestLiveCloneInference pins the static map for every family class
+// and keeps the honest non-Linux gaps on visual.
+func TestLiveCloneInference(t *testing.T) {
+	clone := []string{
+		"manjaro", "garuda", "cachyos", "archman", "antergos", "biglinux",
+		"eznixos", "nemesis", "nyarch", "hefftorlinux", "justbrowsing",
+		"deepin", "openkylin", "pardus", "pureos", "siduction", "solydxk",
+		"sparkylinux", "spirallinux", "syslinuxos", "emmabuntus", "lliurex",
+		"loc-os", "lmde", "minios", "q4os", "predator-os", "peppermint",
+		"peppermintos", "lernstick", "grml", "finnix", "abora", "robolinux",
+		"nobara", "openmandriva", "rosa", "rosalinux", "pclinuxos", "fuduntu",
+		"geckolinux", "kamarada", "regataos", "vicibox", "grommunio",
+		"antix", "mxlinux", "slackel", "slax", "porteus", "adelie",
+		"chimeralinux", "mocaccinoos", "pentoo", "altlinux", "pisilinux",
+		"clearndr", "armbian", "gnulinex", "guadalinex", "guadalinexedu",
+		"hannahmontana", "kurumin", "molinux", "minino", "nova", "cuerdos",
+	}
+	for _, osName := range clone {
+		var p Profile
+		p.System.OS = osName
+		if got := inferProvider(&p); got != "live-clone" {
+			t.Fatalf("%s → %q, want live-clone", osName, got)
+		}
+	}
+	casper := []string{"popos", "rhino-linux", "rescuezilla", "galliumos",
+		"gecos", "pinguy", "caelinux", "caine"}
+	for _, osName := range casper {
+		var p Profile
+		p.System.OS = osName
+		if got := inferProvider(&p); got != "casper-clone" {
+			t.Fatalf("%s → %q, want casper-clone", osName, got)
+		}
+	}
+	// Documented honest gaps — no POSIX userspace for the pipeline's
+	// SSH contract, or the medium is not an installable rootfs.
+	visual := []string{"android", "lineageos", "remixos", "reactos",
+		"haiku", "kolibrios", "redoxos", "openindiana", "ghostbsd",
+		"furybsd", "supergrub2", "tails", "tinycore", "t2sde",
+		"endless", "daphile"}
+	for _, osName := range visual {
+		var p Profile
+		p.System.OS = osName
+		if got := inferProvider(&p); got != "visual" {
+			t.Fatalf("%s → %q, want visual (documented gap)", osName, got)
+		}
+	}
+}
+
+// TestLiveCloneGated pins the edition-aware routes: installer
+// editions keep their native answer-file provider, live editions
+// clone — the same rule the old comments already stated.
+func TestLiveCloneGated(t *testing.T) {
+	cases := []struct{ os, rel, ed, want string }{
+		{"debian", "", "netinst", "debian-preseed"},
+		{"debian", "", "gnome", "live-clone"},
+		{"devuan", "", "netinst", "debian-preseed"},
+		{"devuan", "", "", "live-clone"},
+		{"trisquel", "", "netinst", "debian-preseed"},
+		{"trisquel", "", "mate", "live-clone"},
+		{"fedora", "", "Server", "anaconda-kickstart"},
+		{"fedora", "", "Workstation", "live-clone"},
+		{"fedora", "", "KDE", "live-clone"},
+		// Atomic spins are ostree — a cloned rootfs cannot boot the
+		// rpm-ostree chain; visual stays the honest answer there.
+		{"fedora", "", "Silverblue", "visual"},
+		{"fedora", "", "Kinoite", "visual"},
+		{"mageia", "", "DVD", "mageia-autoinst"},
+		{"mageia", "", "Plasma", "live-clone"},
+		{"gentoo", "", "livegui", "live-clone"},
+		{"gentoo", "", "minimal", "gentoo-stage3"},
+		{"voyager", "", "lts", "casper-clone"},
+		{"voyager", "", "debian", "live-clone"},
+		{"altlinux", "", "server", "visual"},
+		{"altlinux", "", "workstation", "live-clone"},
+		{"rosa", "", "server", "anaconda-kickstart"},
+		{"rosa", "", "plasma5", "live-clone"},
+	}
+	for _, c := range cases {
+		var p Profile
+		p.System.OS, p.System.Release, p.System.Edition = c.os, c.rel, c.ed
+		if got := inferProvider(&p); got != c.want {
+			t.Fatalf("%s/%s/%s → %q, want %q", c.os, c.rel, c.ed, got, c.want)
+		}
+	}
+}
+
+// TestLiveCloneRegistered: providerCtors must resolve the token —
+// the prepare-matrix test then covers prepare() itself.
+func TestLiveCloneRegistered(t *testing.T) {
+	ctor, ok := providerCtors["live-clone"]
+	if !ok {
+		t.Fatal("live-clone not in providerCtors")
+	}
+	prov := ctor()
+	if prov.id() != "live-clone" || !prov.needsSecondBoot() || prov.interactive() {
+		t.Fatalf("bad contract: id=%s secondBoot=%v interactive=%v",
+			prov.id(), prov.needsSecondBoot(), prov.interactive())
+	}
+	var pf Profile
+	pf.Identity.Username = "qp"
+	if got := prov.sshUser(&pf); got != "qp" {
+		t.Fatalf("sshUser → %q", got)
+	}
+}

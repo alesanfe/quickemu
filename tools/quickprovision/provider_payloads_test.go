@@ -79,6 +79,7 @@ func renderAll(p *Profile, hash string, keys []string) map[string]string {
 		"hardenedbsd-shell":   renderHardenedBSDInstall(p, keys),
 		"harvester-configurl": renderHarvesterConfig(p, hash, keys),
 		"kairos-configurl":    renderKairosConfig(p, hash, keys),
+		"live-clone":          renderLiveCloneInstall(p, hash, keys),
 		"macos-golden":        renderMacSetup(p, pub),
 		"macos-recovery":      renderMacSetup(p, pub),
 		"mageia-autoinst":     renderAutoInst(p, hash, keys),
@@ -280,6 +281,10 @@ func TestProviderConfigCoverage(t *testing.T) {
 			map[string]string{
 				"net":   "kairos stages are installer-defined",
 				"agent": "no qemu-guest-agent in kairos base"}},
+		"live-clone": {payloads["live-clone"], map[string][]string{
+			"user": anyUser, "sudo": anySudo, "sshd": {"sshd", "openssh"},
+			"keys": anyKey, "host": anyHost, "net": anyNet,
+			"serial": anySerial, "boot": anyBoot, "agent": anyAgent}, nil},
 		"macos-golden": {payloads["macos-golden"], map[string][]string{
 			"user": {"dscl"}, "sudo": anySudo, "sshd": {"com.openssh.sshd", "openssh"},
 			"keys": anyKey, "host": {"hostname", "HostName"}},

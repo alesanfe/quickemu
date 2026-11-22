@@ -64,8 +64,8 @@ func inventoryProviders(t *testing.T) []providerFacts {
 // analysis said 34; the map actually holds 37 — reconciled here.
 func TestProviderInventoryCount(t *testing.T) {
 	inv := inventoryProviders(t)
-	if len(inv) != 43 {
-		t.Fatalf("providerCtors holds %d providers, expected 43", len(inv))
+	if len(inv) != 44 {
+		t.Fatalf("providerCtors holds %d providers, expected 44", len(inv))
 	}
 	seen := map[string]bool{}
 	for _, f := range inv {
@@ -83,7 +83,7 @@ func TestProviderInventoryCount(t *testing.T) {
 	}
 }
 
-// QP-GOV-007: reconcile the driveInstall census — the 21 serialDriver
+// QP-GOV-007: reconcile the driveInstall census — the 25 serialDriver
 // implementations are pinned by name so a silent switch to a custom
 // driver (or a dropped one) is caught.
 func TestProviderSerialDriverCensus(t *testing.T) {
@@ -97,7 +97,7 @@ func TestProviderSerialDriverCensus(t *testing.T) {
 	wantDrivers := []string{
 		"arch-pacstrap", "artix-basestrap", "calculate-clinstall",
 		"casper-clone", "flatcar-ignition", "freebsd-shell", "gentoo-stage3",
-		"guix-serial", "hardenedbsd-shell", "macos-recovery",
+		"guix-serial", "hardenedbsd-shell", "live-clone", "macos-recovery",
 		"netbsd-sets", "nixos-serial", "openbsd-autoinstall",
 		"openwrt-serial", "parrot-live",
 		"proxmox-autoinstall", "routeros-chr",
@@ -133,7 +133,7 @@ func TestDriveSerialScriptCallers(t *testing.T) {
 		"calculate-clinstall": true, "flatcar-ignition": true,
 		"gentoo-stage3": true, "guix-serial": true,
 		"nixos-serial": true, "slackware-live": true,
-		"solus-clone": true, "void-xbps": true,
+		"solus-clone": true, "void-xbps": true, "live-clone": true,
 	}
 	files, err := filepath.Glob("provider_*.go")
 	if err != nil {
@@ -178,14 +178,15 @@ func TestDriveSerialScriptCallers(t *testing.T) {
 			fileHasCall[fn] = true
 		}
 	}
-	// Ten call sites — flatcar-ignition lives in provider_misc.go and
-	// was missed by the original "eight providers" census; artix is
-	// back on the serial channel via init=/bin/sh (its live media
+	// Eleven call sites — flatcar-ignition lives in provider_misc.go
+	// and was missed by the original "eight providers" census; artix
+	// is back on the serial channel via init=/bin/sh (its live media
 	// exposes no ttyS0 getty, and the VGA sendkey path raced the
 	// getty login fields); solus-clone joined once its Calamares-only
-	// media proved it needs the serial clone path.
-	if total != 10 {
-		t.Fatalf("driveSerialScript call sites = %d, want 10", total)
+	// media proved it needs the serial clone path; live-clone
+	// generalises that clone to any live rootfs.
+	if total != 11 {
+		t.Fatalf("driveSerialScript call sites = %d, want 11", total)
 	}
 	// Each expected provider's id() string and a driveSerialScript
 	// call must share a file — that file is its driveInstall home.

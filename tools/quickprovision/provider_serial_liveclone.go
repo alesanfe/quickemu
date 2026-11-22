@@ -78,6 +78,17 @@ var liveBootCands = []struct {
 		{"casper", "vmlinuz", "initrd.img"},
 		{"casper", "vmlinuz", "initrd.lz"},
 	}},
+	{"modular", [][]string{
+		// slax/porteus/minios stack .sb/.xzm modules; antiX keeps a
+		// single linuxfs squashfs — all keep kernel+initrd beside it
+		// on the ISO, outside the merged rootfs.
+		{"slax/boot", "vmlinuz", "initrfs.img"},
+		{"boot/syslinux", "vmlinuz", "initrd.xz"},
+		{"boot", "vmlinuz", "initrd.xz"},
+		{"antiX", "vmlinuz", "initrd.gz"},
+		{"minios/boot", "vmlinuz", "initrfs.img"},
+		{"minios/boot", "vmlinuz", "initrd.img"},
+	}},
 	{"generic", [][]string{
 		{"boot", "vmlinuz", "initrd.img"},
 		{"boot", "vmlinuz", "initrd.gz"},
@@ -101,10 +112,18 @@ var liveBootCands = []struct {
 // initramfs ignores the other's.
 func liveBootSpec(fam string, miso bool, label, host string) liveBoot {
 	switch {
-	case fam == "archiso":
-		args := "console=ttyS0 archisodevice=/dev/sr0"
-		if miso {
-			args += " misobasedir=manjaro misodevice=/dev/sr0"
+	case fam == "archiso" || fam == "modular":
+		// Normal boot into the merged live root — archiso autologins
+		// root on console=; the modular stack (slax/porteus/minios)
+		// and antiX land on a getty the login table answers. Their
+		// own initramfs must run to assemble the rootfs — init=/bin/sh
+		// would strand us in a tool-less shell.
+		args := "console=ttyS0"
+		if fam == "archiso" {
+			args += " archisodevice=/dev/sr0"
+			if miso {
+				args += " misobasedir=manjaro misodevice=/dev/sr0"
+			}
 		}
 		return liveBoot{args: args, merged: true}
 	case fam == "debianlive":
@@ -182,7 +201,7 @@ func (p *liveClone) prepare(r *runCtx) error {
 	edits := commonConfEdits(r)
 	delete(edits, "seed")
 	edits["kernel"] = firstOf(got, "vmlinuz-linux", "vmlinuz", "vmlinuz0", "vmlinuz64", "vmlinuz-lts", "kernel", "bzimage")
-	edits["initrd"] = firstOf(got, "initramfs-linux.img", "initramfs.img", "initramfs-lts", "initrd.img", "initrd0.img", "initrd", "initrd.gz", "initrd.lz", "initrd64")
+	edits["initrd"] = firstOf(got, "initramfs-linux.img", "initramfs.img", "initramfs-lts", "initrd.img", "initrd0.img", "initrfs.img", "initrd", "initrd.gz", "initrd.lz", "initrd.xz", "initrd64")
 	edits["boot_args"] = spec.args
 	// keep_media: retried installs over a half-written disk still need
 	// the live medium attached — same failure class as solus-clone.
@@ -197,13 +216,33 @@ func (p *liveClone) prepare(r *runCtx) error {
 	return confSet(r.confPath, edits)
 }
 
+// liveCloneLogin overrides the login sequence for media that boot
+// merged but sit at a getty instead of auto-logging in — the
+// slax/porteus/minios modular stack and antiX prompt for credentials.
+// Values are "user\npassword\n" pairs sent verbatim.
+var liveCloneLogin = map[string]string{
+	"slax":     "root\ntoor\n",
+	"porteus":  "root\ntoor\n",
+	"minios":   "root\ntoor\n",
+	"antix":    "root\nroot\n",
+	"mxlinux":  "root\nroot\n",
+	"pentoo":   "root\n",
+	"finnix":   "root\n",
+	"grml":     "root\n",
+	"altlinux": "root\n",
+}
+
 // driveInstall waits for the root shell and hands install.sh to the
 // shared serial driver: PID1 shells and archiso autologin both
-// present a root prompt; a stray getty gets "root" once.
+// present a root prompt; a stray getty gets the OS's known login.
 func (p *liveClone) driveInstall(ctx context.Context, r *runCtx) error {
+	login := liveCloneLogin[r.p.System.OS]
+	if login == "" {
+		login = "root\n"
+	}
 	return driveSerialScript(ctx, r, serialPrompt{
 		loginHint:  `login:`,
-		loginReply: "root\n",
+		loginReply: login,
 		prompt:     `sh-[0-9.]+# |# |root.{0,60}@.{0,60}#|]# `,
 		pre: "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; " +
 			"for q in eth0 ens3 enp0s3 enp1s0; do ip link set $q up 2>/dev/null && break; done; " +
@@ -254,20 +293,42 @@ else
            /lib/live/mount/medium/live/filesystem.squashfs \
            /cdrom/live/filesystem.squashfs \
            /run/archiso/bootmnt/arch/x86_64/airootfs.sfs \
-           /run/miso/bootmnt/miso/x86_64/rootfs.sfs; do
+           /run/miso/bootmnt/miso/x86_64/rootfs.sfs \
+           /antiX/linuxfs /run/live/medium/antiX/linuxfs; do
     [ -f "$c" ] && SQ="$c" && break
   done
   if [ -z "$SQ" ]; then
     mkdir -p /mnt/iso
     mount -o ro /dev/sr0 /mnt/iso 2>/dev/null || mount -o ro /dev/cdrom /mnt/iso || true
-    for c in /mnt/iso/LiveOS/squashfs.img /mnt/iso/live/filesystem.squashfs; do
+    for c in /mnt/iso/LiveOS/squashfs.img /mnt/iso/live/filesystem.squashfs \
+             /mnt/iso/antiX/linuxfs /mnt/iso/KNOPPIX/KNOPPIX; do
       [ -f "$c" ] && SQ="$c" && break
     done
   fi
+  # Modular live stacks (slax .sb, porteus .xzm, minios .sb): no single
+  # squashfs carries the rootfs — overlay-mount the sorted module set.
+  if [ -z "$SQ" ]; then
+    MODS=$(find /mnt/iso -maxdepth 3 \( -name '*.sb' -o -name '*.xzm' \) 2>/dev/null | sort)
+    if [ -n "$MODS" ]; then
+      LOWER=""
+      i=0
+      for m in $MODS; do
+        i=$((i+1)); mkdir -p /mnt/mod$i
+        mount -o loop,ro "$m" /mnt/mod$i 2>/dev/null && \
+          LOWER="${LOWER:+$LOWER:}/mnt/mod$i"
+      done
+      if [ -n "$LOWER" ]; then
+        mkdir -p /mnt/src
+        mount -t overlay -o "lowerdir=$LOWER" overlay /mnt/src && SQ=overlay || true
+      fi
+    fi
+  fi
   echo "SQ=$SQ"
-  [ -n "$SQ" ] && [ -f "$SQ" ] || { echo "${TM}FAIL__ nosquashfs"; exit 1; }
-  mkdir -p /mnt/src /mnt/root
-  mount -o loop,ro "$SQ" /mnt/src || { echo "${TM}FAIL__ sqmount"; exit 1; }
+  if [ "$SQ" != overlay ]; then
+    [ -n "$SQ" ] && [ -f "$SQ" ] || { echo "${TM}FAIL__ nosquashfs"; exit 1; }
+    mkdir -p /mnt/src /mnt/root
+    mount -o loop,ro "$SQ" /mnt/src || { echo "${TM}FAIL__ sqmount"; exit 1; }
+  fi
   SRC=/mnt/src
   if [ -f /mnt/src/LiveOS/rootfs.img ]; then
     mount -o loop,ro /mnt/src/LiveOS/rootfs.img /mnt/root || { echo "${TM}FAIL__ rootfsmount"; exit 1; }
@@ -307,6 +368,21 @@ else
   tar -C "$SRC" -cf - . | tar -C /mnt/dst -xf - || { echo "${TM}FAIL__ cp"; exit 1; }
 fi
 sync
+
+# Some live layouts (knoppix/slax/modular) keep kernel+initrd on the
+# medium, outside the rootfs — a cloned /boot without them can never
+# generate a working grub.cfg. Borrow the pair we booted from.
+if ! ls /mnt/dst/boot/vmlinuz* /mnt/dst/boot/kernel* /mnt/dst/boot/bzimage* \
+      /mnt/dst/boot/linux* >/dev/null 2>&1; then
+  for d in /mnt/iso /cdrom /run/live/medium /run/archiso/bootmnt /run/miso/bootmnt /; do
+    [ -d "$d" ] || continue
+    K=$(find "$d" -maxdepth 4 -name 'vmlinuz*' -o -name 'kernel*' -o -name 'bzimage*' 2>/dev/null | head -1)
+    I=$(find "$d" -maxdepth 4 -name 'initrd*' -o -name 'initramfs*' -o -name 'initrfs*' 2>/dev/null | head -1)
+    if [ -n "$K" ] && [ -n "$I" ]; then
+      cp "$K" /mnt/dst/boot/vmlinuz-live && cp "$I" /mnt/dst/boot/initrd-live && break
+    fi
+  done
+fi
 
 mkdir -p /mnt/dst/boot /mnt/dst/proc /mnt/dst/sys /mnt/dst/dev/pts
 mount --bind /dev /mnt/dst/dev
@@ -389,6 +465,21 @@ fi
 # now, not at boot. Undefined linkage → same FAIL, never a timeout.
 ldd -r /usr/sbin/sshd 2>/dev/null | grep -qE 'not found|undefined' && \
   { echo "${TM}FAIL__ sshdlink"; exit 1; }
+# qemu-guest-agent: best-effort — the pm-install path is the same
+# as sshd; a guest without the package simply loses QMP conveniences.
+if [ ! -x /usr/sbin/qemu-ga ] && [ ! -x /usr/bin/qemu-ga ]; then
+  for try in "apt-get update && apt-get install -y qemu-guest-agent" \
+             "pacman -Sy --noconfirm qemu-guest-agent" \
+             "dnf install -y qemu-guest-agent" \
+             "zypper --non-interactive install qemu-guest-agent" \
+             "xbps-install -Sy qemu-guest-agent" \
+             "apk add qemu-guest-agent" \
+             "eopkg install -y --ignore-dependency --ignore-file-conflicts qemu-guest-agent" \
+             "urpmi --auto qemu-guest-agent" \
+             "emerge -1 app-emulation/qemu-guest-agent"; do
+    sh -c "$try" >/dev/null 2>&1 && break
+  done
+fi
 ssh-keygen -A 2>/dev/null || ssh-keygen -t ed25519 -f /etc/ssh/ssh_host_ed25519_key -N '' 2>/dev/null || true
 # sshd_config: drop-in dir + password+key auth whatever the base was.
 mkdir -p /etc/ssh/sshd_config.d
@@ -399,7 +490,7 @@ printf 'PasswordAuthentication yes\nPubkeyAuthentication yes\n' > /etc/ssh/sshd_
 # --- service enablement by init -------------------------------------
 if command -v systemctl >/dev/null 2>&1; then
   systemctl unmask sshd ssh 2>/dev/null || true
-  systemctl enable sshd ssh NetworkManager systemd-networkd dhcpcd 2>/dev/null || true
+  systemctl enable sshd ssh NetworkManager systemd-networkd dhcpcd qemu-guest-agent 2>/dev/null || true
   systemctl enable serial-getty@ttyS0.service 2>/dev/null || true
   for u in sshd.service ssh.service; do
     [ -f /usr/lib/systemd/system/$u ] && \

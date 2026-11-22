@@ -379,18 +379,18 @@ func TestGatedProviderMatrix(t *testing.T) {
 		{"debian", "13", "", "debian-preseed", true},
 		{"debian", "13", "netinst", "debian-preseed", true},
 		{"debian", "13", "standard", "debian-preseed", true},
-		{"debian", "13", "xfce", "", false}, // calamares live — ungated
+		{"debian", "13", "xfce", "live-clone", true}, // calamares live — clone
 		{"devuan", "5", "netinst", "debian-preseed", true},
-		{"devuan", "5", "desktop", "", false},
+		{"devuan", "5", "desktop", "live-clone", true},
 		{"trisquel", "11", "netinst", "debian-preseed", true},
-		{"trisquel", "11", "desktop", "", false},
+		{"trisquel", "11", "desktop", "live-clone", true},
 		// Fedora anaconda editions only.
 		{"fedora", "42", "Server", "anaconda-kickstart", true},
 		{"fedora", "42", "Everything", "anaconda-kickstart", true},
-		{"fedora", "42", "Spins", "", false},
+		{"fedora", "42", "Spins", "live-clone", true},
 		// Misc gates.
 		{"mageia", "8", "DVD", "mageia-autoinst", true},
-		{"mageia", "8", "Live", "", false},
+		{"mageia", "8", "Live", "live-clone", true},
 		{"opensuse", "15.6", "", "opensuse-autoyast", true},
 		{"opensuse", "microos", "", "", false},
 		{"opensuse-slowroll", "15.6", "", "opensuse-autoyast", true},
@@ -403,6 +403,14 @@ func TestGatedProviderMatrix(t *testing.T) {
 		{"freepbx", "17", "", "debian-preseed", true},
 		{"freepbx", "16", "", "", false},
 		{"elastix", "anything", "", "debian-preseed", true},
+		{"gentoo", "latest", "livegui", "live-clone", true},
+		{"gentoo", "latest", "minimal", "", false}, // static stage3
+		{"voyager", "", "debian", "live-clone", true},
+		{"voyager", "", "lts", "casper-clone", true},
+		{"altlinux", "", "server", "visual", true},
+		{"altlinux", "", "workstation", "", false}, // static live-clone
+		{"rosa", "", "server", "anaconda-kickstart", true},
+		{"rosa", "", "plasma5", "", false}, // static live-clone
 		{"unknown-os", "1", "", "", false},
 	}
 	for _, tc := range cases {
