@@ -1,8 +1,15 @@
 name: Catalog health
 on:
   schedule:
-    - cron: '0 6 * * 1'
+    - cron: '0 6 * * 1'    # Monday: check-catalog + probe sweep (SLO)
+    - cron: '30 5 * * 0'   # Sunday: mutation testing (gremlins)
   workflow_dispatch:
+    inputs:
+      run_mutation:
+        description: 'Run mutation testing job'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -17,3 +24,46 @@ jobs:
           go-version: '1.25'
       - run: go run ./tools/dev build
       - run: go run ./tools/dev check-catalog
+      # Weekly upstream-drift probe: full --check-json sweep against
+      # the SLO in docs/catalog/trust-matrix.md (0 error rows, ≥95%
+      # pass on probeable cells). Scheduled runs only — a PR touching
+      # the catalog does not pay the sweep cost.
+      - name: Catalog probe sweep (SLO)
+        run: go run ./tools/dev check-catalog --probe
+        if: github.event_name == 'schedule'
+
+  mutation:
+    # Weekly (Sunday 05:30 UTC) or manual dispatch. gremlins mutates
+    # only covered code and runs just the covering tests, so the
+    # fixture-driven catalog suite stays cheap per mutant. The bar
+    # is --threshold-efficacy 80 (same as quickprovision-quality):
+    # killed/(killed+lived) ≥ 80% proves the suite kills semantic
+    # regressions, not just compiles.
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '30 5 * * 0') ||
+      (github.event_name == 'workflow_dispatch' && inputs.run_mutation)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
+        with:
+          go-version: '1.25'
+      - name: install gremlins
+        run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
+      - name: mutation testing — quickget-catalog
+        working-directory: tools/quickget-catalog
+        run: |
+          gremlins unleash . \
+            --workers "$(nproc)" \
+            --threshold-efficacy 80 \
+            -o mutation.json 2>&1 | tee mutation.out
+      - name: upload mutation report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        if: always()
+        with:
+          name: quickget-catalog-mutation
+          path: |
+            tools/quickget-catalog/mutation.out
+            tools/quickget-catalog/mutation.json
+          if-no-files-found: ignore

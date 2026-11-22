@@ -384,10 +384,7 @@ var indexAMResolvers = map[string]osResolver{
 	},
 	"alma": func(release, edition, arch string) (string, string, error) {
 		// Majors hold "X-latest" plus the current pinned "X.Y" files.
-		a := "x86_64"
-		if arch == "arm64" {
-			a = "aarch64"
-		}
+		a := SpellArch("qemu", arch)
 		dir := strings.SplitN(release, ".", 2)[0]
 		ver := release
 		if !strings.Contains(release, ".") {

@@ -24,7 +24,9 @@ func TestScrapeArtixlinux(t *testing.T) {
 	fakeFetch(t, map[string]string{
 		"https://iso.artixlinux.org/iso/sha256sums": artixSums(),
 	})
-	u, sha, err := scrape("artixlinux", "20240102", "xfce", "amd64")
+	r1, err := scrape("artixlinux", "20240102", "xfce", "amd64")
+	u := r1.URL
+	sha := r1.Integrity.Digest
 	if err != nil {
 		t.Fatalf("scrape: %v", err)
 	}
@@ -35,7 +37,9 @@ func TestScrapeArtixlinux(t *testing.T) {
 		t.Fatalf("sha %q want xfce line's %q", sha, artixSHAXfce)
 	}
 	// Edition is part of the ISO name — openbox resolves its own hash.
-	u, sha, err = scrape("artixlinux", "20240102", "openbox", "amd64")
+	r2, err := scrape("artixlinux", "20240102", "openbox", "amd64")
+	u = r2.URL
+	sha = r2.Integrity.Digest
 	if err != nil || sha != artixSHAOpenbox {
 		t.Fatalf("openbox: %q %q %v", u, sha, err)
 	}

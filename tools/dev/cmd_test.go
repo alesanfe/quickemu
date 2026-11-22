@@ -120,20 +120,37 @@ func TestCmdProbeAndCatalog(t *testing.T) {
 	}
 	// check-catalog: valid JSON → 0, bad JSON → 1, empty → 1.
 	stubExec(t, `[{"a":1}]`, 0)
-	if rc := cmdCheckCatalog(); rc != 0 {
+	if rc := cmdCheckCatalog(nil); rc != 0 {
 		t.Fatalf("catalog rc=%d", rc)
 	}
 	stubExec(t, `not json`, 0)
-	if rc := cmdCheckCatalog(); rc != 1 {
+	if rc := cmdCheckCatalog(nil); rc != 1 {
 		t.Fatalf("bad json rc=%d", rc)
 	}
 	stubExec(t, `[]`, 0)
-	if rc := cmdCheckCatalog(); rc != 1 {
+	if rc := cmdCheckCatalog(nil); rc != 1 {
 		t.Fatalf("empty rc=%d", rc)
 	}
 	stubExec(t, "", 1)
-	if rc := cmdCheckCatalog(); rc != 1 {
+	if rc := cmdCheckCatalog(nil); rc != 1 {
 		t.Fatalf("exec fail rc=%d", rc)
+	}
+	// --probe: sweep SLO — error rows or <95% pass fail the gate.
+	t.Setenv("STUB_MAP",
+		`--list-json=>[{"a":1}];;--check-json=>{"data":{"results":[{"status":"pass"},{"status":"pass"},{"status":"skip"}]}}`)
+	stubExec(t, "", 0)
+	if rc := cmdCheckCatalog([]string{"--probe"}); rc != 0 {
+		t.Fatalf("probe clean rc=%d", rc)
+	}
+	t.Setenv("STUB_MAP",
+		`--list-json=>[{"a":1}];;--check-json=>{"data":{"results":[{"status":"pass"},{"status":"error"}]}}`)
+	if rc := cmdCheckCatalog([]string{"--probe"}); rc != 1 {
+		t.Fatal("error rows must fail the probe")
+	}
+	t.Setenv("STUB_MAP",
+		`--list-json=>[{"a":1}];;--check-json=>{"data":{"results":[{"status":"fail"},{"status":"fail"},{"status":"fail"},{"status":"pass"}]}}`)
+	if rc := cmdCheckCatalog([]string{"--probe"}); rc != 1 {
+		t.Fatal("sub-95% pass ratio must fail the probe")
 	}
 }
 

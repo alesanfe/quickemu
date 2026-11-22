@@ -136,6 +136,44 @@ Follow the [guide in the wiki](https://github.com/quickemu-project/quickemu/wiki
 3. Guest-OS quirks in `tools/quickget-vm` (guestFor/osTweaks) if it
    needs non-default hardware or post-download fixups
 
+### Catalog contract checklist
+
+Every entry must satisfy the enforced contract (CI fails otherwise):
+
+- `metadata.artifacts`: at least one tagged row covering **every**
+  declared edition (exact row or `edition: ""` wildcard).
+  Tags come from the closed vocabulary — the 37 ids in
+  `knownArtifactTags` (tools/quickget-catalog/url.go), mirrored by
+  the `tags` enum in catalog/schema/catalog-entry.schema.json. Add a
+  new tag in BOTH places in the same commit.
+- Availability is data, not convention: `arch` declares supported
+  arches globally; `release_arches`/`edition_arches` override it per
+  release/edition; `release_editions` restricts which editions exist
+  per release. quickget-cli rejects invalid `release × edition ×
+  arch` combos **before any network access**, and
+  `archSupportedFor` re-gates inside quickget-catalog so direct
+  resolver calls cannot bypass it.
+- Arch spellings that differ from `amd64`/`arm64`/`x86_64`/`aarch64`
+  are declared in `archProfiles` (url.go) — resolvers call
+  `SpellArch(profile, arch)`; templates consume the same data
+  through the `%TOKEN%` aliases in `archSpellings`. Never spell an
+  arch ad hoc inside a resolver.
+- Availability/integrity is typed, not inferred: `VariantStatus`
+  gates release × edition × arch with an actionable reason;
+  `ArtifactVariant` carries the resolved URL + `Integrity`
+  (kind digest|none + source). `quickget-catalog variants <os>`
+  emits the full matrix JSON (incl. closed-vocab tags) — this is
+  the structured metadata quickgui consumes for facet filtering.
+  `integrity` also rides check-json probe rows end-to-end.
+- Integrity: a resolvable artifact SHOULD ship a digest
+  (`hash_url` template or resolver-returned sha). Variants without
+  one grade D and need an entry in
+  [docs/catalog/trust-matrix.md](docs/catalog/trust-matrix.md)'s
+  exception table.
+- Scrape resolvers: GitHub resolvers go through `ghISO`/`ghISOsha`/
+  `ghISOsums`, which order assets stable-first, prerelease-fallback
+  — never rank prereleases above stable releases.
+
 ## Versioning
 
 `tools/qelib/qelib.go` `QEVersion` is the single source of truth —

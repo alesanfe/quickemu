@@ -95,7 +95,7 @@ func main() {
 	case "probe":
 		rc = cmdProbe()
 	case "check-catalog":
-		rc = cmdCheckCatalog()
+		rc = cmdCheckCatalog(os.Args[2:])
 	case "sbom":
 		rc = cmdSbom(os.Args[2:])
 	case "bench":

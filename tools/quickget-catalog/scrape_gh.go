@@ -53,18 +53,10 @@ var ghResolvers = map[string]osResolver{
 		return ghISO("rancher/k3os", `k3os-amd64\.iso`)
 	},
 	"kairos": func(release, edition, arch string) (string, string, error) {
-		karch := "amd64"
-		if arch == "arm64" {
-			karch = "arm64"
-		}
-		return ghISO("kairos-io/kairos", `kairos-.*`+karch+`.*\.iso`)
+		return ghISO("kairos-io/kairos", `kairos-.*`+SpellArch("debian", arch)+`.*\.iso`)
 	},
 	"taloslinux": func(release, edition, arch string) (string, string, error) {
-		tarch := "amd64"
-		if arch == "arm64" {
-			tarch = "arm64"
-		}
-		return ghISO("siderolabs/talos", `metal-`+tarch+`\.iso`)
+		return ghISO("siderolabs/talos", `metal-`+SpellArch("debian", arch)+`\.iso`)
 	},
 	"toaruos": func(release, edition, arch string) (string, string, error) {
 		return ghISO("klange/toaruos", `\.iso$`)
@@ -118,10 +110,7 @@ var ghResolvers = map[string]osResolver{
 	},
 	"vinix": func(release, edition, arch string) (string, string, error) {
 		// vlang/vinix: vinix-{amd64,arm64}.iso + SHA256SUMS manifest.
-		a := "amd64"
-		if arch == "arm64" {
-			a = "arm64"
-		}
+		a := SpellArch("debian", arch)
 		return ghISOsums("vlang/vinix", `vinix-`+a+`\.iso`, `/SHA256SUMS$`)
 	},
 	"cervus": func(release, edition, arch string) (string, string, error) {

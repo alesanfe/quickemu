@@ -130,11 +130,12 @@ type catCmd func(cat *Catalog, args []string) int
 
 var catCmds = map[string]catCmd{
 	"list": cmdList, "releases": cmdReleases, "releases-all": cmdReleasesAll,
-	"editions": cmdEditions, "arch": cmdArch, "url": cmdURL, "check": cmdCheck,
+	"editions": cmdEditions, "editions-all": cmdEditionsAll,
+	"arch": cmdArch, "url": cmdURL, "check": cmdCheck,
 	"check-json": cmdCheckJSON, "check-artifact": cmdCheckArtifact,
 	"check-artifact-json": cmdCheckArtifactJSON,
 	"info":                cmdInfo, "info-json": cmdInfoJSON, "trust": cmdTrust,
-	"meta": cmdMeta, "tags": cmdTags,
+	"meta": cmdMeta, "tags": cmdTags, "variants": cmdVariants,
 }
 
 // Every subcommand except list indexes args[1] — missing operand
@@ -144,7 +145,7 @@ var needsOS = map[string]bool{
 	"check": true, "check-json": true, "check-artifact": true,
 	"check-artifact-json": true,
 	"info":                true, "info-json": true, "trust": true,
-	"tags": true,
+	"tags": true, "variants": true,
 }
 
 // relArgs unpacks the optional [release] [edition] [arch] tail shared
@@ -253,6 +254,35 @@ func cmdReleasesAll(cat *Catalog, _ []string) int {
 	return 0
 }
 
+// editionsForEntry resolves the edition list for one (os, release)
+// pair — the same precedence cmdEditions applies: release_editions,
+// then static editions, then live scrape.
+func editionsForEntry(e Entry, release string) []string {
+	if eds := e.ReleaseEditions[release]; release != "" && len(eds) > 0 {
+		return eds
+	}
+	if len(e.Editions) > 0 {
+		return e.Editions
+	}
+	return scrapeEditions(e.OS, release)
+}
+
+// cmdEditionsAll prints "os<TAB>release<TAB>ed ed …" for every static
+// release of every entry — the editions counterpart of releases-all.
+// quickget-cli's --list consumes it so scrape-resolved editions (vom
+// machine slugs, aros arches, webos-ose variants) appear as options
+// instead of a single blank one.
+func cmdEditionsAll(cat *Catalog, _ []string) int {
+	for _, e := range cat.Entries {
+		for _, rel := range e.Releases {
+			if eds := editionsForEntry(e, rel); len(eds) > 0 {
+				fmt.Printf("%s\t%s\t%s\n", e.OS, rel, strings.Join(eds, " "))
+			}
+		}
+	}
+	return 0
+}
+
 func cmdEditions(cat *Catalog, args []string) int {
 	{
 		// editions <os> [release] — static list, or live scrape for
@@ -266,15 +296,7 @@ func cmdEditions(cat *Catalog, args []string) int {
 		if len(args) > 2 {
 			release = args[2]
 		}
-		if eds := e.ReleaseEditions[release]; release != "" && len(eds) > 0 {
-			fmt.Println(strings.Join(eds, " "))
-			return 0
-		}
-		if len(e.Editions) > 0 {
-			fmt.Println(strings.Join(e.Editions, " "))
-			return 0
-		}
-		if eds := scrapeEditions(e.OS, release); len(eds) > 0 {
+		if eds := editionsForEntry(*e, release); len(eds) > 0 {
 			fmt.Println(strings.Join(eds, " "))
 		}
 	}
@@ -314,6 +336,14 @@ func cmdURL(cat *Catalog, args []string) int {
 			return 1
 		}
 		release, edition, arch := relArgs(args)
+		// Gate on the effective edition ("" defaults to the first
+		// declared) but resolve with the requested one — output and
+		// resolution parity with the pre-gate behaviour.
+		if ok, reason := VariantStatus(e, effectiveRelease(e, release),
+			effectiveEdition(e, release, edition), arch); !ok {
+			fmt.Printf("ERROR! %s\n", reason)
+			return 1
+		}
 		if e.OS == "macos" {
 			// get_macos show op: prints the raw recovery dmg link;
 			// the caller pads it into the test_result label column.
@@ -321,27 +351,18 @@ func cmdURL(cat *Catalog, args []string) int {
 			fmt.Println(link)
 			return 0
 		}
-		if e.Scrape {
-			// Live resolution is native Go (scrape.go) — the scraper
-			// mirrors the Bash get_<os> logic 1:1. No Bash delegation.
-			full, hash, err := scrape(e.OS, release, edition, arch)
-			if err != nil {
-				// A get_* die() surfaces its ERROR! line on stdout and
-				// the whole run exits 1.
-				fmt.Printf("ERROR! %v\n", err)
-				return 1
-			}
-			out := full
-			if hash != "" {
-				out = full + " " + hash
-			}
-			fmt.Println(out)
-			return 0
+		// One resolution path (scrape or static): resolveOS returns
+		// the typed resolution — no second code path to drift.
+		r, err := resolveOS(e, release, edition, arch)
+		if err != nil {
+			// A get_* die() surfaces its ERROR! line on stdout and
+			// the whole run exits 1.
+			fmt.Printf("ERROR! %v\n", err)
+			return 1
 		}
-		full, hash := resolveURL(e, release, edition, arch)
-		out := full
-		if hash != "" {
-			out = full + " " + hash
+		out := r.URL
+		if r.Integrity.Digest != "" {
+			out = r.URL + " " + r.Integrity.Digest
 		}
 		fmt.Println(out)
 	}
@@ -358,12 +379,13 @@ func cmdURL(cat *Catalog, args []string) int {
 // format — ISO9660 PVD, QCOW2, ZIP, GZIP, XZ, ZSTD). Artifact names
 // the recognized format when Level=="artifact".
 type checkOutcome struct {
-	Status   string `json:"status"` // pass|fail|skip
-	Label    string `json:"label"`
-	URL      string `json:"url,omitempty"`
-	Reason   string `json:"reason,omitempty"`
-	Level    string `json:"level,omitempty"`
-	Artifact string `json:"artifact,omitempty"`
+	Status    string `json:"status"` // pass|fail|skip
+	Label     string `json:"label"`
+	URL       string `json:"url,omitempty"`
+	Reason    string `json:"reason,omitempty"`
+	Level     string `json:"level,omitempty"`
+	Artifact  string `json:"artifact,omitempty"`
+	Integrity string `json:"integrity,omitempty"` // digest|none — typed, never inferred from ""
 }
 
 // probeCheck resolves the artifact URL for <os> <release> [edition]
@@ -383,14 +405,21 @@ func probeCheck(cat *Catalog, args []string) (checkOutcome, bool) {
 		label += "-" + edition
 	}
 	out := checkOutcome{Label: label}
-	if !archSupported(e, arch) {
-		out.Status, out.Reason = "skip", "not available for "+arch
+	if ok, reason := VariantStatus(e, effectiveRelease(e, release),
+		effectiveEdition(e, release, edition), arch); !ok {
+		out.Status, out.Reason = "skip", reason
 		return out, true
 	}
 	// windows/windows-server always SKIP in test mode — the gated
 	// Microsoft flow can't be URL-probed (check.sh windows branch).
 	if e.OS == "windows" || e.OS == "windows-server" {
 		out.Status, out.Reason = "skip", "windows check not supported"
+		return out, true
+	}
+	// macos-golden pulls a digest-pinned ghcr image inside
+	// quickget-vm — there is no plain artifact URL to probe.
+	if e.OS == "macos-golden" {
+		out.Status, out.Reason = "skip", "golden image check not supported"
 		return out, true
 	}
 	if e.OS == "macos" {
@@ -411,18 +440,16 @@ func probeCheck(cat *Catalog, args []string) (checkOutcome, bool) {
 		return out, true
 	}
 	full := ""
-	if e.Scrape {
-		// Resolution failures degrade to an empty URL like the
-		// Bash $(get_*) capture — web_check "" fails → FAIL line,
-		// the op still completes rc0. The diagnostic stays on stderr.
-		f, _, err := scrape(e.OS, release, edition, arch)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "scrape:%s %v\n", e.OS, err)
-		} else {
-			full = f
-		}
+	out.Integrity = "none"
+	// Resolution failures degrade to an empty URL like the
+	// Bash $(get_*) capture — web_check "" fails → FAIL line,
+	// the op still completes rc0. The diagnostic stays on stderr.
+	r, err := resolveOS(e, release, edition, arch)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "resolve:%s %v\n", e.OS, err)
 	} else {
-		full, _ = resolveURL(e, release, edition, arch)
+		full = r.URL
+		out.Integrity = r.Integrity.Kind.String()
 	}
 	out.URL = full
 	out.Status = "fail"
@@ -698,25 +725,41 @@ func cmdTrust(cat *Catalog, args []string) int {
 // verifies content integrity regardless of whether the artifact
 // itself arrived over http or https.
 func trustOf(e *Entry, release, edition, arch string) string {
-	if e.Scrape {
-		url, hash, _ := scrape(e.OS, release, edition, arch)
-		if url == "" {
-			return "E"
-		}
-		if hash != "" {
-			return "C"
-		}
-		return "D"
-	}
-	full, hash, hashSrc := resolveURLSrc(e, release, edition, arch)
-	if full == "" {
+	if ok, _ := VariantStatus(e, effectiveRelease(e, release),
+		effectiveEdition(e, release, edition), arch); !ok {
 		return "E"
 	}
-	if hash == "" {
+	// Custom-pipeline OSes resolve their media inside quickget-vm —
+	// Apple recovery sessions, the gated Microsoft download flow and
+	// digest-pinned ghcr golden images — so the catalog has no URL to
+	// probe. They are first-party or content-addressed sources, not
+	// community mirrors: grade them by what the pipeline verifies
+	// instead of E, which would deadlock the trust gate for downloads
+	// that demonstrably work.
+	switch e.OS {
+	case "macos", "windows", "windows-server":
+		return "D"
+	case "macos-golden":
+		return "C" // layer digest pinned in quickget-vm goldenImages
+	}
+	// Single resolution path: the ArtifactVariant carries URL +
+	// typed integrity + provenance source; grading is derived from
+	// it instead of a second scrape/resolve pass that could drift.
+	v, err := Variant(e, release, edition, arch)
+	if err != nil || !v.Available || v.URL == "" {
+		return "E"
+	}
+	if v.Integrity.Kind == IntegrityNone {
 		return "D"
 	}
-	if hashSrc != "" && strings.HasPrefix(hashSrc, "https://") &&
-		sameOrigin(full, hashSrc) {
+	// Grading is derived from the integrity provenance itself: a
+	// resolver-sourced digest is live-fetched with opaque provenance
+	// (C); a hash_url digest grades on origin and transport (A/B).
+	if strings.HasPrefix(v.Integrity.Source, "resolver:") {
+		return "C"
+	}
+	if strings.HasPrefix(v.Integrity.Source, "https://") &&
+		sameOrigin(v.URL, v.Integrity.Source) {
 		return "A"
 	}
 	return "B"

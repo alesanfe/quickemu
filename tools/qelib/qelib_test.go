@@ -287,3 +287,28 @@ func TestMemMBOverflow(t *testing.T) {
 		t.Fatalf("MemMB(1048576G) = %d, want 1073741824", got)
 	}
 }
+
+func TestFindToolDevTreeBeatsStaleBinSibling(t *testing.T) {
+	// BUG-005: a stale binary next to the entry (bin/<name>, left by a
+	// manual `go build -o bin/`) must not shadow the module the dev
+	// tree actually builds — the shadowed catalog binary once served
+	// AMD64 URLs for ARM64 checks with literal %TARGETARCH% tokens.
+	tmp := t.TempDir()
+	self := filepath.Join(tmp, "bin", "entry")
+	stale := filepath.Join(tmp, "bin", "qt-foo")
+	dev := filepath.Join(tmp, "tools", "qt-foo", "qt-foo")
+	for _, f := range []string{self, stale, dev} {
+		os.MkdirAll(filepath.Dir(f), 0o755)
+		os.WriteFile(f, []byte("#!/bin/sh\n"), 0o755)
+	}
+	old := selfExe
+	selfExe = func() (string, error) { return self, nil }
+	t.Cleanup(func() { selfExe = old })
+	got, err := FindTool("qt-foo")
+	if err != nil {
+		t.Fatalf("FindTool: %v", err)
+	}
+	if got != dev {
+		t.Fatalf("dev-tree must beat stale bin/: got %q want %q", got, dev)
+	}
+}

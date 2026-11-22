@@ -230,10 +230,7 @@ var htmlNZResolvers = map[string]osResolver{
 		// arm64: Leap media names switch x86_64→aarch64 in the same
 		// distribution/leap dirs; tumbleweed-family ISOs move under
 		// ports/aarch64 (Aeon ships no aarch64 build).
-		qarch := "x86_64"
-		if arch == "arm64" {
-			qarch = "aarch64"
-		}
+		qarch := SpellArch("qemu", arch)
 		var u, iso string
 		switch release {
 		case "tumbleweed":
@@ -397,10 +394,7 @@ var htmlNZResolvers = map[string]osResolver{
 		if err != nil {
 			return "", "", err
 		}
-		want := "amd64"
-		if arch == "arm64" || arch == "aarch64" {
-			want = "arm64"
-		}
+		want := SpellArch("debian", arch)
 		iso, fallback := "", ""
 		dl := "releases/download/" + release + "/"
 		for _, m := range matchAll(body, `href="([^"]+\.iso)"`) {
@@ -438,10 +432,7 @@ var htmlNZResolvers = map[string]osResolver{
 		// get_void: edition→iso variant under live/<release>/.
 		// aarch64 ships only the 20250202 respin (base+xfce, no
 		// enterprise) — catalog release_arches/edition_arches gate it.
-		varch := "x86_64"
-		if arch == "arm64" {
-			varch = "aarch64"
-		}
+		varch := SpellArch("qemu", arch)
 		var iso string
 		switch edition {
 		case "glibc":

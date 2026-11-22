@@ -23,7 +23,9 @@ func TestScrapeAlpineCloud(t *testing.T) {
 		base:                   idx,
 		base + iso + ".sha512": strings.Repeat("d", 128) + "  " + iso,
 	})
-	u, h, err := scrape("alpine-cloud", "v3.22", "", "amd64")
+	r1, err := scrape("alpine-cloud", "v3.22", "", "amd64")
+	u := r1.URL
+	h := r1.Integrity.Digest
 	if err != nil || u != base+iso {
 		t.Fatalf("alpine-cloud url=%q err=%v", u, err)
 	}
@@ -37,7 +39,8 @@ func TestScrapeAlpineCloudARM(t *testing.T) {
 		<a href="alpine-3.22.7-x86_64-bios-cloudinit-r0.qcow2">x</a>`
 	base := "https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/cloud/"
 	fakeFetch(t, map[string]string{base: idx})
-	u, _, err := scrape("alpine-cloud", "v3.22", "", "arm64")
+	r2, err := scrape("alpine-cloud", "v3.22", "", "arm64")
+	u := r2.URL
 	if err != nil || !strings.HasSuffix(u, "alpine-3.22.7-aarch64-uefi-cloudinit-r0.qcow2") {
 		t.Fatalf("alpine-cloud arm64 url=%q err=%v", u, err)
 	}
@@ -55,14 +58,16 @@ func TestScrapeDebianCloud(t *testing.T) {
 		base + "SHA512SUMS": strings.Repeat("e", 128) + "  debian-12-genericcloud-amd64.qcow2\n" +
 			strings.Repeat("f", 128) + "  debian-12-nocloud-amd64.qcow2\n",
 	})
-	u, h, err := scrape("debian-cloud", "12", "", "amd64")
+	r3, err := scrape("debian-cloud", "12", "", "amd64")
+	u := r3.URL
+	h := r3.Integrity.Digest
 	if err != nil || u != base+"debian-12-genericcloud-amd64.qcow2" {
 		t.Fatalf("debian-cloud url=%q err=%v", u, err)
 	}
 	if h != strings.Repeat("e", 128) {
 		t.Fatalf("debian-cloud hash=%q", h)
 	}
-	if _, _, err := scrape("debian-cloud", "10", "", "amd64"); err == nil {
+	if _, err := scrape("debian-cloud", "10", "", "amd64"); err == nil {
 		t.Fatal("expected unknown-release error")
 	}
 }
@@ -77,7 +82,9 @@ func TestScrapeFedoraCloud(t *testing.T) {
 		base + "Fedora-Cloud-43-1.6.x86_64-CHECKSUM": "SHA256 (Fedora-Cloud-Base-Generic-43-1.6.x86_64.qcow2) = " +
 			strings.Repeat("a", 64),
 	})
-	u, h, err := scrape("fedora-cloud", "43", "", "amd64")
+	r4, err := scrape("fedora-cloud", "43", "", "amd64")
+	u := r4.URL
+	h := r4.Integrity.Digest
 	if err != nil || u != base+"Fedora-Cloud-Base-Generic-43-1.6.x86_64.qcow2" {
 		t.Fatalf("fedora-cloud url=%q err=%v", u, err)
 	}

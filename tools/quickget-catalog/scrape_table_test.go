@@ -457,7 +457,9 @@ func TestScrapeAll(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.os+"/"+c.rel+"/"+c.ed, func(t *testing.T) {
-			u, sha, err := scrape(c.os, c.rel, c.ed, c.arch)
+			r1, err := scrape(c.os, c.rel, c.ed, c.arch)
+			u := r1.URL
+			sha := r1.Integrity.Digest
 			if c.wantErr {
 				if err == nil {
 					t.Fatalf("want error, got %s", u)

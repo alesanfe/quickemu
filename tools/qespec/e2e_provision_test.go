@@ -50,6 +50,7 @@ type provisionCase struct {
 	os            string
 	release       string
 	edition       string
+	arch          string   // "" → amd64; "arm64" for aarch64 variant cells
 	username      string   // guests with a fixed built-in user (cirros)
 	wantProvide   string   // provider inferProvider must resolve
 	wantSteps     []string // steps that MUST appear (subset, in order)
@@ -282,7 +283,7 @@ var provisionMatrixBase = []provisionCase{
 		notes: "Everything netinst + kickstart — anaconda path for non-Server",
 	},
 	{
-		name: "mageia", os: "mageia", release: "9", edition: "DVD",
+		name: "mageia", os: "mageia", release: "10", edition: "DVD",
 		wantProvide: "mageia-autoinst",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  90, sshMin: 30, minRAM: "2G",
@@ -872,10 +873,10 @@ var provisionMatrixBase = []provisionCase{
 	// --- anaconda family: Fedora/CentOS-derived ISOs ---
 	{
 		name: "nobara", os: "nobara", release: "44", edition: "Official",
-		wantProvide: "anaconda-kickstart",
+		wantProvide: "live-clone",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  90, sshMin: 30, minRAM: "6G", minDisk: "30G",
-		notes: "gaming-fedora anaconda ISO",
+		notes: "gaming-fedora live image — anaconda never shipped; squashfs clone",
 	},
 	{
 		name: "risios", os: "risios", release: "latest",
@@ -1096,7 +1097,7 @@ var provisionMatrixBase = []provisionCase{
 		notes: "matomo SKU — php analytics stack",
 	},
 	{
-		name: "turnkeylinux-wordpress-18", os: "turnkeylinux", release: "18.1", edition: "wordpress",
+		name: "turnkeylinux-wordpress-18", os: "turnkeylinux", release: "18.2", edition: "wordpress",
 		wantProvide: "turnkey-clone",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  60, sshMin: 30,
@@ -1162,10 +1163,10 @@ var provisionMatrixBase = []provisionCase{
 	},
 	{
 		name: "nobara-steam-htpc", os: "nobara", release: "44", edition: "Steam-HTPC",
-		wantProvide: "anaconda-kickstart",
+		wantProvide: "live-clone",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 20, minDisk: "40G", minRAM: "8G",
-		notes: "gaming HTPC spin — large package payload",
+		installMin:  90, sshMin: 30, minDisk: "40G", minRAM: "8G",
+		notes: "gaming HTPC spin — large live payload to clone",
 	},
 	{
 		name: "koozali-netinstall", os: "koozali", release: "latest", edition: "netinstall",
@@ -1337,54 +1338,53 @@ var provisionMatrixBase = []provisionCase{
 	// --- visual: representative sample of the manual-install bucket ---
 	{
 		name: "mxlinux-xfce", os: "mxlinux", release: "25.3", edition: "Xfce",
-		wantProvide: "visual",
-		wantSteps:   []string{"launch"},
-		installMin:  45, interactive: true, minFreeGB: 8,
-		notes: "popular antiX-family live ISO — download+launch evidence only; " +
-			"install stays manual (representative of the visual bucket)",
+		wantProvide: "live-clone",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "25G",
+		notes: "antiX-family live ISO — merged-root squashfs clone",
 	},
 	{
 		name: "deepin", os: "deepin", release: "25.2.0",
-		wantProvide: "visual",
-		wantSteps:   []string{"launch"},
-		installMin:  45, interactive: true, minFreeGB: 8,
-		notes: "deepin desktop live ISO — launch evidence only",
+		wantProvide: "live-clone",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "25G",
+		notes: "deepin desktop live — squashfs clone, no GUI installer",
 	},
 	{
 		name: "garuda-xfce", os: "garuda", release: "latest", edition: "xfce",
-		wantProvide: "visual",
-		wantSteps:   []string{"launch"},
-		installMin:  45, interactive: true, minFreeGB: 8,
-		notes: "Garuda xfce snapshot — launch evidence only",
+		wantProvide: "live-clone",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "25G",
+		notes: "Garuda xfce — archiso merged-root clone",
 	},
 	{
 		name: "tails", os: "tails", release: "stable",
 		wantProvide: "visual",
 		wantSteps:   []string{"launch"},
 		installMin:  45, interactive: true, minFreeGB: 8,
-		notes: "Tails amnesic live ISO — launch evidence only",
+		notes: "Tails amnesic live ISO — install defeats its design; launch only",
 	},
 	{
 		name: "finnix", os: "finnix", release: "latest",
-		wantProvide: "visual",
-		wantSteps:   []string{"launch"},
-		installMin:  30, interactive: true, minFreeGB: 6,
-		notes: "Finnix install media — launch evidence only",
+		wantProvide: "live-clone",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  60, sshMin: 30, minRAM: "4G",
+		notes: "Finnix debian-live media — squashfs clone",
 	},
 	{
 		name: "caine", os: "caine", release: "14.0",
-		wantProvide: "visual",
-		wantSteps:   []string{"launch"},
-		installMin:  45, interactive: true, minFreeGB: 8,
-		notes: "CAINE forensics live ISO — launch evidence only",
+		wantProvide: "casper-clone",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  90, sshMin: 30, minDisk: "25G",
+		notes: "CAINE forensics — ubuntu casper live, squashfs clone",
 	},
 	{
 		name: "gentoo-livegui", os: "gentoo", release: "latest", edition: "livegui",
-		wantProvide: "visual",
-		wantSteps:   []string{"launch"},
-		installMin:  45, interactive: true, minFreeGB: 8,
-		notes: "live GUI DVD — gatedProvider routes it to visual; the " +
-			"stage3 flow only exists on the minimal ISO (regression pin)",
+		wantProvide: "live-clone",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "30G",
+		notes: "livegui DVD — clone the live rootfs; stage3 flow stays " +
+			"minimal-ISO-only (regression pin, was visual)",
 	},
 }
 
@@ -1422,6 +1422,100 @@ func TestProvisionPlanMatrix(t *testing.T) {
 			if got, _ := data["interactive"].(bool); got != tc.interactive {
 				t.Fatalf("interactive=%v want %v", got, tc.interactive)
 			}
+		})
+	}
+}
+
+// TestProvisionMatrixVariants — the "boots with zero configuration"
+// guarantee. Every matrix case must be an AVAILABLE catalog variant:
+// `quickget --variants <os>` declares (release × edition × arch) cells
+// with an availability flag — if a case's cell is missing or marked
+// unavailable, the pipeline can never download the artifact and the
+// VM can never boot. Plan already proves the provider+launch wiring;
+// this proves the downloadable cell itself exists.
+func TestProvisionMatrixVariants(t *testing.T) {
+	bin := Bin(t, "quickget")
+	type cell struct{ rel, ed, arch string }
+	type variant struct {
+		Release   string `json:"release"`
+		Edition   string `json:"edition"`
+		Arch      string `json:"arch"`
+		Available bool   `json:"available"`
+		Reason    string `json:"reason"`
+	}
+	cache := map[string]map[cell]bool{}
+	variantsOf := func(t *testing.T, os_, rel string) map[cell]bool {
+		key := os_ + "/" + rel
+		if m, ok := cache[key]; ok {
+			return m
+		}
+		args := []string{"--variants", os_}
+		if rel != "" {
+			args = append(args, rel)
+		}
+		r := RunArgv(t, bin, nil, args...)
+		env := r.Envelope(t)
+		if ok, _ := env["success"].(bool); !ok {
+			t.Fatalf("quickget --variants %s: %s", os_, r.Stdout)
+		}
+		data, _ := env["data"].(map[string]any)
+		raw, _ := data["variants"].([]any)
+		m := map[cell]bool{}
+		for _, rv := range raw {
+			b, _ := json.Marshal(rv)
+			var v variant
+			if json.Unmarshal(b, &v) != nil {
+				continue
+			}
+			if v.Available {
+				m[cell{v.Release, v.Edition, v.Arch}] = true
+			}
+		}
+		cache[key] = m
+		return m
+	}
+	for _, tc := range provisionMatrix {
+		tc := tc
+		t.Run("variant/"+tc.name, func(t *testing.T) {
+			arch := tc.arch
+			if arch == "" {
+				arch = "amd64"
+			}
+			m := variantsOf(t, tc.os, "")
+			// Scrape entries with no declared releases emit an empty
+			// matrix for "all releases" — probe at the pinned release
+			// so its variants materialise.
+			if len(m) == 0 {
+				m = variantsOf(t, tc.os, tc.release)
+			}
+			// Editionless entries carry ed="" in every variant —
+			// the case's edition is a label, not a catalog cell
+			// (alpine's "virt").
+			ed := tc.edition
+			haveEd := false
+			for c := range m {
+				if c.ed != "" {
+					haveEd = true
+					break
+				}
+			}
+			if !haveEd {
+				ed = ""
+			}
+			if m[cell{tc.release, ed, arch}] {
+				return
+			}
+			// "latest" is an alias — the variant matrix carries the
+			// concrete release; accept any available (ed, arch) cell.
+			if tc.release == "" || tc.release == "latest" {
+				for c := range m {
+					if c.ed == ed && c.arch == arch {
+						return
+					}
+				}
+			}
+			t.Errorf("%s %s/%s/%s not an available variant (cells: %d)",
+				tc.os, tc.release, tc.edition, arch, len(m))
 		})
 	}
 }
@@ -1632,7 +1726,11 @@ func writeProvisionProfile(t *testing.T, tc provisionCase) string {
 	if tc.edition != "" {
 		fmt.Fprintf(&b, "edition = %q\n", tc.edition)
 	}
-	fmt.Fprintf(&b, "arch = \"amd64\"\n")
+	arch := tc.arch
+	if arch == "" {
+		arch = "amd64"
+	}
+	fmt.Fprintf(&b, "arch = %q\n", arch)
 	fmt.Fprintf(&b, "[machine]\ncpus = 2\nram = %q\ndisk_size = %q\n", ram, disk)
 	if tc.needsFw == "efi" {
 		b.WriteString("boot = \"efi\"\n")
@@ -2283,51 +2381,52 @@ func stdoutTail(out string, n int) string {
 
 // provisionFamilyTotals is the reconciled case inventory (QEM-040):
 // every matrix case resolves to exactly one primary provider, and
-// these per-provider totals are the auditable sum — 725 cases. The
+// these per-provider totals are the auditable sum — 2834 cases. The
 // evaluation's "~75" was a stale approximation; this table is the
 // canonical count. Adding or removing a case fails here until the
 // totals are consciously re-pinned.
 var provisionFamilyTotals = map[string]int{
-	"alpine-unattended":          1,
-	"anaconda-kickstart":         42,
-	"appliance-image":            19,
+	"alpine-unattended":          8,
+	"anaconda-kickstart":         341,
+	"appliance-image":            104,
 	"arch-pacstrap":              2,
 	"artix-basestrap":            15,
 	"calculate-clinstall":        1,
-	"casper-clone":               4,
-	"coreos-ignition":            1,
-	"debian-preseed":             16,
-	"flatcar-ignition":           1,
-	"freebsd-shell":              3,
-	"gentoo-stage3":              1,
-	"guix-serial":                1,
-	"hardenedbsd-shell":          1,
-	"harvester-configurl":        1,
-	"kairos-configurl":           1,
+	"casper-clone":               123,
+	"coreos-ignition":            5,
+	"debian-preseed":             50,
+	"flatcar-ignition":           9,
+	"freebsd-shell":              26,
+	"gentoo-stage3":              3,
+	"guix-serial":                6,
+	"hardenedbsd-shell":          3,
+	"harvester-configurl":        2,
+	"kairos-configurl":           2,
+	"live-clone":                 512,
 	"macos-golden":               2,
 	"macos-recovery":             15,
-	"mageia-autoinst":            2,
-	"netbsd-sets":                1,
-	"nixos-serial":               2,
-	"nocloud-image":              13,
-	"openbsd-autoinstall":        1,
-	"opensuse-autoyast":          2,
-	"openwrt-serial":             1,
-	"parrot-live":                2,
-	"photon-kickstart":           1,
-	"proxmox-autoinstall":        4,
+	"mageia-autoinst":            1,
+	"netbsd-sets":                11,
+	"nixos-serial":               14,
+	"nocloud-image":              87,
+	"openbsd-autoinstall":        59,
+	"opensuse-autoyast":          19,
+	"openwrt-serial":             79,
+	"parrot-live":                6,
+	"photon-kickstart":           5,
+	"proxmox-autoinstall":        18,
 	"routeros-chr":               1,
-	"slackware-live":             1,
-	"solus-clone":                5,
-	"turnkey-clone":              3,
-	"turnkey-live":               181,
-	"ubuntu-autoinstall":         1,
-	"ubuntu-desktop-autoinstall": 7,
-	"ubiquity-preseed":           25,
-	"ultramarine-live":           2,
-	"visual":                     330,
-	"void-xbps":                  6,
-	"vyos-live":                  1,
+	"slackware-live":             6,
+	"solus-clone":                24,
+	"turnkey-clone":              91,
+	"turnkey-live":               176,
+	"ubiquity-preseed":           119,
+	"ubuntu-autoinstall":         21,
+	"ubuntu-desktop-autoinstall": 91,
+	"ultramarine-live":           8,
+	"visual":                     733,
+	"void-xbps":                  24,
+	"vyos-live":                  6,
 	"windows-autounattend":       6,
 }
 
@@ -2378,9 +2477,12 @@ func TestProvisionMatrixInventory(t *testing.T) {
 func TestProvisionMatrixCatalog(t *testing.T) {
 	var cat struct {
 		Entries []struct {
-			OS       string   `json:"os"`
-			Releases []string `json:"releases"`
-			Editions []string `json:"editions"`
+			OS            string              `json:"os"`
+			Releases      []string            `json:"releases"`
+			Editions      []string            `json:"editions"`
+			Arch          []string            `json:"arch"`
+			ReleaseArches map[string][]string `json:"release_arches"`
+			EditionArches map[string][]string `json:"edition_arches"`
 		} `json:"entries"`
 	}
 	b, err := os.ReadFile(filepath.Join(Root(), "catalog", "data", "catalog.json"))
@@ -2391,8 +2493,11 @@ func TestProvisionMatrixCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	type entry struct {
-		releases map[string]bool
-		editions map[string]bool
+		releases      map[string]bool
+		editions      map[string]bool
+		arch          map[string]bool
+		releaseArches map[string][]string
+		editionArches map[string][]string
 	}
 	idx := map[string]entry{}
 	for _, e := range cat.Entries {
@@ -2404,7 +2509,27 @@ func TestProvisionMatrixCatalog(t *testing.T) {
 		for _, v := range e.Editions {
 			ed[v] = true
 		}
-		idx[e.OS] = entry{releases: r, editions: ed}
+		a := map[string]bool{}
+		for _, v := range e.Arch {
+			a[v] = true
+		}
+		idx[e.OS] = entry{releases: r, editions: ed, arch: a,
+			releaseArches: e.ReleaseArches, editionArches: e.EditionArches}
+	}
+	// effectiveArch mirrors archSupportedFor precedence:
+	// release_arches → edition_arches → entry arch.
+	effectiveArch := func(e entry, rel, ed string) []string {
+		if a := e.releaseArches[rel]; len(a) > 0 {
+			return a
+		}
+		if a := e.editionArches[ed]; len(a) > 0 {
+			return a
+		}
+		out := []string{}
+		for v := range e.arch {
+			out = append(out, v)
+		}
+		return out
 	}
 	for _, tc := range provisionMatrix {
 		t.Run("catalog/"+tc.name, func(t *testing.T) {
@@ -2422,6 +2547,11 @@ func TestProvisionMatrixCatalog(t *testing.T) {
 			if tc.edition != "" && len(e.editions) > 0 && !e.editions[tc.edition] {
 				t.Errorf("%s edition %q not in catalog %v",
 					tc.os, tc.edition, e.editions)
+			}
+			if tc.arch != "" && len(e.arch) > 0 &&
+				!slices.Contains(effectiveArch(e, tc.release, tc.edition), tc.arch) {
+				t.Errorf("%s %s/%s arch %q not in effective catalog arches",
+					tc.os, tc.release, tc.edition, tc.arch)
 			}
 		})
 	}

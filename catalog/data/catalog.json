@@ -14944,7 +14944,7 @@
                         "amd64"
                   ],
                   "scrape": true,
-                  "status": "active",
+                  "status": "archived",
                   "image_type": "iso",
                   "download_mode": "archived",
                   "license": "redistributable",

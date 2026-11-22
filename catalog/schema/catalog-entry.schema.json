@@ -142,7 +142,20 @@
               "tags": {
                 "type": "array",
                 "items": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "kde-plasma", "xfce", "gnome", "mate", "cinnamon",
+                    "lxqt", "lxde", "budgie", "cosmic", "sway", "i3",
+                    "hyprland", "openbox", "fluxbox", "trinity",
+                    "lumina", "pantheon", "deepin-desktop", "phosh",
+                    "sugar", "miracle-wm",
+                    "desktop", "cli-only", "minimal", "lightweight",
+                    "security", "rescue", "installer",
+                    "offline-installer", "network-installer",
+                    "developer", "mobile",
+                    "english-only", "spanish", "russian",
+                    "x86", "x86_64"
+                  ]
                 },
                 "description": "taxonomy ids stamped into generated .conf as catalog_tags=; vocabulary: desktop env (kde-plasma xfce gnome mate cinnamon lxqt lxde budgie cosmic sway i3 hyprland openbox fluxbox trinity lumina pantheon deepin-desktop phosh sugar miracle-wm), category (desktop cli-only minimal lightweight security rescue installer offline-installer network-installer developer mobile), language/arch (english-only spanish russian x86 x86_64)"
               },

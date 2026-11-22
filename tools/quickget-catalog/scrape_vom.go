@@ -33,11 +33,12 @@ const vomPackagesPath = "dists/bookworm/main/binary-amd64/Packages.gz"
 var vomIndexJSON []byte
 
 type vomMachine struct {
-	Name   string `json:"name"`
-	Deb    string `json:"deb"`
-	Path   string `json:"path"`
-	SHA256 string `json:"sha256"`
-	Size   int64  `json:"size"`
+	Name       string `json:"name"`
+	Deb        string `json:"deb"`
+	Path       string `json:"path"`
+	SHA256     string `json:"sha256"`
+	Size       int64  `json:"size"`
+	BootScript string `json:"boot_script,omitempty"` // museum-designated launcher (qemu_*/86box/pcem/…); audit data, unused by resolution
 }
 
 var (

@@ -88,20 +88,81 @@ func findLine(body, re string, field int) string {
 	return ""
 }
 
-// resolveURL produces "URL HASH" the way get_<os> does. Templates use
-// %RELEASE%/%EDITION%/%ARCH% placeholders captured at dump time; hash_src
-// is the checksum-file URL pattern.
-func resolveURL(e *Entry, release, edition, arch string) (string, string) {
-	full, hash, _ := resolveURLSrc(e, release, edition, arch)
-	return full, hash
+// archProfiles is the declarative spelling registry: each named
+// profile maps canonical quickget arches (amd64/arm64) to the
+// upstream naming scheme a mirror, API field or file path uses.
+// Resolvers call SpellArch; templates consume the same data through
+// the %TOKEN% aliases in archSpellings. A missing (profile,arch)
+// pair falls back to the canonical name — the catalog gates arch
+// support upstream, so a miss means "spell it like the token".
+var archProfiles = map[string]map[string]string{
+	// qemu/kernel naming (Fedora, Alpine, openSUSE appliances, Void…)
+	"qemu": {"amd64": "x86_64", "arm64": "aarch64"},
+	// Debian port naming — the canonical token itself (Kali, Gentoo,
+	// Kairos, Talos, Ubuntu-touch…)
+	"debian": {"amd64": "amd64", "arm64": "arm64"},
+	// FreeBSD port directory name
+	"port": {"amd64": "amd64", "arm64": "aarch64"},
+	// FreeBSD ISO filename segment
+	"bsd-iso": {"amd64": "amd64", "arm64": "arm64-aarch64"},
+	// NetBSD port directory
+	"netbsd": {"amd64": "amd64", "arm64": "evbarm-aarch64"},
+	// OpenWrt target / subtarget
+	"openwrt-dir": {"amd64": "x86", "arm64": "armsr"},
+	"openwrt-sub": {"amd64": "64", "arm64": "armv8"},
+	// Flatcar artifact name: live ISO | qemu UEFI image
+	// (arm64-usr publishes no iso_image)
+	"flatcar-art": {"amd64": "flatcar_production_iso_image.iso", "arm64": "flatcar_production_qemu_uefi_image.img"},
 }
 
-// resolveURLSrc additionally returns the substituted checksum-source
-// URL ("" when the entry declares none) so trust grading can compare
-// artifact and hash origins.
-func resolveURLSrc(e *Entry, release, edition, arch string) (string, string, string) {
+// SpellArch returns the upstream spelling of a canonical arch under
+// a named profile. Non-canonical inputs (x86_64/aarch64) are
+// normalised to amd64/arm64 first so call sites never need their
+// own synonyms.
+func SpellArch(profile, arch string) string {
+	switch arch {
+	case "x86_64":
+		arch = "amd64"
+	case "aarch64":
+		arch = "arm64"
+	}
+	if p, ok := archProfiles[profile]; ok {
+		if s, ok := p[arch]; ok {
+			return s
+		}
+	}
+	return arch
+}
+
+// archSpellings registers every arch-derived template token whose
+// upstream name is neither amd64/arm64 (%ARCH%) nor x86_64/aarch64
+// (qarch) — each maps onto a profile so template and resolver
+// spellings can never diverge. A token with no spelling for the
+// requested arch stays literal so template validation surfaces the
+// gap instead of a silently wrong URL:
+//
+//	%TARGETARCH%   FreeBSD port
+//	%BSDISOARCH%   FreeBSD ISO filename
+//	%NBPORT%       NetBSD port
+//	%OWRT_DIR%     OpenWrt target
+//	%OWRT_SUB%     OpenWrt subtarget
+//	%FLATCAR_ART%  Flatcar artifact basename
+var archSpellings = map[string]map[string]string{
+	"%TARGETARCH%":  archProfiles["port"],
+	"%BSDISOARCH%":  archProfiles["bsd-iso"],
+	"%NBPORT%":      archProfiles["netbsd"],
+	"%OWRT_DIR%":    archProfiles["openwrt-dir"],
+	"%OWRT_SUB%":    archProfiles["openwrt-sub"],
+	"%FLATCAR_ART%": archProfiles["flatcar-art"],
+}
+
+// resolveEntry produces the template entry's resolution natively:
+// the artifact URL plus typed integrity whose Source is the resolved
+// checksum-source URL ("" when the entry declares none) — the
+// provenance trust grading compares artifact and hash origins on.
+func resolveEntry(e *Entry, release, edition, arch string) resolution {
 	if e.URL == "" {
-		return "", "", ""
+		return resolution{}
 	}
 	// %EDITION% carries the filename spelling: users pass lowercase
 	// (solus budgie → Solus-Budgie-…), so substitute the canonical
@@ -121,27 +182,11 @@ func resolveURLSrc(e *Entry, release, edition, arch string) (string, string, str
 		s = strings.ReplaceAll(s, "%RELEASE%", release)
 		s = strings.ReplaceAll(s, "%EDITION%", edition)
 		s = strings.ReplaceAll(s, "%ARCH%", archTok)
-		// Arch-derived upstream spellings that are neither amd64/arm64
-		// (%ARCH%) nor x86_64/aarch64 (qarch):
-		//   %TARGETARCH%   FreeBSD port:  amd64 | aarch64
-		//   %BSDISOARCH%   FreeBSD ISO:   amd64 | arm64-aarch64
-		//   %NBPORT%       NetBSD port:   amd64 | evbarm-aarch64
-		//   %OWRT_DIR%     OpenWrt target: x86 | armsr
-		//   %OWRT_SUB%     OpenWrt subtarget: 64 | armv8
-		//   %FLATCAR_ART%  Flatcar artifact: live ISO | qemu UEFI image
-		//                  (arm64-usr publishes no iso_image)
-		tgt, bsd, nb, owdir, owsub := "amd64", "amd64", "amd64", "x86", "64"
-		fcart := "flatcar_production_iso_image.iso"
-		if arch == "arm64" {
-			tgt, bsd, nb, owdir, owsub = "aarch64", "arm64-aarch64", "evbarm-aarch64", "armsr", "armv8"
-			fcart = "flatcar_production_qemu_uefi_image.img"
+		for tok, spelling := range archSpellings {
+			if v := spelling[arch]; v != "" {
+				s = strings.ReplaceAll(s, tok, v)
+			}
 		}
-		s = strings.ReplaceAll(s, "%TARGETARCH%", tgt)
-		s = strings.ReplaceAll(s, "%BSDISOARCH%", bsd)
-		s = strings.ReplaceAll(s, "%NBPORT%", nb)
-		s = strings.ReplaceAll(s, "%OWRT_DIR%", owdir)
-		s = strings.ReplaceAll(s, "%OWRT_SUB%", owsub)
-		s = strings.ReplaceAll(s, "%FLATCAR_ART%", fcart)
 		return s
 	}
 	base := expandVars(sub(e.URL), "", "", release, edition)
@@ -182,7 +227,7 @@ func resolveURLSrc(e *Entry, release, edition, arch string) (string, string, str
 	} else if iso != "" {
 		full = base + iso
 	}
-	return full, hash, hashSrc
+	return resolution{URL: full, Integrity: integrityOf(hash, hashSrc)}
 }
 
 // canonicalEdition maps a user-supplied edition to the catalog's
@@ -233,6 +278,39 @@ func artifactISO(e *Entry, release, edition string) string {
 // tagTokenRe bounds catalog_tags values written into generated .conf
 // files: tokens stay free of quotes, whitespace and TOML-hostile bytes.
 var tagTokenRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
+
+// knownArtifactTags is the CLOSED tag vocabulary v1 — the same ids
+// catalog/schema/catalog-entry.schema.json declares as an enum.
+// Quickgui validates catalog_tags against this list and drops unknown
+// ids, so a tag that is not registered here never reaches the UI.
+// Facets (kept in sync with the schema description):
+//
+//	desktop environment: kde-plasma xfce gnome mate cinnamon lxqt lxde
+//	  budgie cosmic sway i3 hyprland openbox fluxbox trinity lumina
+//	  pantheon deepin-desktop phosh sugar miracle-wm
+//	category: desktop cli-only minimal lightweight security rescue
+//	  installer offline-installer network-installer developer mobile
+//	language: english-only spanish russian
+//	arch (transitional — real availability lives on arch/release_arches/
+//	  edition_arches; these remain until quickgui filters by the
+//	  structured fields): x86 x86_64
+//
+// Extending the vocabulary is a deliberate act: add the id here AND
+// in the schema enum in the same commit.
+var knownArtifactTags = map[string]bool{
+	"kde-plasma": true, "xfce": true, "gnome": true, "mate": true,
+	"cinnamon": true, "lxqt": true, "lxde": true, "budgie": true,
+	"cosmic": true, "sway": true, "i3": true, "hyprland": true,
+	"openbox": true, "fluxbox": true, "trinity": true, "lumina": true,
+	"pantheon": true, "deepin-desktop": true, "phosh": true,
+	"sugar": true, "miracle-wm": true,
+	"desktop": true, "cli-only": true, "minimal": true,
+	"lightweight": true, "security": true, "rescue": true,
+	"installer": true, "offline-installer": true,
+	"network-installer": true, "developer": true, "mobile": true,
+	"english-only": true, "spanish": true, "russian": true,
+	"x86": true, "x86_64": true,
+}
 
 // artifactTags collects the taxonomy tag ids declared on the
 // metadata.artifacts rows matching (release,edition), deduplicated.

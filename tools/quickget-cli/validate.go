@@ -90,6 +90,36 @@ func actURL(osName, release, edition, arch string) int {
 // releaseScopedPrecheck runs the pre-resolution gates Bash applies in
 // its bottom flow for ops with an explicit release (test/show/download).
 // Returns an exit code when the op should terminate, -1 to continue.
+// editionsFor lists the editions a release actually ships — the
+// per-release subset when declared, the OS-wide list otherwise, and
+// nil when editions are resolved live (no local evidence).
+func editionsFor(e *Entry, release string) []string {
+	if eds := e.ReleaseEditions[release]; len(eds) > 0 {
+		return eds
+	}
+	return e.Editions
+}
+
+// editionValidFor reports whether an explicitly requested edition can
+// exist for the release under catalog declarations. Empty evidence
+// (no release_editions, no editions list — dynamically scraped OSes)
+// stays permissive: only declared impossibility is rejected locally.
+func editionValidFor(e *Entry, release, edition string) bool {
+	if edition == "" {
+		return true
+	}
+	eds := editionsFor(e, release)
+	if len(eds) == 0 {
+		return true
+	}
+	for _, ed := range eds {
+		if ed == edition {
+			return true
+		}
+	}
+	return false
+}
+
 func releaseScopedPrecheck(osName, release, edition, arch string, e *Entry) int {
 	if len(e.Editions) == 0 && !archSupportFor(e, release, edition, arch) {
 		// catalog_check_os_arch → test/show ops SKIP instead of dying.
@@ -106,6 +136,14 @@ func releaseScopedPrecheck(osName, release, edition, arch string, e *Entry) int 
 		}
 		fmt.Printf("%s: %-35s (not available for %s)\n", "SKIP", label, arch)
 		return 0
+	}
+	// A release/edition pair the catalog marks impossible must die
+	// before any network probe — an upstream 404 is not a substitute
+	// for local validation (e.g. void 20250202 enterprise-*).
+	if !editionValidFor(e, release, edition) {
+		fmt.Fprintf(os.Stdout, "ERROR! '%s' is not an edition of %s %s (valid: %s)\n",
+			edition, osName, release, strings.Join(editionsFor(e, release), ", "))
+		return 1
 	}
 	lvl := trustLevel(osName, release, edition, arch)
 	if !trustOK(lvl, minTrust) {
@@ -394,6 +432,10 @@ type checkProbeResult struct {
 	// --check-json leaves them empty (reachable is its ceiling).
 	Level    string `json:"level,omitempty"`
 	Artifact string `json:"artifact,omitempty"`
+	// Typed integrity state from the catalog probe — "digest" means a
+	// checksum was resolved alongside the URL, "none" that the
+	// download is unverifiable. Absent on skip/error rows.
+	Integrity string `json:"integrity,omitempty"`
 }
 
 // runChecksJSON is the machine-readable sibling of runChecks: same
@@ -629,16 +671,18 @@ func actCheckProbe(osName, release, edition, arch, probeCmd string) []checkProbe
 			Status: "error",
 		}
 		var probe struct {
-			Status   string `json:"status"`
-			URL      string `json:"url"`
-			Reason   string `json:"reason"`
-			Level    string `json:"level"`
-			Artifact string `json:"artifact"`
+			Status    string `json:"status"`
+			URL       string `json:"url"`
+			Reason    string `json:"reason"`
+			Level     string `json:"level"`
+			Artifact  string `json:"artifact"`
+			Integrity string `json:"integrity"`
 		}
 		if err == nil && json.Unmarshal([]byte(out), &probe) == nil {
 			res.Status, res.URL, res.Reason =
 				probe.Status, probe.URL, probe.Reason
-			res.Level, res.Artifact = probe.Level, probe.Artifact
+			res.Level, res.Artifact, res.Integrity =
+				probe.Level, probe.Artifact, probe.Integrity
 		} else {
 			res.Reason = strings.TrimSpace(out)
 			if res.Reason == "" {
@@ -667,4 +711,27 @@ func validateReleaseQuiet(osName, release string) (bool, string) {
 		name = displayName(inf, osName)
 	}
 	return false, fmt.Sprintf("%s %s is not a supported release", name, release)
+}
+
+// runVariantsJSON passes the catalog availability matrix through the
+// v1 envelope — the structured variant list quickgui filters by
+// (available/reason/tags per release × edition × arch cell) instead of
+// probing each cell itself. `quickget --variants <os> [release]`.
+func runVariantsJSON(osName, release string) int {
+	if osName == "" {
+		return qelib.EmitErr("quickget.variants", "quickget/"+qelib.QEVersion,
+			"USAGE", "variants requires an OS name")
+	}
+	out, err := tool("quickget-catalog", "variants", osName, release)
+	var cells []json.RawMessage
+	if err != nil || json.Unmarshal([]byte(out), &cells) != nil {
+		return qelib.EmitErr("quickget.variants", "quickget/"+qelib.QEVersion,
+			"BACKEND", "catalog variants unavailable for "+osName)
+	}
+	qelib.EmitOK("quickget.variants", "quickget/"+qelib.QEVersion,
+		map[string]any{
+			"os":       osName,
+			"variants": cells,
+		})
+	return 0
 }

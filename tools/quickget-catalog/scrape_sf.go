@@ -168,10 +168,7 @@ var sfResolvers = map[string]osResolver{
 			base = d
 			ver = `[0-9.]+`
 		}
-		a := "amd64"
-		if arch == "arm64" {
-			a = "arm64"
-		}
+		a := SpellArch("debian", arch)
 		suf := ""
 		if edition == "lomiri" {
 			suf = "-lomiri"

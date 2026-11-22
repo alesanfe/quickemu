@@ -68,10 +68,33 @@ func TestArtifactMetadataDeclarations(t *testing.T) {
 			seen[key] = true
 			if tags, ok := a["tags"].([]any); ok {
 				for _, tag := range tags {
-					if s, ok := tag.(string); !ok || s == "" {
+					s, ok := tag.(string)
+					if !ok || s == "" {
 						t.Errorf("%s %s: non-string tag %v", e.OS, key, tag)
+						continue
+					}
+					if !knownArtifactTags[s] {
+						t.Errorf("%s %s: tag %q is outside the closed vocabulary", e.OS, key, s)
 					}
 				}
+			}
+		}
+		// Every declared edition must be covered by an exact or
+		// wildcard edition row — an untagged edition is a UI-visible
+		// classification gap.
+		for ed := range edSet {
+			covered := false
+			for _, item := range arts {
+				a, _ := item.(map[string]any)
+				if rowEd, _ := a["edition"].(string); rowEd == "" || rowEd == ed {
+					if tags, _ := a["tags"].([]any); len(tags) > 0 {
+						covered = true
+						break
+					}
+				}
+			}
+			if !covered {
+				t.Errorf("%s: edition %q has no tagged artifact row", e.OS, ed)
 			}
 		}
 	}

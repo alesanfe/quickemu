@@ -57,12 +57,43 @@ var liveReleasesAll = func() map[string][]string {
 	return m
 }
 
+// editionKey joins os+release for the live editions map — \x1f can't
+// appear in either component.
+func editionKey(osName, release string) string { return osName + "\x1f" + release }
+
+// liveEditionsAll resolves merged static+scraped edition lists per
+// (os, release) in one `quickget-catalog editions-all` process —
+// scrape-resolved editions (vom machine slugs, aros arches,
+// webos-ose variants) surface as real options in --list/--list-json
+// instead of a single blank one. Nil → csvRows falls back to the
+// static Entry.Editions. Var seam: tests stub it.
+var liveEditionsAll = func() map[string][]string {
+	out, err := qelib.ToolT("quickget-catalog", releasesAllTimeout, nil, "editions-all")
+	if err != nil {
+		return nil
+	}
+	m := make(map[string][]string)
+	for _, line := range strings.Split(out, "\n") {
+		osName, rest, ok := strings.Cut(line, "\t")
+		if !ok {
+			continue
+		}
+		rel, eds, ok := strings.Cut(rest, "\t")
+		if !ok {
+			continue
+		}
+		m[editionKey(osName, rel)] = strings.Fields(eds)
+	}
+	return m
+}
+
 func csvRows(cat []Entry, info map[string]InfoEntry) [][]string {
 	hasZsync := false
 	if _, err := exec.LookPath("zsync"); err == nil {
 		hasZsync = true
 	}
 	live := liveReleasesAll()
+	liveEd := liveEditionsAll()
 	var rows [][]string
 	for _, e := range cat {
 		inf := info[e.OS]
@@ -79,8 +110,14 @@ func csvRows(cat []Entry, info map[string]InfoEntry) [][]string {
 			if hasZsync && strings.Contains(e.OS, "ubuntu") && strings.Contains(rel, "daily") {
 				dl = "zsync"
 			}
-			if len(e.Editions) > 0 {
-				for _, ed := range e.Editions {
+			// editions-all already encodes release_editions > editions
+			// > scrape precedence — prefer it, fall back to static.
+			eds := e.Editions
+			if le, ok := liveEd[editionKey(e.OS, rel)]; ok {
+				eds = le
+			}
+			if len(eds) > 0 {
+				for _, ed := range eds {
 					rows = append(rows, []string{name, e.OS, rel, ed, dl, png, svg})
 				}
 			} else if e.OS == "windows" {

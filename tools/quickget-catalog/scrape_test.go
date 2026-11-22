@@ -6,6 +6,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -37,16 +38,18 @@ func TestScrapeAlpine(t *testing.T) {
 		"https://dl-cdn.alpinelinux.org/alpine/3.20/releases/x86_64/latest-releases.yaml": yaml,
 	}
 	fakeFetch(t, pages)
-	u, h, err := scrape("alpine", "3.20", "", "amd64")
+	r1, err := scrape("alpine", "3.20", "", "amd64")
+	u := r1.URL
+	h := r1.Integrity.Digest
 	if err != nil || !strings.HasSuffix(u, "alpine-virt-3.20.0-x86_64.iso") || len(h) != 64 {
 		t.Fatalf("alpine u=%q h=%q err=%v", u, h, err)
 	}
 	// Missing flavor → error path.
 	pages["https://dl-cdn.alpinelinux.org/alpine/3.20/releases/x86_64/latest-releases.yaml"] = "- flavor: none\n"
-	if _, _, err = scrape("alpine", "3.20", "", "amd64"); err == nil {
+	if _, err = scrape("alpine", "3.20", "", "amd64"); err == nil {
 		t.Fatal("expected flavor error")
 	}
-	if _, _, err = scrape("bogus-os", "", "", ""); err == nil {
+	if _, err = scrape("bogus-os", "", "", ""); err == nil {
 		t.Fatal("expected unimplemented error")
 	}
 }
@@ -56,7 +59,9 @@ func TestScrapeArchlinux(t *testing.T) {
 		"https://archlinux.org/releng/releases/json/": `{"releases":[
 		  {"iso_url":"https://geo.mirror/arch-2025.iso","sha256_sum":"` + strings.Repeat("c", 64) + `"}]}`,
 	})
-	u, h, err := scrape("archlinux", "", "", "amd64")
+	r4, err := scrape("archlinux", "", "", "amd64")
+	u := r4.URL
+	h := r4.Integrity.Digest
 	if err != nil || u == "" || len(h) != 64 {
 		t.Fatalf("archlinux %q %q %v", u, h, err)
 	}
@@ -67,11 +72,13 @@ func TestScrapeVanillaos(t *testing.T) {
 		"https://github.com/Vanilla-OS/live-iso/releases/expanded_assets/3.0":   `<a href="/Vanilla-OS/live-iso/releases/download/3.0/Vanilla-OS-3-stable-amd64.20261106.iso">i</a><a href="/Vanilla-OS/live-iso/releases/download/3.0/Vanilla-OS-3-stable-arm64.20261106.iso">j</a>`,
 		"https://github.com/Vanilla-OS/live-iso/releases/expanded_assets/22.10": `<a href="/Vanilla-OS/live-iso/releases/download/22.10/VanillaOS-22.10-all.20221229.iso">i</a>`,
 	})
-	u, _, err := scrape("vanillaos", "3.0", "", "arm64")
+	r5, err := scrape("vanillaos", "3.0", "", "arm64")
+	u := r5.URL
 	if err != nil || !strings.Contains(u, "arm64.20261106") {
 		t.Fatalf("vanillaos arm64 %q %v", u, err)
 	}
-	u, _, err = scrape("vanillaos", "22.10", "", "amd64")
+	r6, err := scrape("vanillaos", "22.10", "", "amd64")
+	u = r6.URL
 	if err != nil || !strings.Contains(u, "22.10-all") {
 		t.Fatalf("vanillaos -all %q %v", u, err)
 	}
@@ -83,15 +90,18 @@ func TestScrapeCrunchbangPP(t *testing.T) {
 		"https://github.com/CBPP/cbpp/releases/expanded_assets/v12.0": `<a href="/CBPP/cbpp/releases/download/v12.0/cbpp-12.0-amd64-20230611.iso">a</a><a href="/CBPP/cbpp/releases/download/v12.0/cbpp-12.0-i386-20230611.iso">b</a>`,
 		"https://github.com/CBPP/cbpp/releases/expanded_assets/v10":   `<a href="/CBPP/cbpp/releases/download/v10/cbpp-10.1-amd64-20190713.iso">a</a>`,
 	})
-	u, h, err := scrape("crunchbang++", "10.1", "", "amd64")
+	r7, err := scrape("crunchbang++", "10.1", "", "amd64")
+	u := r7.URL
+	h := r7.Integrity.Digest
 	if err != nil || !strings.HasSuffix(u, "cbpp-10.1-amd64-20190713.iso") || h != "" {
 		t.Fatalf("crunchbang++ %q %q %v", u, h, err)
 	}
-	if u, _, err = scrape("crunchbang++", "latest", "", "amd64"); err != nil ||
-		!strings.Contains(u, "cbpp-12.0-amd64") {
+	r8, err := scrape("crunchbang++", "latest", "", "amd64")
+	u = r8.URL
+	if err != nil || !strings.Contains(u, "cbpp-12.0-amd64") {
 		t.Fatalf("crunchbang++ latest %q %v", u, err)
 	}
-	if _, _, err = scrape("crunchbang++", "999", "", "amd64"); err == nil {
+	if _, err = scrape("crunchbang++", "999", "", "amd64"); err == nil {
 		t.Fatal("crunchbang++ unknown release must fail")
 	}
 }
@@ -102,7 +112,9 @@ func TestScrapeUbuntuFlavour(t *testing.T) {
 	fakeFetch(t, map[string]string{
 		"https://releases.ubuntu.com/24.04/SHA256SUMS": sums,
 	})
-	u, h, err := scrape("ubuntu", "24.04", "", "amd64")
+	r10, err := scrape("ubuntu", "24.04", "", "amd64")
+	u := r10.URL
+	h := r10.Integrity.Digest
 	if err != nil || !strings.HasSuffix(u, "ubuntu-24.04-desktop-amd64.iso") || h != "aaa" {
 		t.Fatalf("ubuntu %q %q %v", u, h, err)
 	}
@@ -110,13 +122,15 @@ func TestScrapeUbuntuFlavour(t *testing.T) {
 	fakeFetch(t, map[string]string{
 		"https://releases.ubuntu.com/16.04/MD5SUMS": "xyz abc ubuntu-16.04-server-amd64.iso\n",
 	})
-	u, h, err = scrape("ubuntu-server", "16.04", "", "amd64")
+	r11, err := scrape("ubuntu-server", "16.04", "", "amd64")
+	u = r11.URL
+	h = r11.Integrity.Digest
 	if err != nil || !strings.Contains(u, "server-amd64") {
 		t.Fatalf("server %q %q %v", u, h, err)
 	}
 	// No sums reachable → unavailable error.
 	fakeFetch(t, map[string]string{})
-	if _, _, err = scrape("ubuntu", "99.99", "", "amd64"); err == nil {
+	if _, err = scrape("ubuntu", "99.99", "", "amd64"); err == nil {
 		t.Fatal("expected unavailable")
 	}
 }
@@ -206,16 +220,18 @@ func TestScrapeRescuedStatic(t *testing.T) {
 		{"wifislax", "4.10.1", "", "wifislax-4-10-1-final_202406/wifislax-4-10-1-final.iso"},
 	}
 	for _, c := range cases {
-		u, _, err := scrape(c.os, c.rel, c.ed, "amd64")
+		r13, err := scrape(c.os, c.rel, c.ed, "amd64")
+		u := r13.URL
 		if err != nil || !strings.HasSuffix(u, c.want) && !strings.Contains(u, c.want) {
 			t.Fatalf("%s %s %s → %q %v (want contains %q)", c.os, c.rel, c.ed, u, err, c.want)
 		}
 	}
-	if _, _, err := scrape("altlinux", "11", "bogus", "amd64"); err == nil {
+	if _, err := scrape("altlinux", "11", "bogus", "amd64"); err == nil {
 		t.Fatal("altlinux bogus edition must fail")
 	}
 	// canaima 8.4 carries its pinned md5.
-	_, h, err := scrape("canaima", "8.4", "", "amd64")
+	r14, err := scrape("canaima", "8.4", "", "amd64")
+	h := r14.Integrity.Digest
 	if err != nil || h != "99c1820f7412d9b20cf81843f898ec1c" {
 		t.Fatalf("canaima 8.4 md5 %q %v", h, err)
 	}
@@ -229,28 +245,38 @@ func TestScrapeFedora(t *testing.T) {
 	  {"variant":"Workstation","subvariant":"Workstation","arch":"aarch64","version":"44","link":"https://dl/f44-ws-arm.iso","sha256":"arm"}
 	]`
 	fakeFetch(t, map[string]string{"https://getfedora.org/releases.json": body})
-	u, h, err := scrape("fedora", "44", "Workstation", "amd64")
+	r15, err := scrape("fedora", "44", "Workstation", "amd64")
+	u := r15.URL
+	h := r15.Integrity.Digest
 	if err != nil || u != "https://dl/f44-ws.iso" || h != "ws" {
 		t.Fatalf("fedora ws %q %q %v", u, h, err)
 	}
 	// Spins variant resolution.
-	if u, _, err = scrape("fedora", "43", "LXQt", "amd64"); err != nil || !strings.HasSuffix(u, "f43-lxqt.iso") {
+	r16, err := scrape("fedora", "43", "LXQt", "amd64")
+	u = r16.URL
+	if err != nil || !strings.HasSuffix(u, "f43-lxqt.iso") {
 		t.Fatalf("fedora spin %q %v", u, err)
 	}
 	// KDE is an edition ≥42.
-	if u, _, err = scrape("fedora", "44", "KDE", "amd64"); err != nil || !strings.HasSuffix(u, "f44-kde.iso") {
+	r17, err := scrape("fedora", "44", "KDE", "amd64")
+	u = r17.URL
+	if err != nil || !strings.HasSuffix(u, "f44-kde.iso") {
 		t.Fatalf("fedora kde %q %v", u, err)
 	}
 	// arm64 maps to aarch64.
-	if u, _, err = scrape("fedora", "44", "Workstation", "arm64"); err != nil || !strings.HasSuffix(u, "ws-arm.iso") {
+	r18, err := scrape("fedora", "44", "Workstation", "arm64")
+	u = r18.URL
+	if err != nil || !strings.HasSuffix(u, "ws-arm.iso") {
 		t.Fatalf("fedora arm %q %v", u, err)
 	}
 	// _Beta unescapes to a space for the version match.
 	fakeFetch(t, map[string]string{"https://getfedora.org/releases.json": `[{"variant":"Workstation","subvariant":"Workstation","arch":"x86_64","version":"45 Beta","link":"https://dl/b.iso","sha256":"b"}]`})
-	if u, _, err = scrape("fedora", "45_Beta", "Workstation", "amd64"); err != nil || !strings.HasSuffix(u, "b.iso") {
+	r19, err := scrape("fedora", "45_Beta", "Workstation", "amd64")
+	u = r19.URL
+	if err != nil || !strings.HasSuffix(u, "b.iso") {
 		t.Fatalf("fedora beta %q %v", u, err)
 	}
-	if _, _, err = scrape("fedora", "99", "Workstation", "amd64"); err == nil {
+	if _, err = scrape("fedora", "99", "Workstation", "amd64"); err == nil {
 		t.Fatal("fedora 99 must fail")
 	}
 }
@@ -261,7 +287,7 @@ func TestScrapeFedora(t *testing.T) {
 // MustCompile; truenas-scale sliced release[:1] on empty input.
 func TestScrapeInputInjection(t *testing.T) {
 	// truenas-scale: empty release must error, not panic on release[:1].
-	if _, _, err := scrape("truenas-scale", "", "", "amd64"); err == nil {
+	if _, err := scrape("truenas-scale", "", "", "amd64"); err == nil {
 		t.Fatal("truenas-scale empty release must fail")
 	}
 	// zenwalk: ".*" release widened the iso regex and returned the
@@ -271,12 +297,13 @@ func TestScrapeInputInjection(t *testing.T) {
 		 <a href="zenwalk-9.9-1.iso">b</a>`,
 		"https://download.zenwalk.org/x86_64/8.0(/": `<a href="zenwalk-8.0(-1.iso">a</a>`,
 	})
-	if u, _, err := scrape("zenwalk", ".*", "", "amd64"); err == nil {
-		t.Fatalf("zenwalk '.*' release must not resolve an iso, got %q", u)
+	if r, err := scrape("zenwalk", ".*", "", "amd64"); err == nil {
+		t.Fatalf("zenwalk '.*' release must not resolve an iso, got %q", r.URL)
 	}
 	// A release containing regex-breaking "(" must not panic MustCompile;
 	// it is a literal version string and may legitimately match.
-	u, _, err := scrape("zenwalk", "8.0(", "", "amd64")
+	r21, err := scrape("zenwalk", "8.0(", "", "amd64")
+	u := r21.URL
 	if err != nil || !strings.HasSuffix(u, "zenwalk-8.0(-1.iso") {
 		t.Fatalf("zenwalk literal '8.0(' release → %q %v", u, err)
 	}
@@ -285,7 +312,7 @@ func TestScrapeInputInjection(t *testing.T) {
 	fakeFetch(t, map[string]string{
 		"https://sourceforge.net/projects/furybsd/files/": `{"name":"KDE-12.0"}`,
 	})
-	if _, _, err := scrape("furybsd", "12.0", "(", "amd64"); err == nil {
+	if _, err := scrape("furybsd", "12.0", "(", "amd64"); err == nil {
 		t.Fatal("furybsd edition '(' must not panic or resolve")
 	}
 }
@@ -298,7 +325,7 @@ func TestScrapeAPIScrapers(t *testing.T) {
 		"https://api.pop-os.org/builds/22.04/intel":                                           `{"url":"https://iso/pop.iso","sha_sum":"popsha"}`,
 		"https://meta.cdn.soulharsh007.dev/RebornOS-ISO?format=json":                          `{"url":"https://cdn/rb.iso","md5":"rbmd5"}`,
 		"https://api.github.com/repos/Security-Onion-Solutions/securityonion/releases/latest": `{"tag_name": "3.3.0"}`,
-		"https://tails.net/install/v2/Tails/amd64/stable/latest.json":                    `{"installations":[{"installation-paths":[{"type":"iso","target-files":[{"url":"https://dl/tails.iso","sha256":"tsha"}]}]}]}`,
+		"https://tails.net/install/v2/Tails/amd64/stable/latest.json":                         `{"installations":[{"installation-paths":[{"type":"iso","target-files":[{"url":"https://dl/tails.iso","sha256":"tsha"}]}]}]}`,
 	})
 	cases := []struct{ os, rel, ed, want string }{
 		{"mageia", "9", "Plasma", "mirror/Mageia-9-Live-Plasma-x86_64.iso"},
@@ -309,7 +336,8 @@ func TestScrapeAPIScrapers(t *testing.T) {
 		{"tails", "stable", "", "tails.iso"},
 	}
 	for _, c := range cases {
-		u, _, err := scrape(c.os, c.rel, c.ed, "amd64")
+		r22, err := scrape(c.os, c.rel, c.ed, "amd64")
+		u := r22.URL
 		if err != nil || !strings.Contains(u, c.want) {
 			t.Fatalf("%s → %q %v", c.os, u, err)
 		}
@@ -317,7 +345,7 @@ func TestScrapeAPIScrapers(t *testing.T) {
 	// error paths
 	fakeFetch(t, map[string]string{})
 	for _, c := range cases {
-		if _, _, err := scrape(c.os, c.rel, c.ed, "amd64"); err == nil {
+		if _, err := scrape(c.os, c.rel, c.ed, "amd64"); err == nil {
 			t.Fatalf("%s without fixtures must fail", c.os)
 		}
 	}
@@ -331,7 +359,9 @@ func TestScrapeGentoo(t *testing.T) {
 		base + "/install-amd64-minimal-20260101T000000Z.iso.DIGESTS": "# SHA512 HASH\n" + sha + "  install-amd64-minimal-20260101T000000Z.iso\n# SHA512 HASH\n" + strings.Repeat("d", 128) + "  install-amd64-minimal-20260101T000000Z.iso.CONTENTS\n",
 	}
 	fakeFetch(t, pages)
-	u, h, err := scrape("gentoo", "latest", "minimal", "amd64")
+	r23, err := scrape("gentoo", "latest", "minimal", "amd64")
+	u := r23.URL
+	h := r23.Integrity.Digest
 	if err != nil || !strings.HasSuffix(u, "install-amd64-minimal-20260101T000000Z.iso") || h != sha {
 		t.Fatalf("gentoo u=%q h=%q err=%v", u, h, err)
 	}
@@ -345,14 +375,45 @@ func TestScrapeTurnkeyMirrorChain(t *testing.T) {
 		"https://ftp.fau.de/turnkeylinux/images/iso/":                                               `<a href="turnkey-wordpress-19.0.4-trixie-amd64.iso">w</a>`,
 		"https://ftp.fau.de/turnkeylinux/images/iso/turnkey-wordpress-19.0.4-trixie-amd64.iso.hash": shaX + "  turnkey-wordpress-19.0.4-trixie-amd64.iso",
 	})
-	u, h, err := scrape("turnkey", "latest", "wordpress", "amd64")
+	r24, err := scrape("turnkey", "latest", "wordpress", "amd64")
+	u := r24.URL
+	h := r24.Integrity.Digest
 	if err != nil || !strings.HasSuffix(u, "turnkey-wordpress-19.0.4-trixie-amd64.iso") {
 		t.Fatalf("turnkey chain u=%q err=%v", u, err)
 	}
 	if h != shaX {
 		t.Fatalf("turnkey chain hash=%q", h)
 	}
-	if _, _, err := scrape("turnkey", "latest", "nosuchapp", "amd64"); err == nil {
+	if _, err := scrape("turnkey", "latest", "nosuchapp", "amd64"); err == nil {
 		t.Fatal("turnkey chain must fail when no mirror has the file")
+	}
+}
+
+// TestGhStablePreferredOverPrerelease — BUG-004: an asset-rich
+// prerelease must not shadow a trimmed stable release; repos that
+// publish ONLY prereleases still resolve through the fallback pass.
+func TestGhStablePreferredOverPrerelease(t *testing.T) {
+	rel := func(pre bool, urls ...string) string {
+		var sb strings.Builder
+		for i, u := range urls {
+			if i > 0 {
+				sb.WriteByte(',')
+			}
+			fmt.Fprintf(&sb, `{"browser_download_url":%q}`, u)
+		}
+		return fmt.Sprintf(`{"tag_name":"v","prerelease":%v,"assets":[%s]}`, pre, sb.String())
+	}
+	fakeFetch(t, map[string]string{
+		"https://api.github.com/repos/x/stable/releases": "[" +
+			rel(true, "https://gh/rc.iso") + "," +
+			rel(false, "https://gh/stable.iso") + "]",
+		"https://api.github.com/repos/x/preonly/releases": "[" +
+			rel(true, "https://gh/only-rc.iso") + "]",
+	})
+	if u, _, err := ghISO("x/stable", `\.iso$`); err != nil || u != "https://gh/stable.iso" {
+		t.Fatalf("stable-first u=%q err=%v", u, err)
+	}
+	if u, _, err := ghISO("x/preonly", `\.iso$`); err != nil || u != "https://gh/only-rc.iso" {
+		t.Fatalf("prerelease-fallback u=%q err=%v", u, err)
 	}
 }

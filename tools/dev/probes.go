@@ -38,8 +38,14 @@ func cmdProbe() int {
 }
 
 // cmdCheckCatalog replaces tools/check-catalog: --list-json must emit
-// a non-empty JSON array (no python3 needed anymore).
-func cmdCheckCatalog() int {
+// a non-empty JSON array (no python3 needed anymore). With --probe it
+// additionally runs the full `quickget --check-json` sweep and
+// enforces the catalog-health SLO documented in
+// docs/catalog/trust-matrix.md: zero `error` rows (a gate/parse
+// failure is a catalog bug, not upstream drift) and ≥95% `pass` on
+// the rows the probe could actually reach (pass+fail; skip rows are
+// declared-unavailable cells, not regressions).
+func cmdCheckCatalog(args []string) int {
 	r := root()
 	out, err := execCommand(filepath.Join(r, "bin", "quickget"), "--list-json").Output()
 	if err != nil {
@@ -56,7 +62,56 @@ func cmdCheckCatalog() int {
 		return 1
 	}
 	fmt.Printf("%d catalog entries OK\n", len(entries))
-	return 0
+	if !slices.Contains(args, "--probe") {
+		return 0
+	}
+	out, err = execCommand(filepath.Join(r, "bin", "quickget"), "--check-json").Output()
+	if err != nil && len(out) == 0 {
+		fmt.Fprintln(os.Stderr, "check-catalog: quickget --check-json failed")
+		return 1
+	}
+	var env struct {
+		Data struct {
+			Results []struct {
+				Status string `json:"status"`
+			} `json:"results"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(out, &env); err != nil {
+		fmt.Fprintf(os.Stderr, "check-catalog: invalid check-json: %v\n", err)
+		return 1
+	}
+	var pass, fail, skip, errs int
+	for _, res := range env.Data.Results {
+		switch res.Status {
+		case "pass":
+			pass++
+		case "fail":
+			fail++
+		case "skip":
+			skip++
+		case "error":
+			errs++
+		}
+	}
+	probeable := pass + fail
+	ratio := 1.0
+	if probeable > 0 {
+		ratio = float64(pass) / float64(probeable)
+	}
+	fmt.Printf("probe: %d pass / %d fail / %d skip / %d error (%.1f%% pass)\n",
+		pass, fail, skip, errs, ratio*100)
+	rc := 0
+	if errs > 0 {
+		fmt.Fprintf(os.Stderr, "check-catalog: %d error rows — catalog/tool bugs\n", errs)
+		rc = 1
+	}
+	if probeable > 0 && ratio < 0.95 {
+		fmt.Fprintf(os.Stderr,
+			"check-catalog: pass ratio %.1f%% below 95%% SLO — upstream drift\n", ratio*100)
+		rc = 1
+	}
+	return rc
 }
 
 // cmdSbom replaces scripts/gen-sbom.sh: CycloneDX 1.5 over the shipped

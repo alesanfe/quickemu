@@ -5,6 +5,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -13,42 +14,114 @@ import (
 	"strings"
 )
 
-// ghISO fetches a GitHub releases API page and returns the first
-// browser_download_url matching re (releases arrive newest-first).
-func ghISO(repo, re string) (string, string, error) {
+// ghRelease mirrors the fields resolvers need from a GitHub release:
+// lifecycle flags gate stable-vs-prerelease selection, assets carry
+// the download URLs.
+type ghRelease struct {
+	TagName    string `json:"tag_name"`
+	Draft      bool   `json:"draft"`
+	Prerelease bool   `json:"prerelease"`
+	Assets     []struct {
+		Name               string `json:"name"`
+		BrowserDownloadURL string `json:"browser_download_url"`
+	} `json:"assets"`
+}
+
+// ghReleases fetches a repo's releases newest-first. Drafts are
+// dropped outright; prereleases are kept but rank BELOW stable —
+// repos that only publish prereleases still resolve through the
+// stable-first, prerelease-fallback passes (the haos 18.5.rc1 case:
+// a trimmed stable release must not lose to an asset-rich RC).
+func ghReleases(repo string) ([]ghRelease, error) {
 	body, err := fetchString("https://api.github.com/repos/" + repo + "/releases")
+	if err != nil {
+		return nil, err
+	}
+	var rels []ghRelease
+	if err := json.Unmarshal([]byte(body), &rels); err != nil {
+		return nil, fmt.Errorf("%s: releases parse: %w", repo, err)
+	}
+	var out []ghRelease
+	for _, r := range rels {
+		if !r.Draft {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// ghEachAsset calls fn per asset URL, stable releases first, then
+// prereleases — until fn reports a hit.
+func ghEachAsset(rels []ghRelease, fn func(url string) bool) {
+	for _, wantPre := range []bool{false, true} {
+		for _, r := range rels {
+			if r.Prerelease != wantPre {
+				continue
+			}
+			for _, a := range r.Assets {
+				if fn(a.BrowserDownloadURL) {
+					return
+				}
+			}
+		}
+	}
+}
+
+// ghISO returns the first asset URL matching re, preferring stable
+// releases over prereleases.
+func ghISO(repo, re string) (string, string, error) {
+	rels, err := ghReleases(repo)
 	if err != nil {
 		return "", "", err
 	}
 	r := regexp.MustCompile(re)
-	for _, m := range matchAll(body, `"browser_download_url": ?"([^"]+)"`) {
-		if r.MatchString(m) {
-			return m, "", nil
+	var hit string
+	ghEachAsset(rels, func(u string) bool {
+		if r.MatchString(u) {
+			hit = u
+			return true
 		}
+		return false
+	})
+	if hit == "" {
+		return "", "", fmt.Errorf("%s: no asset matching %s", repo, re)
 	}
-	return "", "", fmt.Errorf("%s: no asset matching %s", repo, re)
+	return hit, "", nil
 }
 
-// ghISOsha is ghISO plus a sibling checksum asset (e.g. .iso.sha256 or
-// sha256sum.txt); the checksum returned is the digest inside the asset.
-func ghISOsha(repo, isoRe, sumRe string) (string, string, error) {
-	body, err := fetchString("https://api.github.com/repos/" + repo + "/releases")
+// ghMatchAssets walks releases stable-first then prereleases and
+// captures the first asset URL matching isoRe and (independently)
+// sumRe. The iso asset and its checksum sibling may live in
+// different releases, so both scan the whole sequence.
+func ghMatchAssets(repo, isoRe, sumRe string) (string, string, error) {
+	rels, err := ghReleases(repo)
 	if err != nil {
 		return "", "", err
 	}
 	ir := regexp.MustCompile(isoRe)
 	sr := regexp.MustCompile(sumRe)
 	var iso, sum string
-	for _, m := range matchAll(body, `"browser_download_url": ?"([^"]+)"`) {
-		if iso == "" && ir.MatchString(m) {
-			iso = m
+	ghEachAsset(rels, func(u string) bool {
+		if iso == "" && ir.MatchString(u) {
+			iso = u
 		}
-		if sum == "" && sr.MatchString(m) {
-			sum = m
+		if sum == "" && sr.MatchString(u) {
+			sum = u
 		}
-	}
+		return iso != "" && sum != ""
+	})
 	if iso == "" {
 		return "", "", fmt.Errorf("%s: no asset matching %s", repo, isoRe)
+	}
+	return iso, sum, nil
+}
+
+// ghISOsha is ghISO plus a sibling checksum asset (e.g. .iso.sha256 or
+// sha256sum.txt); the checksum returned is the digest inside the asset.
+func ghISOsha(repo, isoRe, sumRe string) (string, string, error) {
+	iso, sum, err := ghMatchAssets(repo, isoRe, sumRe)
+	if err != nil {
+		return "", "", err
 	}
 	if sum != "" {
 		sum = sumAt(sum)
@@ -59,23 +132,9 @@ func ghISOsha(repo, isoRe, sumRe string) (string, string, error) {
 // ghISOsums is ghISOsha for manifest checksum assets (SHA256SUMS): the
 // sha is extracted for the specific matched ISO filename.
 func ghISOsums(repo, isoRe, sumRe string) (string, string, error) {
-	body, err := fetchString("https://api.github.com/repos/" + repo + "/releases")
+	iso, sums, err := ghMatchAssets(repo, isoRe, sumRe)
 	if err != nil {
 		return "", "", err
-	}
-	ir := regexp.MustCompile(isoRe)
-	sr := regexp.MustCompile(sumRe)
-	var iso, sums string
-	for _, m := range matchAll(body, `"browser_download_url": ?"([^"]+)"`) {
-		if iso == "" && ir.MatchString(m) {
-			iso = m
-		}
-		if sums == "" && sr.MatchString(m) {
-			sums = m
-		}
-	}
-	if iso == "" {
-		return "", "", fmt.Errorf("%s: no asset matching %s", repo, isoRe)
 	}
 	if sums == "" {
 		return iso, "", nil

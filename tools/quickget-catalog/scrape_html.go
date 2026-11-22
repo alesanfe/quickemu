@@ -82,10 +82,7 @@ var htmlAMResolvers = map[string]osResolver{
 	},
 	"azurelinux": func(release, edition, arch string) (string, string, error) {
 		// get_azurelinux: aka.ms redirect → final URL is the ISO.
-		qarch := "x86_64"
-		if arch == "arm64" {
-			qarch = "aarch64"
-		}
+		qarch := SpellArch("qemu", arch)
 		u, err := finalURL(fmt.Sprintf("https://aka.ms/azurelinux-%s-%s.iso", release, qarch))
 		if err != nil {
 			return "", "", err

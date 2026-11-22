@@ -26,28 +26,40 @@ func TestFindLine(t *testing.T) {
 func TestResolveURLTemplate(t *testing.T) {
 	e := &Entry{URL: "https://cdn/%RELEASE%/%EDITION%/%ARCH%",
 		ISO: "img-%RELEASE%.iso"}
-	full, hash := resolveURL(e, "3.20", "virt", "amd64")
+	r1 := resolveEntry(e, "3.20", "virt", "amd64")
+	full := r1.URL
+	hash := r1.Integrity.Digest
 	if full != "https://cdn/3.20/virt/amd64/img-3.20.iso" || hash != "" {
 		t.Fatalf("template %q %q", full, hash)
 	}
 	// Trailing-slash base joins without extra separator.
 	e2 := &Entry{URL: "https://cdn/base/", ISO: "a.iso"}
-	if full, _ = resolveURL(e2, "", "", "amd64"); full != "https://cdn/base/a.iso" {
+	r2 := resolveEntry(e2, "", "", "amd64")
+	full = r2.URL
+	if full != "https://cdn/base/a.iso" {
 		t.Fatalf("slash join %q", full)
 	}
 	// QArch swaps tokens.
 	e3 := &Entry{URL: "https://cdn/%ARCH%/", ISO: "a.iso"}
-	if full, _ = resolveURL(e3, "", "", "amd64"); !strings.Contains(full, "amd64") {
+	r3 := resolveEntry(e3, "", "", "amd64")
+	full = r3.URL
+	if !strings.Contains(full, "amd64") {
 		t.Fatalf("plain arch %q", full)
 	}
 	e3.QArch = true
-	if full, _ = resolveURL(e3, "", "", "amd64"); !strings.Contains(full, "x86_64") {
+	r4 := resolveEntry(e3, "", "", "amd64")
+	full = r4.URL
+	if !strings.Contains(full, "x86_64") {
 		t.Fatalf("qarch amd64 %q", full)
 	}
-	if full, _ = resolveURL(e3, "", "", "arm64"); !strings.Contains(full, "aarch64") {
+	r5 := resolveEntry(e3, "", "", "arm64")
+	full = r5.URL
+	if !strings.Contains(full, "aarch64") {
 		t.Fatalf("qarch arm64 %q", full)
 	}
-	if full, _ = resolveURL(&Entry{}, "", "", ""); full != "" {
+	r6 := resolveEntry(&Entry{}, "", "", "")
+	full = r6.URL
+	if full != "" {
 		t.Fatalf("empty %q", full)
 	}
 }
@@ -59,17 +71,20 @@ func TestResolveURLArtifactISO(t *testing.T) {
 			map[string]any{"release": "2026-04-18", "edition": "Budgie"},
 		}}}
 	// Pinned artifact overrides the template.
-	full, _ := resolveURL(e, "4.4", "Budgie", "amd64")
+	r7 := resolveEntry(e, "4.4", "Budgie", "amd64")
+	full := r7.URL
 	if full != "https://cdn/4.4/Solus-4.4-Budgie.iso" {
 		t.Fatalf("override %q", full)
 	}
 	// Artifact without "iso" falls back to the template.
-	full, _ = resolveURL(e, "2026-04-18", "Budgie", "amd64")
+	r8 := resolveEntry(e, "2026-04-18", "Budgie", "amd64")
+	full = r8.URL
 	if full != "https://cdn/2026-04-18/Solus-Budgie-Release-2026-04-18.iso" {
 		t.Fatalf("template %q", full)
 	}
 	// No matching artifact → template.
-	full, _ = resolveURL(e, "4.5", "Budgie", "amd64")
+	r9 := resolveEntry(e, "4.5", "Budgie", "amd64")
+	full = r9.URL
 	if full != "https://cdn/4.5/Solus-Budgie-Release-4.5.iso" {
 		t.Fatalf("miss %q", full)
 	}
@@ -82,20 +97,24 @@ func TestResolveURLHash(t *testing.T) {
 	defer srv.Close()
 	e := &Entry{URL: "https://cdn/", ISO: "img-%RELEASE%.iso",
 		HashURL: srv.URL + "/SUMS"}
-	full, hash := resolveURL(e, "1", "", "amd64")
+	r10 := resolveEntry(e, "1", "", "amd64")
+	full := r10.URL
+	hash := r10.Integrity.Digest
 	if !strings.HasSuffix(full, "img-1.iso") || len(hash) != 64 {
 		t.Fatalf("hash resolve %q %q", full, hash)
 	}
 	// Explicit HashRE wins over the iso-derived default.
 	e.HashRE = `([0-9a-f]{6})`
-	_, hash = resolveURL(e, "1", "", "amd64")
+	r11 := resolveEntry(e, "1", "", "amd64")
+	hash = r11.Integrity.Digest
 	if hash != "deadbe" {
 		t.Fatalf("hashre %q", hash)
 	}
 	// Broken hash source → empty hash, still resolves URL.
 	e.HashURL = srv.URL + "/missing"
 	srv.Close()
-	_, hash = resolveURL(e, "1", "", "amd64")
+	r12 := resolveEntry(e, "1", "", "amd64")
+	hash = r12.Integrity.Digest
 	if hash != "" {
 		t.Fatalf("bad hash %q", hash)
 	}
@@ -196,6 +215,22 @@ func TestTrustOf(t *testing.T) {
 	if got := trustOf(bad, "", "", "amd64"); got != "D" {
 		t.Fatalf("failed probe %q", got)
 	}
+
+	// Custom-pipeline OSes (media resolved inside quickget-vm, no
+	// catalog URL): first-party flows grade D, the digest-pinned
+	// golden image grades C — never E, which would deadlock the
+	// quickget-cli trust gate on working downloads.
+	for _, tc := range []struct {
+		os   string
+		want string
+	}{
+		{"macos", "D"}, {"windows", "D"}, {"windows-server", "D"},
+		{"macos-golden", "C"},
+	} {
+		if got := trustOf(&Entry{OS: tc.os}, "", "", "amd64"); got != tc.want {
+			t.Fatalf("trustOf(%s) = %q, want %s", tc.os, got, tc.want)
+		}
+	}
 }
 
 func TestExpandVars(t *testing.T) {
@@ -242,7 +277,7 @@ func TestHostileCatalogInputs(t *testing.T) {
 	// End to end: an entry whose hash_re does not compile still resolves.
 	e := &Entry{URL: "https://cdn/", ISO: "a.iso",
 		HashURL: "http://127.0.0.1:1/x", HashRE: "("}
-	if full, _ := resolveURL(e, "1", "", "amd64"); full == "" {
+	if r := resolveEntry(e, "1", "", "amd64"); r.URL == "" {
 		t.Fatal("resolveURL must survive a broken hash_re")
 	}
 }

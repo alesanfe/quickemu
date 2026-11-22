@@ -45,11 +45,12 @@ serial.log, o webhook `.install-done`.
    (imagen prehecha, `needsSecondBoot=false`).
 4. **Preseed HTTP + boot ISO** — debian-preseed (d-i, multi-layout de
    extracción con fallback Devuan), ubiquity-preseed (casper).
-5. **Serial-console scripted** — 22 providers `serialDriver`:
-   9 delegan en `driveSerialScript` compartido (arch, artix,
-   calculate, flatcar-ignition, gentoo, guix, nixos, slackware, void)
-   y 12 tienen driver propio (casper-clone, freebsd, hardenedbsd,
-   netbsd-sets, openbsd-autoinstall, openwrt-serial, parrot-live,
+5. **Serial-console scripted** — 25 providers `serialDriver`:
+   11 delegan en `driveSerialScript` compartido (arch, artix,
+   calculate, flatcar-ignition, gentoo, guix, live-clone, nixos,
+   slackware, solus-clone, void) y 14 tienen driver propio
+   (casper-clone, freebsd, hardenedbsd, macos-recovery, netbsd-sets,
+   openbsd-autoinstall, openwrt-serial, parrot-live, proxmox,
    routeros-chr, turnkey-clone, turnkey-live, ultramarine-live,
    vyos-live).
    alpine-unattended es el
@@ -98,6 +99,7 @@ actualizar este documento y el test.
 | hardenedbsd-shell | serial propio | sí | poweroff | sí | no |
 | harvester-configurl | seedBootSpec | no | poweroff | sí | no |
 | kairos-configurl | seedBootSpec | no | poweroff | sí | no |
+| live-clone | serial (shared) | sí | poweroff | sí | no |
 | mageia-autoinst | seedBootSpec | no | poweroff | sí | no |
 | macos-golden | ssh bootstrap (pw→key) | no | poweroff | no | no |
 | macos-recovery | HMP screen (screendump+sendkey) | sí | poweroff | sí | no |
@@ -126,24 +128,36 @@ actualizar este documento y el test.
 
 **Recuentos reconciliados** (corrigen el análisis inicial):
 
-- **43 providers** en `providerCtors` (el análisis decía 34 — el mapa
+- **44 providers** en `providerCtors` (el análisis decía 34 — el mapa
   siempre tuvo 35; `TestProviderInventoryCount` lo pinea, y
   macos-recovery lo subió a 36; macos-golden a 37; turnkey-clone a 38;
   appliance-image a 39; casper-clone a 40; attach a 41; photon-kickstart
-  a 42; solus-clone a 43).
-- **24 serialDriver** (driveInstall propio o delegado — incluye
+  a 42; solus-clone a 43; live-clone a 44).
+- **25 serialDriver** (driveInstall propio o delegado — incluye
   macos-recovery, que conduce recoveryOS por el monitor HMP en vez
   de por puerto serie).
-- **10** comparten `driveSerialScript` — flatcar-ignition vive en
+- **11** comparten `driveSerialScript` — flatcar-ignition vive en
   `provider_misc.go` y el censo original de "ocho" lo omitió;
-  solus-clone es el décimo (init=/bin/sh + clonado del squashfs
-  dmsquash-live, mismo patrón que artix/turnkey).
-- **725 casos** de matriz `qespec` sobre 41 de los 43 providers
-  registrados — una por celda `os×edición` del catálogo COMPLETO
-  (617 celdas; experimental/archived/discontinued incluidas porque
-  sus URLs siguen resolviendo — `quickget --check` lo confirma;
-  las 65 ya cubiertas por los 173 casos base a mano más 552 generadas
-  por `gen-matrix-cases.py`), re-pineado tras la regen completa
+  solus-clone fue el décimo (init=/bin/sh + clonado del squashfs
+  dmsquash-live, mismo patrón que artix/turnkey); live-clone es el
+  undécimo y generaliza el clonado a cualquier live rootfs
+  (debian-live, dracut, archiso merged, modular slax/antiX).
+- **2912 casos** de matriz `qespec` sobre 42 de los 44 providers
+  registrados — una por celda `os×release×edición×arch` del
+  catálogo COMPLETO (2863 celdas: 2491 amd64 + 372 arm64 de las 38
+  entradas multi-arch; experimental/archived/discontinued
+  incluidas porque sus URLs siguen resolviendo — `quickget
+  --check` lo confirma; 124 cubiertas por los 173 casos base a
+  mano más 2739 generadas por `gen-matrix-cases.py`, que prueba
+  cada celda con `quickprovision plan` a SU release Y arch — la
+  inferencia de provider es release-aware: turnkey≥19→live,
+  alpine floors, freepbx 17 vs 16). La enumeración replica
+  `editionsFor` de variant.go: `release_editions` sobreescribe el
+  set por release cuando existe y un set efectivo vacío produce
+  la celda sin-edición `(os, rel, "")` — las entradas sin
+  `editions` aportan una celda por release (1095 celdas que una
+  enumeración previa con filtro incorrecto omitía), re-pineado
+  tras la regen completa
   (los launch-ended cubren appliance-image y visual;
   `attach` es la herramienta --attach sobre VM existente, no un
   provider de instalación; el único provider de instalación sin lane
@@ -185,6 +199,7 @@ bootloader (B).
 | hardenedbsd-shell | ● | · | ● | · | ● | ● | ● | ● | root+usuario wheel; sin sudo/pkg offline |
 | harvester-configurl | appliance | | ● | ●² | ◐ | ● | · | ● | root-only; net = mgmt iface por defecto (sin install.networks); qga en la imagen |
 | kairos-configurl | ● | ● | ● | · | ●² | ● | ● | ● | grub default_cmdline serial |
+| live-clone | ● | ● | ● | ● | ● | ● | ● | ● | clonado del rootfs live (merged / o squashfs+anidado); sshd+qga por pm nativo best-effort; de-live genérico; grub i386-pc |
 | mageia-autoinst | ● | ● | ● | ● | ● | ● | ● | ● | serial-getty@ttyS0 explícito |
 | macos-* | ● | ● | ● | n/a | ●² | ● | n/a | ● | dscl/RemoteLogin; qga no existe en macOS |
 | netbsd-sets | ● | ◐³ | ● | · | ● | ● | ● | ● | wheel+su; qga inviable offline (pkgsrc) |
@@ -327,9 +342,15 @@ archive.netbsd.org / mirrors históricos — `quickget --check` falla con
 vacíos (200/0B) y las releases 4.4/4.5 usan otro naming
 (Solus-<ver>-<Ed>.iso vs Solus-<Ed>-Release-<fecha>.iso) —
 corregido a downloads.getsol.us + override `iso` por artifact.
-Los OS sin provider desatendido (clearndr, omnios, dragonflybsd,
-chimera) resuelven a `visual` por diseño: la instalación es manual y el path
-automatizable empieza en `--attach` una vez el sistema existe.
+Los OS sin provider desatendido resuelven a `visual` por diseño
+(hoy 52 casos): sistemas sin userspace POSIX para el contrato SSH del
+pipeline (haiku, kolibrios, reactos, redoxos, openindiana, ghostbsd,
+furybsd, android/lineageos/remixos, altlinux-server), medios que no
+son un rootfs instalable (tails amnesic, tinycore frugal, supergrub2,
+t2sde, endless-ostree, daphile-appliance) y los spins atómicos de
+Fedora (silverblue/kinoite/…: un rootfs clonado no puede levantar la
+cadena rpm-ostree). La instalación es manual y el path automatizable
+empieza en `--attach` una vez el sistema existe.
 
 Esta matriz es **ejecutable**: `TestProviderConfigCoverage`
 (tools/quickprovision/provider_payloads_test.go) renderiza el payload
@@ -405,31 +426,44 @@ dos ejecuciones sobre el mismo commit producen el mismo resultado.
 ### Auditoría de cobertura catálogo↔matriz
 
 `QESPEC_PROVISION_COVERAGE=1 go test ./tools/qespec -run
-TestProvisionCatalogCoverage` mapea cada celda os×edition del
-catálogo (752 activas hoy) contra `provisionMatrix`: `exact` = caso
-dedicado release+edition, `latest` = cobertura a nivel familia vía
-caso "latest", `none` = sin caso — estos últimos se sondean con
+TestProvisionCatalogCoverage` mapea cada celda os×release×edition
+del catálogo contra `provisionMatrix`: `exact` = caso dedicado
+release+edition, `latest` = cobertura a nivel familia vía caso
+"latest", `none` = sin caso — estos últimos se sondean con
 `quickprovision plan` para registrar el provider que resolverían
 (visual/manual incluidos: la ausencia de automatización también es
 evidencia). Emite `coverage-report.json` + `.md` en
-`$QESPEC_PROVISION_DIR/coverage/` (offline, ~600 planes, segundos).
+`$QESPEC_PROVISION_DIR/coverage/` (offline, ~1400 planes).
 
 El reporte incluye **`nextBatch`**: las celdas `none` agrupadas por
 provider resuelto en una cola priorizada — `plan-error` (planes
 rotos = bugs, no deuda), `incremental` (provider ya ejercitado por la
 matriz, hermano barato), `new-provider` (primer caso, riesgo de
 madurez) y `manual` (bucket visual, techo honesto = download+launch).
-Cada fila propone el os×edition representante y estima descarga y
-runtime; el `.md` las lista como tabla "Recommended next batch".
+Cada fila propone el os×release×edition representante y estima
+descarga y runtime; el `.md` las lista como tabla "Recommended
+next batch".
 
-Estado final de la auditoría (782 casos): 752 celdas →
-**exact=403, latest=349, none=0 — cobertura de catálogo completa**.
-Las 378 celdas `visual` tienen caso propio: cada una ejerce
-descarga + prepare + launch + boot-probe (evidencia de arranque
-real), pero NO instalación unattended, SSH, verify ni seal — ese
-sigue siendo su techo honesto. La cola `nextBatch` quedó vacía
-(`null` en el JSON): no quedan celdas sin caso ni providers
-automatizables sin lane.
+Estado de la matriz ideal (2834 casos): **2785 celdas
+os×release×edición×arch-efectivo del catálogo completo, una por
+caso** — los 173 casos base cubren 124 celdas concretas (sus
+releases pineadas) y `gen-matrix-cases.py` emite las 2661
+restantes, cada una probada con `quickprovision plan` a su propia
+release y arch. Las 731 celdas `visual` tienen caso propio: cada
+una ejerce descarga + prepare + launch + boot-probe (evidencia de
+arranque real), pero NO instalación unattended, SSH, verify ni
+seal — ese sigue siendo su techo honesto.
+
+La afirmación "toda VM arranca sin configurar nada" queda
+sustentada en dos tests offline: `TestProvisionMatrixVariants`
+demuestra que cada caso es una variante `available` del catálogo
+(la celda se descarga vía `quickget` sin intervención), y
+`pipelineShapeViolation` en `TestProvisionPlanMatrix` exige un
+paso `launch`/`launch-install` en cada pipeline — toda celda
+produce una VM que arranca. Las entradas sin `releases`
+declaradas (artixlinux, pureos, slitaz — scrape-only) se sondean
+a su pin `latest` porque su matriz de variantes se resuelve en
+vivo.
 
 ### Boot-probe de runs launch-ended
 

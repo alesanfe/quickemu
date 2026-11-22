@@ -15,10 +15,7 @@ import (
 // by most cloud-image filenames (amd64→x86_64, arm64→aarch64). Alpine,
 // Debian and Ubuntu name files with the quickget token itself.
 func cloudArch(arch string) string {
-	if arch == "arm64" {
-		return "aarch64"
-	}
-	return "x86_64"
+	return SpellArch("qemu", arch)
 }
 
 // cloudSum tries the usual per-file checksum sidecars, then falls back
@@ -77,9 +74,9 @@ func cloudAlpineCloud(release, edition, arch string) (string, string, error) {
 	// nocloud_ (≤3.19), generic_ (3.20), bare (3.21+) — so match all
 	// three and keep the whole name for the URL. x86_64 ships
 	// bios+uefi variants, aarch64 uefi only.
-	qarch, fw := "x86_64", "bios"
+	qarch, fw := SpellArch("qemu", arch), "bios"
 	if arch == "arm64" {
-		qarch, fw = "aarch64", "uefi"
+		fw = "uefi"
 	}
 	base := fmt.Sprintf("https://dl-cdn.alpinelinux.org/alpine/%s/releases/cloud/", release)
 	body, err := fetchString(base)
@@ -141,10 +138,7 @@ func cloudDebianCloud(release, edition, arch string) (string, string, error) {
 func cloudFedoraCloud(release, edition, arch string) (string, string, error) {
 	// releases/<ver>/Cloud/<arch>/images/ carries the Generic qcow2
 	// plus a per-spin CHECKSUM manifest; 45_Beta lives under test/.
-	qarch := "x86_64"
-	if arch == "arm64" {
-		qarch = "aarch64"
-	}
+	qarch := SpellArch("qemu", arch)
 	dir := "releases"
 	if strings.Contains(release, "Beta") {
 		dir = "releases/test"

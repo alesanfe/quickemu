@@ -28,10 +28,7 @@ func scrapeAPI(osName, release, edition, arch string) (string, string, error) {
 		if err := json.Unmarshal([]byte(body), &j); err != nil {
 			return "", "", err
 		}
-		qarch := "x86_64"
-		if arch == "arm64" {
-			qarch = "aarch64"
-		}
+		qarch := SpellArch("qemu", arch)
 		f := j.Architectures[qarch].Artifacts["qemu"].Formats["qcow2.xz"]
 		if f.Disk.Location == "" {
 			return "", "", fmt.Errorf("fedora-coreos: no qemu artifact")

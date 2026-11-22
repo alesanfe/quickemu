@@ -308,10 +308,7 @@ var miscResolvers = map[string]osResolver{
 		// get_kali: edition picks the installer suffix; newest
 		// kali-linux-*-installer-<suffix> in the M-sorted index;
 		// SHA256SUMS minus torrents, hash-first field.
-		suffix := "amd64.iso"
-		if arch == "arm64" {
-			suffix = "arm64.iso"
-		}
+		suffix := SpellArch("debian", arch) + ".iso"
 		switch edition {
 		case "purple":
 			suffix = "purple-amd64.iso"
@@ -459,10 +456,7 @@ var miscResolvers = map[string]osResolver{
 		// header, iso-named, skipping the CONTENTS entry).
 		// Upstream dir layout is amd64/arm64 (no aarch64 spelling);
 		// livegui is amd64-only (catalog edition_arches gates it).
-		garch := "amd64"
-		if arch == "arm64" {
-			garch = "arm64"
-		}
+		garch := SpellArch("debian", arch)
 		base := "https://mirrors.kernel.org/gentoo/releases/" + garch + "/autobuilds"
 		want := "install"
 		if edition == "livegui" {

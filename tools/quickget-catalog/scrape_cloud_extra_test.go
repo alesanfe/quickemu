@@ -22,7 +22,9 @@ func TestScrapeUbuntuCloud(t *testing.T) {
 		base + "SHA256SUMS": strings.Repeat("a", 64) + " *ubuntu-24.04.1-server-cloudimg-amd64.img\n" +
 			strings.Repeat("b", 64) + " *ubuntu-24.04-server-cloudimg-amd64.img\n",
 	})
-	u, h, err := scrape("ubuntu-cloud", "24.04", "", "amd64")
+	r1, err := scrape("ubuntu-cloud", "24.04", "", "amd64")
+	u := r1.URL
+	h := r1.Integrity.Digest
 	if err != nil {
 		t.Fatalf("ubuntu-cloud err=%v", err)
 	}
@@ -42,7 +44,8 @@ func TestScrapeUbuntuCloudArm(t *testing.T) {
 		base: `<a href="ubuntu-22.04-server-cloudimg-amd64.img">x</a>
 			<a href="ubuntu-22.04-server-cloudimg-arm64.img">x</a>`,
 	})
-	u, _, err := scrape("ubuntu-cloud", "22.04", "", "arm64")
+	r2, err := scrape("ubuntu-cloud", "22.04", "", "arm64")
+	u := r2.URL
 	if err != nil || !strings.HasSuffix(u, "-arm64.img") {
 		t.Fatalf("ubuntu-cloud arm64 url=%q err=%v", u, err)
 	}
@@ -57,7 +60,9 @@ func TestScrapeArchCloud(t *testing.T) {
 			<a href="` + img + `">x</a>`,
 		base + img + ".SHA256": strings.Repeat("c", 64) + "  " + img,
 	})
-	u, h, err := scrape("arch-cloud", "latest", "", "amd64")
+	r3, err := scrape("arch-cloud", "latest", "", "amd64")
+	u := r3.URL
+	h := r3.Integrity.Digest
 	if err != nil || u != base+img {
 		t.Fatalf("arch-cloud url=%q err=%v", u, err)
 	}
@@ -65,7 +70,7 @@ func TestScrapeArchCloud(t *testing.T) {
 		t.Fatalf("arch-cloud hash=%q", h)
 	}
 	// No official aarch64 build exists — must fail, not silently amd64.
-	if _, _, err := scrape("arch-cloud", "latest", "", "arm64"); err == nil {
+	if _, err := scrape("arch-cloud", "latest", "", "arm64"); err == nil {
 		t.Fatal("arch-cloud arm64 must fail (no official image)")
 	}
 }
@@ -79,7 +84,9 @@ func TestScrapeRockyCloud(t *testing.T) {
 			<a href="Rocky-9-GenericCloud-LVM.latest.x86_64.qcow2">x</a>`,
 		base + "CHECKSUM": "SHA256 (" + img + ") = " + strings.Repeat("d", 64) + "\n",
 	})
-	u, h, err := scrape("rocky-cloud", "9", "", "amd64")
+	r4, err := scrape("rocky-cloud", "9", "", "amd64")
+	u := r4.URL
+	h := r4.Integrity.Digest
 	if err != nil || u != base+img {
 		t.Fatalf("rocky-cloud url=%q err=%v", u, err)
 	}
@@ -96,7 +103,9 @@ func TestScrapeAlmaCloud(t *testing.T) {
 			<a href="` + img + `">x</a>`,
 		base + "CHECKSUM": strings.Repeat("e", 64) + "  " + img + "\n",
 	})
-	u, h, err := scrape("alma-cloud", "9", "", "arm64")
+	r5, err := scrape("alma-cloud", "9", "", "arm64")
+	u := r5.URL
+	h := r5.Integrity.Digest
 	if err != nil || u != base+img {
 		t.Fatalf("alma-cloud url=%q err=%v", u, err)
 	}
@@ -114,7 +123,9 @@ func TestScrapeOpensuseCloud(t *testing.T) {
 			<a href="openSUSE-Leap-15.6-Minimal-VM.x86_64-kvm-and-xen.qcow2">x</a>`,
 		lbase + limg + ".sha256": strings.Repeat("f", 64) + "  " + limg,
 	})
-	u, h, err := scrape("opensuse-cloud", "15.6", "", "amd64")
+	r6, err := scrape("opensuse-cloud", "15.6", "", "amd64")
+	u := r6.URL
+	h := r6.Integrity.Digest
 	if err != nil || u != lbase+limg {
 		t.Fatalf("opensuse-cloud leap url=%q err=%v", u, err)
 	}
@@ -129,7 +140,8 @@ func TestScrapeOpensuseCloud(t *testing.T) {
 			<a href="Leap-16.0-Minimal-VM.x86_64-kvm-and-xen.qcow2">x</a>`,
 		nbase + nimg + ".sha256": strings.Repeat("0", 64) + "  " + nimg,
 	})
-	u, _, err = scrape("opensuse-cloud", "16.0", "", "amd64")
+	r7, err := scrape("opensuse-cloud", "16.0", "", "amd64")
+	u = r7.URL
 	if err != nil || u != nbase+nimg {
 		t.Fatalf("opensuse-cloud leap16 url=%q err=%v", u, err)
 	}
@@ -139,7 +151,8 @@ func TestScrapeOpensuseCloud(t *testing.T) {
 	fakeFetch(t, map[string]string{
 		tbase: `<a href="` + timg + `">x</a>`,
 	})
-	u, _, err = scrape("opensuse-cloud", "tumbleweed", "", "amd64")
+	r8, err := scrape("opensuse-cloud", "tumbleweed", "", "amd64")
+	u = r8.URL
 	if err != nil || u != tbase+timg {
 		t.Fatalf("opensuse-cloud tw url=%q err=%v", u, err)
 	}
@@ -149,7 +162,8 @@ func TestScrapeOpensuseCloud(t *testing.T) {
 	fakeFetch(t, map[string]string{
 		abase: `<a href="` + aimg + `">x</a>`,
 	})
-	u, _, err = scrape("opensuse-cloud", "tumbleweed", "", "arm64")
+	r9, err := scrape("opensuse-cloud", "tumbleweed", "", "arm64")
+	u = r9.URL
 	if err != nil || u != abase+aimg {
 		t.Fatalf("opensuse-cloud tw arm64 url=%q err=%v", u, err)
 	}
@@ -163,7 +177,9 @@ func TestScrapeCentosStreamCloud(t *testing.T) {
 			<a href="` + img + `">x</a>`,
 		base + img + ".SHA256SUM": strings.Repeat("a", 64) + "  " + img,
 	})
-	u, h, err := scrape("centos-stream-cloud", "9", "", "amd64")
+	r10, err := scrape("centos-stream-cloud", "9", "", "amd64")
+	u := r10.URL
+	h := r10.Integrity.Digest
 	if err != nil || u != base+img {
 		t.Fatalf("centos-stream-cloud url=%q err=%v", u, err)
 	}
@@ -181,7 +197,9 @@ func TestScrapeDebianCloudEditions(t *testing.T) {
 			strings.Repeat("f", 128) + "  debian-12-nocloud-amd64.qcow2\n",
 	})
 	// Empty edition → genericcloud (cloud-init present).
-	u, h, err := scrape("debian-cloud", "12", "", "amd64")
+	r11, err := scrape("debian-cloud", "12", "", "amd64")
+	u := r11.URL
+	h := r11.Integrity.Digest
 	if err != nil || !strings.Contains(u, "genericcloud") {
 		t.Fatalf("debian-cloud default url=%q err=%v", u, err)
 	}
@@ -189,7 +207,9 @@ func TestScrapeDebianCloudEditions(t *testing.T) {
 		t.Fatalf("debian-cloud genericcloud hash=%q", h)
 	}
 	// Explicit nocloud edition resolves the no-cloud-init build.
-	u, h, err = scrape("debian-cloud", "12", "nocloud", "amd64")
+	r12, err := scrape("debian-cloud", "12", "nocloud", "amd64")
+	u = r12.URL
+	h = r12.Integrity.Digest
 	if err != nil || !strings.Contains(u, "nocloud-amd64") {
 		t.Fatalf("debian-cloud nocloud url=%q err=%v", u, err)
 	}
@@ -197,7 +217,7 @@ func TestScrapeDebianCloudEditions(t *testing.T) {
 		t.Fatalf("debian-cloud nocloud hash=%q", h)
 	}
 	// Unknown edition fails loudly.
-	if _, _, err := scrape("debian-cloud", "12", "bogus", "amd64"); err == nil {
+	if _, err := scrape("debian-cloud", "12", "bogus", "amd64"); err == nil {
 		t.Fatal("debian-cloud bogus edition must fail")
 	}
 }

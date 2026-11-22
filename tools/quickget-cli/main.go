@@ -140,6 +140,8 @@ var opFlags = map[string]string{
 	"-check-artifact":       "checkartifact",
 	"--check-artifact-json": "checkartifactjson",
 	"-check-artifact-json":  "checkartifactjson",
+	"--variants":            "variants",
+	"-variants":             "variants",
 	"--show":                "show",
 	"-show":                 "show",
 	"--open-homepage":       "homepage",
@@ -256,7 +258,7 @@ func parseArgs() (string, []string) {
 func osGateExempt(op string) bool {
 	switch op {
 	case "config", "homepage", "chunkcheck", "macos-support", "checkjson",
-		"checkartifactjson":
+		"checkartifactjson", "variants":
 		return true
 	}
 	return false
@@ -295,6 +297,8 @@ func dispatchOp(op, osName, release, edition string, pos []string) int {
 		rc = runChecksArtifact(osName, release, edition)
 	case "checkartifactjson":
 		rc = runChecksArtifactJSON(osName, release, edition)
+	case "variants":
+		rc = runVariantsJSON(osName, release)
 	case "download":
 		if osName == "" || release == "" {
 			fmt.Fprintln(os.Stdout, "ERROR! You must specify an OS and release.")

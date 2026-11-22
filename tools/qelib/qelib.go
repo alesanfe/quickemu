@@ -117,13 +117,16 @@ func FindTool(name string) (string, error) {
 	if exe, err := selfExe(); err == nil {
 		dir := filepath.Dir(exe)
 		for _, p := range []string{
-			filepath.Join(dir, name),
-			filepath.Join(dir, "..", name, name),
+			// Dev-tree tools first: a stray sibling binary next to the
+			// caller (e.g. a stale bin/<name> left by a manual build)
+			// must never shadow the module the tree actually builds.
+			// Packaged trees have no tools/ dir, so order is inert there.
+			filepath.Join(dir, "..", "tools", name, name),
 			// Packaged: <prefix>/bin/<entry> -> <prefix>/libexec/quickemu/<name>
 			filepath.Join(dir, "..", "libexec", "quickemu", name),
 			filepath.Join(dir, "..", "lib", "quickemu", name),
-			// Dev entries: bin/<entry> -> tools/<name>/<name>
-			filepath.Join(dir, "..", "tools", name, name),
+			filepath.Join(dir, name),
+			filepath.Join(dir, "..", name, name),
 		} {
 			if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
 				return p, nil

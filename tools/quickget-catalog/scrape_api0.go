@@ -19,10 +19,7 @@ var api0Resolvers = map[string]osResolver{
 		// get_alpine: fetch latest-releases.yaml, extract the
 		// alpine-virt flavor's version + sha256 (real YAML parse —
 		// replaces the fragile regex over the document).
-		qarch := "x86_64"
-		if arch == "arm64" {
-			qarch = "aarch64"
-		}
+		qarch := SpellArch("qemu", arch)
 		u := fmt.Sprintf("https://dl-cdn.alpinelinux.org/alpine/%s/releases/%s", release, qarch)
 		body, err := fetchString(u + "/latest-releases.yaml")
 		if err != nil {
@@ -146,10 +143,7 @@ var api0Resolvers = map[string]osResolver{
 	},
 	"fedora": func(release, edition, arch string) (string, string, error) {
 		// get_fedora: releases.json select by variant/subvariant/arch/version.
-		farch := "x86_64"
-		if arch == "arm64" {
-			farch = "aarch64"
-		}
+		farch := SpellArch("qemu", arch)
 		if edition == "Everything" {
 			// The Everything netinst is not in releases.json; it is
 			// indexed under releases/<v>/Everything/<arch>/iso. This
