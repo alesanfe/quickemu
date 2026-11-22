@@ -7,6 +7,7 @@ package main
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -423,7 +424,7 @@ func TestISOWalkResourceLimits(t *testing.T) {
 	// Save+restore the package-level caps.
 	defer func() {
 		isoMaxEntries, isoMaxDepth = 200_000, 64
-		isoMaxFile, isoMaxTotal = int64(2 << 30), int64(4 << 30)
+		isoMaxFile, isoMaxTotal = int64(2<<30), int64(4<<30)
 	}()
 
 	// Entry cap: only the root dir visit is allowed → the walk hits
@@ -477,5 +478,84 @@ func TestISODepthBombMidWalk(t *testing.T) {
 	isoMaxDepth = 64
 	if _, err := listISODir(iso, ""); err != nil {
 		t.Fatalf("8-deep ISO under default cap must pass: %v", err)
+	}
+}
+
+// Multi-sector directory regression (ISO-R-002): the ISO reader used
+// to let de.SystemUse alias the per-sector read buffer, so in any
+// directory spanning >1 sector the records of earlier sectors decoded
+// the NEXT sector's bytes as their SUSP data. On real media (SNGDEB
+// FreePBX) that turned install.amd's PX into a file-mode entry and
+// IsDir()=false hid the whole subtree. This fixture forces the root
+// directory past one 2048-byte sector with Rock Ridge records and
+// requires the install.amd subtree to stay traversable.
+func TestExtractBootfilesMultiSectorDir(t *testing.T) {
+	geniso, err := exec.LookPath("genisoimage")
+	if err != nil {
+		t.Skip("genisoimage not installed — RR fixture unavailable")
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "root")
+	// The subdir must sort BEFORE the filler entries: genisoimage
+	// writes directory records in name order, and only records in
+	// non-final sectors get their SUSP data clobbered by the next
+	// sector read — a dir sorting last would dodge the bug.
+	amd := filepath.Join(src, "aaa-boot")
+	if err := os.MkdirAll(amd, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"vmlinuz":     "kbytes",
+		"initrd.gz":   "ibytes",
+		"gtk/vmlinuz": "gkbytes",
+	} {
+		p := filepath.Join(amd, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// ~45 RR-named root entries push the root directory record past
+	// one sector; every record carries NM+PX+TF SUSP payloads.
+	for i := 0; i < 45; i++ {
+		name := fmt.Sprintf("filler-package-with-long-name-%02d", i)
+		if err := os.WriteFile(filepath.Join(src, name+".deb"),
+			[]byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	iso := filepath.Join(dir, "multi.iso")
+	out, err := exec.Command(geniso, "-o", iso, "-V", "MULTISEC",
+		"-R", "-quiet", src).CombinedOutput()
+	if err != nil {
+		t.Fatalf("genisoimage: %v\n%s", err, out)
+	}
+	got, err := extractBootfiles(iso, "aaa-boot", t.TempDir(),
+		[]string{"vmlinuz", "initrd.gz"})
+	if err != nil {
+		t.Fatalf("multi-sector dir extraction: %v", err)
+	}
+	b, err := os.ReadFile(got["vmlinuz"])
+	if err != nil || string(b) != "kbytes" {
+		t.Fatalf("vmlinuz content %q err=%v", b, err)
+	}
+	// The clobbered-SU bug also corrupts NM names of records in
+	// non-final sectors — every filler must still read back under
+	// its Rock Ridge name, not an ISO9660-mangled or garbage one.
+	listed, err := listISODir(iso, "")
+	if err != nil {
+		t.Fatalf("listISODir: %v", err)
+	}
+	seen := map[string]bool{}
+	for _, n := range listed {
+		seen[n] = true
+	}
+	for i := 0; i < 45; i++ {
+		want := fmt.Sprintf("filler-package-with-long-name-%02d.deb", i)
+		if !seen[want] {
+			t.Fatalf("RR name %q lost to SUSP clobbering (have %d names)", want, len(listed))
+		}
 	}
 }

@@ -89,13 +89,20 @@ func (f *File) hasRockRidge() bool {
 
 // IsDir returns true if the entry is a directory or false otherwise
 func (f *File) IsDir() bool {
+	// The ISO9660 directory flag is authoritative for traversal:
+	// some mastering chains (SNGDEB/F Ai media) write Rock Ridge PX
+	// st_mode bits claiming S_IFREG for real directories, which
+	// would hide whole subtrees from readers that trust PX first.
+	if f.de.FileFlags&dirFlagDir != 0 {
+		return true
+	}
 	if f.hasRockRidge() {
 		if mode, err := f.de.SystemUseEntries.GetPosixAttr(); err == nil {
 			return mode&os.ModeDir != 0
 		}
 	}
 
-	return f.de.FileFlags&dirFlagDir != 0
+	return false
 }
 
 // ModTime returns the entry's recording time
@@ -108,6 +115,12 @@ func (f *File) ModTime() time.Time {
 func (f *File) Mode() os.FileMode {
 	if f.hasRockRidge() {
 		if mode, err := f.de.SystemUseEntries.GetPosixAttr(); err == nil {
+			// PX st_mode can lie about S_IFDIR (see IsDir) — keep
+			// the ISO9660 flag's directory bit so callers see a
+			// consistent mode/type pair.
+			if f.de.FileFlags&dirFlagDir != 0 {
+				mode |= os.ModeDir
+			}
 			return mode
 		}
 	}
@@ -195,6 +208,17 @@ func (f *File) GetAllChildren() ([]*File, error) {
 			newDE := &DirectoryEntry{}
 			if err := newDE.UnmarshalBinary(buffer[i : i+entryLength]); err != nil {
 				return nil, err
+			}
+
+			// buffer is refilled per sector — SystemUse (and the
+			// SystemUseEntry slices derived from it) must own its
+			// bytes or later ReadAt calls overwrite earlier records'
+			// SUSP data (observed: SNGDEB media, multi-sector root
+			// dir → PX modes read as the NEXT sector's content).
+			if len(newDE.SystemUse) > 0 {
+				su := make([]byte, len(newDE.SystemUse))
+				copy(su, newDE.SystemUse)
+				newDE.SystemUse = su
 			}
 
 			// Is this a root directory '.' record?
