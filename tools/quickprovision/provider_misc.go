@@ -118,7 +118,7 @@ func (p *proxmoxAutoInstall) prepare(r *runCtx) error {
 	}
 	r.seedSrv = srv
 	r.artPort = port
-	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	keys := append(r.kp.pubLines(), r.p.Identity.SSHAuthorizedKeys...)
 	ans := filepath.Join(r.artDir, "answer.toml")
 	if err := os.WriteFile(ans,
 		[]byte(renderProxmoxAnswer(r.p, hash, keys, port)), 0o644); err != nil {
@@ -189,7 +189,7 @@ func (o *openbsdAutoinstall) prepare(r *runCtx) error {
 	if confGet(r.confPath, "iso") == "" {
 		return fmt.Errorf("conf %s has no iso= — is this an OpenBSD ISO VM?", r.confPath)
 	}
-	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	keys := append(r.kp.pubLines(), r.p.Identity.SSHAuthorizedKeys...)
 	// The installer consumes only the FIRST occurrence of a repeated
 	// question, so one answer must carry every key: autoinstall(8)
 	// accepts a URL for the "Public ssh key" questions, served from
@@ -314,7 +314,7 @@ func (f *flatcarIgnition) prepare(r *runCtx) error {
 	if err != nil {
 		return fmt.Errorf("flatcar boot files: %w", err)
 	}
-	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	keys := append(r.kp.pubLines(), r.p.Identity.SSHAuthorizedKeys...)
 	hash, err := pwHash(r.p)
 	if err != nil {
 		return fmt.Errorf("password hash: %w", err)

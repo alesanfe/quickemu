@@ -121,7 +121,7 @@ func (n *netbsdSets) prepare(r *runCtx) error {
 	}
 	r.seedSrv = srv
 	r.artPort = port
-	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	keys := append(r.kp.pubLines(), r.p.Identity.SSHAuthorizedKeys...)
 	if err := os.WriteFile(filepath.Join(r.artDir, "install.sh"),
 		[]byte(renderNetbsdInstall(r.p, hash, keys, port)), 0o644); err != nil {
 		return err

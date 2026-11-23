@@ -44,7 +44,7 @@ func (w *windowsAutounattend) prepare(r *runCtx) error {
 			return fmt.Errorf("virtio-win.iso: %w", err)
 		}
 	}
-	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	keys := append(r.kp.pubLines(), r.p.Identity.SSHAuthorizedKeys...)
 	pub := strings.Join(keys, "\n")
 	bios := w.needsBIOSFirmware(r)
 	xml := renderAutounattend(r.p, pub)
@@ -217,7 +217,7 @@ func (d *debianPreseed) prepare(r *runCtx) error {
 	if err != nil {
 		return fmt.Errorf("password hash: %w", err)
 	}
-	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	keys := append(r.kp.pubLines(), r.p.Identity.SSHAuthorizedKeys...)
 	cfg := renderPreseed(r.p, hash, keys)
 	if err := os.WriteFile(filepath.Join(r.artDir, "preseed.cfg"),
 		[]byte(cfg), 0o644); err != nil {
@@ -479,7 +479,7 @@ func (k *kairosConfigURL) prepare(r *runCtx) error {
 	if err != nil {
 		return fmt.Errorf("password hash: %w", err)
 	}
-	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	keys := append(r.kp.pubLines(), r.p.Identity.SSHAuthorizedKeys...)
 	ud := renderKairosConfig(r.p, hash, keys)
 	// Dual datasource — the agent picks whichever it sees first:
 	//  * CIDATA volume on a real cdrom (/dev/sr*): hadron's scanner
@@ -618,7 +618,7 @@ func (u *ubiquityPreseed) prepare(r *runCtx) error {
 	if err != nil {
 		return fmt.Errorf("password hash: %w", err)
 	}
-	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	keys := append(r.kp.pubLines(), r.p.Identity.SSHAuthorizedKeys...)
 	if err := os.WriteFile(filepath.Join(r.artDir, "preseed.cfg"),
 		[]byte(renderUbiquityPreseed(r.p, hash, keys)), 0o644); err != nil {
 		return err

@@ -56,7 +56,8 @@ func (k *k3osConfigURL) prepare(r *runCtx) error {
 	if err != nil {
 		return fmt.Errorf("k3os boot files: %w", err)
 	}
-	cfg := renderK3osConfig(r.p, r.kp.pub)
+	cfg := renderK3osConfig(r.p,
+		append(r.kp.pubLines(), r.p.Identity.SSHAuthorizedKeys...))
 	port, srv, err := startSeedHTTPServer(r.artDir)
 	if err != nil {
 		return err
@@ -81,11 +82,11 @@ func (k *k3osConfigURL) prepare(r *runCtx) error {
 // renderK3osConfig emits the machine config install.sh persists at
 // /k3os/system/config.yaml — ssh.authorized_keys is the verified
 // contract, hostname keeps the guest name honest.
-func renderK3osConfig(p *Profile, pub string) string {
+func renderK3osConfig(p *Profile, keys []string) string {
 	var b strings.Builder
 	b.WriteString("hostname: " + p.Identity.Hostname + "\n")
 	b.WriteString("ssh:\n  authorized_keys:\n")
-	for _, key := range append([]string{strings.TrimSpace(pub)}, p.Identity.SSHAuthorizedKeys...) {
+	for _, key := range keys {
 		b.WriteString("    - " + strings.TrimSpace(key) + "\n")
 	}
 	return b.String()

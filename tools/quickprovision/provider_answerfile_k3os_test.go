@@ -13,7 +13,7 @@ import (
 func TestK3osConfigContract(t *testing.T) {
 	p := &Profile{}
 	p.Identity.Hostname = "k3os.test"
-	out := renderK3osConfig(p, "ssh-ed25519 AAAA run")
+	out := renderK3osConfig(p, []string{"ssh-ed25519 AAAA run"})
 	if !strings.Contains(out, "hostname: k3os.test\n") {
 		t.Fatalf("hostname missing:\n%s", out)
 	}

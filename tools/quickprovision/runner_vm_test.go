@@ -308,3 +308,33 @@ func TestAcquireMacPayloadFakeTool(t *testing.T) {
 
 // genKeypair's three crypto calls are seam vars — each failure must
 // propagate as the run's KEYPAIR error.
+
+// relocateRunKeys: all four keypair files must land in the new art
+// dir and privPath must point at the moved private key. Regression:
+// the old code updated privPath before moving the .pub, so the move
+// became a no-op and the public key was stranded in the pre-VM dir.
+func TestRelocateRunKeys(t *testing.T) {
+	oldArt := t.TempDir()
+	newArt := t.TempDir()
+	oldPriv := filepath.Join(oldArt, "id_ed25519")
+	for _, f := range []string{"id_ed25519", "id_ed25519.pub", "id_rsa", "id_rsa.pub"} {
+		if err := os.WriteFile(filepath.Join(oldArt, f), []byte("x-"+f), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kp := &keypair{privPath: oldPriv}
+	relocateRunKeys(kp, oldArt, newArt)
+	for _, f := range []string{"id_ed25519", "id_ed25519.pub", "id_rsa", "id_rsa.pub"} {
+		if b, err := os.ReadFile(filepath.Join(newArt, f)); err != nil || string(b) != "x-"+f {
+			t.Fatalf("%s not moved to newArt (err=%v)", f, err)
+		}
+		if _, err := os.Stat(filepath.Join(oldArt, f)); !os.IsNotExist(err) {
+			t.Fatalf("%s left behind in oldArt", f)
+		}
+	}
+	if kp.privPath != filepath.Join(newArt, "id_ed25519") {
+		t.Fatalf("privPath = %q, want newArt/id_ed25519", kp.privPath)
+	}
+	relocateRunKeys(nil, oldArt, newArt)
+	relocateRunKeys(&keypair{}, oldArt, newArt)
+}

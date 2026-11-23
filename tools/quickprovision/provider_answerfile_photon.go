@@ -63,7 +63,7 @@ func (p *photonKickstart) prepare(r *runCtx) error {
 	if err != nil {
 		return fmt.Errorf("password hash: %w", err)
 	}
-	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	keys := append(r.kp.pubLines(), r.p.Identity.SSHAuthorizedKeys...)
 	ks := []byte(renderPhotonKS(r.p, hash, keys, port))
 	if !seedPublicFiles["ks.json"] {
 		return fmt.Errorf("answer file %q not in seed allowlist", "ks.json")

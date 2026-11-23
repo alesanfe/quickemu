@@ -54,7 +54,7 @@ func (r *rancherosConfigURL) prepare(run *runCtx) error {
 	if err != nil {
 		return fmt.Errorf("rancheros boot files: %w", err)
 	}
-	keys := append([]string{run.kp.pub}, run.p.Identity.SSHAuthorizedKeys...)
+	keys := append(run.kp.pubLines(), run.p.Identity.SSHAuthorizedKeys...)
 	// Filenames must live in seedPublicFiles — the seed handler 404s
 	// anything else (verified live: GET /boot.yaml → 404). user-data
 	// is the cloud-init-canonical boot config; config.yaml is what

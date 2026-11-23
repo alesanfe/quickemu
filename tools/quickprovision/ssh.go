@@ -34,6 +34,22 @@ type keypair struct {
 	privPath string       // saved under the run artifacts for manual access
 }
 
+// pubLines splits pub into its individual authorized_keys lines —
+// the blob is concatenated MarshalAuthorizedKey output, one line
+// per key. Answer-file renderers treat keys []string as one
+// element per line: a two-line element embedded mid-line corrupts
+// the generated config (a stray "ssh-rsa AAAA…" line in a d-i
+// preseed made debconf abort late_command in a loop).
+func (k *keypair) pubLines() []string {
+	var out []string
+	for _, l := range strings.Split(k.pub, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
 // genKeypair seams — vars so tests can inject the crypto failures
 // that real ed25519/ssh libraries almost never produce.
 var (
@@ -85,8 +101,11 @@ func genKeypair(artDir string) (*keypair, error) {
 		if err == nil {
 			k.privPath = filepath.Join(artDir, "id_ed25519")
 			_ = os.WriteFile(k.privPath, pem.EncodeToMemory(block), 0o600)
+			// Only the ed25519 line belongs next to id_ed25519 — the
+			// full blob (with the rsa line) is served to guests via
+			// authorized_keys contexts, not under this name.
 			_ = os.WriteFile(k.privPath+".pub",
-				[]byte(k.pub), 0o644)
+				[]byte(k.pubLines()[0]+"\n"), 0o644)
 		}
 	}
 	return k, nil

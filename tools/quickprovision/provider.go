@@ -192,7 +192,7 @@ func pwHash(p *Profile) (string, error) {
 
 // authKeysYAML renders the run key + profile keys as a YAML list.
 func authKeysYAML(p *Profile, k *keypair) string {
-	keys := append([]string{k.pub}, p.Identity.SSHAuthorizedKeys...)
+	keys := append(k.pubLines(), p.Identity.SSHAuthorizedKeys...)
 	var b strings.Builder
 	for _, key := range keys {
 		fmt.Fprintf(&b, "      - %s\n", strings.TrimSpace(key))
@@ -334,7 +334,7 @@ func prepareSeedBoot(r *runCtx, s seedBootSpec) error {
 	if err != nil {
 		return fmt.Errorf("password hash: %w", err)
 	}
-	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	keys := append(r.kp.pubLines(), r.p.Identity.SSHAuthorizedKeys...)
 	answer := []byte(s.render(r.p, hash, keys))
 	if err := os.WriteFile(filepath.Join(r.artDir, s.answer),
 		answer, 0o644); err != nil {

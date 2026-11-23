@@ -73,7 +73,7 @@ func (a *archPacstrap) prepare(r *runCtx) error {
 	if err != nil {
 		return fmt.Errorf("password hash: %w", err)
 	}
-	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	keys := append(r.kp.pubLines(), r.p.Identity.SSHAuthorizedKeys...)
 	script := renderArchInstall(r.p, hash, keys)
 	if err := os.WriteFile(filepath.Join(r.artDir, "install.sh"),
 		[]byte(script), 0o644); err != nil {

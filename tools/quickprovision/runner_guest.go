@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"golang.org/x/crypto/ssh"
 	"os"
+	"path/filepath"
 	"strings"
 	"text/template"
 	"time"
@@ -1802,6 +1803,25 @@ func moveFile(src, dst string) {
 		_ = os.WriteFile(dst, b, 0o600)
 		_ = os.Remove(src)
 	}
+}
+
+// relocateRunKeys moves the run keypair from the pre-VM artifact dir
+// to the one created inside the real VM dir. The old paths must be
+// captured before privPath is reassigned — moving to
+// privPath+".pub" after updating it is a self-move that strands the
+// public key in the old dir.
+func relocateRunKeys(kp *keypair, oldArt, newArt string) {
+	if kp == nil || kp.privPath == "" {
+		return
+	}
+	oldPriv := kp.privPath
+	newPriv := filepath.Join(newArt, "id_ed25519")
+	moveFile(oldPriv, newPriv)
+	moveFile(oldPriv+".pub", newPriv+".pub")
+	for _, kf := range []string{"id_rsa", "id_rsa.pub"} {
+		moveFile(filepath.Join(oldArt, kf), filepath.Join(newArt, kf))
+	}
+	kp.privPath = newPriv
 }
 
 // ensureGuestDNS repairs a guest whose resolver can't answer — the

@@ -21,7 +21,7 @@ var universalChecks = []envCheck{
 	{"net-gateway", `gw=$(ip route show default 2>/dev/null | awk "{print \$3; exit}"); [ -z "$gw" ] && gw=$(netstat -rn 2>/dev/null | awk "/^(default|0\.0\.0\.0)/{print \$2; exit}"); [ -z "$gw" ] && gw=$(route -n get default 2>/dev/null | awk "/gateway:/{print \$2}"); [ -n "$gw" ] || exit 77; ping -c1 -W3 "$gw" >/dev/null 2>&1 || ping -c1 "$gw" >/dev/null 2>&1`},
 	{"net-client", `command -v pgrep >/dev/null 2>&1 || exit 77; pgrep -f "NetworkManager|systemd-networkd|dhcpcd|dhclient|udhcpc|connmand|wicd|netifd|ifplugd|wpa_supplicant|networkd-dispatcher|dnclient|dhclient-script|mDNSResponder" >/dev/null 2>&1`},
 	{"net-https", `tried=0; rc=77; for attempt in 1 2 3; do for u in https://example.com https://www.google.com https://www.kernel.org; do for c in curl wget fetch python3 python; do command -v "$c" >/dev/null 2>&1 || continue; case $c in wget) wget --help 2>&1 | grep -qi 'ssl\|tls\|https' || continue;; esac; tried=1; case $c in curl) curl -fsI --max-time 10 "$u" >/dev/null 2>&1;; wget) wget -q --timeout=10 --spider "$u" >/dev/null 2>&1;; fetch) fetch -qo /dev/null --timeout=10 "$u" >/dev/null 2>&1;; python*) "$c" -c 'import urllib.request,sys; urllib.request.urlopen(sys.argv[1], timeout=10)' "$u" >/dev/null 2>&1;; esac; rc=$?; [ $rc -eq 0 ] && exit 0; done; done; sleep 1; done; [ $tried = 1 ] || exit 77; exit $rc`},
-	{"clock-sync", `{ command -v timedatectl || command -v chronyc || command -v ntpq || command -v ntpd; } >/dev/null 2>&1 || exit 77; timedatectl show -p NTPSynchronized --value 2>/dev/null | grep -qiE "yes|true" || timedatectl show -p NTP --value 2>/dev/null | grep -qiE "yes|true" || chronyc -n tracking 2>/dev/null | grep -qi "leap status.*normal" || ntpq -pn 2>/dev/null | grep -q "^\*" || pgrep -x ntpd >/dev/null 2>&1`},
+	{"clock-sync", `{ command -v timedatectl || command -v chronyc || command -v ntpq || command -v ntpd; } >/dev/null 2>&1 || exit 77; timedatectl show -p NTPSynchronized --value 2>/dev/null | grep -qiE "yes|true" || timedatectl show -p NTP --value 2>/dev/null | grep -qiE "yes|true" || chronyc -n tracking 2>/dev/null | grep -qi "leap status.*normal" || ntpq -pn 2>/dev/null | grep -q "^\*" || pidof ntpd chronyd >/dev/null 2>&1`},
 	{"entropy", `[ -e /dev/random ] || exit 77; [ ! -r /proc/sys/kernel/random/entropy_avail ] || [ "$(cat /proc/sys/kernel/random/entropy_avail)" -ge 128 ]`},
 	{"hwrng", `[ -e /dev/hwrng ] || [ -d /sys/class/misc/hw_random ] || sysctl kern.random 2>/dev/null | grep -qi virtio || exit 77`},
 	{"swap", `swapon --show --noheadings 2>/dev/null | grep -q . || zramctl 2>/dev/null | grep -q /dev || swapinfo 2>/dev/null | grep -q /dev || swapctl -l 2>/dev/null | grep -q /dev || exit 77`},
@@ -211,9 +211,12 @@ var universalChecks = []envCheck{
 	// /dev/sr0 udf,iso9660 entry for the install medium — it has no
 	// UUID and never gates the root fs (verified on debian-13.7
 	// netinst: the only non-UUID fstab line left by a real install).
+	// noauto lines are exempt too: they are removable-media
+	// convenience entries (alpine's stock /dev/usbdisk /media/usb),
+	// never mounted at boot so they can't strand the root fs.
 	{"fstab-uuid",
 		`[ -f /etc/fstab ] || exit 77; grep -vE '^[[:space:]]*#|^[[:space:]]*$' /etc/fstab | grep -qc . || exit 77; ` +
-			`! grep -vE '^[[:space:]]*#|^[[:space:]]*$' /etc/fstab | awk '$3 !~ /udf|iso9660|cdrom/ {print $1}' | ` +
+			`! grep -vE '^[[:space:]]*#|^[[:space:]]*$' /etc/fstab | awk '$3 !~ /udf|iso9660|cdrom/ && $4 !~ /noauto/ {print $1}' | ` +
 			`grep -qvE '^(UUID=|PARTUUID=|LABEL=|/dev/mapper/|/dev/disk/|[0-9a-fA-F]{16}\.[a-z]|zfs/|[a-z]+/|proc|sysfs|dev|udev|tmpfs|none|swap|overlay|shm|cgroup|fuse|ramfs|nfs|cifs|sunrpc|rpc_pipefs|binfmt|tracefs|debugfs|pstore|bpf|autofs|mqueue|hugetlbfs|efivarfs|configfs|selinuxfs|securityfs|usbfs|iso9660|cdrom|host|vmtools|prl|virtio-9p|9p|//|\\\\|[a-zA-Z0-9_.-]+:/)'`},
 	// §3 L3 cache visible — cpuid exposure of the host CPU model is
 	// complete (LISA verify_l3_cache).

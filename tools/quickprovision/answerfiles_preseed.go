@@ -130,7 +130,12 @@ func renderPreseed(p *Profile, hash string, keys []string) string {
 	}
 	var k strings.Builder
 	for _, key := range keys {
-		k.WriteString(strings.TrimSpace(key) + " ")
+		// printf '%s\n' args — one authorized_keys line per key.
+		// A space-joined echo would collapse them into a single
+		// (broken) line, and an embedded newline in a key element
+		// corrupts the preseed directive stream itself (debconf
+		// lookup_directive abort → late_command loops forever).
+		k.WriteString(`"` + strings.TrimSpace(key) + `" `)
 	}
 	return `d-i debian-installer/locale string ` + lang + `
 d-i debian-installer/language string ` + language + `
@@ -177,7 +182,7 @@ d-i grub-installer/force-efi-removable boolean true
 d-i finish-install/reboot_in_progress note
 d-i debian-installer/exit/poweroff boolean true
 d-i debian-installer/add-kernel-opts string console=ttyS0
-d-i preseed/late_command string in-target sh -c 'echo "` + host + `" > /etc/hostname; systemctl enable ssh.service qemu-guest-agent.service >/dev/null 2>&1 || true; if [ -d /boot/efi/EFI ] && [ ! -f /boot/efi/EFI/BOOT/BOOTX64.EFI ]; then mkdir -p /boot/efi/EFI/BOOT; for e in /boot/efi/EFI/*/; do if [ -f "${e}shimx64.efi" ]; then cp "${e}shimx64.efi" /boot/efi/EFI/BOOT/BOOTX64.EFI; break; fi; if [ -f "${e}grubx64.efi" ]; then cp "${e}grubx64.efi" /boot/efi/EFI/BOOT/BOOTX64.EFI; break; fi; done; for e in /boot/efi/EFI/*/; do for f in grubx64.efi mmx64.efi fbx64.efi; do [ -f "${e}${f}" ] && [ ! -f "/boot/efi/EFI/BOOT/${f}" ] && cp "${e}${f}" "/boot/efi/EFI/BOOT/${f}"; done; done; fi; echo "` + user + ` ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/` + user + ` && chmod 440 /etc/sudoers.d/` + user + ` && mkdir -p /home/` + user + `/.ssh && echo "` + strings.TrimSpace(k.String()) + `" > /home/` + user + `/.ssh/authorized_keys && chmod 700 /home/` + user + `/.ssh && chmod 600 /home/` + user + `/.ssh/authorized_keys && chown -R ` + user + `:` + user + ` /home/` + user + `/.ssh; mkdir -p /etc/systemd/network && printf "[Match]\nName=en*\n[Network]\nDHCP=yes\n" > /etc/systemd/network/99-qp-dhcp.network && systemctl enable systemd-networkd.service >/dev/null 2>&1 || true'
+d-i preseed/late_command string in-target sh -c 'echo "` + host + `" > /etc/hostname; systemctl enable ssh.service qemu-guest-agent.service >/dev/null 2>&1 || true; if [ -d /boot/efi/EFI ] && [ ! -f /boot/efi/EFI/BOOT/BOOTX64.EFI ]; then mkdir -p /boot/efi/EFI/BOOT; for e in /boot/efi/EFI/*/; do if [ -f "${e}shimx64.efi" ]; then cp "${e}shimx64.efi" /boot/efi/EFI/BOOT/BOOTX64.EFI; break; fi; if [ -f "${e}grubx64.efi" ]; then cp "${e}grubx64.efi" /boot/efi/EFI/BOOT/BOOTX64.EFI; break; fi; done; for e in /boot/efi/EFI/*/; do for f in grubx64.efi mmx64.efi fbx64.efi; do [ -f "${e}${f}" ] && [ ! -f "/boot/efi/EFI/BOOT/${f}" ] && cp "${e}${f}" "/boot/efi/EFI/BOOT/${f}"; done; done; fi; echo "` + user + ` ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/` + user + ` && chmod 440 /etc/sudoers.d/` + user + ` && mkdir -p /home/` + user + `/.ssh && printf '%s\n' ` + k.String() + `> /home/` + user + `/.ssh/authorized_keys && chmod 700 /home/` + user + `/.ssh && chmod 600 /home/` + user + `/.ssh/authorized_keys && chown -R ` + user + `:` + user + ` /home/` + user + `/.ssh; mkdir -p /etc/systemd/network && printf "[Match]\nName=en*\n[Network]\nDHCP=yes\n" > /etc/systemd/network/99-qp-dhcp.network && systemctl enable systemd-networkd.service >/dev/null 2>&1 || true'
 `
 }
 
@@ -204,7 +209,12 @@ func renderUbiquityPreseed(p *Profile, hash string, keys []string) string {
 	}
 	var k strings.Builder
 	for _, key := range keys {
-		k.WriteString(strings.TrimSpace(key) + " ")
+		// printf '%s\n' args — one authorized_keys line per key.
+		// A space-joined echo would collapse them into a single
+		// (broken) line, and an embedded newline in a key element
+		// corrupts the preseed directive stream itself (debconf
+		// lookup_directive abort → late_command loops forever).
+		k.WriteString(`"` + strings.TrimSpace(key) + `" `)
 	}
 	return `d-i debian-installer/locale string ` + lang + `
 d-i keyboard-configuration/xkb-keymap select ` + kbd + `
@@ -235,6 +245,6 @@ d-i finish-install/reboot_in_progress note
 ubiquity ubiquity/poweroff boolean true
 ubiquity ubiquity/reboot boolean false
 ubiquity ubiquity/summary string {}
-ubiquity ubiquity/success_command string { rm -f /target/etc/resolv.conf; echo nameserver " + hostUpstreamDNS() + " > /target/etc/resolv.conf; mkdir -p /target/etc/systemd/resolved.conf.d /target/etc/dhcp; printf '[Resolve]\\nDNS=" + hostUpstreamDNS() + "\\n' > /target/etc/systemd/resolved.conf.d/qp-dns.conf 2>/dev/null; printf 'supersede domain-name-servers " + hostUpstreamDNS() + ";\\n' > /target/etc/dhcp/dhclient.conf 2>/dev/null; sed -i '/cdrom:/d' /target/etc/apt/sources.list /target/etc/apt/sources.list.d/*.list 2>/dev/null; mkdir -p /target/etc/sudoers.d /target/home/` + user + `/.ssh /target/etc/systemd/system/multi-user.target.wants; echo "` + user + ` ALL=(ALL) NOPASSWD:ALL" > /target/etc/sudoers.d/` + user + ` && chmod 440 /target/etc/sudoers.d/` + user + ` && echo "` + strings.TrimSpace(k.String()) + `" > /target/home/` + user + `/.ssh/authorized_keys && chmod 700 /target/home/` + user + `/.ssh && chmod 600 /target/home/` + user + `/.ssh/authorized_keys && chown -R 1000:1000 /target/home/` + user + `/.ssh; { echo '[Unit]'; echo 'Description=quickprovision SSH bootstrap'; echo 'After=network-online.target'; echo 'Wants=network-online.target'; echo '[Service]'; echo 'Type=oneshot'; echo 'ExecStart=/bin/sh -c "for i in $(seq 60); do apt-get update -qq && break; sleep 5; done; DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server qemu-guest-agent; systemctl enable --now ssh.service || systemctl enable --now sshd.service || true"'; echo '[Install]'; echo 'WantedBy=multi-user.target'; } > /target/etc/systemd/system/qp-sshd.service; ln -sf /etc/systemd/system/qp-sshd.service /target/etc/systemd/system/multi-user.target.wants/qp-sshd.service; sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT="/&console=ttyS0 /' /target/etc/default/grub 2>/dev/null; chroot /target update-grub 2>/dev/null || true; echo QP-UNIT-INSTALLED; } > /dev/console 2>&1; echo QP-SUCCESS-END > /dev/console
+ubiquity ubiquity/success_command string { rm -f /target/etc/resolv.conf; echo nameserver " + hostUpstreamDNS() + " > /target/etc/resolv.conf; mkdir -p /target/etc/systemd/resolved.conf.d /target/etc/dhcp; printf '[Resolve]\\nDNS=" + hostUpstreamDNS() + "\\n' > /target/etc/systemd/resolved.conf.d/qp-dns.conf 2>/dev/null; printf 'supersede domain-name-servers " + hostUpstreamDNS() + ";\\n' > /target/etc/dhcp/dhclient.conf 2>/dev/null; sed -i '/cdrom:/d' /target/etc/apt/sources.list /target/etc/apt/sources.list.d/*.list 2>/dev/null; mkdir -p /target/etc/sudoers.d /target/home/` + user + `/.ssh /target/etc/systemd/system/multi-user.target.wants; echo "` + user + ` ALL=(ALL) NOPASSWD:ALL" > /target/etc/sudoers.d/` + user + ` && chmod 440 /target/etc/sudoers.d/` + user + ` && printf '%s\n' ` + k.String() + `> /target/home/` + user + `/.ssh/authorized_keys && chmod 700 /target/home/` + user + `/.ssh && chmod 600 /target/home/` + user + `/.ssh/authorized_keys && chown -R 1000:1000 /target/home/` + user + `/.ssh; { echo '[Unit]'; echo 'Description=quickprovision SSH bootstrap'; echo 'After=network-online.target'; echo 'Wants=network-online.target'; echo '[Service]'; echo 'Type=oneshot'; echo 'ExecStart=/bin/sh -c "for i in $(seq 60); do apt-get update -qq && break; sleep 5; done; DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server qemu-guest-agent; systemctl enable --now ssh.service || systemctl enable --now sshd.service || true"'; echo '[Install]'; echo 'WantedBy=multi-user.target'; } > /target/etc/systemd/system/qp-sshd.service; ln -sf /etc/systemd/system/qp-sshd.service /target/etc/systemd/system/multi-user.target.wants/qp-sshd.service; sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT="/&console=ttyS0 /' /target/etc/default/grub 2>/dev/null; chroot /target update-grub 2>/dev/null || true; echo QP-UNIT-INSTALLED; } > /dev/console 2>&1; echo QP-SUCCESS-END > /dev/console
 `
 }

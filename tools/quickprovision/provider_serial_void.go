@@ -44,7 +44,7 @@ func (v *voidXbps) prepare(r *runCtx) error {
 	if err != nil {
 		return fmt.Errorf("password hash: %w", err)
 	}
-	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	keys := append(r.kp.pubLines(), r.p.Identity.SSHAuthorizedKeys...)
 	// musl editions pull from a different repo path.
 	musl := strings.Contains(strings.ToLower(r.p.System.Edition), "musl")
 	if err := os.WriteFile(filepath.Join(r.artDir, "install.sh"),

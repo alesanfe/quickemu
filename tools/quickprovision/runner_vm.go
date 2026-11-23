@@ -165,14 +165,7 @@ func (r *runCtx) acquire(ctx context.Context) error {
 	newArt := filepath.Join(vmDir, ".quickprovision", r.runID)
 	if r.artDir != newArt {
 		os.MkdirAll(newArt, 0o755)
-		if r.kp.privPath != "" {
-			moveFile(r.kp.privPath, filepath.Join(newArt, "id_ed25519"))
-			r.kp.privPath = filepath.Join(newArt, "id_ed25519")
-			moveFile(r.kp.privPath+".pub", r.kp.privPath+".pub")
-			for _, kf := range []string{"id_rsa", "id_rsa.pub"} {
-				moveFile(filepath.Join(r.artDir, kf), filepath.Join(newArt, kf))
-			}
-		}
+		relocateRunKeys(r.kp, r.artDir, newArt)
 		r.artDir = newArt
 		r.e.close()
 		r.e = newEmitter(r.runID, vmName, vmDir, r.artDir, false)

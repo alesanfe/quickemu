@@ -62,7 +62,7 @@ func (a *alpineUnattended) prepare(r *runCtx) error {
 		return fmt.Errorf("alpine boot files: %w", err)
 	}
 	var keys strings.Builder
-	for _, k := range append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...) {
+	for _, k := range append(r.kp.pubLines(), r.p.Identity.SSHAuthorizedKeys...) {
 		keys.WriteString(strings.TrimSpace(k) + "\n")
 	}
 	ovlPath := filepath.Join(r.artDir, "setup.apkovl")

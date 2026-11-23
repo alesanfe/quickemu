@@ -163,6 +163,7 @@ func (r *runCtx) seal() error {
 	// the seed server before the allowlist).
 	if r.kp != nil && r.kp.privPath != "" {
 		_ = os.Remove(r.kp.privPath)
+		_ = os.Remove(filepath.Join(r.artDir, "id_rsa"))
 	}
 	// QP-SEC-009: integrity evidence — sha256 of every payload file
 	// left in the artifacts so a tampered answer file or extracted

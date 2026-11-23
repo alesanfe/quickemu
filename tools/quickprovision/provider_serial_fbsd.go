@@ -33,7 +33,7 @@ func (f *freebsdShell) prepare(r *runCtx) error {
 	if confGet(r.confPath, "iso") == "" {
 		return fmt.Errorf("conf %s has no iso= — is this a FreeBSD ISO VM?", r.confPath)
 	}
-	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	keys := append(r.kp.pubLines(), r.p.Identity.SSHAuthorizedKeys...)
 	hash, err := pwHash(r.p)
 	if err != nil {
 		return fmt.Errorf("password hash: %w", err)

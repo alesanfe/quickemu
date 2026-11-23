@@ -79,7 +79,7 @@ func renderAll(p *Profile, hash string, keys []string) map[string]string {
 		"hardenedbsd-shell":   renderHardenedBSDInstall(p, keys),
 		"harvester-configurl": renderHarvesterConfig(p, hash, keys),
 		"kairos-configurl":    renderKairosConfig(p, hash, keys),
-		"k3os-configurl": renderK3osConfig(p, keys[0]) +
+		"k3os-configurl": renderK3osConfig(p, keys) +
 			renderK3osBootArgs(p.Identity.Hostname, 8080),
 		"knoppix-clone":   renderKnoppixInstall(p, hash, keys),
 		"live-clone":      renderLiveCloneInstall(p, hash, keys, "archiso"),

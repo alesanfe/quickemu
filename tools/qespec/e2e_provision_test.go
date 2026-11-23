@@ -222,12 +222,13 @@ var provisionMatrixBase = []provisionCase{
 		// curl+ca-certificates land in the target (net-https real),
 		// ntpd is enabled (clock-sync), and resolv.conf carries the
 		// host upstream pinned immutable — all verified passes now.
-		// net-dns6 can't pass on this host: the upstream resolver
-		// answers AAAA with NODATA (same infra gap as debian/ubuntu/
-		// openbsd) — busybox nslookup exists so the check runs and
-		// fails honestly.
-		envFail: []string{"net-dns6"},
-		notes:   "unattended answers via kernel params; needs mkinitfs ≥3.19",
+		// v3.22 run 20261123 (KVM, guest shell): net-dns6 passes —
+		// busybox resolver differs. Its fail=2 were check bugs:
+		// busybox `pgrep -x` matches argv[0] not comm so openntpd
+		// (argv0 /usr/sbin/ntpd -d) escaped clock-sync — now pidof —
+		// and fstab-uuid flagged the stock /dev/usbdisk noauto line —
+		// now exempt alongside optical media.
+		notes: "unattended answers via kernel params; needs mkinitfs ≥3.19",
 	},
 	{
 		name: "alpine-cloud", os: "alpine-cloud", release: "latest",

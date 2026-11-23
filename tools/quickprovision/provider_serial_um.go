@@ -70,7 +70,7 @@ func (u *ultramarineLive) prepare(r *runCtx) error {
 	if err != nil {
 		return fmt.Errorf("password hash: %w", err)
 	}
-	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	keys := append(r.kp.pubLines(), r.p.Identity.SSHAuthorizedKeys...)
 	// No cdrom/url source line: anaconda inside the live image uses
 	// the product repos it was built with (ultramarine.repo & co).
 	if err := os.WriteFile(filepath.Join(r.artDir, "ks.cfg"),

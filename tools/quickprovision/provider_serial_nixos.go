@@ -42,7 +42,7 @@ func (n *nixosSerial) prepare(r *runCtx) error {
 	if err != nil {
 		return fmt.Errorf("password hash: %w", err)
 	}
-	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	keys := append(r.kp.pubLines(), r.p.Identity.SSHAuthorizedKeys...)
 	port, srv, err := startSeedHTTPServer(r.artDir)
 	if err != nil {
 		return err

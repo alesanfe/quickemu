@@ -79,7 +79,7 @@ func (g *guixSerial) prepare(r *runCtx) error {
 	if err != nil {
 		return fmt.Errorf("password hash: %w", err)
 	}
-	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	keys := append(r.kp.pubLines(), r.p.Identity.SSHAuthorizedKeys...)
 	keysFile := filepath.Join(r.artDir, "keys.pub")
 	if err := os.WriteFile(keysFile,
 		[]byte(strings.TrimSpace(strings.Join(keys, "\n"))+"\n"), 0o644); err != nil {

@@ -257,7 +257,7 @@ func (o *openwrtSerial) prepare(r *runCtx) error {
 	if err != nil {
 		return fmt.Errorf("password hash: %w", err)
 	}
-	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	keys := append(r.kp.pubLines(), r.p.Identity.SSHAuthorizedKeys...)
 	if err := os.WriteFile(filepath.Join(r.artDir, "install.sh"),
 		[]byte(renderOpenwrtConfig(r.p, hash, keys)), 0o644); err != nil {
 		return err

@@ -81,7 +81,7 @@ func (n *noCloudImage) prepare(r *runCtx) error {
 		return fmt.Errorf("password hash: %w", err)
 	}
 	ud := renderNoCloudUserData(r.p, hash,
-		append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...))
+		append(r.kp.pubLines(), r.p.Identity.SSHAuthorizedKeys...))
 	if _, err := buildSeed(r.vmDir, ud, baseMetaData(r.p, r), ""); err != nil {
 		return err
 	}
@@ -178,7 +178,7 @@ func (c *combustionConfig) prepare(r *runCtx) error {
 	if err != nil {
 		return fmt.Errorf("password hash: %w", err)
 	}
-	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	keys := append(r.kp.pubLines(), r.p.Identity.SSHAuthorizedKeys...)
 	script := filepath.Join(r.vmDir, "combustion-script")
 	if err := os.WriteFile(script,
 		[]byte(renderCombustion(r.p, hash, keys)), 0o644); err != nil {
@@ -202,7 +202,7 @@ func (c *coreosIgnition) dropConfKeys() []string     { return []string{"extra_ar
 func (c *coreosIgnition) sshUser(p *Profile) string  { return p.Identity.Username }
 
 func (c *coreosIgnition) prepare(r *runCtx) error {
-	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
+	keys := append(r.kp.pubLines(), r.p.Identity.SSHAuthorizedKeys...)
 	hash, err := pwHash(r.p)
 	if err != nil {
 		return fmt.Errorf("password hash: %w", err)
