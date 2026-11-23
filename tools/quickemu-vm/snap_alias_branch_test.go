@@ -1,6 +1,7 @@
 // snap_alias_branch_test.go — SNAP-01 alias layer + SNAP-04 branch ops:
 // internal-rename→alias, alias resolution, orphan pruning, external
-// fork/apply (branch switch) and graph verification.
+// fork/apply (branch switch) and graph verification — all against
+// real qemu-img qcow2 images.
 package main
 
 import (
@@ -11,18 +12,14 @@ import (
 	"testing"
 )
 
-// internalTableJSON makes the fake qemu-img answer an internal
-// snapshot table for `info --output=json`.
-const internalTableJSON = `{"snapshots":[{"id":"1","name":"snap1","date-sec":1,"date-nsec":0,"vm-state-size":0}]}`
-
 // --- SNAP-01: rename on an internal snapshot writes an alias ---
 
 func TestSnapshotRenameInternalWritesAlias(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("posix stub")
 	}
-	fakeQemuImg(t, internalTableJSON)
-	dir, _, _ := mkVM3(t)
+	dir, _, disk := mkVM3(t)
+	mkInternalSnap(t, disk, "snap1")
 
 	if rc := snapshotRename(dir, "snap1", "clean-boot"); rc != 0 {
 		t.Fatalf("rename internal rc=%d", rc)
@@ -59,8 +56,8 @@ func TestSnapshotVerifyPrunesOrphanAliases(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("posix stub")
 	}
-	fakeQemuImg(t, internalTableJSON)
-	dir, _, _ := mkVM3(t)
+	dir, _, disk := mkVM3(t)
+	mkInternalSnap(t, disk, "snap1")
 	snapAliasWrite(dir, map[string]string{
 		"snap1": "live-alias",
 		"ghost": "orphan-alias",
@@ -83,7 +80,6 @@ func TestSnapshotForkCreatesSiblingBranch(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("posix stub")
 	}
-	fakeQemuImg(t, "image: x\nbacking file: \n")
 	dir, conf, _ := mkVM3(t)
 
 	if rc := snapshotCreateExternal(dir, "base", "", conf); rc != 0 {
@@ -126,8 +122,8 @@ func TestSnapshotForkRejectsInternalParent(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("posix stub")
 	}
-	fakeQemuImg(t, internalTableJSON)
-	dir, conf, _ := mkVM3(t)
+	dir, conf, disk := mkVM3(t)
+	mkInternalSnap(t, disk, "snap1")
 	// 'snap1' only exists in the internal table — fork must refuse.
 	if rc := snapshotFork(dir, "snap1", "b1", conf); rc != 1 {
 		t.Fatalf("internal-parent fork rc=%d", rc)
@@ -141,7 +137,6 @@ func TestSnapshotApplyExternalSwitchesBranch(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("posix stub")
 	}
-	fakeQemuImg(t, "image: x\n")
 	dir, conf, _ := mkVM3(t)
 	if rc := snapshotCreateExternal(dir, "a", "", conf); rc != 0 {
 		t.Fatalf("create rc=%d", rc)
@@ -149,11 +144,8 @@ func TestSnapshotApplyExternalSwitchesBranch(t *testing.T) {
 	if rc := snapshotFork(dir, "a", "b", conf); rc != 0 {
 		t.Fatalf("fork rc=%d", rc)
 	}
-	// The fake qemu-img exits 0 without materialising the overlays —
-	// apply stats the node file, so create them like a real run would.
-	for _, m := range snapMetaRead(dir) {
-		os.WriteFile(m.File, []byte("o"), 0o600)
-	}
+	// Real qemu-img materialised the overlays at create/fork time —
+	// apply stats the node file, exactly like a production run.
 	// Now on branch 'b'; apply 'a' switches back — previous tip kept.
 	if rc := snapshotApplyExternal(dir, "a", conf); rc != 0 {
 		t.Fatalf("apply external rc=%d", rc)
@@ -178,12 +170,11 @@ func TestSnapshotVerifyGraphChecks(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("posix stub")
 	}
-	fakeQemuImg(t, "image: x\n")
 	dir, _, _ := mkVM3(t)
 	f1 := filepath.Join(dir, "one.qcow2")
 	f2 := filepath.Join(dir, "two.qcow2")
-	os.WriteFile(f1, []byte("o"), 0o600)
-	os.WriteFile(f2, []byte("o"), 0o600)
+	mkQcow2(t, f1, "")
+	mkQcow2(t, f2, "")
 
 	// Shared overlay file → error.
 	snapMetaWrite(dir, []snapMeta{
@@ -208,8 +199,9 @@ func TestSnapshotVerifyGraphChecks(t *testing.T) {
 		{Tag: "s1", File: f1, Parent: f2},
 		{Tag: "s2", File: f2, Parent: ""},
 	})
-	// s1's real backing must match recorded parent — fake prints no
-	// 'backing file:' line → actual "" vs recorded f2 → mismatch.
+	// s1's real backing must match recorded parent — f1 is a plain
+	// qcow2 with no backing file, so actual "" vs recorded f2 →
+	// mismatch.
 	if rc := snapshotVerify(dir); rc != 1 {
 		t.Fatalf("backing-mismatch verify rc=%d", rc)
 	}
@@ -229,7 +221,6 @@ func TestSnapshotOpArgvContract(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("posix stub")
 	}
-	fakeQemuImg(t, "image: x\n")
 	dir, conf, _ := mkVM3(t)
 	if rc := snapshotCreateExternal(dir, "p", "", conf); rc != 0 {
 		t.Fatalf("create rc=%d", rc)
@@ -248,7 +239,6 @@ func TestSnapMetaFindAndRepoint(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("posix stub")
 	}
-	fakeQemuImg(t, "image: x\n")
 	dir, conf, disk := mkVM3(t)
 	if rc := snapshotCreateExternal(dir, "x1", "", conf); rc != 0 {
 		t.Fatalf("create rc=%d", rc)

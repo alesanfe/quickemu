@@ -17,7 +17,8 @@ package qespec
 //
 //      QESPEC_PROVISION_E2E=1                     master switch
 //      QESPEC_PROVISION_ONLY=ubuntu-server,nixos  optional subset —
-//      matches case names or provider families (e.g. anaconda-kickstart)
+//      matches case names, provider ids or OS families; "@file"
+//      reads the list from a manifest (rotation file format)
 //      QESPEC_PROVISION_FAMILY=1                  bounded sweep — ONE
 //      case per OS family (first in stable matrix order) instead of
 //      every catalog cell; combines with ONLY/SHARD
@@ -1936,11 +1937,32 @@ func provisionWorkDir(t *testing.T) string {
 	return t.TempDir()
 }
 
+// provisionOnly parses QESPEC_PROVISION_ONLY: comma-separated case
+// names, provider ids or OS families. A token starting with "@" names
+// a manifest file whose tokens (comma/whitespace/newline separated)
+// are added — .github/provision-weekly-rotation.txt is one such file.
 func provisionOnly() map[string]bool {
 	only := map[string]bool{}
-	for _, s := range strings.Split(os.Getenv("QESPEC_PROVISION_ONLY"), ",") {
+	add := func(s string) {
 		if s = strings.TrimSpace(s); s != "" {
 			only[s] = true
+		}
+	}
+	for _, s := range strings.Split(os.Getenv("QESPEC_PROVISION_ONLY"), ",") {
+		s = strings.TrimSpace(s)
+		if !strings.HasPrefix(s, "@") {
+			add(s)
+			continue
+		}
+		b, err := os.ReadFile(strings.TrimPrefix(s, "@"))
+		if err != nil {
+			// A missing manifest must not silently run nothing.
+			add(s)
+			continue
+		}
+		for _, tok := range strings.FieldsFunc(string(b),
+			func(r rune) bool { return r == ',' || r == '\n' || r == ' ' || r == '\t' }) {
+			add(tok)
 		}
 	}
 	return only
@@ -1977,11 +1999,12 @@ func TestProvisionRunE2E(t *testing.T) {
 	provisionE2EEnabled(t)
 	bin := Bin(t, "quickprovision")
 	only := provisionOnly()
-	// QESPEC_PROVISION_ONLY selects by case name OR provider
-	// family — "anaconda-kickstart" runs all kickstart cases.
+	// QESPEC_PROVISION_ONLY selects by case name, provider id OR OS
+	// family — "anaconda-kickstart" runs all kickstart cases,
+	// "solus" runs every solus case (rotation lines use both).
 	cases := make([]provisionCase, 0, len(provisionMatrix))
 	for _, tc := range provisionMatrix {
-		if len(only) > 0 && !only[tc.name] && !only[tc.wantProvide] {
+		if len(only) > 0 && !only[tc.name] && !only[tc.wantProvide] && !only[tc.os] {
 			continue
 		}
 		cases = append(cases, tc)

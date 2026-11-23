@@ -1,32 +1,60 @@
 // snap_test.go — external snapshot lifecycle, trash/delete/glob/num
-// helpers with a fake qemu-img on PATH.
+// helpers against REAL qemu-img + real qcow2 images: creates,
+// backing chains, commits and snapshot tables are the actual tool
+// behaviour, not canned stdout.
 package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 )
 
-// fakeQemuImg puts a stub qemu-img on PATH that prints QIMG_INFO for
-// `info` and exits 0 otherwise.
-func fakeQemuImg(t *testing.T, infoOut string) {
+// qemuImgRequired returns the real qemu-img binary or skips — every
+// snapshot test below drives actual qcow2 images, no stub.
+func qemuImgRequired(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
-	sh := filepath.Join(dir, "qemu-img")
-	os.WriteFile(sh, []byte("#!/bin/sh\nif [ \"$1\" = info ]; then\n printf '%s' \"$QIMG_INFO\"\nelse\n exit 0\nfi\n"), 0o755)
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("QIMG_INFO", infoOut)
+	p, err := exec.LookPath("qemu-img")
+	if err != nil {
+		t.Skip("qemu-img not installed")
+	}
+	return p
 }
 
-// mkVM builds a temp VM dir with a conf + a fake disk.
+// qemuImg runs the real qemu-img with args, failing the test on error.
+func qemuImg(t *testing.T, args ...string) {
+	t.Helper()
+	qi := qemuImgRequired(t)
+	if out, err := exec.Command(qi, args...).CombinedOutput(); err != nil {
+		t.Fatalf("qemu-img %v: %v\n%s", args, err, out)
+	}
+}
+
+// mkQcow2 creates a real qcow2 at path, optionally backed by backing.
+func mkQcow2(t *testing.T, path, backing string) {
+	t.Helper()
+	args := []string{"create", "-q", "-f", "qcow2"}
+	if backing != "" {
+		args = append(args, "-b", backing, "-F", "qcow2")
+	}
+	qemuImg(t, append(args, path, "1M")...)
+}
+
+// mkInternalSnap adds a real internal snapshot to disk's qcow2 table.
+func mkInternalSnap(t *testing.T, disk, tag string) {
+	t.Helper()
+	qemuImg(t, "snapshot", "-q", "-c", tag, disk)
+}
+
+// mkVM builds a temp VM dir with a conf + a real qcow2 disk.
 func mkVM3(t *testing.T) (dir, conf, disk string) {
 	t.Helper()
 	dir = t.TempDir()
 	disk = filepath.Join(dir, "disk.qcow2")
-	os.WriteFile(disk, []byte("qcow"), 0o600)
+	mkQcow2(t, disk, "")
 	conf = dir + ".conf"
 	os.WriteFile(conf, []byte("disk_img=\""+disk+"\"\nguest_os=\"linux\"\n"), 0o644)
 	t.Setenv("QE_VMCONF", conf)
@@ -37,7 +65,6 @@ func TestSnapshotLifecycle(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("posix stub")
 	}
-	fakeQemuImg(t, "")
 	dir, conf, disk := mkVM3(t)
 
 	// create: errors first.
@@ -70,7 +97,6 @@ func TestSnapshotLifecycle(t *testing.T) {
 		t.Fatalf("existing overlay rc=%d", rc)
 	}
 	os.Remove(overlay2)
-	os.WriteFile(overlay, []byte("o"), 0o600)
 
 	// tree: text + JSON modes.
 	if rc := snapshotTree(dir); rc != 0 {
@@ -83,16 +109,23 @@ func TestSnapshotLifecycle(t *testing.T) {
 	}
 	outputJSON = oldJSON
 
-	// verify: missing overlay → 1; present + wrong backing → 1; ok → 0.
+	// verify: missing overlay → 1; wrong backing → 1; ok → 0.
+	// Real qemu-img materialised the overlay at create time, so the
+	// missing case removes it first.
+	os.Remove(overlay)
 	if rc := snapshotVerify(dir); rc != 1 {
 		t.Fatalf("verify missing rc=%d", rc)
 	}
-	os.WriteFile(overlay, []byte("o"), 0o600)
-	t.Setenv("QIMG_INFO", "image: x\nbacking file: wrong\n")
+	// An overlay backed by an unrelated image fails the parent check.
+	other := filepath.Join(dir, "other-base.qcow2")
+	mkQcow2(t, other, "")
+	mkQcow2(t, overlay, other)
 	if rc := snapshotVerify(dir); rc != 1 {
 		t.Fatalf("verify mismatch rc=%d", rc)
 	}
-	t.Setenv("QIMG_INFO", "image: x\nbacking file: "+disk+"\n")
+	// Real overlay backed by the recorded parent → clean.
+	os.Remove(overlay)
+	mkQcow2(t, overlay, disk)
 	if rc := snapshotVerify(dir); rc != 0 {
 		t.Fatalf("verify ok rc=%d", rc)
 	}
@@ -145,8 +178,8 @@ func TestSnapshotInfoAndList(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("posix stub")
 	}
-	dir, _, _ := mkVM3(t)
-	fakeQemuImg(t, `{"snapshots":[{"id":"1","name":"s1","date-sec":10,"vm-state-size":64}]}`)
+	dir, _, disk := mkVM3(t)
+	mkInternalSnap(t, disk, "s1")
 	oldJSON := outputJSON
 	outputJSON = true
 	t.Cleanup(func() { outputJSON = oldJSON })
