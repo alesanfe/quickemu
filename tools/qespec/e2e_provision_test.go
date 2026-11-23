@@ -222,7 +222,11 @@ var provisionMatrixBase = []provisionCase{
 		// curl+ca-certificates land in the target (net-https real),
 		// ntpd is enabled (clock-sync), and resolv.conf carries the
 		// host upstream pinned immutable — all verified passes now.
-		envFail: []string{},
+		// net-dns6 can't pass on this host: the upstream resolver
+		// answers AAAA with NODATA (same infra gap as debian/ubuntu/
+		// openbsd) — busybox nslookup exists so the check runs and
+		// fails honestly.
+		envFail: []string{"net-dns6"},
 		notes:   "unattended answers via kernel params; needs mkinitfs ≥3.19",
 	},
 	{
@@ -2188,6 +2192,12 @@ func TestProvisionRunE2E(t *testing.T) {
 					t.Logf("KEEP=1: VM left at %s", conf)
 					return
 				}
+				// --delete-vm drops the vm dir — with the whole
+				// .quickprovision artdir inside (guest-evidence,
+				// serial.log, the post-move events journal). Preserve
+				// first or the failure package keeps only the
+				// pre-move stub under <os>-<release-guess>/.
+				preserveProvisionArtifacts(t, work)
 				Run(t, "quickemu", nil, "--vm", conf, "--delete-vm")
 			})
 			Run(t, "quickemu", nil, "--vm", conf, "--snapshot-list").
@@ -2354,6 +2364,20 @@ func preserveProvisionArtifacts(t *testing.T, work string) {
 	name := strings.ReplaceAll(t.Name(), "/", "-")
 	dest := filepath.Join(base, "artifacts",
 		fmt.Sprintf("%s-%s", name, time.Now().Format("20060102-150405")))
+	// The delete-vm cleanup preserves evidence before nuking the vm
+	// dir, so a seal dir for this case may already exist — merge into
+	// it instead of leaving a second package holding only the
+	// pre-move stub. Gate on the dir being newer than the work dir
+	// or a stale seal from a previous run would swallow this one's.
+	var workTime time.Time
+	if ws, err := os.Stat(work); err == nil {
+		workTime = ws.ModTime()
+	}
+	if prev, _ := filepath.Glob(filepath.Join(base, "artifacts", name+"-*")); len(prev) > 0 {
+		if info, err := os.Stat(prev[len(prev)-1]); err == nil && info.ModTime().After(workTime) {
+			dest = prev[len(prev)-1]
+		}
+	}
 	// N-001: the small evidence set (run-summary.json, boot-evidence,
 	// journals, state) is stashed on PASS too — the terminal record
 	// must survive the work dir cleanup or a passed case leaves no

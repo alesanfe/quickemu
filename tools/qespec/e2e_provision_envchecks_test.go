@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -122,7 +123,7 @@ func validateEnvironmentEvidence(raw []byte, failAllow map[string]bool, naOK boo
 		}
 		return fmt.Errorf("missing or incomplete environment battery")
 	}
-	if e.Pass <= 0 || (e.Status != "passed" && len(failAllow) == 0) {
+	if e.Pass <= 0 {
 		return fmt.Errorf("environment verdict %q: pass=%d fail=%d skip=%d", e.Status, e.Pass, e.Fail, e.Skip)
 	}
 	if e.Total != e.Planned || len(e.Checks) != e.Total || e.Pass+e.Fail+e.Skip != e.Total || e.Skip < 0 {
@@ -130,6 +131,7 @@ func validateEnvironmentEvidence(raw []byte, failAllow map[string]bool, naOK boo
 	}
 	seen := map[string]bool{}
 	pass, skip := 0, 0
+	var bad []string
 	for _, c := range e.Checks {
 		if c.ID == "" || seen[c.ID] || c.RC == nil {
 			return fmt.Errorf("missing or duplicate check identity/result: %q", c.ID)
@@ -142,12 +144,21 @@ func validateEnvironmentEvidence(raw []byte, failAllow map[string]bool, naOK boo
 			skip++
 		default:
 			if !failAllow[c.ID] {
-				return fmt.Errorf("environment check %s failed: rc=%d", c.ID, *c.RC)
+				bad = append(bad, fmt.Sprintf("%s(rc=%d)", c.ID, *c.RC))
 			}
 		}
 	}
+	// Name every unallowed failure, not just the first — an
+	// empty-allowlist case otherwise prints only the counters and
+	// the check ids die with the vm dir.
+	if len(bad) > 0 {
+		return fmt.Errorf("environment checks failed: %s", strings.Join(bad, ", "))
+	}
 	if pass != e.Pass || skip != e.Skip {
 		return fmt.Errorf("environment counters disagree with results")
+	}
+	if e.Status != "passed" && len(failAllow) == 0 {
+		return fmt.Errorf("environment verdict %q: pass=%d fail=%d skip=%d", e.Status, e.Pass, e.Fail, e.Skip)
 	}
 	return nil
 }

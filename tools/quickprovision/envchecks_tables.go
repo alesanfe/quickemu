@@ -102,9 +102,13 @@ var universalChecks = []envCheck{
 			`sysctl -n kernel.kexec_crash_loaded 2>/dev/null | grep -q 1 || exit 77`},
 	// §12 pause/resume FROM INSIDE (host-side covers the QMP half):
 	// rtcwake freeze sleeps the kernel 10s and wakes itself — a real
-	// suspend→resume cycle, self-terminating by design.
+	// suspend→resume cycle, self-terminating by design. Same busybox
+	// caveat as power-s3: the applet lacks util-linux's -n dry-run —
+	// probe it first or the usage error reads as a real suspend
+	// failure (alpine).
 	{"power-freeze",
 		`command -v rtcwake >/dev/null 2>&1 || exit 77; ` +
+			`rtcwake --help 2>&1 | grep -qw -- '-n' || exit 77; ` +
 			`grep -qwE 'freeze|mem' /sys/power/state 2>/dev/null || exit 77; ` +
 			`{ [ -w /sys/power/state ] || { command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; }; } || exit 77; ` +
 			`s=; [ -w /sys/power/state ] || s="sudo -n"; ` +
