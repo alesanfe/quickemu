@@ -617,7 +617,6 @@ func TestGuestPlatformFamilies(t *testing.T) {
 		"windows-server": "windows",
 		"windows-11":     "windows",
 		"macos":          "macos",
-		"macos-golden":   "macos",
 		"freebsd":        "freebsd",
 		"ghostbsd":       "freebsd",
 		"truenas-core":   "freebsd",

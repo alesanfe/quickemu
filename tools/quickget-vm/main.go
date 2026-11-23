@@ -373,10 +373,10 @@ func getOS(osName, release, edition, dir, arch string) int {
 // hit=false falls through to the generic catalog pipeline.
 func customPipeline(osName, release, edition, dir, arch string) (rc int, hit bool) {
 	switch {
+	case osName == "macos" && macosGoldenRelease(release) != "":
+		return getMacosGolden(macosGoldenRelease(release), dir, arch), true
 	case osName == "macos":
 		return getMacos(release, dir, arch), true
-	case osName == "macos-golden":
-		return getMacosGolden(release, dir, arch), true
 	case osName == "ubuntu-server":
 		return getUbuntu(osName, release, dir, arch), true
 	case strings.Contains(osName, "ubuntu") && osName != "ubuntu-cloud" && osName != "ubuntu-touch":

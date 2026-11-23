@@ -1,69 +1,212 @@
 {
-  "schema": "provision-exceptions/v1",
-  "exceptions": [
-    {
-      "id": "vom-scrape-editions",
-      "scope": { "os": "vom" },
-      "type": "cost-disproportionate",
-      "description": "vom is a scrape-driven museum of ~400 historical OS images (386bsd, AIX/PS2, BeOS…). Its edition space is enumerable but churns with upstream and nearly every cell is launch-only legacy software — full matrix coverage buys nothing an install pipeline can prove.",
-      "evidence": "quickget --variants vom emits 395 edition cells at release=latest; all resolve provider=visual",
-      "owner": "provisioning-matrix",
-      "createdAt": "2026-11-22",
-      "reviewAt": "2027-02-22",
-      "expiresAt": "2027-05-22",
-      "maximumValidationLevel": "L4",
-      "impact": "vom cells are sampled by representative cases, not enumerated; they count as 'excepted' in bijection reports, never as covered or missing",
-      "workaround": "run a specific museum machine by naming its edition slug directly",
-      "closureCondition": "vom gains a structured static release/edition list in catalog.json, or the matrix grows a museum-sampling lane",
-      "upstreamReference": ""
-    },
-    {
-      "id": "microos-combustion-kvm",
-      "scope": { "os": "opensuse-microos" },
-      "type": "upstream",
-      "description": "The MicroOS kvm-and-xen image does not fire firstboot.target under QEMU, so Combustion never runs — verified via fw_cfg and config-drive probes.",
-      "evidence": "profile.go comment + live run inspection: firstboot.target absent from the kvm image boot",
-      "owner": "provisioning-matrix",
-      "createdAt": "2026-11-22",
-      "reviewAt": "2027-02-22",
-      "expiresAt": "2027-05-22",
-      "maximumValidationLevel": "L9",
-      "impact": "combustion provider has no matrix lane; opensuse-microos provisions via the OpenStack-Cloud variant + cloud-init (nocloud-image)",
-      "workaround": "use the OpenStack-Cloud variant which honours cloud-init",
-      "closureCondition": "upstream ships a kvm image that starts firstboot.target, or a config-drive lane is proven",
-      "upstreamReference": ""
-    },
-    {
-      "id": "macos-high-sierra-recovery",
-      "scope": { "os": "macos", "release": "high-sierra" },
-      "type": "structural",
-      "description": "High Sierra recoveryOS cannot install unattended: startosinstall crashes osinstallersetupd (SIGABRT in targetevaluation), the recovery image ships no PCI-ethernet kext (en0 absent), and the ~5 GiB install payload is not in the image so it must be fetched over the missing network.",
-      "evidence": "prov-e2e/HS-DIAGNOSIS.md — live diskutil/kext/osinstallersetupd evidence",
-      "owner": "provisioning-matrix",
-      "createdAt": "2026-11-17",
-      "reviewAt": "2027-02-17",
-      "expiresAt": "2027-05-17",
-      "maximumValidationLevel": "L5",
-      "impact": "macos-high-sierra is launch/live-env only until a working lane exists; it must not be retried as a normal FAIL each campaign",
-      "workaround": "macos-golden pre-imaged disks where a licensed image is available",
-      "closureCondition": "a network-enabled recovery (USB-ethernet passthrough or injected kext) or a local SharedSupport payload path is proven",
-      "upstreamReference": ""
-    },
-    {
-      "id": "mageia-9-mirror-retired",
-      "scope": { "os": "mageia", "release": "9" },
-      "type": "mirror-retired",
-      "description": "Mageia 9 reached EOL and every public mirror rotated its ISOs off — verified across mageia.ip-connect, kernel.org, mirrorservice and dotsrc, all of which host iso/10/ only. catalog.json no longer declares release 9, so no variant cell claims availability; this entry documents WHY the declaration was narrowed.",
-      "evidence": "curl index sweep across four mageia mirrors — only iso/10 present; quickget --check mageia 9 Plasma FAILs while 10 PASSes",
-      "owner": "provisioning-matrix",
-      "createdAt": "2026-11-22",
-      "reviewAt": "2026-12-22",
-      "expiresAt": "2027-03-22",
-      "maximumValidationLevel": "L3",
-      "impact": "mageia/9 cells plan but cannot acquire; campaigns must not burn time downloading them",
-      "workaround": "use mageia 10, or pin a verified archive mirror",
-      "closureCondition": "catalog data marks mageia 9 unavailable with reason=eol/mirror-retired, or an archive mirror is wired",
-      "upstreamReference": ""
-    }
-  ]
+ "schema": "provision-exceptions/v1",
+ "exceptions": [
+  {
+   "id": "vom-scrape-editions",
+   "scope": {
+    "os": "vom"
+   },
+   "type": "cost-disproportionate",
+   "description": "vom is a scrape-driven museum of ~400 historical OS images (386bsd, AIX/PS2, BeOS…). Its edition space is enumerable but churns with upstream and nearly every cell is launch-only legacy software — full matrix coverage buys nothing an install pipeline can prove.",
+   "evidence": "quickget --variants vom emits 395 edition cells at release=latest; all resolve provider=visual",
+   "owner": "provisioning-matrix",
+   "createdAt": "2026-11-22",
+   "reviewAt": "2027-02-22",
+   "expiresAt": "2027-05-22",
+   "maximumValidationLevel": "L4",
+   "impact": "vom cells are sampled by representative cases, not enumerated; they count as 'excepted' in bijection reports, never as covered or missing",
+   "workaround": "run a specific museum machine by naming its edition slug directly",
+   "closureCondition": "vom gains a structured static release/edition list in catalog.json, or the matrix grows a museum-sampling lane",
+   "upstreamReference": ""
+  },
+  {
+   "id": "microos-combustion-kvm",
+   "scope": {
+    "os": "opensuse-microos"
+   },
+   "type": "upstream",
+   "description": "The MicroOS kvm-and-xen image does not fire firstboot.target under QEMU, so Combustion never runs — verified via fw_cfg and config-drive probes.",
+   "evidence": "profile.go comment + live run inspection: firstboot.target absent from the kvm image boot",
+   "owner": "provisioning-matrix",
+   "createdAt": "2026-11-22",
+   "reviewAt": "2027-02-22",
+   "expiresAt": "2027-05-22",
+   "maximumValidationLevel": "L9",
+   "impact": "combustion provider has no matrix lane; opensuse-microos provisions via the OpenStack-Cloud variant + cloud-init (nocloud-image)",
+   "workaround": "use the OpenStack-Cloud variant which honours cloud-init",
+   "closureCondition": "upstream ships a kvm image that starts firstboot.target, or a config-drive lane is proven",
+   "upstreamReference": ""
+  },
+  {
+   "id": "macos-high-sierra-recovery",
+   "scope": {
+    "os": "macos",
+    "release": "high-sierra"
+   },
+   "type": "structural",
+   "description": "High Sierra recoveryOS cannot install unattended: startosinstall crashes osinstallersetupd (SIGABRT in targetevaluation), the recovery image ships no PCI-ethernet kext (en0 absent), and the ~5 GiB install payload is not in the image so it must be fetched over the missing network.",
+   "evidence": "prov-e2e/HS-DIAGNOSIS.md — live diskutil/kext/osinstallersetupd evidence",
+   "owner": "provisioning-matrix",
+   "createdAt": "2026-11-17",
+   "reviewAt": "2027-02-17",
+   "expiresAt": "2027-05-17",
+   "maximumValidationLevel": "L5",
+   "impact": "macos-high-sierra is launch/live-env only until a working lane exists; it must not be retried as a normal FAIL each campaign",
+   "workaround": "macos-golden pre-imaged disks where a licensed image is available",
+   "closureCondition": "a network-enabled recovery (USB-ethernet passthrough or injected kext) or a local SharedSupport payload path is proven",
+   "upstreamReference": ""
+  },
+  {
+   "id": "mageia-9-mirror-retired",
+   "scope": {
+    "os": "mageia",
+    "release": "9"
+   },
+   "type": "mirror-retired",
+   "description": "Mageia 9 reached EOL and every public mirror rotated its ISOs off — verified across mageia.ip-connect, kernel.org, mirrorservice and dotsrc, all of which host iso/10/ only. catalog.json no longer declares release 9, so no variant cell claims availability; this entry documents WHY the declaration was narrowed.",
+   "evidence": "curl index sweep across four mageia mirrors — only iso/10 present; quickget --check mageia 9 Plasma FAILs while 10 PASSes",
+   "owner": "provisioning-matrix",
+   "createdAt": "2026-11-22",
+   "reviewAt": "2026-12-22",
+   "expiresAt": "2027-03-22",
+   "maximumValidationLevel": "L3",
+   "impact": "mageia/9 cells plan but cannot acquire; campaigns must not burn time downloading them",
+   "workaround": "use mageia 10, or pin a verified archive mirror",
+   "closureCondition": "catalog data marks mageia 9 unavailable with reason=eol/mirror-retired, or an archive mirror is wired",
+   "upstreamReference": ""
+  },
+  {
+   "id": "debian-10.13.0-eol-archive",
+   "scope": {
+    "os": "debian",
+    "release": "10.13.0"
+   },
+   "type": "cost-disproportionate",
+   "description": "Debian 10 (buster) final point release, EOL — the archive cdimage keeps live+netinst media identical in mechanism to the 13.x/12.x/11.x cases the matrix already runs.",
+   "evidence": "curl -I cdimage archive/10.13.0-live and /10.13.0/amd64/iso-cd → 200",
+   "owner": "provisioning-matrix",
+   "createdAt": "2026-11-23",
+   "reviewAt": "2027-02-23",
+   "expiresAt": "2027-05-23",
+   "maximumValidationLevel": "L4",
+   "impact": "debian 10.13.0 cells are download-only archive releases; provisioning coverage stays on the current-major representative cases",
+   "workaround": "provision the current debian release; download 10.13.0 media directly",
+   "closureCondition": "a campaign tier selects EOL debian releases explicitly",
+   "upstreamReference": ""
+  },
+  {
+   "id": "debian-9.13.0-eol-archive",
+   "scope": {
+    "os": "debian",
+    "release": "9.13.0"
+   },
+   "type": "cost-disproportionate",
+   "description": "Debian 9 (stretch) final point release, EOL — same archive mechanism as 10.13.0; provisioning an EOL d-i buys nothing the buster/bullseye cases do not already cover.",
+   "evidence": "curl -I cdimage archive/9.13.0-live and /9.13.0/amd64/iso-cd → 200",
+   "owner": "provisioning-matrix",
+   "createdAt": "2026-11-23",
+   "reviewAt": "2027-02-23",
+   "expiresAt": "2027-05-23",
+   "maximumValidationLevel": "L4",
+   "impact": "debian 9.13.0 cells are download-only archive releases; provisioning coverage stays on the current-major representative cases",
+   "workaround": "provision the current debian release; download 9.13.0 media directly",
+   "closureCondition": "a campaign tier selects EOL debian releases explicitly",
+   "upstreamReference": ""
+  },
+  {
+   "id": "netbsd-9.4-eol-archive",
+   "scope": {
+    "os": "netbsd",
+    "release": "9.4"
+   },
+   "type": "cost-disproportionate",
+   "description": "NetBSD 9.4 is a superseded point release of the 9.x branch — cdn.netbsd.org still serves its ISO, but sysinst provisioning is covered by the 9.5 case and the 10.x/11.x series.",
+   "evidence": "curl -I cdn.netbsd.org/pub/NetBSD/images/9.4/NetBSD-9.4-amd64.iso → 200",
+   "owner": "provisioning-matrix",
+   "createdAt": "2026-11-23",
+   "reviewAt": "2027-02-23",
+   "expiresAt": "2027-05-23",
+   "maximumValidationLevel": "L4",
+   "impact": "netbsd 9.4 cells are download-only archive releases; provisioning coverage stays on the current-major representative cases",
+   "workaround": "provision the current netbsd release; download 9.4 media directly",
+   "closureCondition": "a campaign tier selects EOL netbsd releases explicitly",
+   "upstreamReference": ""
+  },
+  {
+   "id": "netbsd-9.3-eol-archive",
+   "scope": {
+    "os": "netbsd",
+    "release": "9.3"
+   },
+   "type": "cost-disproportionate",
+   "description": "NetBSD 9.3 is a superseded point release of the 9.x branch — cdn.netbsd.org still serves its ISO, but sysinst provisioning is covered by the 9.5 case and the 10.x/11.x series.",
+   "evidence": "curl -I cdn.netbsd.org/pub/NetBSD/images/9.3/NetBSD-9.3-amd64.iso → 200",
+   "owner": "provisioning-matrix",
+   "createdAt": "2026-11-23",
+   "reviewAt": "2027-02-23",
+   "expiresAt": "2027-05-23",
+   "maximumValidationLevel": "L4",
+   "impact": "netbsd 9.3 cells are download-only archive releases; provisioning coverage stays on the current-major representative cases",
+   "workaround": "provision the current netbsd release; download 9.3 media directly",
+   "closureCondition": "a campaign tier selects EOL netbsd releases explicitly",
+   "upstreamReference": ""
+  },
+  {
+   "id": "netbsd-9.2-eol-archive",
+   "scope": {
+    "os": "netbsd",
+    "release": "9.2"
+   },
+   "type": "cost-disproportionate",
+   "description": "NetBSD 9.2 is a superseded point release of the 9.x branch — cdn.netbsd.org still serves its ISO, but sysinst provisioning is covered by the 9.5 case and the 10.x/11.x series.",
+   "evidence": "curl -I cdn.netbsd.org/pub/NetBSD/images/9.2/NetBSD-9.2-amd64.iso → 200",
+   "owner": "provisioning-matrix",
+   "createdAt": "2026-11-23",
+   "reviewAt": "2027-02-23",
+   "expiresAt": "2027-05-23",
+   "maximumValidationLevel": "L4",
+   "impact": "netbsd 9.2 cells are download-only archive releases; provisioning coverage stays on the current-major representative cases",
+   "workaround": "provision the current netbsd release; download 9.2 media directly",
+   "closureCondition": "a campaign tier selects EOL netbsd releases explicitly",
+   "upstreamReference": ""
+  },
+  {
+   "id": "netbsd-9.1-eol-archive",
+   "scope": {
+    "os": "netbsd",
+    "release": "9.1"
+   },
+   "type": "cost-disproportionate",
+   "description": "NetBSD 9.1 is a superseded point release of the 9.x branch — cdn.netbsd.org still serves its ISO, but sysinst provisioning is covered by the 9.5 case and the 10.x/11.x series.",
+   "evidence": "curl -I cdn.netbsd.org/pub/NetBSD/images/9.1/NetBSD-9.1-amd64.iso → 200",
+   "owner": "provisioning-matrix",
+   "createdAt": "2026-11-23",
+   "reviewAt": "2027-02-23",
+   "expiresAt": "2027-05-23",
+   "maximumValidationLevel": "L4",
+   "impact": "netbsd 9.1 cells are download-only archive releases; provisioning coverage stays on the current-major representative cases",
+   "workaround": "provision the current netbsd release; download 9.1 media directly",
+   "closureCondition": "a campaign tier selects EOL netbsd releases explicitly",
+   "upstreamReference": ""
+  },
+  {
+   "id": "netbsd-9.0-eol-archive",
+   "scope": {
+    "os": "netbsd",
+    "release": "9.0"
+   },
+   "type": "cost-disproportionate",
+   "description": "NetBSD 9.0 is a superseded point release of the 9.x branch — cdn.netbsd.org still serves its ISO, but sysinst provisioning is covered by the 9.5 case and the 10.x/11.x series.",
+   "evidence": "curl -I cdn.netbsd.org/pub/NetBSD/images/9.0/NetBSD-9.0-amd64.iso → 200",
+   "owner": "provisioning-matrix",
+   "createdAt": "2026-11-23",
+   "reviewAt": "2027-02-23",
+   "expiresAt": "2027-05-23",
+   "maximumValidationLevel": "L4",
+   "impact": "netbsd 9.0 cells are download-only archive releases; provisioning coverage stays on the current-major representative cases",
+   "workaround": "provision the current netbsd release; download 9.0 media directly",
+   "closureCondition": "a campaign tier selects EOL netbsd releases explicitly",
+   "upstreamReference": ""
+  }
+ ]
 }

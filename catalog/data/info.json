@@ -837,14 +837,8 @@
     "guadalinex": {
       "credentials": "-",
       "homepage": "https://www.guadalinex.org/",
-      "info": "Historic education distro of Andalusia (preserved on ArchiveOS).",
+      "info": "Historic education distro of Andalusia — the v-series desktops plus the Edu classroom installers (preserved on archive.org).",
       "name": "Guadalinex"
-    },
-    "guadalinexedu": {
-      "credentials": "-",
-      "homepage": "https://archive.org/details/guadalinexedu-version-archive",
-      "info": "Guadalinex education spin, preserved on archive.org.",
-      "name": "Guadalinex Edu"
     },
     "guix": {
       "credentials": "-",
@@ -1163,12 +1157,6 @@
       "homepage": "https://www.apple.com/macos/",
       "info": "Work and play on your Mac are even more powerful. Elevate your presence on video calls. Access information in all-new ways. Boost gaming performance. And discover even more ways to personalize your Mac.",
       "name": "macOS"
-    },
-    "macos-golden": {
-      "credentials": "-",
-      "homepage": "https://github.com/cocoonstack/cocoon-macos",
-      "info": "Pre-imaged macOS qcow2 disks (Sequoia/Tahoe) published by CocoonStack on GHCR for quickemu VMs.",
-      "name": "macOS Golden Image"
     },
     "mageia": {
       "credentials": "-",

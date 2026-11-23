@@ -58,8 +58,13 @@ padre; separadas solo por usar resolver distinto.
 - `debian-edu` — Debian Edu/Skolelinux, blend oficial → edition de `debian`.
 - `gnu-hurd` — resuelve literalmente `cdimage.debian.org/cdimage/ports/latest/hurd-amd64/debian-sid-hurd-amd64-NETINST-1.iso` (`scrape_index.go:251`) → es un **puerto de Debian**, no un OS separado.
 - `guadalinexedu` — edición educativa de `guadalinex` (ambas archived).
+  **Hecho**: fusionada — sus releases/editions viven en `guadalinex` con
+  `release_editions` + pins de fichero reales en los items archive.org
+  `guadalinex-v9-32B` / `guadalinexedu-version-archive` (resolver scrape).
 - `macos` + `macos-golden` — mismo OS, dos paths de adquisición
-  (recuperación Apple vs imagen ghcr digest-pinned) → `download_mode`.
+  (recuperación Apple vs imagen ghcr digest-pinned). **Hecho**: las
+  golden son releases `golden-sequoia`/`golden-tahoe` dentro de `macos`;
+  `quickget macos golden-sequoia` enruta al pipeline ghcr.
 
 ## C. Solape `vom` ↔ entradas standalone (segundo eje de duplicación)
 

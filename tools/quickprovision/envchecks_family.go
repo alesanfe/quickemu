@@ -28,7 +28,7 @@ var osFamily = map[string]string{
 	"emmabuntus": "apt", "extix": "apt", "eznixos": "apt", "feren-os": "apt",
 	"finnix": "apt", "freedombox": "apt", "galliumos": "apt", "gecos": "apt",
 	"gnulinex": "apt", "gnu-hurd": "apt", "gparted-live": "apt", "grml": "apt",
-	"guadalinex": "apt", "guadalinexedu": "apt", "hamonikr": "apt",
+	"guadalinex": "apt", "hamonikr": "apt",
 	"hannahmontana": "apt", "jatayuos": "apt", "kali": "apt", "kdeneon": "apt",
 	"kicksecure": "apt", "knoppix": "apt", "kubuntu": "apt", "kurumin": "apt",
 	"lernstick": "apt", "linuxfx": "apt", "linuxlite": "apt", "linuxmint": "apt",
@@ -117,7 +117,7 @@ var osFamily = map[string]string{
 	"pisilinux": "pisi", "mocaccinoos": "luet", "crux": "crux",
 	"gobolinux": "gobo", "ipfire": "pakfire",
 	"windows": "windows", "windows-server": "windows",
-	"macos": "macos", "macos-golden": "macos",
+	"macos": "macos",
 	// Late additions from the coverage test.
 	"xubuntu": "apt", "crunchbang++": "apt", "endeavouros": "pacman",
 	"funtoo": "emerge",
@@ -179,7 +179,7 @@ var desktopOnlyOS = map[string]bool{
 	"voyager": true, "wattos": true, "wubuntu": true, "xebian": true,
 	"uwuntu": true, "ultimate-edition": true, "bodhi": true,
 	"steamos": true, "chimeraos": true, "windows": true,
-	"windows-server": true, "macos": true, "macos-golden": true,
+	"windows-server": true, "macos": true,
 	"reactos": true, "haiku": true,
 }
 

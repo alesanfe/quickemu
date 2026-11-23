@@ -241,19 +241,67 @@ func TestGhcrFetchGoldenSeedMismatch(t *testing.T) {
 	}
 }
 
-// customPipeline must claim macos-golden before catalog resolution.
-// An unknown release proves the route without touching the network —
-// getMacosGolden rejects it before any download, and customPipeline
-// still reports hit=true.
+// customPipeline must claim macos golden-<release> variants before the
+// recovery pipeline. macosGoldenRelease is the fold predicate: only
+// published goldenImages keys route to getMacosGolden.
 func TestCustomPipelineMacosGoldenHit(t *testing.T) {
-	t.Setenv("QE_BASE_CACHE", t.TempDir())
-	t.Setenv("QE_FETCH_SEED", t.TempDir())
-	rc, hit := customPipeline("macos-golden", "big-sur", "", "", "")
-	if !hit {
-		t.Fatal("customPipeline did not claim macos-golden")
+	for rel, want := range map[string]string{
+		"golden-sequoia": "sequoia",
+		"golden-tahoe":   "tahoe",
+		"golden-big-sur": "",
+		"sequoia":        "",
+		"big-sur":        "",
+	} {
+		if got := macosGoldenRelease(rel); got != want {
+			t.Fatalf("macosGoldenRelease(%q)=%q want %q", rel, got, want)
+		}
 	}
-	if rc == 0 {
-		t.Fatal("unknown golden release should fail")
+
+	// The dispatch itself runs the real pipeline: a pre-seeded base +
+	// OpenCore + host OVMF skip only the downloads — overlay creation
+	// and conf generation execute for real through customPipeline.
+	qemuImgOrSkip(t)
+	vmDir := filepath.Join(t.TempDir(), "macos-golden-sequoia")
+	cacheDir := t.TempDir()
+	t.Setenv("QE_BASE_CACHE", cacheDir)
+	t.Setenv("QE_FETCH_SEED", t.TempDir())
+	basePath := filepath.Join(cacheDir, baseImageName("macos-golden", "sequoia", "amd64"))
+	if err := qemuImg("create", "-f", "qcow2", basePath, "256M"); err != nil {
+		t.Fatalf("seed base: %v", err)
+	}
+	if err := os.MkdirAll(vmDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := qemuImg("create", "-f", "qcow2", filepath.Join(vmDir, "OpenCore.qcow2"), "4M"); err != nil {
+		t.Fatalf("seed opencore: %v", err)
+	}
+	fwDir := t.TempDir()
+	for _, n := range []string{"OVMF_CODE_4M.fd", "OVMF_VARS_4M.fd"} {
+		b, err := os.ReadFile("/usr/share/OVMF/" + n)
+		if err != nil {
+			t.Skip("host OVMF 4M firmware not present")
+		}
+		if err := os.WriteFile(filepath.Join(fwDir, n), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("QE_FIRMWARE_DIR", fwDir)
+
+	rc, hit := customPipeline("macos", "golden-sequoia", "", vmDir, "amd64")
+	if !hit || rc != 0 {
+		t.Fatalf("customPipeline(macos golden-sequoia) = rc %d hit %v", rc, hit)
+	}
+	conf, err := os.ReadFile(vmDir + ".conf")
+	if err != nil {
+		t.Fatalf("conf missing: %v", err)
+	}
+	text := string(conf)
+	for _, want := range []string{
+		`guest_os="macos"`, `macos_release="sequoia"`, `macos_cpu="Skylake-Client`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("conf missing %q\n--- conf ---\n%s", want, text)
+		}
 	}
 }
 

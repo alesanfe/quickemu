@@ -455,6 +455,51 @@ var htmlAMResolvers = map[string]osResolver{
 		}
 		return "https://archive.org/download/guadalinex-v9-32B/" + iso, "", nil
 	},
+	"guadalinex": func(release, edition, arch string) (string, string, error) {
+		// Preservation items on archive.org hold the whole Guadalinex
+		// line: the v-series desktop discs live in guadalinex-v9-32B,
+		// the Edu classroom installers in guadalinexedu-version-archive.
+		const base = "https://archive.org/download/"
+		if release == "v9" {
+			iso := "guadalinex-v9-32B.iso"
+			if edition == "lite" {
+				iso = "guadalinex-v9-lite-32B.iso"
+			}
+			return base + "guadalinex-v9-32B/" + iso, "", nil
+		}
+		if iso, ok := map[string]string{
+			"v8":       "guadalinex-v8-desktop-i386-final.iso",
+			"v7":       "guadalinex-v7-desktop-i386-cd.iso",
+			"v6":       "guadalinex-v6-desktop-cd.iso",
+			"2004":     "guadalinex-2004.iso",
+			"1.0":      "guadalinex-1.0.iso",
+			"mini2004": "guadalinex-mini-2004_1.0.iso",
+		}[release]; ok {
+			return base + "guadalinex-v9-32B/" + iso, "", nil
+		}
+		if release == "nextslim" {
+			return base + "guadalinexedu-version-archive/guadalinexedu-nextslim-instalador.iso", "", nil
+		}
+		edu := map[string]map[string]string{
+			"2013": {
+				"desktop": "guadalinexedu-2013-desktop-amd64.iso",
+				"sdi":     "guadalinexedu-2013-instalador-SDI.iso",
+				"centros": "guadalinexedu-2013-instalador-centros-2016012601.iso",
+			},
+			"10.04": {
+				"desktop": "guadalinexedu-10.04.01-desktop-amd64.iso",
+				"centros": "guadalinexedu-instalador-centros-10_04.iso",
+			},
+			"9.04": {
+				"desktop": "guadalinexedu-9.04-desktop-amd64.iso",
+				"centros": "guadalinexedu-instalador-centros-9_04-20110603.iso",
+			},
+		}
+		if iso, ok := edu[release][edition]; ok {
+			return base + "guadalinexedu-version-archive/" + iso, "", nil
+		}
+		return "", "", fmt.Errorf("guadalinex: no archived image for %s/%s", release, edition)
+	},
 	"kurumin": func(release, edition, arch string) (string, string, error) {
 		iso := "kurumin-ng_" + release + ".iso"
 		if release == "7.0" {

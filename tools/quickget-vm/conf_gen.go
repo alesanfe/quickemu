@@ -31,7 +31,6 @@ var guestTypes = map[string][2]string{
 	"reactos":        {"reactos", "iso"},
 	"templeos":       {"templeos", "iso"},
 	"macos":          {"macos", "img"},
-	"macos-golden":   {"macos", "img"},
 	"openindiana":    {"solaris", "iso"},
 	"windows":        {"windows", "iso"},
 	"windows-server": {"windows-server", "iso"},
@@ -170,6 +169,19 @@ func gatedTweaks(osName, release, edition string) []string {
 			t = append(t, `boot="legacy"`)
 		}
 	case "macos":
+		if gr := macosGoldenRelease(release); gr != "" {
+			// Pre-imaged cocoon-macos guest: no installer media, the disk
+			// is already the installed system. macos_cpu pins the exact
+			// Skylake-Client recipe the image was built/verified under —
+			// a stripped or host-passthrough CPU spins the first boot.
+			// macos_net=virtio-net-pci matches the VirtioNet.kext baked into
+			// the image (its OpenCore has no IntelMausi).
+			t = append(t, `macos_release="`+gr+`"`, `macos_net="virtio-net-pci"`,
+				`macos_cpu="Skylake-Client,-hle,-rtm,kvm=on,vendor=GenuineIntel,+invtsc,`+
+					`vmware-cpuid-freq=on,+ssse3,+sse4.2,+popcnt,+avx,+aes,+xsave,+xsaveopt,`+
+					`+pcid,+invpcid,+tsc-deadline,+rdtscp,+xsavec,check"`)
+			break
+		}
 		// OSX-KVM's OpenCore injects IntelMausi (e1000), not VirtioNet —
 		// pin the NIC to e1000 or the guest gets no interface in either
 		// RecoveryOS or the installed system.
@@ -178,17 +190,6 @@ func gatedTweaks(osName, release, edition string) []string {
 		if release == "monterey" {
 			t = append(t, "cpu_cores=2")
 		}
-	case "macos-golden":
-		// Pre-imaged cocoon-macos guest: no installer media, the disk
-		// is already the installed system. macos_cpu pins the exact
-		// Skylake-Client recipe the image was built/verified under —
-		// a stripped or host-passthrough CPU spins the first boot.
-		// macos_net=virtio-net-pci matches the VirtioNet.kext baked into
-		// the image (its OpenCore has no IntelMausi).
-		t = append(t, `macos_release="`+release+`"`, `macos_net="virtio-net-pci"`,
-			`macos_cpu="Skylake-Client,-hle,-rtm,kvm=on,vendor=GenuineIntel,+invtsc,`+
-				`vmware-cpuid-freq=on,+ssse3,+sse4.2,+popcnt,+avx,+aes,+xsave,+xsaveopt,`+
-				`+pcid,+invpcid,+tsc-deadline,+rdtscp,+xsavec,check"`)
 	case "elementary":
 		if release == "8.1" {
 			t = append(t, `display="spice"`)

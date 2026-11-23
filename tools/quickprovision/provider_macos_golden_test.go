@@ -44,12 +44,12 @@ func TestMacosGoldenMeta(t *testing.T) {
 	}
 }
 
-// os="macos-golden" must resolve to the golden provider, not the
-// recovery one and never "visual".
+// macos golden-<release> variants must resolve to the golden provider,
+// not the recovery one and never "visual".
 func TestMacosGoldenProviderSelected(t *testing.T) {
 	var p Profile
-	p.System.OS = "macos-golden"
-	p.System.Release = "sequoia"
+	p.System.OS = "macos"
+	p.System.Release = "golden-sequoia"
 	if got := inferProvider(&p); got != "macos-golden" {
 		t.Fatalf("inferProvider=%q want macos-golden", got)
 	}

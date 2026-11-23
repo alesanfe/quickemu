@@ -221,13 +221,14 @@ func TestTrustOf(t *testing.T) {
 	// golden image grades C — never E, which would deadlock the
 	// quickget-cli trust gate on working downloads.
 	for _, tc := range []struct {
-		os   string
-		want string
+		os      string
+		release string
+		want    string
 	}{
-		{"macos", "D"}, {"windows", "D"}, {"windows-server", "D"},
-		{"macos-golden", "C"},
+		{"macos", "", "D"}, {"windows", "", "D"}, {"windows-server", "", "D"},
+		{"macos", "golden-sequoia", "C"},
 	} {
-		if got := trustOf(&Entry{OS: tc.os}, "", "", "amd64"); got != tc.want {
+		if got := trustOf(&Entry{OS: tc.os}, tc.release, "", "amd64"); got != tc.want {
 			t.Fatalf("trustOf(%s) = %q, want %s", tc.os, got, tc.want)
 		}
 	}

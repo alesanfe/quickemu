@@ -159,7 +159,7 @@ exit 0
 			}
 			rc = getOS(e.OS, rel, "", vmDir, "amd64")
 			fetchString, fetch, execCommand = oldFs, realFetch, oldEC
-		case e.OS == "macos":
+		case e.OS == "macos" && !strings.HasPrefix(rel, "golden-"):
 			stubProbe(t, map[string]string{
 				"RecoveryImage": "https://oscdn.apple.com/x.dmg expires-dmg https://oscdn.apple.com/x.chunklist expires-cl",
 			})
@@ -198,7 +198,7 @@ exit 0
 				rc = getOS("windows", rel, "", vmDir, "amd64")
 			}
 			fetch = realFetch
-		case e.OS == "macos-golden":
+		case e.OS == "macos" && strings.HasPrefix(rel, "golden-"):
 			// Pre-imaged pipeline: seed the artifacts a completed
 			// fetch leaves behind so the ~12 GiB ghcr blob, the
 			// OpenCore ISO bake and the host OVMF pair stay out of

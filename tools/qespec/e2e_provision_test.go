@@ -404,7 +404,7 @@ var provisionMatrixBase = []provisionCase{
 			"recovery detach, Setup Assistant skip via second recovery pass",
 	},
 	{
-		name: "macos-golden", os: "macos-golden", release: "sequoia",
+		name: "macos-golden-sequoia", os: "macos", release: "golden-sequoia",
 		username:    "cocoon",
 		wantProvide: "macos-golden",
 		wantSteps:   []string{"bootstrap-ssh", "wait-ssh", "verify", "seal"},
@@ -414,7 +414,7 @@ var provisionMatrixBase = []provisionCase{
 			"then normal key-auth provision/verify/seal",
 	},
 	{
-		name: "macos-golden-tahoe", os: "macos-golden", release: "tahoe",
+		name: "macos-golden-tahoe", os: "macos", release: "golden-tahoe",
 		username:    "cocoon",
 		wantProvide: "macos-golden",
 		wantSteps:   []string{"bootstrap-ssh", "wait-ssh", "verify", "seal"},

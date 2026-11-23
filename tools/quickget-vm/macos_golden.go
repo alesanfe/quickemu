@@ -45,6 +45,20 @@ var goldenImages = map[string]goldenImage{
 	},
 }
 
+// macosGoldenRelease folds the golden qcow2 variants into the macos
+// family: catalog releases `golden-sequoia`/`golden-tahoe` carry the
+// prefix so `quickget macos golden-sequoia` lands here instead of the
+// recovery flow. Returns the goldenImages key ("" = not golden).
+func macosGoldenRelease(release string) string {
+	if !strings.HasPrefix(release, "golden-") {
+		return ""
+	}
+	if _, ok := goldenImages[strings.TrimPrefix(release, "golden-")]; ok {
+		return strings.TrimPrefix(release, "golden-")
+	}
+	return ""
+}
+
 // goldenOpenCoreISO is the LongQT OpenCore release the golden images are
 // built and verified under (cocoon-macos scripts/doctor.sh LONGQT_VER).
 const goldenOpenCoreISO = "v0.7"
@@ -101,10 +115,10 @@ func getMacosGolden(release, dir, arch string) int {
 	if noConf {
 		return 0
 	}
-	// 3) Conf: osName "macos-golden" routes guestFor/osTweaks to the
-	//    macOS hardware path with the golden tweaks (release + CPU
-	//    recipe); the conf itself still carries guest_os="macos".
-	return mkconf("macos-golden", release, "", "disk.qcow2", "", dir, arch, catalogTagsFor("macos-golden", release, ""), vomFacts{}, cloudInitFlag)
+	// 3) Conf: the catalog exposes golden images as macos releases
+	//    `golden-<release>`; the release prefix routes osTweaks to the
+	//    golden CPU recipe while guest_os stays "macos".
+	return mkconf("macos", "golden-"+release, "", "disk.qcow2", "", dir, arch, catalogTagsFor("macos", "golden-"+release, ""), vomFacts{}, cloudInitFlag)
 }
 
 // ghcrFetchGolden downloads the golden qcow2 blob into dest, verifying

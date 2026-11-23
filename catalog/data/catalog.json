@@ -1626,7 +1626,11 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "kali",
+                        "slackware"
+                  ]
             },
             {
                   "os": "bastillebsd",
@@ -1828,7 +1832,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "haiku"
+                  ]
             },
             {
                   "os": "biebian",
@@ -3244,7 +3251,9 @@
                   "releases": [
                         "13.7.0",
                         "12.15.0",
-                        "11.11.0"
+                        "11.11.0",
+                        "10.13.0",
+                        "9.13.0"
                   ],
                   "editions": [
                         "standard",
@@ -3956,7 +3965,7 @@
                         ]
                   },
                   "related_os": [
-                        "guadalinexedu",
+                        "guadalinex",
                         "ubuntu"
                   ]
             },
@@ -6102,19 +6111,27 @@
                         "v6",
                         "2004",
                         "1.0",
-                        "mini2004"
+                        "mini2004",
+                        "2013",
+                        "10.04",
+                        "9.04",
+                        "nextslim"
                   ],
                   "editions": [
-                        "standard"
+                        "standard",
+                        "lite",
+                        "desktop",
+                        "sdi",
+                        "centros"
                   ],
                   "arch": [
                         "amd64"
                   ],
-                  "url": "https://sourceforge.net/projects/archiveos/files/g/guadalinex",
-                  "iso": "guadalinex-v8-desktop-i386-final.iso",
+                  "url": "https://archive.org/download/guadalinex-v9-32B",
+                  "iso": "guadalinex-v9-32B.iso",
                   "status": "discontinued",
                   "image_type": "iso",
-                  "download_mode": "mirror",
+                  "download_mode": "archived",
                   "license": "redistributable",
                   "boot_mode": "bios",
                   "support_level": "community",
@@ -6168,130 +6185,117 @@
                                     "tags": [
                                           "desktop"
                                     ]
+                              },
+                              {
+                                    "release": "v9",
+                                    "edition": "lite",
+                                    "tags": [
+                                          "lightweight"
+                                    ]
+                              },
+                              {
+                                    "release": "2013",
+                                    "edition": "desktop",
+                                    "tags": [
+                                          "desktop"
+                                    ]
+                              },
+                              {
+                                    "release": "2013",
+                                    "edition": "sdi",
+                                    "tags": [
+                                          "desktop"
+                                    ]
+                              },
+                              {
+                                    "release": "2013",
+                                    "edition": "centros",
+                                    "tags": [
+                                          "desktop"
+                                    ]
+                              },
+                              {
+                                    "release": "10.04",
+                                    "edition": "desktop",
+                                    "tags": [
+                                          "desktop"
+                                    ]
+                              },
+                              {
+                                    "release": "10.04",
+                                    "edition": "centros",
+                                    "tags": [
+                                          "desktop"
+                                    ]
+                              },
+                              {
+                                    "release": "9.04",
+                                    "edition": "desktop",
+                                    "tags": [
+                                          "desktop"
+                                    ]
+                              },
+                              {
+                                    "release": "9.04",
+                                    "edition": "centros",
+                                    "tags": [
+                                          "desktop"
+                                    ]
+                              },
+                              {
+                                    "release": "nextslim",
+                                    "edition": "standard",
+                                    "tags": [
+                                          "lightweight"
+                                    ]
                               }
                         ]
                   },
                   "related_os": [
-                        "guadalinexedu",
+                        "educaandos",
                         "ubuntu"
-                  ]
-            },
-            {
-                  "os": "guadalinexedu",
-                  "releases": [
-                        "2013",
-                        "10.04",
-                        "9.04"
                   ],
-                  "editions": [
-                        "desktop",
-                        "sdi",
-                        "centros",
-                        "nextslim"
-                  ],
-                  "arch": [
-                        "amd64"
-                  ],
-                  "url": "https://archive.org/download/guadalinexedu-version-archive",
-                  "iso": "guadalinexedu-2013-instalador-SDI.iso",
-                  "status": "archived",
-                  "image_type": "iso",
-                  "download_mode": "archived",
-                  "license": "redistributable",
-                  "boot_mode": "bios",
-                  "support_level": "community",
-                  "metadata": {
-                        "artifacts": [
-                              {
-                                    "release": "2013",
-                                    "edition": "desktop",
-                                    "tags": [
-                                          "desktop"
-                                    ]
-                              },
-                              {
-                                    "release": "2013",
-                                    "edition": "sdi",
-                                    "tags": [
-                                          "desktop"
-                                    ]
-                              },
-                              {
-                                    "release": "2013",
-                                    "edition": "centros",
-                                    "tags": [
-                                          "desktop"
-                                    ]
-                              },
-                              {
-                                    "release": "2013",
-                                    "edition": "nextslim",
-                                    "tags": [
-                                          "desktop"
-                                    ]
-                              },
-                              {
-                                    "release": "10.04",
-                                    "edition": "desktop",
-                                    "tags": [
-                                          "desktop"
-                                    ]
-                              },
-                              {
-                                    "release": "10.04",
-                                    "edition": "sdi",
-                                    "tags": [
-                                          "desktop"
-                                    ]
-                              },
-                              {
-                                    "release": "10.04",
-                                    "edition": "centros",
-                                    "tags": [
-                                          "desktop"
-                                    ]
-                              },
-                              {
-                                    "release": "10.04",
-                                    "edition": "nextslim",
-                                    "tags": [
-                                          "desktop"
-                                    ]
-                              },
-                              {
-                                    "release": "9.04",
-                                    "edition": "desktop",
-                                    "tags": [
-                                          "desktop"
-                                    ]
-                              },
-                              {
-                                    "release": "9.04",
-                                    "edition": "sdi",
-                                    "tags": [
-                                          "desktop"
-                                    ]
-                              },
-                              {
-                                    "release": "9.04",
-                                    "edition": "centros",
-                                    "tags": [
-                                          "desktop"
-                                    ]
-                              },
-                              {
-                                    "release": "9.04",
-                                    "edition": "nextslim",
-                                    "tags": [
-                                          "desktop"
-                                    ]
-                              }
+                  "release_editions": {
+                        "v9": [
+                              "standard",
+                              "lite"
+                        ],
+                        "v8": [
+                              "standard"
+                        ],
+                        "v7": [
+                              "standard"
+                        ],
+                        "v6": [
+                              "standard"
+                        ],
+                        "2004": [
+                              "standard"
+                        ],
+                        "1.0": [
+                              "standard"
+                        ],
+                        "mini2004": [
+                              "standard"
+                        ],
+                        "2013": [
+                              "desktop",
+                              "sdi",
+                              "centros"
+                        ],
+                        "10.04": [
+                              "desktop",
+                              "centros"
+                        ],
+                        "9.04": [
+                              "desktop",
+                              "centros"
+                        ],
+                        "nextslim": [
+                              "standard"
                         ]
                   },
-                  "related_os": [
-                        "guadalinex",
-                        "educaandos"
-                  ]
+                  "scrape": true
             },
             {
                   "os": "guix",
@@ -8489,7 +8493,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "lubuntu"
+                  ]
             },
             {
                   "os": "m0n0wall",
@@ -8603,7 +8610,9 @@
                         "ventura",
                         "sonoma",
                         "sequoia",
-                        "tahoe"
+                        "tahoe",
+                        "golden-sequoia",
+                        "golden-tahoe"
                   ],
                   "editions": [],
                   "arch": [
@@ -8615,34 +8624,6 @@
                   "license": "restricted",
                   "boot_mode": "uefi",
                   "support_level": "stable",
-                  "metadata": {
-                        "artifacts": [
-                              {
-                                    "release": "",
-                                    "edition": "",
-                                    "tags": [
-                                          "desktop"
-                                    ]
-                              }
-                        ]
-                  }
-            },
-            {
-                  "os": "macos-golden",
-                  "releases": [
-                        "sequoia",
-                        "tahoe"
-                  ],
-                  "editions": [],
-                  "arch": [
-                        "amd64"
-                  ],
-                  "status": "active",
-                  "image_type": "qcow2",
-                  "download_mode": "direct",
-                  "license": "restricted",
-                  "boot_mode": "uefi",
-                  "support_level": "experimental",
                   "metadata": {
                         "artifacts": [
                               {
@@ -9167,7 +9148,10 @@
                               "minimal",
                               "full"
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "debian"
+                  ]
             },
             {
                   "os": "minios",
@@ -9671,7 +9655,12 @@
                         "10.2",
                         "10.1",
                         "10.0",
-                        "9.5"
+                        "9.5",
+                        "9.4",
+                        "9.3",
+                        "9.2",
+                        "9.1",
+                        "9.0"
                   ],
                   "editions": [],
                   "arch": [
@@ -13275,7 +13264,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "guadalinex"
+                  ]
             },
             {
                   "os": "redo-rescue",

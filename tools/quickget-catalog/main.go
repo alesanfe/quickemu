@@ -428,9 +428,9 @@ func probeCheck(cat *Catalog, args []string) (checkOutcome, bool) {
 		out.Status, out.Reason = "skip", "windows check not supported"
 		return out, true
 	}
-	// macos-golden pulls a digest-pinned ghcr image inside
-	// quickget-vm — there is no plain artifact URL to probe.
-	if e.OS == "macos-golden" {
+	// macos golden-<release> variants pull a digest-pinned ghcr image
+	// inside quickget-vm — there is no plain artifact URL to probe.
+	if e.OS == "macos" && strings.HasPrefix(release, "golden-") {
 		out.Status, out.Reason = "skip", "golden image check not supported"
 		return out, true
 	}
@@ -765,11 +765,14 @@ func trustOf(e *Entry, release, edition, arch string) string {
 	// community mirrors: grade them by what the pipeline verifies
 	// instead of E, which would deadlock the trust gate for downloads
 	// that demonstrably work.
+	// macos golden-<release> variants resolve to digest-pinned ghcr
+	// images inside quickget-vm — content-addressed, grade C.
+	if e.OS == "macos" && strings.HasPrefix(release, "golden-") {
+		return "C"
+	}
 	switch e.OS {
 	case "macos", "windows", "windows-server":
 		return "D"
-	case "macos-golden":
-		return "C" // layer digest pinned in quickget-vm goldenImages
 	}
 	// Single resolution path: the ArtifactVariant carries URL +
 	// typed integrity + provenance source; grading is derived from

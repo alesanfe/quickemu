@@ -224,10 +224,8 @@ var staticProviders = map[string]string{
 	// the install reboots and a second recovery pass that writes the
 	// user/SSH/.AppleSetupDone payload before first boot.
 	"macos": "macos-recovery",
-	// Pre-imaged SSH-ready golden qcow2 (cocoon-macos) — no install at
-	// all; a password bootstrap bridges the run key, then the normal
-	// provision/verify/seal pipeline runs.
-	"macos-golden": "macos-golden",
+	// Pre-imaged SSH-ready golden qcow2 (cocoon-macos) lives inside
+	// macos as golden-<release> variants — gatedProvider routes them.
 	// CHR ships serial console — the first-login dialog is fixed;
 	// ssh key + dhcp + identity land via a fetched .rsc.
 	"mikrotik-chr": "routeros-chr",
@@ -318,7 +316,6 @@ var staticProviders = map[string]string{
 	// because an archived ISO can still provision.
 	"gnulinex":      "live-clone",
 	"guadalinex":    "live-clone",
-	"guadalinexedu": "live-clone",
 	"hannahmontana": "live-clone",
 	"kurumin":       "live-clone",
 	"molinux":       "live-clone",
@@ -440,6 +437,11 @@ var staticProviders = map[string]string{
 func gatedProvider(p *Profile) (provider string, ok bool) {
 	if provider, hit := ubuntuFlavourProvider(p.System.OS, p.System.Release); hit {
 		return provider, true
+	}
+	if p.System.OS == "macos" && strings.HasPrefix(p.System.Release, "golden-") {
+		// Pre-imaged SSH-ready golden qcow2 (cocoon-macos) — no
+		// install at all; a password bootstrap bridges the run key.
+		return "macos-golden", true
 	}
 	switch p.System.OS {
 	case "debian":

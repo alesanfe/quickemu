@@ -1854,17 +1854,65 @@
       "os": "guadalinex",
       "release": "1.0"
     },
+    "guadalinex-10-04-centros": {
+      "edition": "centros",
+      "layout": "casper",
+      "os": "guadalinex",
+      "release": "10.04"
+    },
+    "guadalinex-10-04-desktop": {
+      "edition": "desktop",
+      "layout": "casper",
+      "os": "guadalinex",
+      "release": "10.04"
+    },
     "guadalinex-2004-standard": {
       "edition": "standard",
       "layout": "casper",
       "os": "guadalinex",
       "release": "2004"
     },
+    "guadalinex-2013-centros": {
+      "edition": "centros",
+      "layout": "casper",
+      "os": "guadalinex",
+      "release": "2013"
+    },
+    "guadalinex-2013-desktop": {
+      "edition": "desktop",
+      "layout": "casper",
+      "os": "guadalinex",
+      "release": "2013"
+    },
+    "guadalinex-2013-sdi": {
+      "edition": "sdi",
+      "layout": "casper",
+      "os": "guadalinex",
+      "release": "2013"
+    },
+    "guadalinex-9-04-centros": {
+      "edition": "centros",
+      "layout": "casper",
+      "os": "guadalinex",
+      "release": "9.04"
+    },
+    "guadalinex-9-04-desktop": {
+      "edition": "desktop",
+      "layout": "casper",
+      "os": "guadalinex",
+      "release": "9.04"
+    },
     "guadalinex-mini2004-standard": {
       "edition": "standard",
       "layout": "casper",
       "os": "guadalinex",
       "release": "mini2004"
+    },
+    "guadalinex-nextslim-standard": {
+      "edition": "standard",
+      "layout": "casper",
+      "os": "guadalinex",
+      "release": "nextslim"
     },
     "guadalinex-v6-standard": {
       "edition": "standard",
@@ -1884,89 +1932,17 @@
       "os": "guadalinex",
       "release": "v8"
     },
+    "guadalinex-v9-lite": {
+      "edition": "lite",
+      "layout": "casper",
+      "os": "guadalinex",
+      "release": "v9"
+    },
     "guadalinex-v9-standard": {
       "edition": "standard",
       "layout": "casper",
       "os": "guadalinex",
       "release": "v9"
-    },
-    "guadalinexedu-10-04-centros": {
-      "edition": "centros",
-      "layout": "casper",
-      "os": "guadalinexedu",
-      "release": "10.04"
-    },
-    "guadalinexedu-10-04-desktop": {
-      "edition": "desktop",
-      "layout": "casper",
-      "os": "guadalinexedu",
-      "release": "10.04"
-    },
-    "guadalinexedu-10-04-nextslim": {
-      "edition": "nextslim",
-      "layout": "casper",
-      "os": "guadalinexedu",
-      "release": "10.04"
-    },
-    "guadalinexedu-10-04-sdi": {
-      "edition": "sdi",
-      "layout": "casper",
-      "os": "guadalinexedu",
-      "release": "10.04"
-    },
-    "guadalinexedu-2013-centros": {
-      "edition": "centros",
-      "layout": "casper",
-      "os": "guadalinexedu",
-      "release": "2013"
-    },
-    "guadalinexedu-2013-desktop": {
-      "edition": "desktop",
-      "layout": "casper",
-      "os": "guadalinexedu",
-      "release": "2013"
-    },
-    "guadalinexedu-2013-nextslim": {
-      "edition": "nextslim",
-      "layout": "casper",
-      "os": "guadalinexedu",
-      "release": "2013"
-    },
-    "guadalinexedu-2013-sdi": {
-      "edition": "sdi",
-      "layout": "casper",
-      "os": "guadalinexedu",
-      "release": "2013"
-    },
-    "guadalinexedu-9-04-centros": {
-      "edition": "centros",
-      "layout": "casper",
-      "os": "guadalinexedu",
-      "release": "9.04"
-    },
-    "guadalinexedu-9-04-desktop": {
-      "edition": "desktop",
-      "layout": "casper",
-      "os": "guadalinexedu",
-      "release": "9.04"
-    },
-    "guadalinexedu-9-04-nextslim": {
-      "edition": "nextslim",
-      "layout": "casper",
-      "os": "guadalinexedu",
-      "release": "9.04"
-    },
-    "guadalinexedu-9-04-sdi": {
-      "edition": "sdi",
-      "layout": "casper",
-      "os": "guadalinexedu",
-      "release": "9.04"
-    },
-    "hannahmontana-26-1-1-classic": {
-      "edition": "classic",
-      "layout": "debianlive",
-      "os": "hannahmontana",
-      "release": "26.1.1"
     },
     "hannahmontana-26-1-1-lite": {
       "edition": "lite",
@@ -2160,38 +2136,8 @@
       "os": "loc-os",
       "release": "23"
     },
-    "loc-os-24-ahs": {
-      "edition": "ahs",
-      "layout": "generic",
-      "os": "loc-os",
-      "release": "24"
-    },
     "loc-os-24-current": {
       "edition": "current",
-      "layout": "generic",
-      "os": "loc-os",
-      "release": "24"
-    },
-    "loc-os-24-kde": {
-      "edition": "kde",
-      "layout": "generic",
-      "os": "loc-os",
-      "release": "24"
-    },
-    "loc-os-24-lumina": {
-      "edition": "lumina",
-      "layout": "generic",
-      "os": "loc-os",
-      "release": "24"
-    },
-    "loc-os-24-lxde": {
-      "edition": "lxde",
-      "layout": "generic",
-      "os": "loc-os",
-      "release": "24"
-    },
-    "loc-os-24-xfce": {
-      "edition": "xfce",
       "layout": "generic",
       "os": "loc-os",
       "release": "24"
@@ -2310,18 +2256,6 @@
       "os": "metamorphose",
       "release": "8.5.7"
     },
-    "minino-artabros-32": {
-      "edition": "32",
-      "layout": "generic",
-      "os": "minino",
-      "release": "artabros"
-    },
-    "minino-artabros-64": {
-      "edition": "64",
-      "layout": "generic",
-      "os": "minino",
-      "release": "artabros"
-    },
     "minino-artabros-full": {
       "edition": "full",
       "layout": "generic",
@@ -2342,18 +2276,6 @@
     },
     "minino-queiles-64": {
       "edition": "64",
-      "layout": "generic",
-      "os": "minino",
-      "release": "queiles"
-    },
-    "minino-queiles-full": {
-      "edition": "full",
-      "layout": "generic",
-      "os": "minino",
-      "release": "queiles"
-    },
-    "minino-queiles-minimal": {
-      "edition": "minimal",
       "layout": "generic",
       "os": "minino",
       "release": "queiles"
@@ -3851,7 +3773,7 @@
     "archiso": "archiso/miso boot tree (arch/boot, manjaro/boot, miso/boot)",
     "casper": "ubuntu live machinery (casper/ dir)",
     "debianlive": "live-build media (live/, d-live/ kernel+initrd)",
-    "generic": "dracut/PID1 fallback \u2014 root=live or init=/bin/sh",
+    "generic": "dracut/PID1 fallback — root=live or init=/bin/sh",
     "modular": "stacked .sb/.xzm modules (slax, porteus, antiX, minios)"
   },
   "schema": "live-clone-layouts/v1"

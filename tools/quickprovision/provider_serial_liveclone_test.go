@@ -138,7 +138,7 @@ func TestLiveCloneInference(t *testing.T) {
 		"geckolinux", "kamarada", "regataos", "vicibox", "grommunio",
 		"antix", "mxlinux", "slackel", "slax", "porteus", "adelie",
 		"chimeralinux", "mocaccinoos", "pentoo", "altlinux", "pisilinux",
-		"clearndr", "armbian", "gnulinex", "guadalinex", "guadalinexedu",
+		"clearndr", "armbian", "gnulinex", "guadalinex",
 		"hannahmontana", "kurumin", "molinux", "minino", "nova", "cuerdos",
 		// probe-verified additions (remote ISO9660 layout check)
 		"endeavouros", "archbang", "archcraft", "archstrike",
