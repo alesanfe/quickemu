@@ -2384,8 +2384,11 @@ func stashProvisionArtifacts(work, dest string, includeLogs bool) int {
 		}
 		base := filepath.Base(path)
 		// Always-stashed evidence: terminal summary + boot evidence +
-		// journals + state. serial.log only on the failure package.
+		// journals + state + the guest-evidence the env-acceptance
+		// verdict reads (without it a failed check id is the only
+		// post-mortem trace). serial.log only on the failure package.
 		keep := base == "run-summary.json" || base == "boot-evidence.json" ||
+			base == "guest-evidence.json" ||
 			base == "events.jsonl" || base == "state.json" ||
 			strings.HasSuffix(base, ".events.jsonl")
 		if !keep && includeLogs && base == "serial.log" {
