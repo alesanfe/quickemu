@@ -265,6 +265,11 @@ func TestQemuImgReadPathsUseForceShare(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("posix stub")
 	}
+	// mkVM3 must run before the stub takes over PATH: it creates the
+	// disk with the REAL qemu-img (the stub rejects `create` for
+	// lacking -U), then the stub answers the read paths under test.
+	dir, _, disk := mkVM3(t)
+
 	stub := t.TempDir()
 	os.WriteFile(filepath.Join(stub, "qemu-img"), []byte(`#!/bin/sh
 case "$*" in
@@ -281,7 +286,6 @@ exit 0
 	t.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("QIMG_INFO", `{"snapshots":[{"id":"1","name":"s1","date-sec":1,"date-nsec":0,"vm-state-size":0}]}`)
 
-	dir, _, disk := mkVM3(t)
 	if snaps := internalSnapshots(dir); len(snaps) != 1 {
 		t.Fatalf("internalSnapshots without -U returned %v", snaps)
 	}
@@ -291,41 +295,25 @@ exit 0
 }
 
 // TestSnapshotOpAliasWiring: runSnapshotOp resolves the visible alias
-// to the technical tag before qemu-img sees it — the fake records
-// every `snapshot -d` argv to prove the table name is what QEMU gets.
+// to the technical tag before qemu-img sees it — proven end-to-end
+// against the real qcow2 table: deleting by alias must remove the
+// internal snapshot, and a leaked alias would make qemu-img fail.
 func TestSnapshotOpAliasWiring(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("posix stub")
 	}
-	stub := t.TempDir()
-	os.WriteFile(filepath.Join(stub, "qemu-img"), []byte(`#!/bin/sh
-case "$*" in
-  "info -U --output=json"*) printf '%s' "$QIMG_INFO" ;;
-  "snapshot -l -U"*) printf 'ID        TAG\n1         snap1\n' ;;
-  "snapshot -q -d "*) echo "$*" >> "$QIMG_LOG" ;;
-esac
-exit 0
-`), 0o755)
-	t.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("QIMG_INFO", `{"snapshots":[{"id":"1","name":"snap1","date-sec":1,"date-nsec":0,"vm-state-size":0}]}`)
-	log := filepath.Join(t.TempDir(), "qimg.log")
-	t.Setenv("QIMG_LOG", log)
-
-	dir, _, _ := mkVM3(t)
+	dir, _, disk := mkVM3(t)
+	mkInternalSnap(t, disk, "snap1")
 	snapAliasWrite(dir, map[string]string{"snap1": "visible-name"})
 	if got := snapAliasResolve(dir, "visible-name"); got != "snap1" {
 		t.Fatalf("resolve got %q", got)
 	}
-	// Delete by alias → qemu-img must receive the technical tag.
+	// Delete by alias → the real snapshot table must lose snap1.
 	if rc := runSnapshotOp("snapshot-delete", dir,
 		[]string{"snapshot-delete", dir, "visible-name"}); rc != 0 {
 		t.Fatalf("alias delete rc=%d", rc)
 	}
-	b, _ := os.ReadFile(log)
-	if !strings.Contains(string(b), "-d snap1") {
-		t.Fatalf("qemu-img did not get technical tag: %s", b)
-	}
-	if strings.Contains(string(b), "visible-name") {
-		t.Fatalf("alias leaked into qemu-img argv: %s", b)
+	if snapTagExists(disk, "snap1") {
+		t.Fatal("internal snapshot snap1 still present after alias delete")
 	}
 }

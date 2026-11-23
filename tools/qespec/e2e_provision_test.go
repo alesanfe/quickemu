@@ -2032,6 +2032,11 @@ func TestProvisionRunE2E(t *testing.T) {
 	}()
 	for caseIdx, tc := range cases {
 		tc := tc
+		// Cases run strictly one-at-a-time — no t.Parallel anywhere:
+		// a single host can neither KVM-accelerate nor disk-feed
+		// concurrent installs, and the per-case teardown contract
+		// (VM deleted, dl cache + ISOs gone) only holds if the next
+		// case starts after the previous work dir is fully reaped.
 		// QESPEC_PROVISION_SHARD=i/n splits the surviving cases
 		// deterministically across CI jobs (matrix order is stable).
 		if shardN > 1 && caseIdx%shardN != shardIdx-1 {
@@ -2079,8 +2084,16 @@ func TestProvisionRunE2E(t *testing.T) {
 
 			// 2. run — JSONL events on stdout; the runner is kill-safe
 			// on timeout so a stuck install never orphans a QEMU.
+			// QE_DL_CACHE is pinned INSIDE work: acquire() always passes
+			// --cache to quickget, and the default cache root
+			// (~/.cache/quickemu/dl) survives RemoveAll(work) — e2e ISOs
+			// would pile up to the 10 GiB LRU bound. A per-case cache
+			// dies with the work dir, so the sweep frees every byte it
+			// downloaded (cross-case dedupe buys nothing: families are
+			// distinct OSes anyway).
 			r = RunArgv(t, bin, []RunOpt{
 				InDir(work),
+				Env("QE_DL_CACHE=" + filepath.Join(work, ".dlcache")),
 				Timeout(time.Duration(tc.installMin+tc.sshMin+30) * time.Minute),
 			}, "run", "--profile", prof, "--dir", work)
 			evs := parseRunEvents(r.Stdout)
@@ -2466,7 +2479,10 @@ func artifactPhase(dest string) string {
 
 // removeProvisionISOs deletes installer media once a case ends — the
 // ISOs are the bulk of a run dir's footprint and always re-downloadable.
+// The per-case dl cache (.dlcache) is media too: under KEEP it would
+// survive as sha-named blobs, so drop the whole subtree.
 func removeProvisionISOs(dir string) {
+	os.RemoveAll(filepath.Join(dir, ".dlcache"))
 	_ = filepath.Walk(dir, func(p string, fi os.FileInfo, err error) error {
 		if err != nil || fi.IsDir() {
 			return err
