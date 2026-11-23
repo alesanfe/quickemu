@@ -199,13 +199,18 @@ func TestCatalogImageType(t *testing.T) {
 	dir := t.TempDir()
 	cat := filepath.Join(dir, "catalog", "data")
 	os.MkdirAll(cat, 0o755)
+	// Entries mirror real catalog rows (os + image_type pairs as
+	// shipped in catalog/data/catalog.json) so inference is exercised
+	// against the same shapes production sees.
 	os.WriteFile(filepath.Join(cat, "catalog.json"), []byte(
-		`{"entries":[{"os":"fakeos","image_type":"img"},{"os":"other","image_type":"iso"}]}`), 0o600)
+		`{"entries":[{"os":"crux","image_type":"iso"},`+
+			`{"os":"dragora","image_type":"iso"},`+
+			`{"os":"dietpi","image_type":"raw"}]}`), 0o600)
 	t.Setenv("QUICKEMU_DATA_DIR", dir)
-	if catalogImageType("fakeos") != "img" {
+	if catalogImageType("crux") != "iso" {
 		t.Fatal("catalog lookup")
 	}
-	if catalogImageType("absent") != "" {
+	if catalogImageType("alpine") != "" {
 		t.Fatal("absent os must be empty")
 	}
 	// provider inference rides on the same catalog.
@@ -214,21 +219,25 @@ func TestCatalogImageType(t *testing.T) {
 	if inferProvider(&p) != "ubuntu-autoinstall" {
 		t.Fatal("ubuntu-server is always autoinstall")
 	}
-	p.System.OS = "fakeos-cloud"
+	p.System.OS = "ubuntu-cloud"
 	if inferProvider(&p) != "nocloud-image" {
 		t.Fatal("*-cloud name → nocloud-image")
 	}
-	p.System.OS = "fakeos"
+	p.System.OS = "crux"
 	if inferProvider(&p) != "visual" {
-		t.Fatal("img type without cloud-init → visual (not nocloud)")
+		t.Fatal("iso type without cloud-init → visual (not nocloud)")
 	}
-	p.System.OS = "other"
+	p.System.OS = "dietpi"
+	if inferProvider(&p) != "appliance-image" {
+		t.Fatal("raw type → appliance-image")
+	}
+	p.System.OS = "dragora"
 	if inferProvider(&p) != "visual" {
 		t.Fatal("iso type → visual")
 	}
 	t.Setenv("QUICKEMU_DATA_DIR", filepath.Join(dir, "empty"))
-	p.System.OS = "x"
-	if catalogImageType("fakeos") != "" || inferProvider(&p) != "visual" {
+	p.System.OS = "crux"
+	if catalogImageType("crux") != "" || inferProvider(&p) != "visual" {
 		t.Fatal("unreadable catalog → empty/visual")
 	}
 }

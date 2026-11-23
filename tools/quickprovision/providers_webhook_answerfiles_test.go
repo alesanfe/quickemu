@@ -75,15 +75,11 @@ func TestAwaitWebhookNoPidfile(t *testing.T) {
 func TestAwaitWebhookCtxCancel(t *testing.T) {
 	dir := t.TempDir()
 	var p Profile
-	sleeper := exec.Command("sleep", "30")
-	if err := sleeper.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer sleeper.Process.Kill()
+	vm := spawnPausedQEMU(t)
 	r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm",
 		e: newEmitter("r", "vm", dir, dir, true), p: &p, prov: &proxmoxAutoInstall{}}
 	if err := os.WriteFile(filepath.Join(dir, "vm.pid"),
-		[]byte(fmt.Sprint(sleeper.Process.Pid)), 0o644); err != nil {
+		[]byte(fmt.Sprint(vm.Process.Pid)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
@@ -98,15 +94,11 @@ func TestAwaitWebhookCtxCancel(t *testing.T) {
 func TestAwaitWebhookDeadline(t *testing.T) {
 	dir := t.TempDir()
 	var p Profile
-	sleeper := exec.Command("sleep", "30")
-	if err := sleeper.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer sleeper.Process.Kill()
+	vm := spawnPausedQEMU(t)
 	r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm",
 		e: newEmitter("r", "vm", dir, dir, true), p: &p, prov: &proxmoxAutoInstall{}}
 	if err := os.WriteFile(filepath.Join(dir, "vm.pid"),
-		[]byte(fmt.Sprint(sleeper.Process.Pid)), 0o644); err != nil {
+		[]byte(fmt.Sprint(vm.Process.Pid)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// One 5s poll tick then the deadline fires.
@@ -180,11 +172,7 @@ func TestAwaitWebhookPromptsAnswersEULA(t *testing.T) {
 	dir := t.TempDir()
 	var p Profile
 	p.Automation.InstallTimeoutMin = 5
-	sleeper := exec.Command("sleep", "30")
-	if err := sleeper.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer sleeper.Process.Kill()
+	vm := spawnPausedQEMU(t)
 	r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm",
 		e: newEmitter("r", "vm", dir, dir, true), p: &p, prov: &proxmoxAutoInstall{}}
 	if err := os.WriteFile(filepath.Join(dir, "serial.log"),
@@ -192,7 +180,7 @@ func TestAwaitWebhookPromptsAnswersEULA(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "vm.pid"),
-		[]byte(fmt.Sprint(sleeper.Process.Pid)), 0o644); err != nil {
+		[]byte(fmt.Sprint(vm.Process.Pid)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	c1, c2 := net.Pipe()

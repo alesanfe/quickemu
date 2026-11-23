@@ -80,8 +80,8 @@ echo -n "tail-no-newline"`)
 func fakeOps(t *testing.T) {
 	t.Helper()
 	fakeTool(t, "quickemu-ops", `case "$1" in
-new) echo "op-fake-1" ;;
-status) echo '{"id":"op-fake-1","state":"running","progress":40}' ;;
+new) echo "b7e4f1a2-9c3d-4e5f-a6b7-c8d9e0f1a2b3" ;;
+status) echo '{"id":"b7e4f1a2-9c3d-4e5f-a6b7-c8d9e0f1a2b3","state":"running","progress":40}' ;;
 *) exit 0 ;;
 esac`)
 }
@@ -90,7 +90,7 @@ func TestOpsBridge(t *testing.T) {
 	fakeOps(t)
 	dir := t.TempDir()
 	id, err := opNew(dir, "vm")
-	if err != nil || id != "op-fake-1" {
+	if err != nil || id != "b7e4f1a2-9c3d-4e5f-a6b7-c8d9e0f1a2b3" {
 		t.Fatalf("opNew %q %v", id, err)
 	}
 	opSet(dir, id, "running", 40)
@@ -106,10 +106,10 @@ func TestOpsBridge(t *testing.T) {
 func TestCmdStatusCancel(t *testing.T) {
 	fakeOps(t)
 	dir := t.TempDir()
-	if rc := cmdStatus([]string{"--vmdir", dir, "--id", "op-fake-1"}); rc != 0 {
+	if rc := cmdStatus([]string{"--vmdir", dir, "--id", "b7e4f1a2-9c3d-4e5f-a6b7-c8d9e0f1a2b3"}); rc != 0 {
 		t.Fatalf("status rc=%d", rc)
 	}
-	if rc := cmdCancel([]string{"--vmdir", dir, "--id", "op-fake-1"}); rc != 0 {
+	if rc := cmdCancel([]string{"--vmdir", dir, "--id", "b7e4f1a2-9c3d-4e5f-a6b7-c8d9e0f1a2b3"}); rc != 0 {
 		t.Fatalf("cancel rc=%d", rc)
 	}
 }
@@ -624,31 +624,55 @@ func TestProvisionSudoAbsent(t *testing.T) {
 
 // --- run() end-to-end ----------------------------------------------------
 
+// e2eOSMatrix lists real catalog OSes that all infer the
+// nocloud-image provider — the only provider the fake-SSH pipeline
+// can satisfy end to end. The rows cover every inference branch
+// (explicit whitelist, staticProviders, *-cloud suffix) and every
+// osFamily the guest-evidence battery knows (none/apt/dnf/zypper/
+// pacman/apk), so one run per row exercises a different real guest
+// dialect instead of re-testing a single invented OS.
+var e2eOSMatrix = []struct {
+	os, release, diskExt string
+}{
+	{"cirros", "0.6.2", "raw"},              // whitelist, family none
+	{"amazonlinux", "2023", "qcow2"},        // whitelist, dnf
+	{"opensuse-microos", "latest", "qcow2"}, // staticProviders, zypper
+	{"ubuntu-cloud", "24.04", "qcow2"},      // -cloud suffix, apt
+	{"fedora-cloud", "42", "qcow2"},         // -cloud suffix, dnf
+	{"opensuse-cloud", "15.6", "qcow2"},     // -cloud suffix, zypper
+	{"arch-cloud", "latest", "qcow2"},       // -cloud suffix, pacman
+	{"alpine-cloud", "v3.24", "qcow2"},      // -cloud suffix, apk
+}
+
 // stagedWorkdir returns a workdir holding a reusable VM conf so
 // run()'s acquire takes the fast path. The fixture mirrors a real
-// `quickget` download: cirros is a catalog OS (image_type=raw) whose
-// inferred provider is nocloud-image, and quickget lays it out as
-// <workdir>/<os>-<release>/{<os>-<release>.conf,…}.
-func stagedWorkdir(t *testing.T) (workdir, vmDir string) {
+// `quickget` download layout: <workdir>/<os>-<release>/ payload dir
+// plus <os>-<release>.conf beside it.
+func stagedWorkdir(t *testing.T, osName, release, diskExt string) (workdir, vmDir string) {
 	t.Helper()
 	workdir = t.TempDir()
-	vmDir = filepath.Join(workdir, "cirros-0.6.2")
+	name := osName + "-" + release
+	vmDir = filepath.Join(workdir, name)
 	os.MkdirAll(vmDir, 0o755)
-	os.WriteFile(filepath.Join(workdir, "cirros-0.6.2.conf"),
-		[]byte("guest_os=\"linux\"\ndisk_img=\"cirros-0.6.2/cirros-0.6.2.raw\"\n"), 0o600)
+	os.WriteFile(filepath.Join(workdir, name+".conf"),
+		[]byte("guest_os=\"linux\"\ndisk_img=\""+name+"/"+name+"."+diskExt+"\"\n"), 0o600)
 	return workdir, vmDir
 }
 
-func runProfile(t *testing.T, sshPort int, extra string) *Profile {
+// runProfile builds a profile for a real catalog os/release pair.
+// The provider stays unpinned on purpose: inference must resolve it
+// (every matrix row lands on nocloud-image) — the same path a real
+// user's profile takes.
+func runProfile(t *testing.T, osName, release string, sshPort int, extra string) *Profile {
 	p, err := loadProfile(writeProfile(t, fmt.Sprintf(`
 [system]
-os = "cirros"
-release = "0.6.2"
+os = %q
+release = %q
 [machine]
 ssh_port = %d
 [automation]
 ssh_timeout_min = 1
-%s`, sshPort, extra)))
+%s`, osName, release, sshPort, extra)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -656,30 +680,39 @@ ssh_timeout_min = 1
 }
 
 func TestRunEndToEnd(t *testing.T) {
-	fakeOps(t)
-	workdir, vmDir := stagedWorkdir(t)
-	// Fake quickemu "boots" the VM: drop the pidfile launch() polls for.
-	t.Setenv("QE_FAKE_PIDFILE", filepath.Join(vmDir, "fakeos-1.pid"))
-	fakeTool(t, "quickemu", `echo 99999999 > "$QE_FAKE_PIDFILE"`)
-	srv := startSSHServer(t, func(cmd string) (string, int) {
-		return "ok\n", 0
-	})
-	p := runProfile(t, srv.port(), "")
-	if rc := run(p, t.TempDir(), workdir, false, false); rc != 0 {
-		t.Fatalf("run rc=%d", rc)
+	for _, tc := range e2eOSMatrix {
+		t.Run(tc.os+"-"+tc.release, func(t *testing.T) {
+			fakeOps(t)
+			workdir, vmDir := stagedWorkdir(t, tc.os, tc.release, tc.diskExt)
+			// Fake quickemu "boots" the VM: drop the pidfile launch() polls for.
+			name := tc.os + "-" + tc.release
+			t.Setenv("QE_FAKE_PIDFILE", filepath.Join(vmDir, name+".pid"))
+			fakeTool(t, "quickemu", `echo 99999999 > "$QE_FAKE_PIDFILE"`)
+			srv := startSSHServer(t, func(cmd string) (string, int) {
+				return "ok\n", 0
+			})
+			p := runProfile(t, tc.os, tc.release, srv.port(), "")
+			if p.Automation.Provider != "nocloud-image" {
+				t.Fatalf("%s inferred provider %q, want nocloud-image",
+					name, p.Automation.Provider)
+			}
+			if rc := run(p, t.TempDir(), workdir, false, false); rc != 0 {
+				t.Fatalf("run rc=%d", rc)
+			}
+		})
 	}
 }
 
 func TestRunCancelAtBoundary(t *testing.T) {
 	fakeOps(t)
-	workdir, vmDir := stagedWorkdir(t)
+	workdir, vmDir := stagedWorkdir(t, "cirros", "0.6.2", "raw")
 	srv := startSSHServer(t, func(string) (string, int) { return "", 0 })
-	p := runProfile(t, srv.port(), "")
-	// Pre-arm the cancel: ops new → op-fake-1; the journal says
+	p := runProfile(t, "cirros", "0.6.2", srv.port(), "")
+	// Pre-arm the cancel: ops new → b7e4f1a2-9c3d-4e5f-a6b7-c8d9e0f1a2b3; the journal says
 	// cancelRequested so the second step boundary aborts.
 	ops := filepath.Join(vmDir, "ops")
 	os.MkdirAll(ops, 0o755)
-	os.WriteFile(filepath.Join(ops, "op-fake-1.json"),
+	os.WriteFile(filepath.Join(ops, "b7e4f1a2-9c3d-4e5f-a6b7-c8d9e0f1a2b3.json"),
 		[]byte(`{"state":"cancelRequested"}`), 0o600)
 	if rc := run(p, t.TempDir(), workdir, true, false); rc != 1 {
 		t.Fatalf("cancelled run rc=%d", rc)

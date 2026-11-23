@@ -30,16 +30,11 @@ func probeCtx(t *testing.T) *runCtx {
 	}
 }
 
-func livePID(t *testing.T) (int, func()) {
+// liveQEMU returns the pid of a real paused qemu — bootProbe's
+// qemuAlive evidence reads the genuine process, not a sleeper.
+func liveQEMU(t *testing.T) *exec.Cmd {
 	t.Helper()
-	c := exec.Command("sleep", "30")
-	if err := c.Start(); err != nil {
-		t.Fatal(err)
-	}
-	return c.Process.Pid, func() {
-		_ = c.Process.Kill()
-		_ = c.Wait()
-	}
+	return spawnPausedQEMU(t)
 }
 
 func TestBootProbeDeadQemuFails(t *testing.T) {
@@ -62,9 +57,7 @@ func TestBootProbeDeadQemuFails(t *testing.T) {
 func TestBootProbeLiveQemuRecordsEvidence(t *testing.T) {
 	t.Setenv("QP_BOOT_PROBE_SEC", "0")
 	r := probeCtx(t)
-	pid, cleanup := livePID(t)
-	defer cleanup()
-	r.qemuPID.Store(int64(pid))
+	r.qemuPID.Store(int64(liveQEMU(t).Process.Pid))
 	if err := r.bootProbe(context.Background()); err != nil {
 		t.Fatalf("live qemu: %v", err)
 	}
@@ -97,10 +90,7 @@ func TestBootProbeEarlyExitOnDeath(t *testing.T) {
 	// No QP_BOOT_PROBE_SEC override: default is 60s, but a qemu that
 	// dies at t=0 must fail fast — bound the test at 20s.
 	r := probeCtx(t)
-	c := exec.Command("sleep", "30")
-	if err := c.Start(); err != nil {
-		t.Fatal(err)
-	}
+	c := spawnPausedQEMU(t)
 	pid := c.Process.Pid
 	r.qemuPID.Store(int64(pid))
 	done := make(chan error, 1)

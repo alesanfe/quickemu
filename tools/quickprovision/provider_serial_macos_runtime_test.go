@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -125,11 +124,8 @@ func TestQemuDead(t *testing.T) {
 	if r.qemuDead() {
 		t.Fatal("live pid reported dead")
 	}
-	// A child that has exited → dead.
-	cmd := exec.Command("sleep", "30")
-	if err := cmd.Start(); err != nil {
-		t.Skip("cannot spawn")
-	}
+	// A real qemu that has exited → dead.
+	cmd := spawnPausedQEMU(t)
 	pid := cmd.Process.Pid
 	_ = cmd.Process.Kill()
 	_ = cmd.Wait()

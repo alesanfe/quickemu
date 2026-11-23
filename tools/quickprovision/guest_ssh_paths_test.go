@@ -234,7 +234,7 @@ func TestHostCheckTCPAndProc(t *testing.T) {
 	}
 	// proc: a live qemu-cmdline pid → alive.
 	if err := os.WriteFile(filepath.Join(r.vmDir, r.vmName+".pid"),
-		[]byte(fmt.Sprint(spawnFakeQEMU(t))), 0o600); err != nil {
+		[]byte(fmt.Sprint(realQEMUProc(t).Process.Pid)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	out, rc, _ = r.hostCheck(VerifyCheck{Type: "proc"}, time.Second)
@@ -258,7 +258,11 @@ func TestHostCheckTCPAndProc(t *testing.T) {
 }
 
 // fakeQMP serves the QMP greeting + canned responses on the unix
-// socket path the runner dials.
+// socket path the runner dials. It survives only for the guest-ping
+// success branch: the guest-* command set is compiled out of QEMU
+// builds lacking guest_agent (Ubuntu's 10.2 among them), so no real
+// QEMU on such hosts can return ping-ok — negotiate and the
+// error-verdict branches run against real QEMU instead.
 func fakeQMP(t *testing.T, r *runCtx, respond func(cmd string) string) {
 	t.Helper()
 	sockDir := filepath.Join(r.vmDir, qelib.SockSubdir)
@@ -298,6 +302,9 @@ func fakeQMP(t *testing.T, r *runCtx, respond func(cmd string) string) {
 	}()
 }
 
+// TestQMPNegotiateAndPing: negotiate and the agent-down verdict run
+// against a REAL paused QEMU's QMP socket; only the ping-ok branch
+// stays scripted because this build lacks the guest-* command set.
 func TestQMPNegotiateAndPing(t *testing.T) {
 	r, _ := testRunCtx(t)
 	// No socket → transport error verdict.
@@ -305,36 +312,34 @@ func TestQMPNegotiateAndPing(t *testing.T) {
 	if rc != 1 || !strings.Contains(out, "qmp socket") {
 		t.Fatalf("no socket = %q rc=%d", out, rc)
 	}
-	// Happy path: greeting → capabilities → guest-ping.
-	fakeQMP(t, r, func(cmd string) string {
-		if strings.Contains(cmd, "qmp_capabilities") {
-			return `{"return":{}}`
-		}
-		if strings.Contains(cmd, "guest-ping") {
-			return `{"return":{}}`
-		}
-		return `{"error":{"class":"GenericError","desc":"unsupported"}}`
-	})
+
+	sockDir := filepath.Join(r.vmDir, qelib.SockSubdir)
+	if err := os.MkdirAll(sockDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	qmpPath := qelib.SockPath(r.vmDir, r.vmName, qelib.SockQMP)
+	spawnPausedQEMU(t, "-qmp", "unix:"+qmpPath+",server=on,wait=off")
+	waitForSocket(t, qmpPath)
+
 	out, rc, _ = r.qmpNegotiate()
 	if rc != 0 || out != "qmp negotiated" {
 		t.Fatalf("negotiated = %q rc=%d", out, rc)
 	}
+	// No agent channel wired → QEMU reports the verdict itself:
+	// "agent not connected" on full builds, CommandNotFound on
+	// QGA-less builds like this host's.
+	out, rc, _ = r.qmpGuestPing()
+	if rc == 0 {
+		t.Fatalf("unwired agent should not ping: %q rc=%d", out, rc)
+	}
+
+	// Success branch — scripted monitor; see fakeQMP for why.
+	fakeQMP(t, r, func(cmd string) string {
+		return `{"return":{}}`
+	})
 	out, rc, _ = r.qmpGuestPing()
 	if rc != 0 || out != "guest-ping ok" {
 		t.Fatalf("ping = %q rc=%d", out, rc)
-	}
-	// guest-ping error → agent-down verdict.
-	fakeQMP(t, r, func(cmd string) string {
-		if strings.Contains(cmd, "qmp_capabilities") {
-			return `{"return":{}}`
-		}
-		return `{"error":{"class":"GenericError","desc":"guest agent is not connected"}}`
-	})
-	// Rebind: remove old listener first — second fakeQMP on same path.
-	// (unix Listen fails if path exists — fakeQMP removes it.)
-	out, rc, _ = r.qmpGuestPing()
-	if rc == 0 {
-		t.Fatalf("agent-down should fail: %q rc=%d", out, rc)
 	}
 }
 

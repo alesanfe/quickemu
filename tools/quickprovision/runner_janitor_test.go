@@ -3,15 +3,14 @@ package main
 // The janitor is the last line of defense against orphaned guests:
 // a runner killed mid-run (SIGKILL, OOM) used to leave QEMU alive and
 // state.json frozen at "running" forever. These tests exercise the
-// reap + condemn path directly — no VM needed, the pidfile contract
-// is all the janitor consumes.
+// reap + condemn path directly against a real paused QEMU — the
+// pidfile contract is all the janitor consumes.
 
 import (
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -19,19 +18,12 @@ import (
 	"time"
 )
 
-// fakeQemu spawns a sleeper whose argv0 contains "qemu" so the
-// janitor's cmdline check accepts it as a run VM.
-func fakeQemu(t *testing.T) *exec.Cmd {
+// realQemu spawns a genuine paused qemu-system — the janitor's
+// /proc cmdline check, its SIGTERM→SIGKILL escalation and the
+// zombie accounting below all run against the real thing.
+func realQemu(t *testing.T) *exec.Cmd {
 	t.Helper()
-	if runtime.GOOS != "linux" {
-		t.Skip("procfs cmdline check is linux-only")
-	}
-	cmd := exec.Command("bash", "-c", `exec -a qemu-janitor-test sleep 120`)
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("spawn fake qemu: %v", err)
-	}
-	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
-	return cmd
+	return realQEMUProc(t)
 }
 
 func janitorFixture(t *testing.T, status string) (runDir, work string) {
@@ -50,7 +42,7 @@ func janitorFixture(t *testing.T, status string) (runDir, work string) {
 
 func TestJanitorReapsOrphanedRun(t *testing.T) {
 	runDir, work := janitorFixture(t, "running")
-	vm := fakeQemu(t)
+	vm := realQemu(t)
 	pidFile := filepath.Join(work, "orphan.pid")
 	if err := os.WriteFile(pidFile,
 		[]byte(strconv.Itoa(vm.Process.Pid)), 0o600); err != nil {
@@ -71,7 +63,7 @@ func TestJanitorReapsOrphanedRun(t *testing.T) {
 	if err != nil || len(ev) == 0 {
 		t.Fatalf("no run.failed event written")
 	}
-	// The fake qemu must be gone (TERM then KILL inside the janitor).
+	// The real qemu must be gone (TERM then KILL inside the janitor).
 	// An un-Wait()ed child lingers as a zombie — signal(0) answers a
 	// zombie, so read the procfs state instead.
 	time.Sleep(300 * time.Millisecond)
@@ -83,7 +75,7 @@ func TestJanitorReapsOrphanedRun(t *testing.T) {
 
 func TestJanitorLeavesFinishedRunAlone(t *testing.T) {
 	runDir, work := janitorFixture(t, "completed")
-	vm := fakeQemu(t)
+	vm := realQemu(t)
 	pidFile := filepath.Join(work, "done.pid")
 	if err := os.WriteFile(pidFile,
 		[]byte(strconv.Itoa(vm.Process.Pid)), 0o600); err != nil {

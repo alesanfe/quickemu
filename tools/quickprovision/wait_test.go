@@ -4,14 +4,13 @@ package main
 // pid-file liveness, SSH wait timeout/cancel and the serial tail.
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -100,55 +99,63 @@ func TestTailSerial(t *testing.T) {
 
 // --- boot-stall guard ---------------------------------------------------------
 
-// fakeQMP serves the minimal QMP exchange qmpBlockActivity performs:
-// greeting, then per-command replies — {"return":{}} for anything
-// but query-blockstats, which reports the caller-controlled total.
-func fakeQMPBlockStats(t *testing.T, activity *int64) string {
+// realBlockQEMU runs a paused QEMU with a real QMP socket and a 4M
+// raw drive on a real virtio-blk device. query-blockstats counts
+// only backend-facing I/O — block jobs and node-level qemu-io never
+// reach it — so the returned trigger makes the GUEST touch the disk:
+// first call resumes the vCPU (SeaBIOS reads the boot sector), later
+// calls system_reset so the firmware re-reads. Genuine deltas on
+// genuine counters.
+func realBlockQEMU(t *testing.T) (string, func(t *testing.T)) {
 	t.Helper()
-	sock := filepath.Join(t.TempDir(), "qmp.sock")
-	ln, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Skip("no unix sockets")
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "qmp.sock")
+	img := filepath.Join(dir, "d.img")
+	if out, err := exec.Command("qemu-img", "create", "-f", "raw",
+		img, "4M").CombinedOutput(); err != nil {
+		t.Skipf("qemu-img unavailable: %s %v", out, err)
 	}
-	t.Cleanup(func() { ln.Close() })
-	go func() {
-		for {
-			c, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			go func(c net.Conn) {
-				defer c.Close()
-				fmt.Fprintln(c, `{"QMP": {"version": {}}}`)
-				r := bufio.NewReader(c)
-				for {
-					line, err := r.ReadString('\n')
-					if err != nil {
-						return
-					}
-					if strings.Contains(line, "query-blockstats") {
-						fmt.Fprintf(c,
-							`{"return":[{"stats":{"rd_bytes":%d,"wr_bytes":0}}]}`+"\n",
-							atomic.LoadInt64(activity))
-						return
-					}
-					fmt.Fprintln(c, `{"return":{}}`)
-				}
-			}(c)
+	spawnPausedQEMU(t,
+		"-qmp", "unix:"+sock+",server=on,wait=off",
+		"-drive", "if=none,id=d0,file="+img+",format=raw",
+		"-device", "virtio-blk-pci,drive=d0")
+	waitForSocket(t, sock)
+	booted := false
+	return sock, func(t *testing.T) {
+		if booted {
+			qmpCommand(t, sock, `{"execute":"system_reset"}`)
+			return
 		}
-	}()
-	return sock
+		qmpCommand(t, sock, `{"execute":"cont"}`)
+		booted = true
+	}
+}
+
+// waitActivityGrew polls qmpBlockActivity until the real counter
+// exceeds base — SeaBIOS disk reads land on their own schedule.
+func waitActivityGrew(t *testing.T, sock string, base int64) int64 {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		if a := qmpBlockActivity(context.Background(), sock); a > base {
+			return a
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("block activity did not grow past %d", base)
+	return -1
 }
 
 func TestQmpBlockActivity(t *testing.T) {
-	var act int64 = 4096
-	sock := fakeQMPBlockStats(t, &act)
-	if got := qmpBlockActivity(context.Background(), sock); got != 4096 {
-		t.Fatalf("activity=%d want 4096", got)
+	sock, diskIO := realBlockQEMU(t)
+	base := qmpBlockActivity(context.Background(), sock)
+	if base < 0 {
+		t.Fatalf("baseline activity = %d, want ≥0", base)
 	}
-	atomic.StoreInt64(&act, 8192)
-	if got := qmpBlockActivity(context.Background(), sock); got != 8192 {
-		t.Fatalf("activity=%d want 8192", got)
+	diskIO(t)
+	if grew := waitActivityGrew(t, sock, base); grew <= base {
+		t.Fatalf("activity did not grow after boot reads: base=%d got=%d",
+			base, grew)
 	}
 	if got := qmpBlockActivity(context.Background(),
 		filepath.Join(t.TempDir(), "missing.sock")); got != -1 {
@@ -172,13 +179,16 @@ func TestBootStallGuardArming(t *testing.T) {
 }
 
 func TestBootStallGuardFiresOnFrozenDisk(t *testing.T) {
-	var act int64 = 1024
-	sock := fakeQMPBlockStats(t, &act)
+	sock, _ := realBlockQEMU(t)
+	base := qmpBlockActivity(context.Background(), sock)
+	if base < 0 {
+		t.Fatalf("real qmp baseline = %d", base)
+	}
 	e := newEmitter("r", "", "", "", true)
 	g := &bootStallGuard{
 		ctx:     context.Background(),
 		qmpPath: sock,
-		last:    act,
+		last:    base,
 		lastChg: time.Now().Add(-time.Hour),
 		window:  time.Minute,
 	}
@@ -189,8 +199,7 @@ func TestBootStallGuardFiresOnFrozenDisk(t *testing.T) {
 }
 
 func TestBootStallGuardQuietWhileActive(t *testing.T) {
-	var act int64 = 1024
-	sock := fakeQMPBlockStats(t, &act)
+	sock, diskIO := realBlockQEMU(t)
 	e := newEmitter("r", "", "", "", true)
 	g := &bootStallGuard{
 		ctx:     context.Background(),
@@ -202,13 +211,18 @@ func TestBootStallGuardQuietWhileActive(t *testing.T) {
 	if err := g.check(e); err != nil {
 		t.Fatalf("first sample must not stall: %v", err)
 	}
-	// Frozen for less than the window → still quiet.
+	// Real disk growth → the re-sample sees movement, never a stall.
+	prev := qmpBlockActivity(context.Background(), sock)
+	diskIO(t)
+	waitActivityGrew(t, sock, prev)
+	g.next = time.Time{} // force re-sample inside the 30s cadence
 	g.lastChg = time.Now()
 	if err := g.check(e); err != nil {
 		t.Fatalf("fresh activity must not stall: %v", err)
 	}
 	// Monitor unreachable → unknown, never a stall.
 	g.qmpPath = filepath.Join(t.TempDir(), "missing.sock")
+	g.next = time.Time{}
 	g.lastChg = time.Now().Add(-time.Hour)
 	if err := g.check(e); err != nil {
 		t.Fatalf("unreachable monitor must disarm, got %v", err)

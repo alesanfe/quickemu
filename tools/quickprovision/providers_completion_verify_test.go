@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -67,22 +66,18 @@ func TestAwaitInstallDwellPass(t *testing.T) {
 	// installLaunchedAt mirrors dispatch's launch-install stamp —
 	// the guest "dies" ~5s into a wait measured from here.
 	r.installLaunchedAt = time.Now()
-	// Live "qemu" that we kill mid-wait — pidfile present, pid alive
+	// Live qemu that we kill mid-wait — pidfile present, pid alive
 	// at entry, dead by the second poll.
-	sleeper := exec.Command("sleep", "30")
-	if err := sleeper.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer sleeper.Process.Kill()
+	vm := spawnPausedQEMU(t)
 	if err := os.WriteFile(filepath.Join(dir, "vm.pid"),
-		[]byte(fmt.Sprint(sleeper.Process.Pid)), 0o644); err != nil {
+		[]byte(fmt.Sprint(vm.Process.Pid)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	errCh := make(chan error, 1)
 	go func() { errCh <- r.awaitInstall(context.Background()) }()
 	time.Sleep(100 * time.Millisecond)
-	sleeper.Process.Kill()
-	sleeper.Wait()
+	vm.Process.Kill()
+	vm.Wait()
 	select {
 	case err := <-errCh:
 		if err != nil {
