@@ -1,6 +1,6 @@
 // dispatch_test.go — run() op tests via the QE_HELPER harness:
 // backup roundtrip, trash lifecycle, snapshot dispatch, delete paths,
-// resize/compact with fake qemu-img, usage and unknown ops.
+// resize/compact against real qemu-img, usage and unknown ops.
 package main
 
 import (
@@ -26,7 +26,6 @@ func TestDispatchBackupTrash(t *testing.T) {
 	_ = parent
 	conf := dir + ".conf"
 	env = append(env, "QE_VMCONF="+conf)
-	os.WriteFile(filepath.Join(dir, "disk.qcow2"), []byte("d"), 0o600)
 
 	// backup → list → verify → restore → prune.
 	if out, rc := runTool(t, env, "backup", dir); rc != 0 {
@@ -98,15 +97,11 @@ func TestDispatchSnapshotAndDisk(t *testing.T) {
 	dir := t.TempDir()
 	conf := dir + ".conf"
 	disk := filepath.Join(dir, "d.qcow2")
-	os.WriteFile(disk, []byte("d"), 0o600)
+	mkQcow2(t, disk, "")
 	os.WriteFile(conf, []byte("disk_img=\""+disk+"\"\n"), 0o644)
 	env := []string{"QE_VMCONF=" + conf}
 
-	// fake qemu-img in PATH for resize/compact/snapshot-info.
-	stub := t.TempDir()
-	os.WriteFile(filepath.Join(stub, "qemu-img"),
-		[]byte("#!/bin/sh\nif [ \"$1\" = convert ]; then eval \"touch \\${$#}\"; fi\nexit 0\n"), 0o755)
-	env = append(env, "PATH="+stub+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// Real qemu-img drives snapshot-info/resize/compact on the qcow2.
 
 	if _, rc := runTool(t, env, "snapshot-list-json", dir); rc != 0 {
 		t.Fatalf("snapshot-list-json rc=%d", rc)
@@ -139,13 +134,9 @@ func TestDispatchCloneDelete(t *testing.T) {
 	xdg := t.TempDir()
 	parent, dir := mkVM(t, "clvm")
 	conf := dir + ".conf"
-	// Fake qemu-img: create/convert "produce" their last arg so the
-	// shared-backing clone path runs end-to-end.
-	stub := t.TempDir()
-	os.WriteFile(filepath.Join(stub, "qemu-img"),
-		[]byte("#!/bin/sh\ncase \"$1\" in create|convert) eval \"touch \\${$#}\";; esac\nexit 0\n"), 0o755)
-	env := []string{"QE_VMCONF=" + conf, "XDG_DATA_HOME=" + xdg, "HOME=" + parent,
-		"PATH=" + stub + string(os.PathListSeparator) + os.Getenv("PATH")}
+	// Real qemu-img: clone's shared-backing create produces a genuine
+	// qcow2 overlay on the mkVM disk.
+	env := []string{"QE_VMCONF=" + conf, "XDG_DATA_HOME=" + xdg, "HOME=" + parent}
 
 	// clone copies the disk via qemu-img (shared backing).
 	if out, rc := runTool(t, env, "clone", dir, "clvm2"); rc != 0 {
@@ -256,54 +247,12 @@ func TestDispatchRenameMoveMisc(t *testing.T) {
 	if out, rc := runTool(t, env, "network-preset", dir2, "isolated"); rc != 0 {
 		t.Fatalf("preset rc=%d %s", rc, out)
 	}
-	stub := t.TempDir()
-	// Stateful fake: records `snapshot -c` tags, drops `-d` ones, lists
-	// them for `snapshot -l` (snapshot_tag_exists parity gate), creates
-	// the output file on create/convert, and reports the recorded
-	// `-b` backing on `info` (snapshotVerify parses `backing file:`).
-	state := filepath.Join(stub, "snaps")
-	backs := filepath.Join(stub, "backs")
-	os.WriteFile(state, nil, 0o600)
-	os.WriteFile(backs, nil, 0o600)
-	os.WriteFile(filepath.Join(stub, "qemu-img"), []byte(`#!/bin/sh
-st="${FAKEIMG_STATE:?}"
-bk="${FAKEIMG_BACKS:?}"
-# Drop -U (force-share) — read-only flag the stub ignores.
-na=""
-for a in "$@"; do [ "$a" = "-U" ] || na="$na '$a'"; done
-eval "set -- $na"
-if [ "$1" = "snapshot" ] && [ "$2" = "-l" ]; then cat "$st" 2>/dev/null; exit 0; fi
-if [ "$1" = "snapshot" ] && [ "$2" = "-q" ]; then
-	case "$3" in
-	-c) echo "$4" >> "$st" ;;
-	-d) grep -vx -- "$4" "$st" > "$st.t" 2>/dev/null; mv "$st.t" "$st" ;;
-	esac
-	exit 0
-fi
-if [ "$1" = "info" ]; then
-	f="$2"; [ "$f" = "--output=json" ] && f="$3"
-	grep -F "$f|" "$bk" 2>/dev/null | tail -1 | cut -d'|' -f2- | sed 's/^/backing file: /'
-	exit 0
-fi
-case "$1" in
-create|convert)
-	eval "out=\${$#}"
-	touch "$out"
-	prev=""
-	for a in "$@"; do
-		[ "$prev" = "-b" ] && echo "$out|$a" >> "$bk"
-		prev="$a"
-	done
-	;;
-esac
-exit 0
-`), 0o755)
-	// Fresh backing array — append(env, ...) would alias env's spare
-	// capacity and let later appends trample env2's tail.
-	env2 := append(append([]string{}, env...), "PATH="+stub+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"FAKEIMG_STATE="+state, "FAKEIMG_BACKS="+backs)
+	// Real qemu-img drives every snapshot op below on the qcow2 that
+	// mkVM/move carried along — internal table, external overlays and
+	// backing verification are all genuine.
+	env2 := append(append([]string{}, env...), "PATH="+os.Getenv("PATH"))
 	src := filepath.Join(t.TempDir(), "a.qcow2")
-	os.WriteFile(src, []byte("img"), 0o600)
+	mkQcow2(t, src, "")
 	if _, rc := runTool(t, env2, "linked-clone", dir2, src, filepath.Join(t.TempDir(), "b.qcow2")); rc != 0 {
 		t.Fatalf("linked-clone rc=%d", rc)
 	}
@@ -326,16 +275,23 @@ exit 0
 	if _, rc := runTool(t, env2, "snapshot-create", dir2, "snap1"); rc != 0 {
 		t.Fatalf("snapshot-create rc=%d", rc)
 	}
-	// --external on a present disk creates the qcow2 overlay and
-	// repoints disk_img at it (the fake qemu-img touches the file).
-	if _, rc := runTool(t, env2, "snapshot-create", dir2, "ext1", "--external"); rc != 0 {
-		t.Fatalf("external rc=%d", rc)
-	}
+	// Internal apply/delete run while disk_img still points at the
+	// base disk that owns snap1's table entry.
 	if _, rc := runTool(t, env2, "snapshot-apply", dir2, "snap1"); rc != 0 {
 		t.Fatalf("snapshot-apply rc=%d", rc)
 	}
 	if _, rc := runTool(t, env2, "snapshot-delete", dir2, "snap1"); rc != 0 {
 		t.Fatalf("snapshot-delete rc=%d", rc)
+	}
+	// --external on a present disk creates the qcow2 overlay and
+	// repoints disk_img at it (real qemu-img create -b).
+	if _, rc := runTool(t, env2, "snapshot-create", dir2, "ext1", "--external"); rc != 0 {
+		t.Fatalf("external rc=%d", rc)
+	}
+	// ext1 is a registry (external) snapshot — apply is the branch
+	// switch back onto its overlay.
+	if _, rc := runTool(t, env2, "snapshot-apply", dir2, "ext1"); rc != 0 {
+		t.Fatalf("snapshot-apply ext rc=%d", rc)
 	}
 	if _, rc := runTool(t, env2, "snapshot-tree", dir2); rc != 0 {
 		t.Fatalf("snapshot-tree rc=%d", rc)
@@ -378,32 +334,20 @@ exit 0
 func TestSnapshotExportLinked(t *testing.T) {
 	parent, dir := mkVM(t, "sxvm")
 	xdg := t.TempDir()
-	stub := t.TempDir()
-	state := filepath.Join(stub, "state")
-	os.WriteFile(state, nil, 0o600)
-	os.WriteFile(filepath.Join(stub, "qemu-img"), []byte(`#!/bin/sh
-st="${FAKEIMG_STATE:?}"
-na=""
-for a in "$@"; do [ "$a" = "-U" ] || na="$na '$a'"; done
-eval "set -- $na"
-if [ "$1" = "info" ]; then
-	echo '{"snapshots":[{"name":"intsnap"}]}'
-	exit 0
-fi
-case "$1" in create|convert) eval "touch \${$#}";; esac
-exit 0
-`), 0o755)
+	// Real internal snapshot on the mkVM qcow2 + a real external
+	// overlay — no qemu-img stub anywhere.
+	disk := filepath.Join(dir, "disk.qcow2")
+	mkInternalSnap(t, disk, "intsnap")
 	env := []string{
 		"QE_VMCONF=" + dir + ".conf",
 		"XDG_DATA_HOME=" + xdg,
 		"HOME=" + parent,
-		"PATH=" + stub + string(os.PathListSeparator) + os.Getenv("PATH"),
-		"FAKEIMG_STATE=" + state,
+		"PATH=" + os.Getenv("PATH"),
 	}
 
 	// External snapshot registered in snapshots.json.
 	ext := filepath.Join(dir, "extsnap.qcow2")
-	os.WriteFile(ext, []byte("snap"), 0o600)
+	mkQcow2(t, ext, "")
 	os.WriteFile(filepath.Join(dir, "snapshots.json"),
 		[]byte(`[{"id":"1","tag":"extsnap","file":"`+ext+`"}]`), 0o600)
 

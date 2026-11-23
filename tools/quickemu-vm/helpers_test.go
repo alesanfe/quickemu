@@ -74,20 +74,11 @@ func TestVMRunningDirBranches(t *testing.T) {
 	}
 }
 
-func TestDeletePlanDependentsStub(t *testing.T) {
+func TestDeletePlanDependents(t *testing.T) {
 	dir := t.TempDir()
-	// two qcow2s; the child reports a backing file inside the dir.
-	os.WriteFile(filepath.Join(dir, "base.qcow2"), []byte("x"), 0o644)
-	os.WriteFile(filepath.Join(dir, "child.qcow2"), []byte("x"), 0o644)
-	old := execCommand
-	execCommand = func(name string, args ...string) *exec.Cmd {
-		out := `{"backing-filename":"` + filepath.Join(dir, "base.qcow2") + `"}`
-		return exec.Command("sh", "-c", "printf '%s' '"+out+"'")
-	}
-	defer func() { execCommand = old }()
-	stub := t.TempDir()
-	os.WriteFile(filepath.Join(stub, "qemu-img"), []byte("#!/bin/sh\nexit 0\n"), 0o755)
-	t.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// Real qcow2 chain: child's backing file resolves inside dir.
+	mkQcow2(t, filepath.Join(dir, "base.qcow2"), "")
+	mkQcow2(t, filepath.Join(dir, "child.qcow2"), filepath.Join(dir, "base.qcow2"))
 	if got := deletePlanDependents(dir); len(got) == 0 {
 		t.Fatal("expected dependent entry")
 	}

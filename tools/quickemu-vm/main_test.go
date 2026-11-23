@@ -48,7 +48,9 @@ func mkVM(t *testing.T, name string) (parent, dir string) {
 	os.MkdirAll(dir, 0o755)
 	os.WriteFile(filepath.Join(parent, name+".conf"),
 		[]byte("guest_os=\"linux\"\ndisk_img=\""+name+"/disk.qcow2\"\n"), 0o600)
-	os.WriteFile(filepath.Join(dir, "disk.qcow2"), []byte("img"), 0o600)
+	// Real qcow2 disk — ops that reach qemu-img get genuine image
+	// behaviour instead of a magic-byte placeholder.
+	mkQcow2(t, filepath.Join(dir, "disk.qcow2"), "")
 	os.WriteFile(filepath.Join(dir, name+".pid"), []byte(""), 0o600) // runtime artifact — excluded from export
 	return parent, dir
 }
