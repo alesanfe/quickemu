@@ -374,3 +374,22 @@ Corrección respecto a G: la fila "lakka vs libreelec — ambos forks de
 OpenELEC" es imprecisa — lakka es **LibreELEC-based** (build system),
 solo libreelec es fork directo de openelec. `related_os` ya lo modela
 correctamente (lakka→libreelec).
+
+## J. Huecos de versiones — investigación y decisión (2026-11-23)
+
+Añadidas tras verificación HTTP real: `netbsd` 9.0–9.4 (cdn.netbsd.org),
+`debian` 9.13.0/10.13.0 (cdimage archive, live+netinst+SHA512SUMS),
+`reactos` 0.4.10–0.4.16 (SourceForge files dirs — tres esquemas de
+naming coexisten: `-iso.zip` ≤0.4.14, `-x86-iso.zip` 0.4.15, `-i386.zip`
+0.4.16; el resolver cubre los tres y excluye RC/live/src).
+
+Descartadas con evidencia:
+- `freebsd` 13.x/12.x — movidos a ftp-archive.freebsd.org, host que no
+  responde desde el entorno; 15.2 solo existe como BETA2.
+- `solaris` — Oracle OTN exige cuenta (login-walled); archive.org solo
+  preserva media SPARC antigua (2.5.1–8), sin ISO x86 instalable. El
+  catálogo no tiene plumbing para `download_mode: manual` (la enum lo
+  admite pero ninguna entrada lo usa). La familia illumos ya está
+  cubierta: `openindiana`, `omnios`, `smartos`, `tribblix`.
+- `windows` 7/8.1/XP — solo archive.org/terceros; el flujo MSDL-gated
+  actual es el único legal-mantenible.
