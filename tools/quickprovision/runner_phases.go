@@ -50,7 +50,7 @@ func (r *runCtx) dialSSH() (*ssh.Client, error) {
 	if r.kp == nil || r.kp.signer == nil {
 		return nil, fmt.Errorf("no SSH credentials configured")
 	}
-	return sshDial(r.sshPort, r.prov.sshUser(r.p), r.kp.signer)
+	return sshDialAuth(r.sshPort, r.prov.sshUser(r.p), ssh.PublicKeys(r.kp.signers...))
 }
 
 // provisionSkip is one provision item the guest dialect could not

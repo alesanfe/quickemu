@@ -26,7 +26,7 @@ import (
 // never runs sshd, so the first successful login implies the target
 // system is up.
 func waitSSH(ctx context.Context, e *emitter, port int, user string, k *keypair, timeout time.Duration) error {
-	return waitSSHAuth(ctx, e, port, user, timeout, ssh.PublicKeys(k.signer))
+	return waitSSHAuth(ctx, e, port, user, timeout, ssh.PublicKeys(k.signers...))
 }
 
 // waitSSHAuth is waitSSH with an explicit auth-method list — the

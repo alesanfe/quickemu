@@ -428,6 +428,7 @@ func renderRouterosConfig(p *Profile) string {
 	return "/user ssh-keys import public-key-file=qp.pub user=admin\n" +
 		"/ip service set ssh disabled=no\n" +
 		":do { /ip dhcp-client add disabled=no interface=ether1 } on-error={}\n" +
+		":do { /system ntp client set enabled=yes } on-error={}\n" +
 		"/system identity set name=\"" + p.Identity.Hostname + "\"\n"
 }
 

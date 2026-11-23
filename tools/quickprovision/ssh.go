@@ -8,6 +8,7 @@ package main
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/rsa"
 	"encoding/base64"
 	"encoding/pem"
 	"errors"
@@ -21,17 +22,23 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// keypair is an ephemeral ed25519 identity generated per run.
+// keypair is an ephemeral identity generated per run: ed25519 is the
+// primary, an RSA-3072 fallback rides alongside because guests whose
+// sshd predates ed25519 (CirrOS ≤0.4 dropbear, EL6-era openssh) can
+// never complete pubkey auth — the dial offers both signers and the
+// guest's authorized_keys carries both lines.
 type keypair struct {
-	pub      string // authorized_keys line
+	pub      string // authorized_keys lines (ed25519 + rsa)
 	signer   ssh.Signer
-	privPath string // saved under the run artifacts for manual access
+	signers  []ssh.Signer // offered in order: ed25519 first, rsa fallback
+	privPath string       // saved under the run artifacts for manual access
 }
 
 // genKeypair seams — vars so tests can inject the crypto failures
 // that real ed25519/ssh libraries almost never produce.
 var (
 	genEd25519Key   = ed25519.GenerateKey
+	genRSAKey       = rsa.GenerateKey
 	newSSHPublicKey = ssh.NewPublicKey
 	newSSHSigner    = ssh.NewSignerFromKey
 )
@@ -41,7 +48,7 @@ func genKeypair(artDir string) (*keypair, error) {
 	if err != nil {
 		return nil, err
 	}
-	sshPub, err := newSSHPublicKey(pk)
+	edPub, err := newSSHPublicKey(pk)
 	if err != nil {
 		return nil, err
 	}
@@ -50,8 +57,28 @@ func genKeypair(artDir string) (*keypair, error) {
 		return nil, err
 	}
 	k := &keypair{
-		pub:    string(ssh.MarshalAuthorizedKey(sshPub)),
-		signer: signer,
+		pub:     string(ssh.MarshalAuthorizedKey(edPub)),
+		signer:  signer,
+		signers: []ssh.Signer{signer},
+	}
+	// RSA fallback: ssh-rsa is the one key type every sshd since
+	// ~2004 accepts. Generation failure degrades to ed25519-only
+	// (the common case) rather than killing the run.
+	if rsk, err := genRSAKey(rand.Reader, 3072); err == nil {
+		if rsaPub, err := newSSHPublicKey(&rsk.PublicKey); err == nil {
+			rsaPubLine := string(ssh.MarshalAuthorizedKey(rsaPub))
+			if rSigner, err := newSSHSigner(rsk); err == nil {
+				k.pub += rsaPubLine
+				k.signers = append(k.signers, rSigner)
+			}
+			if artDir != "" {
+				if block, err := ssh.MarshalPrivateKey(rsk, ""); err == nil {
+					p := filepath.Join(artDir, "id_rsa")
+					_ = os.WriteFile(p, pem.EncodeToMemory(block), 0o600)
+					_ = os.WriteFile(p+".pub", []byte(rsaPubLine), 0o644)
+				}
+			}
+		}
 	}
 	if artDir != "" {
 		block, err := ssh.MarshalPrivateKey(sk, "")
@@ -92,7 +119,16 @@ func loadKeypair(artDir string) (*keypair, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &keypair{pub: string(pub), signer: signer, privPath: privPath}, nil
+	k := &keypair{pub: string(pub), signer: signer, privPath: privPath,
+		signers: []ssh.Signer{signer}}
+	// The RSA fallback rides along when the run that wrote these
+	// artifacts generated it — pre-fallback runs simply lack id_rsa.
+	if rPriv, err := os.ReadFile(filepath.Join(artDir, "id_rsa")); err == nil {
+		if rSigner, err := ssh.ParsePrivateKey(rPriv); err == nil {
+			k.signers = append(k.signers, rSigner)
+		}
+	}
+	return k, nil
 }
 
 // sshDial tries one SSH connection. InsecureIgnoreHostKey is

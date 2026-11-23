@@ -168,6 +168,10 @@ func (r *runCtx) acquire(ctx context.Context) error {
 		if r.kp.privPath != "" {
 			moveFile(r.kp.privPath, filepath.Join(newArt, "id_ed25519"))
 			r.kp.privPath = filepath.Join(newArt, "id_ed25519")
+			moveFile(r.kp.privPath+".pub", r.kp.privPath+".pub")
+			for _, kf := range []string{"id_rsa", "id_rsa.pub"} {
+				moveFile(filepath.Join(r.artDir, kf), filepath.Join(newArt, kf))
+			}
 		}
 		r.artDir = newArt
 		r.e.close()
