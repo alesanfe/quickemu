@@ -1122,7 +1122,11 @@ var provisionMatrixBase = []provisionCase{
 		// RouterOS has no POSIX shell but its own CLI over ssh —
 		// family "routeros" runs a native battery (each check prints
 		// its own @@PROBE marker via :put), same evidence contract.
-		envNA: false,
+		// fw-active: CHR ships with an empty /ip firewall filter
+		// ruleset — a platform gap (no default policy), not a
+		// provisioning defect. Verified live on 7.12.1.
+		envNA:   false,
+		envFail: []string{"fw-active"},
 		notes: "first-login dialog (license/password) varies across " +
 			"RouterOS releases",
 	},
