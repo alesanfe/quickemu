@@ -4,8 +4,13 @@
 package main
 
 import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,47 +33,76 @@ func stubProbe(t *testing.T, bodies map[string]string) {
 		keys = append(keys, k)
 	}
 	slices.SortFunc(keys, func(a, b string) int { return len(b) - len(a) })
-	httpProbe = &http.Client{Transport: rtFunc(func(r *http.Request) (*http.Response, error) {
+	// Real loopback servers, plain + TLS: the request line keeps the
+	// original URL host/path (only the TCP dial is rewritten by port —
+	// :443 → TLS server, else plain), so key matching works on the
+	// same strings as before; "→<url>" bodies become genuine 302
+	// redirects the client follows for real — even across HTTPS — and
+	// the oscdn cookie is a real Set-Cookie header.
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body := "notfound"
-		reqURL := r.URL
+		full := "https://" + r.Host + r.URL.String()
 		for _, k := range keys {
-			if strings.Contains(r.URL.String(), k) {
+			if strings.Contains(full, k) {
 				body = bodies[k]
 				break
 			}
 		}
-		// "→<url>" body prefix simulates a redirect: the response's
-		// Request.URL differs from the requested one.
 		if strings.HasPrefix(body, "→") {
-			if u, err := r.URL.Parse(strings.TrimPrefix(body, "→")); err == nil {
-				reqURL = u
-				body = ""
-			}
+			http.Redirect(w, r,
+				strings.TrimPrefix(body, "→"), http.StatusFound)
+			return
 		}
-		hdr := make(http.Header)
-		if strings.Contains(r.URL.Host, "osrecovery") || strings.Contains(r.URL.Host, "oscdn") {
-			hdr.Set("Set-Cookie", "session=sess-abc123")
+		if strings.Contains(r.Host, "osrecovery") || strings.Contains(r.Host, "oscdn") {
+			http.SetCookie(w, &http.Cookie{
+				Name: "session", Value: "sess-abc123"})
 		}
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)),
-			Header: hdr, Request: &http.Request{Method: r.Method, URL: reqURL}}, nil
-	})}
+		_, _ = io.WriteString(w, body)
+	})
+	httpProbe = &http.Client{Transport: realHTTPTransport(t, handler)}
 	t.Cleanup(func() { httpProbe = old })
 }
 
-// stubHTTPDL replaces the payload-download seam with a canned 200
-// response — macFetch and friends must never touch the network in
-// tests (qelib.DLClient has no timeout and would hang on real URLs).
+// realHTTPTransport builds a Transport whose every dial lands on a
+// real loopback server by original port (:443 → TLS, else plain):
+// genuine TCP connect, HTTP/1.1 exchange and TLS handshake — the
+// request line keeps the original URL host/path so handlers see the
+// same strings as before. Verification stays ON; the SNI name is
+// coerced to the test cert's own.
+func realHTTPTransport(t *testing.T, handler http.Handler) *http.Transport {
+	t.Helper()
+	plain := httptest.NewServer(handler)
+	tlsSrv := httptest.NewTLSServer(handler)
+	t.Cleanup(plain.Close)
+	t.Cleanup(tlsSrv.Close)
+	roots := x509.NewCertPool()
+	roots.AddCert(tlsSrv.Certificate())
+	dialer := &net.Dialer{}
+	return &http.Transport{
+		TLSClientConfig: &tls.Config{
+			RootCAs:    roots,
+			ServerName: "example.com",
+		},
+		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+			_, port, _ := net.SplitHostPort(addr)
+			target := strings.TrimPrefix(plain.URL, "http://")
+			if port == "443" {
+				target = strings.TrimPrefix(tlsSrv.URL, "https://")
+			}
+			return dialer.DialContext(ctx, "tcp", target)
+		},
+	}
+}
+
+// stubHTTPDL serves the payload over REAL loopback HTTP — genuine
+// TCP/TLS and HTTP/1.1 exchange; only the body is canned.
 func stubHTTPDL(t *testing.T, body string) {
 	t.Helper()
 	old := httpDL
-	httpDL = &http.Client{Transport: rtFunc(func(r *http.Request) (*http.Response, error) {
-		return &http.Response{
-			StatusCode: http.StatusOK,
-			Body:       io.NopCloser(strings.NewReader(body)),
-			Header:     make(http.Header),
-			Request:    &http.Request{Method: r.Method, URL: r.URL},
-		}, nil
-	})}
+	httpDL = &http.Client{Transport: realHTTPTransport(t,
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.WriteString(w, body)
+		}))}
 	t.Cleanup(func() { httpDL = old })
 }
 
