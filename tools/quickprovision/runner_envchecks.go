@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf16"
 )
@@ -380,24 +381,79 @@ func environmentCommand(checks []envCheck, family string) string {
 // battery was discarded. Chunks are sized by bytes so every family
 // (incl. UTF-16 windows scripts) stays under conservative limits,
 // and a transport fault localises to the chunk it killed.
-func sshEnvBattery(c *ssh.Client, checks []envCheck, fam string) (string, error) {
-	const maxChunkBytes = 6144
-	var b strings.Builder
+// mutatingEnvCheck reports whether a probe writes guest state —
+// package-manager checks (pm-refresh/pm-updates/pm-install) and the
+// package-cache cleanup all contend on the guest's pkg lock, so they
+// must stay serial while read-only probes run on parallel sessions.
+func mutatingEnvCheck(id string) bool {
+	return strings.HasPrefix(id, "pm-") || id == "package-cache"
+}
+
+// envChunks slices the plan into exec payloads under maxBytes —
+// dropbear-era sshds cap the exec-request (~9 KB classic limit), and
+// a transport fault localises to the chunk it killed.
+func envChunks(checks []envCheck, fam string, maxBytes int) [][]envCheck {
+	var out [][]envCheck
 	for i := 0; i < len(checks); {
 		j := i + 1
 		for j < len(checks) &&
-			len(environmentCommand(checks[i:j+1], fam)) <= maxChunkBytes {
+			len(environmentCommand(checks[i:j+1], fam)) <= maxBytes {
 			j++
 		}
+		out = append(out, checks[i:j])
+		i = j
+	}
+	return out
+}
+
+// sshEnvBattery runs the plan over chunked sessions, up to 4 chunks
+// in flight — SSH multiplexes sessions over one conn (MaxSessions
+// defaults to 10) and read-only probes have no shared guest state to
+// race on, so a ~200-probe battery finishes in the slowest chunk's
+// time instead of the sum. Mutating probes (package manager) run
+// strictly serial first: they share the pkg lock.
+func sshEnvBattery(c *ssh.Client, checks []envCheck, fam string) (string, error) {
+	const maxChunkBytes = 6144
+	var mut, safe []envCheck
+	for _, ck := range checks {
+		if mutatingEnvCheck(ck.id) {
+			mut = append(mut, ck)
+		} else {
+			safe = append(safe, ck)
+		}
+	}
+	var b strings.Builder
+	for _, ch := range envChunks(mut, fam, maxChunkBytes) {
 		out, _, err := sshExecDeadline(c,
-			environmentCommand(checks[i:j], fam), 120*time.Second)
+			environmentCommand(ch, fam), 120*time.Second)
 		b.WriteString(out)
 		if err != nil {
 			return b.String(), err
 		}
-		i = j
 	}
-	return b.String(), nil
+	chunks := envChunks(safe, fam, maxChunkBytes)
+	outs := make([]string, len(chunks))
+	errs := make([]error, len(chunks))
+	sem := make(chan struct{}, 4)
+	var wg sync.WaitGroup
+	for i, ch := range chunks {
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(i int, script string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			outs[i], _, errs[i] = sshExecDeadline(c, script, 120*time.Second)
+		}(i, environmentCommand(ch, fam))
+	}
+	wg.Wait()
+	var firstErr error
+	for i := range chunks {
+		b.WriteString(outs[i])
+		if firstErr == nil && errs[i] != nil {
+			firstErr = errs[i]
+		}
+	}
+	return b.String(), firstErr
 }
 
 type envResult struct {

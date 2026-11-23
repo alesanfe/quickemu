@@ -22,6 +22,9 @@ package qespec
 //      QESPEC_PROVISION_FAMILY=1                  bounded sweep — ONE
 //      case per OS family (first in stable matrix order) instead of
 //      every catalog cell; combines with ONLY/SHARD
+//      QESPEC_PROVISION_BATCH=smoke,families      run manifest batches
+//      (testdata/provision-campaign.json; "all" = whole campaign,
+//      executed in manifest order, one VM at a time)
 //      QESPEC_PROVISION_SHARD=1/4                  CI sharding i/n
 //
 //  Left prepared but never run in CI/WSL — every test skips itself
@@ -2008,6 +2011,20 @@ func TestProvisionRunE2E(t *testing.T) {
 			continue
 		}
 		cases = append(cases, tc)
+	}
+	// QESPEC_PROVISION_BATCH restricts to manifest batches AND imposes
+	// the manifest's order — the file is the campaign plan.
+	if order := provisionBatchOrder(t); order != nil {
+		sel := cases[:0]
+		for _, tc := range cases {
+			if _, ok := order[tc.name]; ok {
+				sel = append(sel, tc)
+			}
+		}
+		cases = sel
+		slices.SortStableFunc(cases, func(a, b provisionCase) int {
+			return order[a.name] - order[b.name]
+		})
 	}
 	// QESPEC_PROVISION_FAMILY=1 collapses the selection to the first
 	// case per OS family — the bounded all-families sweep.
