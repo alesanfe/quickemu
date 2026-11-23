@@ -153,7 +153,7 @@ func TestMachineReconcileBareStaleIsCrash(t *testing.T) {
 
 func TestMachineReconcileRunning(t *testing.T) {
 	dir := setupStateVM(t)
-	cmd := fakeVMProc(t, dir, "vm1")
+	cmd := realVMProc(t, dir, "vm1")
 	pid := cmd.Process.Pid
 	writeRuntime(t, dir, "vm1", pid, procStartTimeJ(pid), os.Getuid())
 	writeMachineRecord(t, dir, stRunning, "")
@@ -170,7 +170,7 @@ func TestMachineReconcileRunning(t *testing.T) {
 // cannot prove (QE-001 feeds QE-003).
 func TestMachineReconcileUnverifiableIsError(t *testing.T) {
 	dir := setupStateVM(t)
-	cmd := fakeVMProc(t, dir, "vm1")
+	cmd := realVMProc(t, dir, "vm1")
 	pid := cmd.Process.Pid
 	writeRuntime(t, dir, "vm1", pid, "999999999", os.Getuid()) // reused
 	writeMachineRecord(t, dir, stRunning, "")

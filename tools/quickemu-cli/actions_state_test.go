@@ -38,8 +38,8 @@ func TestStateMatrix(t *testing.T) {
 	if st, _ := state(); st != "stale" {
 		t.Fatalf("stale: %q", st)
 	}
-	// running: a process whose comm matches the VM name.
-	cmd := spawnFakeProc(t, filepath.Join(dir, "s1"))
+	// running: a real paused qemu carrying the VM identity.
+	cmd := realVMProc(t, dir, "s1")
 	pid := cmd.Process.Pid
 	os.WriteFile(filepath.Join(dir, "s1.pid"), []byte(itoa(pid)), 0o600)
 	if st, got := state(); st != "running" || got != pid {

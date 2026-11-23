@@ -36,10 +36,26 @@ func TestMax3(t *testing.T) {
 
 // ---- hmpScreen: the macOS monitor-socket primitives ------------------
 //
-// A unix-socket fake speaks just enough HMP: "(qemu)" greeting and
-// prompt after every command, screendump writes a crafted P6 PPM to
-// the requested host path (png requests get nothing — the <7.1
-// fallback), sendkey/mouse commands are recorded.
+// The scripted unix-socket fake below remains ONLY for tests that
+// need controlled guest-drawn frames (checker/solid edge math,
+// wizard screen sequences, shell-prompt detection) — producing those
+// for real requires an installed guest that actually paints them,
+// which is e2e territory. Everything the socket layer can prove
+// without guest content runs against a REAL QEMU monitor instead
+// (TestHmpScreenRealMonitor and the static-screen negatives).
+
+// startRealMonitorQEMU spawns a paused guest whose HMP monitor
+// listens where newHmpScreen expects it (vmDir/.s/monitor).
+func startRealMonitorQEMU(t *testing.T, vmDir string) {
+	t.Helper()
+	sockDir := filepath.Join(vmDir, ".s")
+	if err := os.MkdirAll(sockDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sock := filepath.Join(sockDir, "monitor")
+	spawnMonitorQEMU(t, sock)
+	waitForSocket(t, sock)
+}
 
 type hmpFake struct {
 	ln    net.Listener
@@ -107,6 +123,56 @@ func (f *hmpFake) handle(c net.Conn, frames [][]byte) {
 	}
 }
 
+// The whole socket layer against a REAL QEMU monitor: greeting,
+// screendump of the genuine paused framebuffer, sendkey acceptance
+// and the honest negatives a static screen produces. Frame-CONTENT
+// assertions (edge counts, wizard screens) stay on hmpFake — a real
+// guest's pixels need an installed guest.
+func TestHmpScreenRealMonitor(t *testing.T) {
+	r, vmDir := hmpRunCtx(t)
+	startRealMonitorQEMU(t, vmDir)
+
+	scr, err := newHmpScreen(r)
+	if err != nil {
+		t.Fatalf("newHmpScreen: %v", err)
+	}
+	defer scr.close()
+
+	// dump → cmd + stat on a real screendump.
+	p := scr.framePath("ppm")
+	if sz := scr.dump(p); sz == 0 {
+		t.Fatal("dump returned 0")
+	}
+	// frameInfo → real dims (640x480 BIOS VGA), real md5, real size.
+	w, h, hash, size := scr.frameInfo()
+	if w != 640 || h != 480 || hash == "" || size == 0 {
+		t.Fatalf("frameInfo = %dx%d %q %d", w, h, hash, size)
+	}
+	// grab → real P6 PPM bytes of the paused framebuffer.
+	b := scr.grab()
+	if len(b) < 100 || !bytes.HasPrefix(b, []byte("P6\n")) {
+		t.Fatalf("grab = %d bytes, not a P6 PPM", len(b))
+	}
+	// saveFrame → real file written by the real monitor path.
+	scr.saveFrame(filepath.Join(r.artDir, "ev.ppm"))
+	if !fileNonEmpty(filepath.Join(r.artDir, "ev.ppm")) {
+		t.Fatal("saveFrame ppm missing")
+	}
+	// sendkey/seq/typeText exercise the real command channel — HMP
+	// accepts them into the paused guest's input queue.
+	scr.sendkey("ret")
+	scr.seq([]string{"tab", "esc"}, time.Millisecond)
+	scr.typeText("A/b c", time.Millisecond)
+	// Real negatives: the framebuffer is static by definition —
+	// typeLine never sees edge growth and screenChanged elapses.
+	if scr.typeLine("x", time.Millisecond) {
+		t.Fatal("typeLine must fail on a genuinely static screen")
+	}
+	if scr.screenChanged(hash, 800*time.Millisecond) {
+		t.Fatal("screenChanged must time out on a static framebuffer")
+	}
+}
+
 func (f *hmpFake) sentKeys() string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -145,10 +211,13 @@ func hmpRunCtx(t *testing.T) (*runCtx, string) {
 	return r, dir
 }
 
-// Every hmpScreen primitive over the fake monitor: greeting, cmd,
+// Every hmpScreen primitive over the scripted monitor: greeting, cmd,
 // dump/frameInfo/grab/saveFrame (ppm + png fallback), sendkey/seq,
 // typeText's macCharMap, typeLine's echo check, screenChanged,
-// isPickerProbe, wizardAdvance and shellProbe.
+// isPickerProbe, wizardAdvance and shellProbe. Scripted frames stay
+// here because the assertions drive controlled pixel content (edge
+// counts, hash matches) — the real-monitor coverage lives in
+// TestHmpScreenRealMonitor.
 func TestHmpScreenPrimitives(t *testing.T) {
 	checker, solid := hmpFrame(true), hmpFrame(false)
 	// dumps land in call order: checker solid checker solid checker
@@ -224,11 +293,12 @@ func TestHmpScreenPrimitives(t *testing.T) {
 	}
 }
 
-// typeLine's retry loop: identical frames never grow edges → three
-// attempts then false (~2s of ctrl-c/settle sleeps).
+// typeLine's retry loop on a REAL paused framebuffer: a frozen VGA
+// surface genuinely never grows edges → three attempts then false
+// (~2s of ctrl-c/settle sleeps) — no scripted static frame needed.
 func TestHmpTypeLineNeverEchoes(t *testing.T) {
 	r, vmDir := hmpRunCtx(t)
-	startHmpFake(t, vmDir, "vm", [][]byte{hmpFrame(false)})
+	startRealMonitorQEMU(t, vmDir)
 	scr, err := newHmpScreen(r)
 	if err != nil {
 		t.Fatal(err)
@@ -239,18 +309,21 @@ func TestHmpTypeLineNeverEchoes(t *testing.T) {
 	}
 }
 
-// screenChanged's timeout branch: identical frames → wait elapses.
+// screenChanged's timeout branch against a REAL monitor: a paused
+// guest's framebuffer is static by definition → the wait genuinely
+// elapses.
 func TestHmpScreenChangedTimeout(t *testing.T) {
-	solid := hmpFrame(false)
 	r, vmDir := hmpRunCtx(t)
-	startHmpFake(t, vmDir, "vm", [][]byte{solid})
+	startRealMonitorQEMU(t, vmDir)
 	scr, err := newHmpScreen(r)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer scr.close()
-	prev := fmt.Sprintf("%x", md5.Sum(solid))
-	if scr.screenChanged(prev, 400*time.Millisecond) {
+	// Seed with the REAL current frame's hash — the paused framebuffer
+	// must keep producing exactly that hash for the budget to elapse.
+	_, _, prev, _ := scr.frameInfo()
+	if scr.screenChanged(prev, 800*time.Millisecond) {
 		t.Fatal("screenChanged must time out on a static screen")
 	}
 }

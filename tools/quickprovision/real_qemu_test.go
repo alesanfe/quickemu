@@ -5,9 +5,24 @@ package main
 // A guest frozen at power-on (-S, -nodefaults) still gives the
 // host-side checks everything they consume — a genuine qemu cmdline
 // and pid for proc checks, a real QMP monitor for negotiate and
-// blockstats, and a real virtserialport channel for guest-ping —
-// at near-zero CPU. Helpers self-skip when qemu-system-x86_64 is
-// absent, matching the qemu-img convention elsewhere in the suite.
+// blockstats, a real HMP monitor for screendump/sendkey, and a real
+// virtserialport channel — at near-zero CPU. Helpers self-skip when
+// qemu-system-x86_64 is absent, matching the qemu-img convention.
+//
+// What stays scripted, and why it cannot be real on the host:
+//   - guest-drawn frames (hmpFake): edge counts, wizard screens and
+//     shell prompts need a guest actually painting them — e2e tier.
+//   - guest shell/sshd handlers: real SSH transport already; the
+//     command responses need a booted guest — e2e tier.
+//   - fakeQMP guest-ping: this QEMU build compiles guest-* out
+//     (verified CommandNotFound) — a positive ping needs qemu-ga.
+//   - fakeTool/fakeOps/fakeQuickemu*: sibling-binary stubs for arg
+//     construction and injected failures — real siblings download
+//     multi-GB media or spawn real guests — e2e tier.
+//   - sleepers as foreign processes: pid-reuse/ownership checks
+//     REQUIRE a process that is not qemu — that is their point.
+//   - httptest servers: already real HTTP at the transport level;
+//     the canned payload stands in for remote mirrors — e2e tier.
 
 import (
 	"bufio"
@@ -97,6 +112,18 @@ func qmpCommand(t *testing.T, sock, cmd string) string {
 		last = line
 	}
 	return last
+}
+
+// spawnMonitorQEMU launches a paused guest with a REAL HMP monitor on
+// sockPath — the job a scripted unix-socket fake used to do, done by
+// QEMU itself: genuine "QEMU x.y monitor" greeting, readline echo,
+// sendkey acceptance and a screendump of the real paused VGA
+// framebuffer (640x480 BIOS surface, -vga std added because
+// -nodefaults strips the display device).
+func spawnMonitorQEMU(t *testing.T, sockPath string) *exec.Cmd {
+	t.Helper()
+	return spawnPausedQEMU(t, "-vga", "std",
+		"-monitor", "unix:"+sockPath+",server,nowait")
 }
 
 // realQEMUProc is spawnPausedQEMU gated to linux for tests whose

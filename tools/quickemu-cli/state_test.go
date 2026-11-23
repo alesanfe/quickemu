@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -79,7 +80,7 @@ func TestPidAliveAcceptsVMNamedProcess(t *testing.T) {
 	dir := setupStateVM(t)
 	// Spawn a binary whose comm matches the VM name — same trick the
 	// Bash spec used (QEMU renames itself via -name ...,process=<vm>).
-	cmd := fakeVMProc(t, dir, "vm1")
+	cmd := realVMProc(t, dir, "vm1")
 	os.WriteFile(filepath.Join(dir, "vm1.pid"),
 		[]byte(strconv.Itoa(cmd.Process.Pid)), 0644)
 	if !vmPidAlive() {
@@ -118,7 +119,10 @@ func TestHelperProcess(t *testing.T) {
 
 // spawnFakeProc plants a runnable copy of this test binary at path
 // and starts it as a fake process: /proc comm and cmdline both carry
-// the planted name — the same signals a real QEMU shows.
+// the planted name — the same signals a real QEMU shows. Kept for
+// fixtures that need a process identity real QEMU cannot provide:
+// deleted-exe links, adversarial comm-only shapes, branch coverage
+// of vmProcOwned's fallbacks.
 func spawnFakeProc(t *testing.T, path string) *exec.Cmd {
 	t.Helper()
 	self, err := os.Executable()
@@ -142,12 +146,51 @@ func spawnFakeProc(t *testing.T, path string) *exec.Cmd {
 	return cmd
 }
 
-// fakeVMProc spawns a comm-named process that also carries the vmdir
-// token in its cmdline — the same dual proof vmProcOwned uses for a
-// real quickemu qemu (-name ...,process=<vm> + drive paths).
-func fakeVMProc(t *testing.T, dir, name string) *exec.Cmd {
+// realVMProcSeq gives every spawned QEMU its own disk — two live
+// qemu-system processes cannot share one qcow2 (image lock).
+var realVMProcSeq atomic.Int64
+
+// realVMProc starts a REAL paused qemu-system-x86_64 standing in for
+// the VM's guest: -S halts the CPU before firmware runs, the
+// display/monitor/serial devices stay off, -name process=<name>
+// carries the comm identity and the drive path inside dir carries
+// the vmdir cmdline token vmProcOwned checks — the same dual proof a
+// quickemu-launched qemu presents, minus the guest boot.
+func realVMProc(t *testing.T, dir, name string) *exec.Cmd {
 	t.Helper()
-	return spawnFakeProc(t, filepath.Join(dir, name))
+	qemu, err := exec.LookPath("qemu-system-x86_64")
+	if err != nil {
+		t.Skip("qemu-system-x86_64 not installed")
+	}
+	qi, err := exec.LookPath("qemu-img")
+	if err != nil {
+		t.Skip("qemu-img not installed")
+	}
+	disk := filepath.Join(dir, fmt.Sprintf("disk-%d.qcow2", realVMProcSeq.Add(1)))
+	if out, err := exec.Command(qi, "create", "-q", "-f", "qcow2", disk, "1M").CombinedOutput(); err != nil {
+		t.Fatalf("qemu-img create: %v %s", err, out)
+	}
+	cmd := exec.Command(qemu,
+		"-S", "-display", "none", "-monitor", "none", "-serial", "none",
+		"-name", "guest="+name+",process="+name,
+		"-drive", "file="+disk+",format=qcow2,if=virtio")
+	if err := cmd.Start(); err != nil {
+		t.Skipf("cannot start qemu-system: %v", err)
+	}
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	// Wait until /proc exposes the cmdline — a qemu that dies during
+	// init (missing firmware/accel) cannot stand in for the guest.
+	deadline := time.Now().Add(5 * time.Second)
+	for procCmdline(cmd.Process.Pid) == "" {
+		if !alive(cmd.Process.Pid) {
+			t.Skip("qemu-system exited during startup")
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("qemu-system cmdline never appeared in /proc")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return cmd
 }
 
 func writeRuntime(t *testing.T, dir, name string, pid int, st string, uid int) {
@@ -180,7 +223,7 @@ func TestStateUnknownForForeignPid(t *testing.T) {
 
 func TestStateRunningWithRuntimeRecord(t *testing.T) {
 	dir := setupStateVM(t)
-	cmd := fakeVMProc(t, dir, "vm1")
+	cmd := realVMProc(t, dir, "vm1")
 	pid := cmd.Process.Pid
 	os.WriteFile(filepath.Join(dir, "vm1.pid"),
 		[]byte(strconv.Itoa(pid)), 0644)
@@ -196,7 +239,7 @@ func TestStateRunningWithRuntimeRecord(t *testing.T) {
 
 func TestStateUnknownOnRuntimeCorrupt(t *testing.T) {
 	dir := setupStateVM(t)
-	cmd := fakeVMProc(t, dir, "vm1")
+	cmd := realVMProc(t, dir, "vm1")
 	pid := cmd.Process.Pid
 	os.WriteFile(filepath.Join(dir, "vm1.pid"),
 		[]byte(strconv.Itoa(pid)), 0644)
@@ -209,7 +252,7 @@ func TestStateUnknownOnRuntimeCorrupt(t *testing.T) {
 
 func TestStateUnknownOnPidReused(t *testing.T) {
 	dir := setupStateVM(t)
-	cmd := fakeVMProc(t, dir, "vm1")
+	cmd := realVMProc(t, dir, "vm1")
 	pid := cmd.Process.Pid
 	os.WriteFile(filepath.Join(dir, "vm1.pid"),
 		[]byte(strconv.Itoa(pid)), 0644)
@@ -221,7 +264,7 @@ func TestStateUnknownOnPidReused(t *testing.T) {
 
 func TestStateUnknownOnUidMismatch(t *testing.T) {
 	dir := setupStateVM(t)
-	cmd := fakeVMProc(t, dir, "vm1")
+	cmd := realVMProc(t, dir, "vm1")
 	pid := cmd.Process.Pid
 	os.WriteFile(filepath.Join(dir, "vm1.pid"),
 		[]byte(strconv.Itoa(pid)), 0644)

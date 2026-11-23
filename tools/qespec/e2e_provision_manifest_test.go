@@ -2,7 +2,8 @@ package qespec
 
 // e2e_provision_manifest_test.go — the campaign manifest: one file
 // holding EVERY provision case, grouped into batches of growing size
-// so a campaign ramps up (smoke → one-per-family → the full tail).
+// so a campaign ramps up (smoke → popular OSes → one-per-family →
+// the full tail).
 // The file is generated from provisionMatrix (never the reverse) and
 // the consistency test below makes any drift a hard failure —
 // regenerate with QESPEC_WRITE_MANIFEST=1.
@@ -45,6 +46,37 @@ type campaignManifest struct {
 var smokeCampaignCases = []string{
 	"cirros", "alpine", "debian-netinst", "ubuntu-server",
 	"openbsd-8-0", "mikrotik-chr",
+}
+
+// popularCampaignOS lists the OS families a realistic campaign hits
+// early — the distros people actually run, picked by domain from
+// public popularity data (DistroWatch 2025 desktop ranking,
+// enterprise surveys — Ubuntu/RHEL-family/Debian/SUSE, cloud image
+// usage, and niche leaders per category: security, network, SBC,
+// BSD, retro). Every name must exist in the matrix.
+var popularCampaignOS = []string{
+	// desktop Linux — DistroWatch top-20 + mainstream choices
+	"linuxmint", "fedora", "zorin", "elementary", "opensuse",
+	"nixos", "archlinux", "manjaro", "cachyos", "mxlinux",
+	"endeavouros", "popos", "bazzite", "nobara", "garuda",
+	"deepin", "antix",
+	// enterprise/server — post-CentOS RHEL rebuilds + cloud vendors
+	"rockylinux", "alma", "oraclelinux", "centos-stream",
+	"amazonlinux",
+	// immutable/container hosts
+	"flatcar", "ubuntu-core",
+	// security & privacy
+	"kali", "parrotsec", "tails", "qubes", "whonix",
+	// BSD & storage appliances
+	"freebsd", "netbsd", "dragonflybsd", "truenas-scale",
+	// network appliances & firewalls
+	"openwrt", "vyos", "pfsense", "opnsense",
+	// SBC / retro / hobby
+	"dietpi", "armbian", "postmarketos", "batocera",
+	// proprietary desktops
+	"windows", "macos",
+	// hobby classics
+	"haiku", "freedos",
 }
 
 func campaignManifestPath() string {
@@ -91,7 +123,11 @@ func buildCampaignManifest(t *testing.T) campaignManifest {
 	for _, n := range smoke {
 		used[n] = true
 	}
-	var families, full []string
+	popularSet := map[string]bool{}
+	for _, os := range popularCampaignOS {
+		popularSet[os] = true
+	}
+	var popular, families, full []string
 	seenFam := map[string]bool{}
 	for _, tc := range provisionMatrix {
 		if used[tc.name] {
@@ -99,11 +135,22 @@ func buildCampaignManifest(t *testing.T) campaignManifest {
 		}
 		if !seenFam[tc.os] {
 			seenFam[tc.os] = true
-			families = append(families, tc.name)
+			// The popular tier takes each famous family's first case —
+			// families keeps the long tail's representatives.
+			if popularSet[tc.os] {
+				popular = append(popular, tc.name)
+			} else {
+				families = append(families, tc.name)
+			}
 			used[tc.name] = true
 			continue
 		}
 		full = append(full, tc.name)
+	}
+	for _, os := range popularCampaignOS {
+		if !seenFam[os] {
+			t.Fatalf("popular family %q has no case in provisionMatrix", os)
+		}
 	}
 	return campaignManifest{
 		Schema:      campaignSchema,
@@ -111,6 +158,7 @@ func buildCampaignManifest(t *testing.T) campaignManifest {
 		Cases:       len(provisionMatrix),
 		Batches: []campaignBatch{
 			{ID: "smoke", Cases: smoke},
+			{ID: "popular", Cases: popular},
 			{ID: "families", Cases: families},
 			{ID: "full", Cases: full},
 		},

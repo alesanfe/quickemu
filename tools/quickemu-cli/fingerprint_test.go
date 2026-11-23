@@ -68,7 +68,7 @@ func readRuntime(t *testing.T, dir, name string) map[string]any {
 // it is alive and vm-named.
 func TestFingerprintRejectsRecycledPid(t *testing.T) {
 	dir := setupStateVM(t)
-	a := fakeVMProc(t, dir, "vm1")
+	a := realVMProc(t, dir, "vm1")
 	pidA := a.Process.Pid
 	stA := procStartTimeJ(pidA)
 	a.Process.Kill()
@@ -78,7 +78,7 @@ func TestFingerprintRejectsRecycledPid(t *testing.T) {
 	// are the one value a recycled pid can never reproduce (same
 	// argv also means the args hash is identical, so start-time is
 	// the only detector here).
-	b := fakeVMProc(t, dir, "vm1")
+	b := realVMProc(t, dir, "vm1")
 	pidB := b.Process.Pid
 	os.WriteFile(filepath.Join(dir, "vm1.pid"),
 		[]byte(strconv.Itoa(pidB)), 0644)
@@ -97,7 +97,7 @@ func TestFingerprintRejectsRecycledPid(t *testing.T) {
 // when every weaker proof passes.
 func TestFingerprintArgsHashMismatch(t *testing.T) {
 	dir := setupStateVM(t)
-	cmd := fakeVMProc(t, dir, "vm1")
+	cmd := realVMProc(t, dir, "vm1")
 	pid := cmd.Process.Pid
 	os.WriteFile(filepath.Join(dir, "vm1.pid"),
 		[]byte(strconv.Itoa(pid)), 0644)
@@ -119,7 +119,7 @@ func TestFingerprintArgsHashMismatch(t *testing.T) {
 // the process the record describes.
 func TestFingerprintExeMismatch(t *testing.T) {
 	dir := setupStateVM(t)
-	cmd := fakeVMProc(t, dir, "vm1")
+	cmd := realVMProc(t, dir, "vm1")
 	pid := cmd.Process.Pid
 	os.WriteFile(filepath.Join(dir, "vm1.pid"),
 		[]byte(strconv.Itoa(pid)), 0644)
@@ -157,7 +157,7 @@ func TestFingerprintExeDeleted(t *testing.T) {
 // a different conf or vm must fail.
 func TestFingerprintCommandFp(t *testing.T) {
 	dir := setupStateVM(t)
-	cmd := fakeVMProc(t, dir, "vm1")
+	cmd := realVMProc(t, dir, "vm1")
 	pid := cmd.Process.Pid
 	os.WriteFile(filepath.Join(dir, "vm1.pid"),
 		[]byte(strconv.Itoa(pid)), 0644)
@@ -184,7 +184,7 @@ func TestFingerprintCommandFp(t *testing.T) {
 // consistent on later verifies.
 func TestFingerprintAugmentRecords(t *testing.T) {
 	dir := setupStateVM(t)
-	cmd := fakeVMProc(t, dir, "vm1")
+	cmd := realVMProc(t, dir, "vm1")
 	pid := cmd.Process.Pid
 	os.WriteFile(filepath.Join(dir, "vm1.pid"),
 		[]byte(strconv.Itoa(pid)), 0644)
@@ -216,7 +216,7 @@ func TestFingerprintAugmentRecords(t *testing.T) {
 // is evidence, not authority.
 func TestFingerprintTamperedState(t *testing.T) {
 	dir := setupStateVM(t)
-	cmd := fakeVMProc(t, dir, "vm1")
+	cmd := realVMProc(t, dir, "vm1")
 	pid := cmd.Process.Pid
 	os.WriteFile(filepath.Join(dir, "vm1.pid"),
 		[]byte(strconv.Itoa(pid)), 0644)
