@@ -18,6 +18,9 @@ package qespec
 //      QESPEC_PROVISION_E2E=1                     master switch
 //      QESPEC_PROVISION_ONLY=ubuntu-server,nixos  optional subset —
 //      matches case names or provider families (e.g. anaconda-kickstart)
+//      QESPEC_PROVISION_FAMILY=1                  bounded sweep — ONE
+//      case per OS family (first in stable matrix order) instead of
+//      every catalog cell; combines with ONLY/SHARD
 //      QESPEC_PROVISION_SHARD=1/4                  CI sharding i/n
 //
 //  Left prepared but never run in CI/WSL — every test skips itself
@@ -1962,12 +1965,41 @@ func provisionShard() (idx, n int) {
 	return i, j
 }
 
+// provisionFamilyMode reports whether QESPEC_PROVISION_FAMILY=1 asks
+// for the bounded sweep: exactly ONE case per OS family instead of
+// every catalog cell. The matrix order is stable, so the first case
+// per family is deterministic — typically its default release.
+func provisionFamilyMode() bool {
+	return os.Getenv("QESPEC_PROVISION_FAMILY") == "1"
+}
+
 func TestProvisionRunE2E(t *testing.T) {
 	provisionE2EEnabled(t)
 	bin := Bin(t, "quickprovision")
 	only := provisionOnly()
+	// QESPEC_PROVISION_ONLY selects by case name OR provider
+	// family — "anaconda-kickstart" runs all kickstart cases.
+	cases := make([]provisionCase, 0, len(provisionMatrix))
+	for _, tc := range provisionMatrix {
+		if len(only) > 0 && !only[tc.name] && !only[tc.wantProvide] {
+			continue
+		}
+		cases = append(cases, tc)
+	}
+	// QESPEC_PROVISION_FAMILY=1 collapses the selection to the first
+	// case per OS family — the bounded all-families sweep.
+	if provisionFamilyMode() {
+		seen := map[string]bool{}
+		out := cases[:0]
+		for _, tc := range cases {
+			if !seen[tc.os] {
+				seen[tc.os] = true
+				out = append(out, tc)
+			}
+		}
+		cases = out
+	}
 	shardIdx, shardN := provisionShard()
-	caseIdx := -1
 	selected, executed := 0, 0
 	defer func() {
 		t.Logf("provision execution: selected=%d executed=%d skipped=%d", selected, executed, selected-executed)
@@ -1975,16 +2007,10 @@ func TestProvisionRunE2E(t *testing.T) {
 			t.Error("no selected provision cases executed; campaign is not validated")
 		}
 	}()
-	for _, tc := range provisionMatrix {
+	for caseIdx, tc := range cases {
 		tc := tc
-		// QESPEC_PROVISION_ONLY selects by case name OR provider
-		// family — "anaconda-kickstart" runs all 25 kickstart cases.
-		if len(only) > 0 && !only[tc.name] && !only[tc.wantProvide] {
-			continue
-		}
 		// QESPEC_PROVISION_SHARD=i/n splits the surviving cases
 		// deterministically across CI jobs (matrix order is stable).
-		caseIdx++
 		if shardN > 1 && caseIdx%shardN != shardIdx-1 {
 			continue
 		}

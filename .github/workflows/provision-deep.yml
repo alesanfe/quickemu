@@ -17,6 +17,10 @@ on:
         description: 'Override case list (comma-separated)'
         required: false
         default: ''
+      family:
+        description: 'One case per OS family (all-families sweep)'
+        required: false
+        default: ''
   schedule:
     - cron: '23 5 * * 6'  # Saturdays 05:23 UTC
 
@@ -49,11 +53,15 @@ jobs:
           QESPEC_PROVISION_E2E: '1'
           QESPEC_PROVISION_SHARD: '1/1'
           QESPEC_PROVISION_DIR: /tmp/prov-artifacts
+          QESPEC_PROVISION_FAMILY: ${{ inputs.family == 'true' && '1' || '' }}
         run: |
           ROTFILE=.github/provision-weekly-rotation.txt
           N=$(grep -vE '^\s*(#|$)' "$ROTFILE" | wc -l)
           if [ -n "${{ inputs.only }}" ]; then
             ONLY="${{ inputs.only }}"
+          elif [ -n "$QESPEC_PROVISION_FAMILY" ]; then
+            ONLY=""
+            echo "all-families sweep: one case per OS family"
           elif [ -n "${{ inputs.line }}" ]; then
             ONLY=$(grep -vE '^\s*(#|$)' "$ROTFILE" | sed -n "${{ inputs.line }}p" | tr -d '[:space:]')
           else
