@@ -337,8 +337,13 @@ func (m *routerosChr) dropConfKeys() []string     { return nil }
 func (m *routerosChr) sshUser(p *Profile) string  { return "admin" }
 
 func (m *routerosChr) prepare(r *runCtx) error {
+	// RouterOS's /user ssh-keys import reads only the FIRST key line
+	// of a file — and on 7.12 a multi-line file imports nothing at
+	// all (verified live on CHR 7.12.1: a 2-key qp.pub yielded zero
+	// authorized keys → wait-ssh auth failure). Ship exactly one key:
+	// the ed25519 line, which every supported RouterOS release accepts.
 	if err := os.WriteFile(filepath.Join(r.artDir, "qp.pub"),
-		[]byte(r.kp.pub+"\n"), 0o644); err != nil {
+		[]byte(r.kp.pubLines()[0]+"\n"), 0o644); err != nil {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(r.artDir, "inst.rsc"),
