@@ -311,5 +311,44 @@ func (r *runCtx) qmpGuestPing() (string, int, error) {
 	if strings.Contains(resp, `"return"`) {
 		return "guest-ping ok", 0, nil
 	}
+	if strings.Contains(resp, "CommandNotFound") {
+		// QEMU ≥10 removed the host-side guest-* proxy commands
+		// entirely (verified absent on Ubuntu 10.2 and Debian 10.0
+		// builds); the only surviving path to the agent is the
+		// virtserialport chardev socket spoken directly.
+		return r.qgaDirectPing()
+	}
 	return "agent channel: " + strings.TrimSpace(resp), 1, nil
+}
+
+// qgaDirectPing speaks QGA straight to the agent socket QEMU exposes
+// for the virtserialport channel — the only guest-agent path QEMU ≥10
+// still serves. guest-sync fences any stale reply before the ping.
+func (r *runCtx) qgaDirectPing() (string, int, error) {
+	conn, err := net.DialTimeout("unix",
+		qelib.SockPath(r.vmDir, r.vmName, qelib.SockAgent), 2*time.Second)
+	if err != nil {
+		return "agent socket: " + err.Error(), 1, nil
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(6 * time.Second))
+	rd := bufio.NewReader(conn)
+	send := func(cmd string) (string, bool) {
+		if _, err := conn.Write([]byte(cmd + "\n")); err != nil {
+			return "", false
+		}
+		l, err := rd.ReadBytes('\n')
+		return string(l), err == nil
+	}
+	if _, ok := send(`{"execute":"guest-sync","arguments":{"id":1}}`); !ok {
+		return "guest-sync: no agent on the channel", 1, nil
+	}
+	resp, ok := send(`{"execute":"guest-ping"}`)
+	if !ok {
+		return "guest-ping transport failed", 1, nil
+	}
+	if strings.Contains(resp, `"return"`) {
+		return "guest-ping ok", 0, nil
+	}
+	return "agent: " + strings.TrimSpace(resp), 1, nil
 }

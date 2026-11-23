@@ -12,8 +12,10 @@ package main
 // What stays scripted, and why it cannot be real on the host:
 //   - guest shell/sshd handlers: real SSH transport already; the
 //     command responses need a booted guest — e2e tier.
-//   - fakeQMP guest-ping: this QEMU build compiles guest-* out
-//     (verified CommandNotFound) — a positive ping needs qemu-ga.
+//   - QEMU ≥10 dropped the guest-* QMP proxies — production now
+//     falls back to the direct agent socket, and the ping-ok test
+//     runs against a real qemu-ga (startRealQGA in
+//     guest_ssh_paths_test.go).
 //   - fakeTool/fakeQuickemu*: sibling-binary stubs for arg
 //     construction and injected failures — real siblings download
 //     multi-GB media or spawn real guests — e2e tier.

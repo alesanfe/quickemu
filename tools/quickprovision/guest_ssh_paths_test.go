@@ -257,54 +257,51 @@ func TestHostCheckTCPAndProc(t *testing.T) {
 	}
 }
 
-// fakeQMP serves the QMP greeting + canned responses on the unix
-// socket path the runner dials. It survives only for the guest-ping
-// success branch: the guest-* command set is compiled out of QEMU
-// builds lacking guest_agent (Ubuntu's 10.2 among them), so no real
-// QEMU on such hosts can return ping-ok — negotiate and the
-// error-verdict branches run against real QEMU instead.
-func fakeQMP(t *testing.T, r *runCtx, respond func(cmd string) string) {
+// startRealQGA runs a real qemu-ga daemon serving QGA protocol on the
+// agent socket path the runner dials — guest-sync fences and ping
+// replies are produced by the actual agent code, not scripted.
+// Located via $QE_QGA → PATH → /usr/sbin; the test skips without it.
+func startRealQGA(t *testing.T, r *runCtx) {
 	t.Helper()
+	bin := os.Getenv("QE_QGA")
+	if bin == "" {
+		if p, err := exec.LookPath("qemu-ga"); err == nil {
+			bin = p
+		} else if _, err := os.Stat("/usr/sbin/qemu-ga"); err == nil {
+			bin = "/usr/sbin/qemu-ga"
+		} else {
+			t.Skip("qemu-ga binary not found (set QE_QGA)")
+		}
+	}
 	sockDir := filepath.Join(r.vmDir, qelib.SockSubdir)
 	if err := os.MkdirAll(sockDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	path := qelib.SockPath(r.vmDir, r.vmName, qelib.SockQMP)
-	_ = os.Remove(path)
-	ln, err := net.Listen("unix", path)
-	if err != nil {
+	agentPath := qelib.SockPath(r.vmDir, r.vmName, qelib.SockAgent)
+	_ = os.Remove(agentPath)
+	state := filepath.Join(r.vmDir, "qga-state")
+	if err := os.MkdirAll(state, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { ln.Close() })
-	go func() {
-		for {
-			c, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			go func(c net.Conn) {
-				defer c.Close()
-				fmt.Fprintln(c, `{"QMP":{"version":{"qemu":{"micro":0,"minor":0,"major":9}}}}`)
-				buf := make([]byte, 4096)
-				for {
-					n, err := c.Read(buf)
-					if err != nil {
-						return
-					}
-					line := strings.TrimSpace(string(buf[:n]))
-					if line == "" {
-						continue
-					}
-					fmt.Fprintln(c, respond(line))
-				}
-			}(c)
+	cmd := exec.Command(bin, "-m", "unix-listen", "-p", agentPath,
+		"-t", state, "--pidfile", filepath.Join(state, "qga.pid"))
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("qemu-ga start: %v", err)
+	}
+	t.Cleanup(func() {
+		if cmd.Process != nil {
+			cmd.Process.Kill()
+			cmd.Wait()
 		}
-	}()
+	})
+	waitForSocket(t, agentPath)
 }
 
-// TestQMPNegotiateAndPing: negotiate and the agent-down verdict run
-// against a REAL paused QEMU's QMP socket; only the ping-ok branch
-// stays scripted because this build lacks the guest-* command set.
+// TestQMPNegotiateAndPing: every branch runs against real software —
+// negotiate and CommandNotFound against a REAL paused QEMU, the ping-ok
+// verdict against a REAL qemu-ga reached through the agent socket
+// (QEMU ≥10 removed the guest-* QMP proxies, so production falls back
+// to the direct agent channel).
 func TestQMPNegotiateAndPing(t *testing.T) {
 	r, _ := testRunCtx(t)
 	// No socket → transport error verdict.
@@ -325,18 +322,16 @@ func TestQMPNegotiateAndPing(t *testing.T) {
 	if rc != 0 || out != "qmp negotiated" {
 		t.Fatalf("negotiated = %q rc=%d", out, rc)
 	}
-	// No agent channel wired → QEMU reports the verdict itself:
-	// "agent not connected" on full builds, CommandNotFound on
-	// QGA-less builds like this host's.
+	// No agent channel wired → QEMU ≥10 reports CommandNotFound, the
+	// direct-agent fallback finds no socket either.
 	out, rc, _ = r.qmpGuestPing()
 	if rc == 0 {
 		t.Fatalf("unwired agent should not ping: %q rc=%d", out, rc)
 	}
 
-	// Success branch — scripted monitor; see fakeQMP for why.
-	fakeQMP(t, r, func(cmd string) string {
-		return `{"return":{}}`
-	})
+	// Real qemu-ga serves the agent socket → QMP answers the real
+	// CommandNotFound → fallback dials the real agent → ping-ok.
+	startRealQGA(t, r)
 	out, rc, _ = r.qmpGuestPing()
 	if rc != 0 || out != "guest-ping ok" {
 		t.Fatalf("ping = %q rc=%d", out, rc)
