@@ -203,9 +203,13 @@ var universalChecks = []envCheck{
 			`{ ! systemctl is-failed cloud-init cloud-final 2>/dev/null | grep -q failed; }`},
 	// §3 stable device naming: fstab mounts by UUID/PARTUUID so the
 	// root fs survives disk reorder (LISA os_partition_identifier).
+	// Optical media lines are exempt: every d-i install leaves a
+	// /dev/sr0 udf,iso9660 entry for the install medium — it has no
+	// UUID and never gates the root fs (verified on debian-13.7
+	// netinst: the only non-UUID fstab line left by a real install).
 	{"fstab-uuid",
 		`[ -f /etc/fstab ] || exit 77; grep -vE '^[[:space:]]*#|^[[:space:]]*$' /etc/fstab | grep -qc . || exit 77; ` +
-			`! grep -vE '^[[:space:]]*#|^[[:space:]]*$' /etc/fstab | awk '{print $1}' | ` +
+			`! grep -vE '^[[:space:]]*#|^[[:space:]]*$' /etc/fstab | awk '$3 !~ /udf|iso9660|cdrom/ {print $1}' | ` +
 			`grep -qvE '^(UUID=|PARTUUID=|LABEL=|/dev/mapper/|/dev/disk/|[0-9a-fA-F]{16}\.[a-z]|zfs/|[a-z]+/|proc|sysfs|dev|udev|tmpfs|none|swap|overlay|shm|cgroup|fuse|ramfs|nfs|cifs|sunrpc|rpc_pipefs|binfmt|tracefs|debugfs|pstore|bpf|autofs|mqueue|hugetlbfs|efivarfs|configfs|selinuxfs|securityfs|usbfs|iso9660|cdrom|host|vmtools|prl|virtio-9p|9p|//|\\\\|[a-zA-Z0-9_.-]+:/)'`},
 	// §3 L3 cache visible — cpuid exposure of the host CPU model is
 	// complete (LISA verify_l3_cache).
