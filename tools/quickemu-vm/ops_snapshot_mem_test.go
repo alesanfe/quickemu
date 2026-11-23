@@ -1,5 +1,7 @@
 // ops_snapshot_mem_test.go — QE-021 registry ops + QE-022 policy
-// engine: parse, status, plan, create/prune through a stub qemu-img.
+// engine: parse, status, plan, create/prune against REAL qemu-img
+// internal snapshot tables (only the corrupt-output parser test
+// keeps a stub).
 package main
 
 import (
@@ -63,9 +65,10 @@ func TestSnapshotRegisterUnregister(t *testing.T) {
 	}
 }
 
-// fakeQemuImgPolicy: stub logging `snapshot -q -X <tag> <disk>` calls
-// to $QIMG_LOG and answering `snapshot -l --output=json` with
-// $QIMG_SNAPLIST.
+// fakeQemuImgPolicy: stub answering `info`/`snapshot -l` with
+// $QIMG_SNAPLIST — kept ONLY for parser edge cases (malformed JSON)
+// that a real qcow2 cannot produce. Everything else uses real
+// qemu-img via mkInternalSnap/snapInternalList.
 func fakeQemuImgPolicy(t *testing.T, list string) (logFile string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -110,13 +113,15 @@ func TestSnapshotPolicyStatus(t *testing.T) {
 	if rc := snapshotPolicy(dir, "status", false); rc != 0 {
 		t.Fatalf("status off rc=%d", rc)
 	}
-	// Enabled policy: report counts per period.
-	dir2, _ := mkVMPolicy(t, "hourly:2,daily:3")
-	list := `[{"name":"auto-hourly-2026010100","date-sec":1},
-	         {"name":"auto-hourly-2026010101","date-sec":2},
-	         {"name":"auto-daily-20260101","date-sec":3},
-	         {"name":"manual-tag","date-sec":4}]`
-	fakeQemuImgPolicy(t, list)
+	// Enabled policy: report counts per period — real internal snaps
+	// in the qcow2 table (manual-tag matches no auto-<period>- prefix).
+	dir2, disk2 := mkVMPolicy(t, "hourly:2,daily:3")
+	for _, n := range []string{
+		"auto-hourly-2026010100", "auto-hourly-2026010101",
+		"auto-daily-20260101", "manual-tag",
+	} {
+		mkInternalSnap(t, disk2, n)
+	}
 	if rc := snapshotPolicy(dir2, "status", false); rc != 0 {
 		t.Fatalf("status rc=%d", rc)
 	}
@@ -129,48 +134,59 @@ func TestSnapshotPolicyStatus(t *testing.T) {
 }
 
 func TestSnapshotPolicyUnitsAndRun(t *testing.T) {
-	dir, _ := mkVMPolicy(t, "hourly:2")
+	dir, disk := mkVMPolicy(t, "hourly:2")
 	if rc := snapshotPolicy(dir, "units", false); rc != 0 {
 		t.Fatalf("units rc=%d", rc)
 	}
 
-	// Dry run: plan only — wants the current hourly stamp, prunes
-	// the two oldest of three existing.
-	list := `[{"name":"auto-hourly-2020010100","date-sec":1},
-	         {"name":"auto-hourly-2020010101","date-sec":2},
-	         {"name":"auto-hourly-2020010102","date-sec":3}]`
-	logFile := fakeQemuImgPolicy(t, list)
+	// Three old hourly snapshots in the real qcow2 table.
+	old := map[string]bool{
+		"auto-hourly-2020010100": true,
+		"auto-hourly-2020010101": true,
+		"auto-hourly-2020010102": true,
+	}
+	for n := range old {
+		mkInternalSnap(t, disk, n)
+	}
+
+	// Dry run: plan only — the snapshot table must not change.
 	if rc := snapshotPolicy(dir, "run", true); rc != 0 {
 		t.Fatalf("dry run rc=%d", rc)
 	}
-	if b, err := os.ReadFile(logFile); err == nil && len(b) > 0 {
-		t.Fatalf("dry run must not call qemu-img: %s", b)
+	if got := len(snapInternalList(disk)); got != 3 {
+		t.Fatalf("dry run mutated the table: %d snaps", got)
 	}
 
-	// Real run: creates the current stamp + prunes to keep=2.
+	// Real run: creates the current stamp + prunes to keep=2 —
+	// verified against the real qcow2 snapshot table.
 	if rc := snapshotPolicy(dir, "run", false); rc != 0 {
 		t.Fatalf("run rc=%d", rc)
 	}
-	b, err := os.ReadFile(logFile)
-	if err != nil {
-		t.Fatalf("no qemu-img calls logged: %v", err)
+	names := map[string]bool{}
+	for _, s := range snapInternalList(disk) {
+		names[s.Name] = true
 	}
-	log := string(b)
-	var creates, dels int
-	for _, l := range strings.Split(strings.TrimSpace(log), "\n") {
-		if strings.HasPrefix(l, "-q -c ") {
-			creates++
-			if !strings.Contains(l, "auto-hourly-") {
-				t.Fatalf("bad create: %s", l)
+	if len(names) != 2 {
+		t.Fatalf("want 2 snaps left, got %v", names)
+	}
+	if !names["auto-hourly-2020010102"] {
+		t.Fatalf("newest old snap pruned wrongly: %v", names)
+	}
+	fresh := 0
+	for n := range names {
+		if old[n] {
+			if n != "auto-hourly-2020010102" {
+				t.Fatalf("old snap %q should have been pruned: %v", n, names)
 			}
+			continue
 		}
-		if strings.HasPrefix(l, "-q -d ") {
-			dels++
+		fresh++
+		if !strings.HasPrefix(n, "auto-hourly-") {
+			t.Fatalf("fresh snap bad name %q", n)
 		}
 	}
-	// 3 existing + 1 created = 4 > keep 2 → 2 prunes.
-	if creates != 1 || dels != 2 {
-		t.Fatalf("creates=%d dels=%d log=%s", creates, dels, log)
+	if fresh != 1 {
+		t.Fatalf("want 1 fresh current-stamp snap, got %v", names)
 	}
 }
 
@@ -217,24 +233,16 @@ func TestSnapInternalListBad(t *testing.T) {
 func TestSnapshotRename(t *testing.T) {
 	dir := t.TempDir()
 	vm := filepath.Base(dir)
-	// Two-entry chain: child backed onto parent.
+	// Two-entry chain of REAL qcow2 images: child's backing file is
+	// parent's path — rename must rebase it, verifiable via info.
 	parent := filepath.Join(dir, vm+"-base.qcow2")
 	child := filepath.Join(dir, vm+"-child.qcow2")
-	for _, f := range []string{parent, child} {
-		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	mkQcow2(t, parent, "")
+	mkQcow2(t, child, parent)
 	snapMetaWrite(dir, []snapMeta{
 		{ID: "1", Tag: "base", File: parent, Parent: "disk.qcow2", Type: "external"},
 		{ID: "2", Tag: "child", File: child, Parent: parent, Type: "external"},
 	})
-	// qemu-img stub: rebase succeeds silently.
-	bin := filepath.Join(dir, "qemu-img")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 	if rc := snapshotRename(dir, "base", "golden"); rc != 0 {
 		t.Fatalf("rename rc=%d", rc)
 	}
@@ -248,6 +256,10 @@ func TestSnapshotRename(t *testing.T) {
 	}
 	if arr[1].Parent != newPath {
 		t.Fatalf("child parent not rebased: %+v", arr[1])
+	}
+	// The child's REAL qcow2 backing pointer must follow the rename.
+	if out := qemuImgOut(t, "info", child); !strings.Contains(out, "backing file: "+newPath) {
+		t.Fatalf("child backing not rebased:\n%s", out)
 	}
 	// Unknown tag → error; duplicate target → error.
 	if rc := snapshotRename(dir, "ghost", "other"); rc == 0 {

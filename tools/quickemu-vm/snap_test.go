@@ -33,6 +33,17 @@ func qemuImg(t *testing.T, args ...string) {
 	}
 }
 
+// qemuImgOut runs the real qemu-img and returns its combined output.
+func qemuImgOut(t *testing.T, args ...string) string {
+	t.Helper()
+	qi := qemuImgRequired(t)
+	out, err := exec.Command(qi, args...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("qemu-img %v: %v\n%s", args, err, out)
+	}
+	return string(out)
+}
+
 // mkQcow2 creates a real qcow2 at path, optionally backed by backing.
 func mkQcow2(t *testing.T, path, backing string) {
 	t.Helper()
