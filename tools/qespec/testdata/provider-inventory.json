@@ -886,8 +886,8 @@
     },
     "live-clone": {
       "id": "live-clone",
-      "families": 114,
-      "cases": 641,
+      "families": 113,
+      "cases": 628,
       "arches": [
         "amd64",
         "arm64"
@@ -1147,7 +1147,7 @@
       "lastRealResult": "never-run",
       "limitations": [],
       "exception": null,
-      "notes": "not an installer \u2014 operates on a pre-existing VM; out of the install matrix by design"
+      "notes": "not an installer — operates on a pre-existing VM; out of the install matrix by design"
     }
   }
 }

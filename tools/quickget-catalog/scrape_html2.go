@@ -16,6 +16,13 @@ import (
 var htmlNZResolvers = map[string]osResolver{
 	"reactos": func(release, edition, arch string) (string, string, error) {
 		// get_reactos: sourceforge latest-download redirect, no hash.
+		// Named releases resolve their stable bootcd from the versioned
+		// files dir — ReactOS-<ver>-iso.zip sits alongside -live.zip and
+		// RC build artefacts, so the pattern must end right after "iso".
+		if release != "latest" {
+			return sfISO("reactos", "ReactOS/"+release,
+				`ReactOS-`+regexp.QuoteMeta(release)+`-(x86-iso|iso|i386)\.zip`)
+		}
 		u, err := finalURL("https://sourceforge.net/projects/reactos/files/latest/download")
 		if err != nil {
 			return "", "", err

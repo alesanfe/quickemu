@@ -139,8 +139,8 @@ func TestQuickgetCLIDispatch(t *testing.T) {
 	} else {
 		r.Contains(t, "not a supported release")
 	}
-	if r := qg("fedora", "42"); r.OK() {
-		t.Error("fedora 42 without edition accepted")
+	if r := qg("fedora", "45"); r.OK() {
+		t.Error("fedora 45 without edition accepted")
 	} else {
 		r.Contains(t, "edition")
 	}

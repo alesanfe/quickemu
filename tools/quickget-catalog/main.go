@@ -756,7 +756,11 @@ func cmdTrust(cat *Catalog, args []string) int {
 func trustOf(e *Entry, release, edition, arch string) string {
 	if ok, _ := VariantStatus(e, effectiveRelease(e, release),
 		effectiveEdition(e, release, edition), arch); !ok {
-		return "E"
+		// An invalid cell has no artifact to grade: report D so the
+		// trust gate warns and lets release/edition validation emit
+		// the actionable error — E would mask "not a supported
+		// release" behind a misleading source-trust failure.
+		return "D"
 	}
 	// Custom-pipeline OSes resolve their media inside quickget-vm —
 	// Apple recovery sessions, the gated Microsoft download flow and
