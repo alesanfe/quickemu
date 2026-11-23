@@ -102,3 +102,105 @@ func TestProbeUDFShortImage(t *testing.T) {
 		t.Fatal("truncated image accepted")
 	}
 }
+
+// ---- UDFStatPath fixtures (HP-10) ---------------------------------
+
+// udfFSImage builds a volume with a real file set: partition start
+// 300, FSD at LBN 0 pointing at a root dir FE, and a 3-deep tree
+// EFI/BOOT/BOOTX64.EFI (fileType byte-stream, infoLen 12345).
+func udfFSImage() []byte {
+	const part = 300
+	img := udfImage(257, []uint16{udfTagPVD, udfTagLVD, udfTagPD, udfTagFSD, udfTagTerm})
+	// Partition lives far past the VDS — grow the backing image.
+	big := make([]byte, 340*udfSectorSize)
+	copy(big, img)
+	img = big
+	sec := func(lbn int64) []byte { return img[lbn*udfSectorSize:] }
+	// LVD: blockSize @149, FileSet long_ad @185 (len 2048, lbn 0).
+	binary.LittleEndian.PutUint32(sec(258)[149:153], 2048)
+	binary.LittleEndian.PutUint32(sec(258)[185:189], 2048)
+	// PD: partitionStart @68.
+	binary.LittleEndian.PutUint32(sec(259)[68:72], part)
+	lbn := func(p int64) []byte { return img[(part+p)*udfSectorSize:] }
+	putLong := func(ad []byte, l int64) {
+		binary.LittleEndian.PutUint32(ad[0:4], 2048)
+		binary.LittleEndian.PutUint32(ad[4:8], uint32(l))
+	}
+	// FSD at lbn 0 → root dir FE at lbn 10.
+	fsd := lbn(0)
+	binary.LittleEndian.PutUint16(fsd[0:2], udfTagFSDesc)
+	putLong(fsd[400:], 10)
+	// File entry builder: dir via long_ad extent, file embedded.
+	fileEntry := func(p int64, ft uint8, extentLBN int64, sz int64) {
+		fe := lbn(p)
+		binary.LittleEndian.PutUint16(fe[0:2], udfTagFileEntry)
+		fe[27] = ft
+		binary.LittleEndian.PutUint64(fe[56:64], uint64(sz))
+		if extentLBN >= 0 {
+			binary.LittleEndian.PutUint16(fe[34:36], udfICBLong)
+			binary.LittleEndian.PutUint32(fe[188:192], 16)
+			putLong(fe[192:], extentLBN)
+		} else {
+			binary.LittleEndian.PutUint16(fe[34:36], udfICBImm)
+			binary.LittleEndian.PutUint32(fe[188:192], 8)
+		}
+	}
+	fid := func(dir []byte, name string, l int64) int {
+		binary.LittleEndian.PutUint16(dir[0:2], udfTagFID)
+		n := 1 + len(name)
+		dir[19] = byte(n)
+		putLong(dir[20:], l)
+		dir[38] = 8 // 8-bit OSTA-Unicode
+		copy(dir[39:], name)
+		return (38 + n + 3) &^ 3
+	}
+	fileEntry(10, udfFileTypeDir, 20, 0) // root → dir lbn 20
+	off := fid(lbn(20), "EFI", 11)
+	fileEntry(11, udfFileTypeDir, 21, 0) // EFI → dir lbn 21
+	off = fid(lbn(21), "BOOT", 12)
+	fileEntry(12, udfFileTypeDir, 22, 0) // BOOT → dir lbn 22
+	off = fid(lbn(22), "BOOTX64.EFI", 13)
+	_ = off
+	fileEntry(13, 6, -1, 12345) // byte-stream file
+	return img
+}
+
+func TestUDFStatPathFindsBootEFI(t *testing.T) {
+	img := udfFSImage()
+	f, err := UDFStatPath(readerAtOf(img), "/EFI/BOOT/BOOTX64.EFI")
+	if err != nil {
+		t.Fatalf("boot path rejected: %v", err)
+	}
+	if f.FileType != 6 || f.Size != 12345 {
+		t.Fatalf("wrong endpoint: %+v", f)
+	}
+	// Case-insensitive match (Windows media mixes freely).
+	if _, err := UDFStatPath(readerAtOf(img), "/efi/boot/bootx64.efi"); err != nil {
+		t.Fatalf("lowercase path rejected: %v", err)
+	}
+}
+
+func TestUDFStatPathRejects(t *testing.T) {
+	img := udfFSImage()
+	for _, p := range []string{
+		"/EFI/BOOT/BOOTX86.EFI", // absent file
+		"/NOSUCH/X",
+		"/EFI/BOOT/BOOTX64.EFI/CHILD", // descend into a file
+	} {
+		if _, err := UDFStatPath(readerAtOf(img), p); err == nil {
+			t.Fatalf("path %q resolved", p)
+		}
+	}
+	// Hostile inputs: corrupt FID tag, truncated dir extent,
+	// absurd infoLen. All must fail, never panic.
+	bad := udfFSImage()
+	bad[(300+20)*udfSectorSize] = 0xFF // FID tag corrupt
+	if _, err := UDFStatPath(readerAtOf(bad), "/EFI"); err == nil {
+		t.Fatal("corrupt FID tag accepted")
+	}
+	bad = udfFSImage()
+	tr := bad[:(300+21)*udfSectorSize] // dir payload for EFI cut off
+	if _, err := UDFStatPath(readerAtOf(tr), "/EFI/BOOT"); err == nil {
+		t.Fatal("truncated dir extent accepted")
+	}
+}

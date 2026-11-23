@@ -4,6 +4,7 @@
 package qelib
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
@@ -11,13 +12,44 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 )
+
+// QE_CHAOS_HOSTS="host1,host2" (or "*") makes every dial to those
+// hosts fail — runner-side mirror-down injection for chaos/soak
+// runs (HP-18). Read lazily per dial so tests can toggle it; the
+// per-dial cost is trivial next to a network connection.
+func chaosBlocked(addr string) bool {
+	hosts := os.Getenv("QE_CHAOS_HOSTS")
+	if hosts == "" {
+		return false
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	host = strings.ToLower(strings.Trim(host, "[]"))
+	for _, h := range strings.Split(hosts, ",") {
+		h = strings.ToLower(strings.TrimSpace(h))
+		if h == "*" || h == host {
+			return true
+		}
+	}
+	return false
+}
+
+var chaosDialer = &net.Dialer{Timeout: 15 * time.Second}
 
 // HTTPTransport is the shared transport policy: 15s dial/TLS,
 // 30s response-header bounds.
 var HTTPTransport = &http.Transport{
-	DialContext:           (&net.Dialer{Timeout: 15 * time.Second}).DialContext,
+	DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if chaosBlocked(addr) {
+			return nil, fmt.Errorf("chaos: injected dial failure to %s", addr)
+		}
+		return chaosDialer.DialContext(ctx, network, addr)
+	},
 	TLSHandshakeTimeout:   15 * time.Second,
 	ResponseHeaderTimeout: 30 * time.Second,
 }

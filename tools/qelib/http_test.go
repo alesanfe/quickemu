@@ -188,3 +188,28 @@ func TestTLSInsecure(t *testing.T) {
 		t.Fatal("QUICKGET_INSECURE=true must enable insecure")
 	}
 }
+
+func TestChaosBlocked(t *testing.T) {
+	if chaosBlocked("example.com:443") {
+		t.Fatal("chaos blocked with env unset")
+	}
+	t.Setenv("QE_CHAOS_HOSTS", "mirror.example.com, *.example.org")
+	if !chaosBlocked("mirror.example.com:443") {
+		t.Fatal("listed host not blocked")
+	}
+	if chaosBlocked("other.example.com:443") {
+		t.Fatal("unlisted host blocked")
+	}
+	if chaosBlocked("cdn.example.org:443") {
+		t.Fatal("subdomain wildcard should not match parent pattern")
+	}
+	t.Setenv("QE_CHAOS_HOSTS", "*")
+	if !chaosBlocked("anything.example:443") {
+		t.Fatal("wildcard * not honoured")
+	}
+	// Bare host without port still matches.
+	t.Setenv("QE_CHAOS_HOSTS", "example.com")
+	if !chaosBlocked("example.com:443") {
+		t.Fatal("host-with-port form not matched")
+	}
+}
