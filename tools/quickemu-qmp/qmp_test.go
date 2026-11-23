@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"encoding/json"
 	"net"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -59,10 +61,41 @@ func fakeQMP(t *testing.T, replies map[string]map[string]any) string {
 	return sock
 }
 
+// realQMPSock launches qemu-system-x86_64 paused at reset with a REAL
+// QMP server socket: greeting/capabilities and every reply are the
+// genuine protocol — including real CommandNotFound errors for bogus
+// commands. Self-skips without the binary.
+func realQMPSock(t *testing.T) string {
+	t.Helper()
+	qemu, err := exec.LookPath("qemu-system-x86_64")
+	if err != nil {
+		t.Skip("qemu-system-x86_64 not installed")
+	}
+	sock := filepath.Join(t.TempDir(), "qmp.sock")
+	cmd := exec.Command(qemu,
+		"-S", "-accel", "tcg", "-m", "64",
+		"-display", "none", "-nodefaults", "-no-user-config",
+		"-nic", "none", "-qmp", "unix:"+sock+",server,nowait")
+	if err := cmd.Start(); err != nil {
+		t.Skipf("qemu-system start: %v", err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(sock); err == nil {
+			return sock
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("qmp socket never appeared")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 func TestExecuteQueryStatus(t *testing.T) {
-	sock := fakeQMP(t, map[string]map[string]any{
-		"query-status": {"return": map[string]any{"status": "running", "running": true}},
-	})
+	// Real QEMU answers query-status from the prelaunch runstate —
+	// a genuine reply, not a scripted shape.
+	sock := realQMPSock(t)
 	rc := runExecute(sock, `{"execute":"query-status"}`, 5*time.Second)
 	if rc != 0 {
 		t.Fatalf("execute rc=%d", rc)
@@ -70,12 +103,25 @@ func TestExecuteQueryStatus(t *testing.T) {
 }
 
 func TestExecuteError(t *testing.T) {
-	sock := fakeQMP(t, map[string]map[string]any{
-		"bad-cmd": {"error": map[string]any{"class": "CommandNotFound", "desc": "nope"}},
-	})
-	rc := runExecute(sock, `{"execute":"bad-cmd"}`, 5*time.Second)
+	// Real QEMU returns a REAL CommandNotFound for a bogus command.
+	sock := realQMPSock(t)
+	rc := runExecute(sock, `{"execute":"definitely-not-a-qmp-command"}`, 5*time.Second)
 	if rc != 1 {
 		t.Fatalf("expected rc=1, got %d", rc)
+	}
+}
+
+// TestFakeQMPEventInterleave keeps the scripted server ONLY for the
+// adversarial part a real server never emits on demand: an async
+// event interleaved before each reply. Plain request/reply coverage
+// moved to the real-QMP tests above.
+func TestFakeQMPEventInterleave(t *testing.T) {
+	sock := fakeQMP(t, map[string]map[string]any{
+		"query-status": {"return": map[string]any{"status": "running", "running": true}},
+	})
+	rc := runExecute(sock, `{"execute":"query-status"}`, 5*time.Second)
+	if rc != 0 {
+		t.Fatalf("execute rc=%d", rc)
 	}
 }
 
