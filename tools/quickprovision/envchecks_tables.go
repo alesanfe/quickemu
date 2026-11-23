@@ -318,9 +318,12 @@ var universalChecks = []envCheck{
 	// §12 deeper suspend (RHEL suspend + LISA hibernation family):
 	// rtcwake -m mem = S3 suspend-to-RAM, self-waking. If the kernel
 	// doesn't advertise 'mem' → honest n/a; advertised-but-fails →
-	// real fail.
+	// real fail. busybox rtcwake lacks util-linux's -n dry-run flag —
+	// probe the option before exercising it or the applet dies with a
+	// usage error that reads as a real suspend failure (cirros).
 	{"power-s3",
 		`command -v rtcwake >/dev/null 2>&1 || exit 77; ` +
+			`rtcwake --help 2>&1 | grep -qw -- '-n' || exit 77; ` +
 			`grep -qw mem /sys/power/state 2>/dev/null || exit 77; ` +
 			`{ [ -w /sys/power/state ] || { command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; }; } || exit 77; ` +
 			`s=; [ -w /sys/power/state ] || s="sudo -n"; ` +
