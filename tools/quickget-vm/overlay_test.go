@@ -24,46 +24,26 @@ func qemuImgOrSkip(t *testing.T) string {
 	return bin
 }
 
-// fakeQcow writes a minimal qcow2 (magic + padding) — enough for
-// qcowMagic; qemu-img calls are stubbed separately.
-func fakeQcow(t *testing.T, path string) {
+// realQcow creates a genuine qcow2 via qemu-img — real header,
+// real backing chain when backing != "", and real behaviour for
+// info/rebase/convert/flatten instead of a magic-byte placeholder.
+func realQcow(t *testing.T, path, backing string) {
 	t.Helper()
-	b := append([]byte{'Q', 'F', 'I', 0xfb}, make([]byte, 1024)...)
-	if err := os.WriteFile(path, b, 0o644); err != nil {
-		t.Fatal(err)
+	args := []string{"create", "-f", "qcow2"}
+	if backing != "" {
+		args = append(args, "-b", backing, "-F", "qcow2")
 	}
-}
-
-// stubQemuImgJSON installs a PATH qemu-img that honours create/convert/
-// rebase (touch the output file with QCOW magic) and info (emit a
-// single-entry JSON descriptor).
-func stubQemuImgJSON(t *testing.T) string {
-	t.Helper()
-	d := t.TempDir()
-	stub := `#!/bin/sh
-cmd="$1"; shift
-dst=""; file=""
-for a in "$@"; do case "$a" in -*) ;; *) last="$a";; esac; done
-case "$cmd" in
-create|convert) printf 'QFI\xfb' > "$last" ;;
-rebase) printf 'QFI\xfb' > "$last" ;;
-info) echo "[{\"filename\":\"$last\",\"format\":\"qcow2\",\"format-specific\":{\"type\":\"qcow2\",\"data\":{\"corrupt\":false}}}]" ;;
-esac
-exit 0
-`
-	p := filepath.Join(d, "qemu-img")
-	if err := os.WriteFile(p, []byte(stub), 0o755); err != nil {
-		t.Fatal(err)
+	args = append(args, path, "8M")
+	if out, err := exec.Command(qemuImgOrSkip(t), args...).CombinedOutput(); err != nil {
+		t.Fatalf("qemu-img %v: %v\n%s", args, err, out)
 	}
-	t.Setenv("PATH", d+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return p
 }
 
 func TestInstallBase(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("QE_BASE_CACHE", dir)
 	src := filepath.Join(dir, "dl.qcow2")
-	fakeQcow(t, src)
+	realQcow(t, src, "")
 	base, err := installBase(src, "os-1-amd64.qcow2")
 	if err != nil {
 		t.Fatalf("installBase: %v", err)
@@ -78,7 +58,7 @@ func TestInstallBase(t *testing.T) {
 	// Second install of the same name reuses the base and deletes the
 	// duplicate download — never rewrites the shared image.
 	src2 := filepath.Join(dir, "dl2.qcow2")
-	fakeQcow(t, src2)
+	realQcow(t, src2, "")
 	base2, err := installBase(src2, "os-1-amd64.qcow2")
 	if err != nil || base2 != base {
 		t.Fatalf("reuse %v %q", err, base2)
@@ -167,20 +147,19 @@ func TestRebaseRejectsNonQcowAndWritable(t *testing.T) {
 		t.Fatal("non-qcow2 base must fail")
 	}
 	ov := filepath.Join(dir, "ov.qcow2")
-	fakeQcow(t, ov)
+	realQcow(t, ov, "")
 	wb := filepath.Join(dir, "wb.qcow2")
-	fakeQcow(t, wb) // 0644: writable
+	realQcow(t, wb, "") // 0644: writable
 	if err := rebaseOverlay(ov, wb); err == nil {
 		t.Fatal("writable new base must fail")
 	}
 }
 
 func TestOverlaySubcommands(t *testing.T) {
-	stubQemuImgJSON(t)
 	dir := t.TempDir()
 	t.Setenv("QE_BASE_CACHE", filepath.Join(dir, "base"))
 	src := filepath.Join(dir, "dl.qcow2")
-	fakeQcow(t, src)
+	realQcow(t, src, "")
 	vm := filepath.Join(dir, "vm")
 	if rc := cmdOverlay([]string{vm, src}); rc != 0 {
 		t.Fatalf("overlay rc=%d", rc)
@@ -199,7 +178,7 @@ func TestOverlaySubcommands(t *testing.T) {
 		t.Fatalf("checkbase missing rc=%d", rc)
 	}
 	nb := filepath.Join(dir, "nb.qcow2")
-	fakeQcow(t, nb)
+	realQcow(t, nb, "")
 	os.Chmod(nb, 0o444)
 	if rc := cmdRebase([]string{dst, nb}); rc != 0 {
 		t.Fatalf("rebase rc=%d", rc)
@@ -228,8 +207,14 @@ func TestOverlaySubcommands(t *testing.T) {
 // getOS --overlay routes the downloaded qcow2 into the base cache and
 // makes the VM disk an overlay; the conf points at disk.qcow2.
 func TestGetOSOverlay(t *testing.T) {
-	stubQemuImgJSON(t)
-	payload := append([]byte{'Q', 'F', 'I', 0xfb}, make([]byte, 2048)...)
+	// Serve a REAL qcow2 — the whole download→cache→overlay flow
+	// then runs on genuine image bytes through real qemu-img.
+	qc := filepath.Join(t.TempDir(), "dl.qcow2")
+	realQcow(t, qc, "")
+	payload, err := os.ReadFile(qc)
+	if err != nil {
+		t.Fatal(err)
+	}
 	srv := newTestServer(payload)
 	defer srv.Close()
 	stub := t.TempDir()

@@ -171,9 +171,9 @@ func TestTelnetAttachPaths(t *testing.T) {
 
 func TestVMProcOwnedBranches(t *testing.T) {
 	vd := withConf(t, "")
-	// Cmdline token: a process spawned from inside the vmdir carries
-	// <vmdir>/ in its argv[0].
-	cmd := spawnFakeProc(t, filepath.Join(vd, "inner-proc"))
+	// Cmdline token: a REAL qemu with its drive inside the vmdir
+	// carries <vmdir>/ in its argv — plus comm=guest name.
+	cmd := realVMProc(t, vd, "inner-proc")
 	if !vmProcOwned(cmd.Process.Pid) {
 		t.Error("proc with vmdir in cmdline must be owned")
 	}

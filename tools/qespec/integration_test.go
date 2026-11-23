@@ -71,7 +71,7 @@ func TestDeleteRunningVMRefused(t *testing.T) {
 	Write(t, d, "victim.conf",
 		"guest_os=\"linux\"\ndisk_img=\"victim/disk.qcow2\"\n")
 	Write(t, filepath.Join(d, "victim"), "disk.qcow2", "")
-	SpawnFakeVM(t, filepath.Join(d, "victim"), "victim")
+	SpawnRealVM(t, filepath.Join(d, "victim"), "victim")
 
 	r := Run(t, "quickemu", []RunOpt{InDir(d)}, "--vm", "victim.conf", "--delete-vm")
 	if r.OK() {
@@ -92,7 +92,7 @@ func TestPausedVMStatus(t *testing.T) {
 	Write(t, d, "paused-vm.conf",
 		"guest_os=\"linux\"\ndisk_img=\"paused-vm/disk.qcow2\"\n")
 	Write(t, vm, "disk.qcow2", "")
-	SpawnFakeVM(t, vm, "paused-vm")
+	SpawnRealVM(t, vm, "paused-vm")
 	Write(t, vm, "paused-vm.paused", "")
 	r := Run(t, "quickemu", []RunOpt{InDir(d)}, "--vm", "paused-vm.conf", "--status")
 	if r.Failed() {

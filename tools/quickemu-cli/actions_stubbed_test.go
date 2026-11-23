@@ -52,11 +52,18 @@ func TestQMPWrappers(t *testing.T) {
 	}
 }
 
-// livePID spawns a sleep renamed to the VM name so comm matches and
-// returns its pid; the caller must Kill+Wait it.
+// livePID spawns a REAL paused qemu whose -name process=<vmname>
+// gives /proc comm the VM name — the identity status checks consume
+// — and returns its pid; the caller must Kill+Wait it.
 func livePID(t *testing.T, vd string) int {
 	t.Helper()
-	cmd := spawnFakeProc(t, filepath.Join(vd, vmname()))
+	// The identity contract is comm==vmname (+ live pid) — the drive
+	// only needs a writable dir; "/" (bogus disk_img dirname) and ""
+	// are not, so they get their own tempdir.
+	if vd == "" || vd == "/" {
+		vd = t.TempDir()
+	}
+	cmd := realVMProc(t, vd, vmname())
 	os.WriteFile(pidPath(), []byte(itoa(cmd.Process.Pid)), 0o644)
 	return cmd.Process.Pid
 }

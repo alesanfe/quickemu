@@ -16,9 +16,11 @@ package main
 //     command responses need a booted guest — e2e tier.
 //   - fakeQMP guest-ping: this QEMU build compiles guest-* out
 //     (verified CommandNotFound) — a positive ping needs qemu-ga.
-//   - fakeTool/fakeOps/fakeQuickemu*: sibling-binary stubs for arg
+//   - fakeTool/fakeQuickemu*: sibling-binary stubs for arg
 //     construction and injected failures — real siblings download
 //     multi-GB media or spawn real guests — e2e tier.
+//     (quickemu-ops is NOT stubbed: its journal is a cheap file
+//     store, so flow tests drive the genuine binary — see realOps.)
 //   - sleepers as foreign processes: pid-reuse/ownership checks
 //     REQUIRE a process that is not qemu — that is their point.
 //   - httptest servers: already real HTTP at the transport level;

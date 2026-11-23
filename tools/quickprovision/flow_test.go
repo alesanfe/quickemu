@@ -15,6 +15,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -75,26 +76,65 @@ echo -n "tail-no-newline"`)
 	}
 }
 
-// fakeOps is a canned quickemu-ops: new prints an id, status prints a
-// journal record, everything else exits 0.
-func fakeOps(t *testing.T) {
+// realOpsOnce resolves the REAL quickemu-ops binary once per test
+// binary: the dev-tree build artifact when present, else a fresh
+// `go build` into a temp dir. The ops journal is a plain file store
+// under <vmdir>/ops/ — cheap enough to exercise for real in unit
+// tests; only failure injection still uses a stub (fakeTool).
+var realOpsOnce = sync.OnceValues(func() (string, error) {
+	const rel = "../quickemu-ops/quickemu-ops"
+	if st, err := os.Stat(rel); err == nil && st.Mode()&0o111 != 0 {
+		return filepath.Abs(rel)
+	}
+	if _, err := exec.LookPath("go"); err != nil {
+		return "", fmt.Errorf("go toolchain not on PATH")
+	}
+	dir, err := os.MkdirTemp("", "qe-ops-testbin")
+	if err != nil {
+		return "", err
+	}
+	out := filepath.Join(dir, "quickemu-ops")
+	if b, err := exec.Command("go", "build", "-o", out, "../quickemu-ops").CombinedOutput(); err != nil {
+		return "", fmt.Errorf("go build quickemu-ops: %v\n%s", err, b)
+	}
+	return out, nil
+})
+
+// opsBin returns the resolved real quickemu-ops path.
+func opsBin(t *testing.T) string {
 	t.Helper()
-	fakeTool(t, "quickemu-ops", `case "$1" in
-new) echo "b7e4f1a2-9c3d-4e5f-a6b7-c8d9e0f1a2b3" ;;
-status) echo '{"id":"b7e4f1a2-9c3d-4e5f-a6b7-c8d9e0f1a2b3","state":"running","progress":40}' ;;
-*) exit 0 ;;
-esac`)
+	bin, err := realOpsOnce()
+	if err != nil {
+		t.Skipf("real quickemu-ops unavailable: %v", err)
+	}
+	return bin
+}
+
+// realOps puts the genuine quickemu-ops first on PATH so
+// qelib.FindTool's PATH fallback resolves it — the same journal
+// store `quickemu --status` and Quickgui read.
+func realOps(t *testing.T) {
+	t.Helper()
+	t.Setenv("PATH", filepath.Dir(opsBin(t))+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 func TestOpsBridge(t *testing.T) {
-	fakeOps(t)
+	realOps(t)
 	dir := t.TempDir()
 	id, err := opNew(dir, "vm")
-	if err != nil || id != "b7e4f1a2-9c3d-4e5f-a6b7-c8d9e0f1a2b3" {
+	if err != nil || id == "" {
 		t.Fatalf("opNew %q %v", id, err)
+	}
+	// The genuine binary minted a real journal entry.
+	jf := filepath.Join(dir, "ops", id+".json")
+	if _, err := os.Stat(jf); err != nil {
+		t.Fatalf("journal entry missing: %v", err)
 	}
 	opSet(dir, id, "running", 40)
 	opDone(dir, id)
+	if b, _ := os.ReadFile(jf); !strings.Contains(string(b), `"state":"completed"`) {
+		t.Fatalf("journal not completed: %s", b)
+	}
 	opFail(dir, id, "E", "m")
 	// failing sibling: opNew surfaces the error.
 	fakeTool(t, "quickemu-ops", "exit 9")
@@ -104,13 +144,24 @@ func TestOpsBridge(t *testing.T) {
 }
 
 func TestCmdStatusCancel(t *testing.T) {
-	fakeOps(t)
+	realOps(t)
 	dir := t.TempDir()
-	if rc := cmdStatus([]string{"--vmdir", dir, "--id", "b7e4f1a2-9c3d-4e5f-a6b7-c8d9e0f1a2b3"}); rc != 0 {
+	// A real journal entry for status/cancel to act on.
+	id, err := opNew(dir, "vm")
+	if err != nil {
+		t.Fatalf("opNew: %v", err)
+	}
+	if rc := cmdStatus([]string{"--vmdir", dir, "--id", id}); rc != 0 {
 		t.Fatalf("status rc=%d", rc)
 	}
-	if rc := cmdCancel([]string{"--vmdir", dir, "--id", "b7e4f1a2-9c3d-4e5f-a6b7-c8d9e0f1a2b3"}); rc != 0 {
+	if rc := cmdCancel([]string{"--vmdir", dir, "--id", id}); rc != 0 {
 		t.Fatalf("cancel rc=%d", rc)
+	}
+	// cmdCancel drives the real set --state cancelled transition —
+	// the journal must read cancelRequested, what the runner polls.
+	b, _ := os.ReadFile(filepath.Join(dir, "ops", id+".json"))
+	if !strings.Contains(string(b), "cancelRequested") {
+		t.Fatalf("journal not cancelRequested: %s", b)
 	}
 }
 
@@ -118,7 +169,7 @@ func TestCmdStatusCancel(t *testing.T) {
 // everything that can complete offline completes, the VM-dependent
 // ones take their error branches (closed ssh port, missing qemu).
 func TestDispatchSteps(t *testing.T) {
-	fakeOps(t)
+	realOps(t)
 	// Never let dispatch reach a real quickemu on PATH.
 	fakeTool(t, "quickemu", "exit 1")
 	r, dir := testRunCtx(t)
@@ -166,7 +217,7 @@ func TestDispatchSteps(t *testing.T) {
 // acquire with no conf runs quickget — the fake sibling drops a conf
 // in workdir so findVMConf resolves it.
 func TestAcquireDownload(t *testing.T) {
-	fakeOps(t)
+	realOps(t)
 	r, dir := testRunCtx(t)
 	r.artDir = filepath.Join(dir, "art")
 	os.MkdirAll(r.artDir, 0o755)
@@ -207,7 +258,7 @@ EOF`)
 }
 
 func TestLaunch(t *testing.T) {
-	fakeOps(t)
+	realOps(t)
 	r, dir := testRunCtx(t)
 	r.artDir = filepath.Join(dir, "art")
 	os.MkdirAll(r.artDir, 0o755)
@@ -682,7 +733,7 @@ ssh_timeout_min = 1
 func TestRunEndToEnd(t *testing.T) {
 	for _, tc := range e2eOSMatrix {
 		t.Run(tc.os+"-"+tc.release, func(t *testing.T) {
-			fakeOps(t)
+			realOps(t)
 			workdir, vmDir := stagedWorkdir(t, tc.os, tc.release, tc.diskExt)
 			// Fake quickemu "boots" the VM: drop the pidfile launch() polls for.
 			name := tc.os + "-" + tc.release
@@ -704,17 +755,42 @@ func TestRunEndToEnd(t *testing.T) {
 }
 
 func TestRunCancelAtBoundary(t *testing.T) {
-	fakeOps(t)
+	realOps(t)
 	workdir, vmDir := stagedWorkdir(t, "cirros", "0.6.2", "raw")
 	srv := startSSHServer(t, func(string) (string, int) { return "", 0 })
 	p := runProfile(t, "cirros", "0.6.2", srv.port(), "")
-	// Pre-arm the cancel: ops new → b7e4f1a2-9c3d-4e5f-a6b7-c8d9e0f1a2b3; the journal says
-	// cancelRequested so the second step boundary aborts.
-	ops := filepath.Join(vmDir, "ops")
-	os.MkdirAll(ops, 0o755)
-	os.WriteFile(filepath.Join(ops, "b7e4f1a2-9c3d-4e5f-a6b7-c8d9e0f1a2b3.json"),
-		[]byte(`{"state":"cancelRequested"}`), 0o600)
-	if rc := run(p, t.TempDir(), workdir, true, false); rc != 1 {
+	// Real ops journal: the genuine binary mints the entry and marks
+	// it cancelled — the same store `quickprovision cancel` writes.
+	// A fresh run can't know its random op id up front, so the test
+	// resumes with a checkpoint carrying it (runSteps' prior seam).
+	bin := opsBin(t)
+	runOps := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command(bin, args...).CombinedOutput(); err != nil {
+			t.Fatalf("quickemu-ops %v: %v\n%s", args, err, out)
+		}
+	}
+	const opID = "qp-cancel-e2e"
+	runOps("new", "--vmdir", vmDir, "--type", "quickprovision",
+		"--vm", "cirros-0.6.2", "--id", opID)
+	runOps("cancel", "--vmdir", vmDir, "--id", opID)
+	// Resume needs the run's keypair in its artifacts dir — seed a
+	// real one so loadKeypair passes and the step loop is reached.
+	runID := "cancel-boundary"
+	artDir := filepath.Join(vmDir, ".quickprovision", runID)
+	os.MkdirAll(artDir, 0o755)
+	if _, err := genKeypair(artDir); err != nil {
+		t.Fatal(err)
+	}
+	prior := &runState{
+		RunID: runID, Profile: p.sourcePath, Workdir: workdir,
+		SSHPort: srv.port(), OpID: opID, Provider: "nocloud-image",
+		ConfPath:       filepath.Join(workdir, "cirros-0.6.2.conf"),
+		CompletedIndex: 0, Status: "running",
+		CreatedAt: time.Now().UTC().Format(time.RFC3339),
+	}
+	// The first step boundary sees the cancelled journal and aborts.
+	if rc := runSteps(p, t.TempDir(), workdir, true, false, prior, nil); rc != 1 {
 		t.Fatalf("cancelled run rc=%d", rc)
 	}
 }

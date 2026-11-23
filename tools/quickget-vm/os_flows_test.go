@@ -5,6 +5,7 @@ package main
 import (
 	"compress/gzip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,16 +13,47 @@ import (
 	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
-func stubQemuImg(t *testing.T) {
+// requireQemuImg skips when the real qemu-img is absent — image
+// normalization, macOS recovery conversion and disk staging all run
+// through the real tool: `-f raw` converts even byte-size fixtures,
+// and a bogus dmg makes convert fail for real (the asserted path).
+func requireQemuImg(t *testing.T) {
 	t.Helper()
-	d := t.TempDir()
-	// qemu-img stub: create touches the FILE arg (second-to-last for
-	// create/resize … FILE SIZE); convert must emit a plausible disk
-	// image — macosFetchRecovery now rejects hollow/sparse output, so
-	// the stub writes >16 MiB of non-zero data to the -O target.
-	os.WriteFile(filepath.Join(d, "qemu-img"),
-		[]byte("#!/bin/sh\nprev=\"\"; last=\"\"\nfor a; do prev=$last; last=$a; done\ncase \"$1\" in create|resize) touch \"$prev\";; convert) yes A | head -c 20971520 > \"$last\";; esac\nexit 0\n"), 0o755)
-	t.Setenv("PATH", d+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if _, err := exec.LookPath("qemu-img"); err != nil {
+		t.Skip("qemu-img not installed")
+	}
+}
+
+// realRecoveryPayload builds a stand-in for the Apple recovery dmg as
+// downloadable bytes: a real qcow2 (the magic header lets `qemu-img
+// convert` sniff the format with no -f flag) carrying >16 MiB of
+// non-zero data so the converted raw image passes the hollow-output
+// check exactly like a genuine recovery payload does.
+func realRecoveryPayload(t *testing.T) string {
+	t.Helper()
+	requireQemuImg(t)
+	dir := t.TempDir()
+	raw := filepath.Join(dir, "seed.raw")
+	f, err := os.Create(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := []byte("quickemu-recovery-payload")
+	for i := 0; i < 20*(1<<20)/len(block); i++ {
+		if _, err := f.Write(block); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.Close()
+	qcow := filepath.Join(dir, "seed.qcow2")
+	if out, err := exec.Command("qemu-img", "convert", "-f", "raw", "-O", "qcow2", raw, qcow).CombinedOutput(); err != nil {
+		t.Fatalf("qemu-img seed: %v %s", err, out)
+	}
+	data, err := os.ReadFile(qcow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 
 func TestDownloadWindowsWorkstation(t *testing.T) {
@@ -89,8 +121,7 @@ func TestDownloadWindowsServer(t *testing.T) {
 
 func TestGetMacosFlow(t *testing.T) {
 	stubFetchers(t)
-	stubQemuImg(t)
-	stubHTTPDL(t, "dmg-bytes")
+	stubHTTPDL(t, realRecoveryPayload(t))
 	stubProbe(t, map[string]string{
 		"RecoveryImage": "https://oscdn.apple.com/x.dmg expires-dmg https://oscdn.apple.com/x.chunklist expires-cl",
 	})
@@ -102,7 +133,7 @@ func TestGetMacosFlow(t *testing.T) {
 		t.Fatalf("getMacos rc=%d", rc)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "mac", "RecoveryImage.img")); err != nil {
-		t.Fatal("no RecoveryImage.img (qemu-img stub should create it)")
+		t.Fatal("no RecoveryImage.img (real qemu-img convert should create it)")
 	}
 }
 
@@ -233,7 +264,7 @@ func TestGenUbuntuAutoinstallReal(t *testing.T) {
 }
 
 func TestImageNormalizeMatrix(t *testing.T) {
-	stubQemuImg(t)
+	requireQemuImg(t)
 	dir := t.TempDir()
 	// .gz payload for batocera.
 	gzf := filepath.Join(dir, "b.img.gz")

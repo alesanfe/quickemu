@@ -4,8 +4,11 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/alesanfe/quickemu/tools/qelib/qetest"
@@ -269,17 +272,35 @@ func TestValidateAndErrors(t *testing.T) {
 	}
 }
 
-func TestRunPathWithFakeQEMU(t *testing.T) {
-	stub := t.TempDir()
-	os.WriteFile(filepath.Join(stub, "qemu-system-x86_64"),
-		[]byte("#!/bin/sh\nsleep 2\n"), 0o755)
+func TestRunPathWithRealQEMU(t *testing.T) {
+	if _, err := exec.LookPath("qemu-system-x86_64"); err != nil {
+		t.Skip("qemu-system-x86_64 not installed")
+	}
 	conf := richConf(t, "")
-	env := []string{"PATH=" + stub + string(os.PathListSeparator) + os.Getenv("PATH")}
-	out, rc := launch(t, env, conf, "--run")
-	// Fake qemu stays up 2s → Started; may fail on the VT-x gate on
-	// hosts without kvm — both paths exercise the run branch. The
-	// contract pairs the marker with the rc: "Started" means rc=0 and
-	// an "ERROR" line must not exit successfully.
+	dir := filepath.Dir(conf)
+	// Real disk: qemu must genuinely open the image — a sparse file
+	// of zeros is not a qcow2.
+	if qi, err := exec.LookPath("qemu-img"); err == nil {
+		if out, err := exec.Command(qi, "create", "-q", "-f", "qcow2",
+			filepath.Join(dir, "disk.qcow2"), "8M").CombinedOutput(); err != nil {
+			t.Fatalf("qemu-img create: %v\n%s", err, out)
+		}
+	}
+	// Reap whatever the launcher spawns — a real guest must not
+	// outlive the test (its pidfile lands under the conf dir).
+	t.Cleanup(func() {
+		if b, err := os.ReadFile(filepath.Join(dir, "vm.pid")); err == nil {
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
+		}
+	})
+	out, rc := launch(t, nil, conf, "--run")
+	// A real qemu that launches stays up — Started; may fail on the
+	// VT-x/firmware gate on hosts without kvm — both paths exercise
+	// the run branch. The contract pairs the marker with the rc:
+	// "Started" means rc=0 and an "ERROR" line must not exit
+	// successfully.
 	started := strings.Contains(out, "Started") && rc == 0
 	failed := strings.Contains(out, "ERROR") && rc != 0
 	if !started && !failed {
@@ -289,15 +310,10 @@ func TestRunPathWithFakeQEMU(t *testing.T) {
 
 func TestRunMemoryGuard(t *testing.T) {
 	// A guest bigger than MemAvailable would thrash the host — --run
-	// must refuse before touching QEMU, even on hosts without VT-x.
-	stub := t.TempDir()
-	os.WriteFile(filepath.Join(stub, "qemu-system-x86_64"),
-		[]byte("#!/bin/sh\nsleep 2\n"), 0o755)
+	// must refuse before touching QEMU. No PATH stub: the guard fires
+	// before binary resolution, so nothing fake is needed.
 	conf := richConf(t, "ram=\"64G\"\n")
-	env := []string{
-		"QE_HOST_FREE_MEM_MB=256",
-		"PATH=" + stub + string(os.PathListSeparator) + os.Getenv("PATH"),
-	}
+	env := []string{"QE_HOST_FREE_MEM_MB=256"}
 	out, rc := launch(t, env, conf, "--run")
 	if rc != 1 || !strings.Contains(out, "exceeds available memory") {
 		t.Fatalf("memory guard rc=%d %s", rc, out)

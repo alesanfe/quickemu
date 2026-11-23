@@ -134,11 +134,9 @@ func TestFingerprintExeMismatch(t *testing.T) {
 // can never be corroborated on disk, so the process is unverifiable.
 func TestFingerprintExeDeleted(t *testing.T) {
 	dir := setupStateVM(t)
-	fake := filepath.Join(dir, "vm1")
-	cmd := spawnFakeProc(t, fake)
-	if err := os.Remove(fake); err != nil {
-		t.Skip("cannot unlink binary")
-	}
+	// Real qemu binary unlinked after exec — /proc/exe genuinely
+	// reports "(deleted)", not a planted test-binary shape.
+	cmd := realDeletedProc(t, dir, "vm1")
 	pid := cmd.Process.Pid
 	if _, deleted := procExe(pid); !deleted {
 		t.Skip("platform does not report deleted exe links")

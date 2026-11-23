@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -558,29 +559,46 @@ func VMState(t *testing.T, conf string) string {
 	return ""
 }
 
-// SpawnFakeVM starts a fake QEMU process whose /proc cmdline points
-// into the VM dir (argv[0]=<dir>/<name>), writes dir/<name>.pid.
-func SpawnFakeVM(t *testing.T, dir, name string) int {
+
+
+// SpawnRealVM starts a REAL paused qemu-system-x86_64 standing in
+// for the VM's guest: -S halts the CPU at reset, -name process=<name>
+// gives /proc comm the VM name, and a real qcow2 drive inside dir
+// carries the vmdir cmdline token — the same running-VM identity
+// signals SpawnFakeVM faked with a renamed sleep, now genuine.
+// Writes dir/<name>.pid. Self-skips without qemu-system/qemu-img.
+func SpawnRealVM(t *testing.T, dir, name string) int {
 	t.Helper()
-	bin := filepath.Join(dir, name)
-	sleep, err := exec.LookPath("sleep")
+	qemu, err := exec.LookPath("qemu-system-x86_64")
 	if err != nil {
-		t.Skip("no sleep for fake VM")
+		t.Skip("qemu-system-x86_64 not installed")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-	// argv[0] = <dir>/<name> so the /proc cmdline carries the VM dir
-	// and vmProcOwned treats the process as ours. Copying /bin/sleep
-	// to the VM name broke on coreutils-multicall hosts, where the
-	// binary dispatches on argv[0] and dies instantly.
-	cmd := exec.CommandContext(ctx, sleep, "60")
-	cmd.Args[0] = bin
+	qi, err := exec.LookPath("qemu-img")
+	if err != nil {
+		t.Skip("qemu-img not installed")
+	}
+	disk := filepath.Join(dir, name+".qcow2")
+	if out, err := exec.Command(qi,
+		"create", "-q", "-f", "qcow2", disk, "1M").CombinedOutput(); err != nil {
+		t.Fatalf("qemu-img create: %v\n%s", err, out)
+	}
+	cmd := exec.Command(qemu,
+		"-S", "-display", "none", "-monitor", "none", "-serial", "none",
+		"-name", "guest="+name+",process="+name,
+		"-drive", "file="+disk+",format=qcow2,if=virtio")
 	if err := cmd.Start(); err != nil {
-		cancel()
-		t.Fatal(err)
+		t.Skipf("cannot start qemu-system: %v", err)
 	}
 	pid := cmd.Process.Pid
-	os.WriteFile(filepath.Join(dir, name+".pid"), []byte(fmt.Sprint(pid)), 0o644)
-	t.Cleanup(func() { cmd.Process.Kill(); cancel() })
+	os.WriteFile(filepath.Join(dir, name+".pid"),
+		[]byte(fmt.Sprint(pid)), 0o644)
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	// A bad arg kills QEMU at exec — require the process to survive a
+	// settle window so no caller reads a dead pid as a live guest.
+	time.Sleep(300 * time.Millisecond)
+	if err := syscall.Kill(pid, 0); err != nil {
+		t.Fatalf("qemu died during startup: %v", err)
+	}
 	return pid
 }
 

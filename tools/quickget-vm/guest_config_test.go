@@ -125,7 +125,7 @@ func TestIsoExtractPaths(t *testing.T) {
 }
 
 func TestNormalizeCompressed(t *testing.T) {
-	stubQemuImg(t)
+	requireQemuImg(t)
 	dir := t.TempDir()
 	// openfyde .xz — real xz stream.
 	xzf := filepath.Join(dir, "o.img.xz")

@@ -285,7 +285,10 @@ func TestMigrateConfAndHotplug(t *testing.T) {
 
 func TestDoctorBranches(t *testing.T) {
 	stubTools(t)
-	vd := withConf(t, "iso=\"/nonexistent.iso\"\nboot=\"efi\"\nram=\"1G\"\ntpm=\"on\"\nnetwork=\"no-such-br\"\ndisk_img=\"/nonexistent.qcow2\"\ndisk_size=\"16G\"\n")
+	// Relative disk_img keeps vmdir inside the conf dir — an absolute
+	// path would make vmdir()="/" and pidfile/runtime checks would be
+	// impossible to stage without root.
+	vd := withConf(t, "iso=\"/nonexistent.iso\"\nboot=\"efi\"\nram=\"1G\"\ntpm=\"on\"\nnetwork=\"no-such-br\"\ndisk_img=\"nonexistent.qcow2\"\ndisk_size=\"16G\"\n")
 	old := cli.doctorFix
 	cli.doctorFix = true
 	defer func() { cli.doctorFix = old }()
@@ -426,14 +429,11 @@ func TestVMIdentityRejectsRecycledQemuPid(t *testing.T) {
 	os.WriteFile(cli.vmConf, []byte("disk_img=\""+filepath.Join(vd, "d.qcow2")+"\"\n"), 0o644)
 	t.Cleanup(func() { cli.vmConf = old })
 
-	fake := filepath.Join(parent, "qemu-system-x86_64")
-	cmd := spawnFakeProc(t, fake)
-	deadline := time.Now().Add(2 * time.Second)
-	for procComm(cmd.Process.Pid) == "" && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	// A REAL qemu whose drive lives outside the vmdir — genuinely
+	// foreign to this VM, comm=qemu-foreign for real.
+	cmd := realVMProc(t, parent, "qemu-foreign")
 	if !strings.HasPrefix(procComm(cmd.Process.Pid), "qemu") {
-		t.Skipf("fake qemu comm %q did not take", procComm(cmd.Process.Pid))
+		t.Skipf("real qemu comm %q unexpected", procComm(cmd.Process.Pid))
 	}
 	os.WriteFile(filepath.Join(vd, "vm.pid"),
 		[]byte(strconv.Itoa(cmd.Process.Pid)), 0o644)

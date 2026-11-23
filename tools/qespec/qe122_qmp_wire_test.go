@@ -365,7 +365,7 @@ func TestQGAWireGarbageStream(t *testing.T) {
 	os.MkdirAll(filepath.Join(dir, "vm"), 0o755)
 	conf := filepath.Join(dir, "vm.conf")
 	os.WriteFile(conf, []byte("guest_os=\"linux\"\n"), 0o644)
-	SpawnFakeVM(t, filepath.Join(dir, "vm"), "vm")
+	SpawnRealVM(t, filepath.Join(dir, "vm"), "vm")
 	sock := filepath.Join(dir, "vm", "vm-agent.sock")
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
@@ -406,7 +406,7 @@ func TestFakeQGAWireGuestPing(t *testing.T) {
 	os.WriteFile(conf, []byte("guest_os=\"linux\"\n"), 0o644)
 	// guest ping requires a running VM — fake one (live sleep named
 	// after the VM + pidfile in the vm dir).
-	SpawnFakeVM(t, filepath.Join(dir, "vm"), "vm")
+	SpawnRealVM(t, filepath.Join(dir, "vm"), "vm")
 	// The agent socket must live at <vmdir>/<vm>-agent.sock.
 	sock := filepath.Join(dir, "vm", "vm-agent.sock")
 	ln, err := net.Listen("unix", sock)

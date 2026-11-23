@@ -15,7 +15,7 @@ import (
 
 // ============ e2e specs ported from spec/e2e/ ============
 // e2e_lib.sh equivalents: Sandbox=TempDir, VMFixture, WaitFor, VMState,
-// SpawnFakeVM, UnixDial (replaces socat).
+// SpawnRealVM, UnixDial (replaces socat).
 
 // ---- e2e/compatibility/entrypoint_parity_spec.sh ----
 

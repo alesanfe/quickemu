@@ -117,35 +117,6 @@ func TestHelperProcess(t *testing.T) {
 	time.Sleep(3 * time.Minute)
 }
 
-// spawnFakeProc plants a runnable copy of this test binary at path
-// and starts it as a fake process: /proc comm and cmdline both carry
-// the planted name — the same signals a real QEMU shows. Kept for
-// fixtures that need a process identity real QEMU cannot provide:
-// deleted-exe links, adversarial comm-only shapes, branch coverage
-// of vmProcOwned's fallbacks.
-func spawnFakeProc(t *testing.T, path string) *exec.Cmd {
-	t.Helper()
-	self, err := os.Executable()
-	if err != nil {
-		t.Skip("cannot resolve test binary")
-	}
-	b, err := os.ReadFile(self)
-	if err != nil {
-		t.Skip("cannot read test binary")
-	}
-	if err := os.WriteFile(path, b, 0o755); err != nil {
-		t.Skip("cannot plant fake binary")
-	}
-	cmd := exec.Command(path, "-test.run=^TestHelperProcess$")
-	cmd.Env = append(os.Environ(), "GO_QE_FAKE_PROC=1")
-	if err := cmd.Start(); err != nil {
-		t.Skipf("cannot spawn: %v", err)
-	}
-	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
-	time.Sleep(50 * time.Millisecond)
-	return cmd
-}
-
 // realVMProcSeq gives every spawned QEMU its own disk — two live
 // qemu-system processes cannot share one qcow2 (image lock).
 var realVMProcSeq atomic.Int64
@@ -190,6 +161,37 @@ func realVMProc(t *testing.T, dir, name string) *exec.Cmd {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	return cmd
+}
+
+// realDeletedProc spawns a copy of qemu-system then unlinks the
+// binary — /proc/exe reports a genuine "(deleted)" link on a real
+// binary, the shape fingerprint verification must reject.
+func realDeletedProc(t *testing.T, dir, name string) *exec.Cmd {
+	t.Helper()
+	qemu, err := exec.LookPath("qemu-system-x86_64")
+	if err != nil {
+		t.Skip("qemu-system-x86_64 not installed")
+	}
+	b, err := os.ReadFile(qemu)
+	if err != nil {
+		t.Skip("cannot read qemu binary")
+	}
+	dst := filepath.Join(dir, name)
+	if err := os.WriteFile(dst, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(dst,
+		"-S", "-display", "none", "-monitor", "none",
+		"-nodefaults", "-m", "64")
+	if err := cmd.Start(); err != nil {
+		t.Skipf("cannot start qemu copy: %v", err)
+	}
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	if err := os.Remove(dst); err != nil {
+		t.Skip("cannot unlink binary")
+	}
+	time.Sleep(200 * time.Millisecond)
 	return cmd
 }
 
