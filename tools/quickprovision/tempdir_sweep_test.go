@@ -28,6 +28,14 @@ const tempSweepMaxAge = time.Hour
 var staleTempName = regexp.MustCompile(`^(Test[A-Za-z0-9_]*|diskfs_iso|qelaunch-test-reg)\d+$`)
 
 func TestMain(m *testing.M) {
+	// spawnJanitor re-execs os.Executable() — under `go test` that is
+	// THIS test binary. Without the dispatch the child would run the
+	// whole suite again instead of watchdogging, and its own
+	// janitor-spawning tests would recurse exponentially (observed:
+	// load >200 from ~2^n test-binary trees in under a minute).
+	if len(os.Args) > 1 && os.Args[1] == "janitor" {
+		os.Exit(janitorMain(os.Args[2:]))
+	}
 	sweepStaleTestTempDirs(os.TempDir(), time.Now().Add(-tempSweepMaxAge))
 	os.Exit(m.Run())
 }
