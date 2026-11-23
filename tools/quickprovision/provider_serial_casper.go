@@ -125,6 +125,14 @@ func (p *casperClone) driveInstall(ctx context.Context, r *runCtx) error {
 func renderCasperInstall(p *Profile, hash string, keys []string) string {
 	u := p.Identity.Username
 	var b strings.Builder
+	emitCasperBase(&b, p)
+	emitCasperIdentity(&b, u, hash, keys)
+	return b.String()
+}
+
+// emitCasperBase writes the clone pass — partition, rsync the live
+// rootfs into /mnt/dst and mount the pseudo-fs the chroot needs.
+func emitCasperBase(b *strings.Builder, p *Profile) {
 	b.WriteString(`#!/bin/sh
 # casper live -> installed system clone (see provider_serial_casper.go).
 set -ex
@@ -276,25 +284,33 @@ method=auto
 EOF
 chmod 600 /mnt/dst/etc/NetworkManager/system-connections/quickprovision.nmconnection
 
+# chroot starts a fresh shell — DISK must be exported or the
+# grub-install target inside resolves empty.
+export DISK
 chroot /mnt/dst /bin/bash -s <<'CHROOT'
 set -ex
 # Live-session plumbing out of the cloned system BEFORE the initramfs
 # rebuild — the casper hook must be gone so the real boot doesn't go
 # hunting for install media. dpkg --purge works offline; apt is only
 # used afterwards for the networked package install.
-for pkg in $(dpkg -l | awk '/^ii/ && $2 ~ /^(casper|ubiquity|calamares|oem-config)/ {print $2}'); do
+for pkg in $(dpkg -l | awk '/^ii/ && $2 ~ /^(casper|ubiquity|calamares|oem-config|live-boot|live-config|live-tools|toram)/ {print $2}'); do
   dpkg --purge --force-depends "$pkg" || true
 done
 # uid-999 live-session user (named 'ubuntu' on every flavour).
 LIVEUSER=$(awk -F: '$3==999{print $1; exit}' /etc/passwd)
 [ -n "$LIVEUSER" ] && userdel -r "$LIVEUSER" 2>/dev/null || true
 `)
-	fmt.Fprintf(&b, "useradd -m -s /bin/bash %s 2>/dev/null || true\n", u)
-	fmt.Fprintf(&b, "usermod -p '%s' %s\n", hash, u)
-	fmt.Fprintf(&b, "mkdir -p /home/%s/.ssh\n", u)
-	fmt.Fprintf(&b, "cat > /home/%s/.ssh/authorized_keys <<'KEYS'\n%s\nKEYS\n", u, strings.Join(keys, "\n"))
-	fmt.Fprintf(&b, "chmod 700 /home/%s/.ssh\nchmod 600 /home/%s/.ssh/authorized_keys\n", u, u)
-	fmt.Fprintf(&b, "chown -R %s:%s /home/%s/.ssh\n", u, u, u)
+}
+
+// emitCasperIdentity writes the provisioned user, password and SSH
+// authorized_keys into the cloned system.
+func emitCasperIdentity(b *strings.Builder, u, hash string, keys []string) {
+	fmt.Fprintf(b, "useradd -m -s /bin/bash %s 2>/dev/null || true\n", u)
+	fmt.Fprintf(b, "usermod -p '%s' %s\n", hash, u)
+	fmt.Fprintf(b, "mkdir -p /home/%s/.ssh\n", u)
+	fmt.Fprintf(b, "cat > /home/%s/.ssh/authorized_keys <<'KEYS'\n%s\nKEYS\n", u, strings.Join(keys, "\n"))
+	fmt.Fprintf(b, "chmod 700 /home/%s/.ssh\nchmod 600 /home/%s/.ssh/authorized_keys\n", u, u)
+	fmt.Fprintf(b, "chown -R %s:%s /home/%s/.ssh\n", u, u, u)
 	b.WriteString(`getent group sudo >/dev/null && usermod -aG sudo ` + u + ` || true
 echo '` + u + ` ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/` + u + `
 chmod 440 /etc/sudoers.d/` + u + `
@@ -329,8 +345,11 @@ if [ "$CHROOT_EFI" = 1 ]; then
 else
   # BIOS: grub-pc embeds core.img in the post-MBR gap and writes the
   # stage files under /boot/grub on the root filesystem. The chroot's
-  # /dev is bind-mounted, so the virtio disk is /dev/vda here.
-  grub-install --target=i386-pc /dev/vda 2>&1 | tail -8 || true
+  # /dev is bind-mounted — $DISK is the detected root disk (vda under
+  # virtio, sda otherwise); hardcoding vda installed the bootloader
+  # nowhere on non-virtio guests and || true hid it.
+  grub-install --target=i386-pc "$DISK" 2>&1 | tail -8 || \
+    { echo "__CASPER_INSTALL_FAIL__ grubinstall"; exit 1; }
 fi
 # initrd.img-$KVER must exist BEFORE update-grub: 10_linux only emits
 # an initrd line when the file is there, and without a linux entry at
@@ -338,8 +357,21 @@ fi
 # ever generated for this version.
 KVER=$(ls /lib/modules 2>/dev/null | sort -V | tail -1)
 [ -n "$KVER" ] || { echo "__CASPER_INSTALL_FAIL__ nokernel"; exit 1; }
-update-initramfs -c -k "$KVER" 2>&1 | tail -5 || true
-[ -f "/boot/initrd.img-$KVER" ] || { echo "__CASPER_INSTALL_FAIL__ noinitrd"; exit 1; }
+# Remove any pre-existing initrd first — the squashfs can ship the
+# LIVE image's ramdisk, and a silent update-initramfs failure would
+# leave it passing the existence check below while still carrying
+# casper/live-boot hooks that expect the medium (D24/D25 class).
+rm -f "/boot/initrd.img-$KVER"
+# -c's exit status matters: a failed mkinitramfs can still leave a
+# truncated file behind, and the old tail/|| true pipeline hid that —
+# the existence check then passed on a ramdisk that cannot boot.
+if ! update-initramfs -c -k "$KVER" > /tmp/qp-ir.log 2>&1; then
+  tail -5 /tmp/qp-ir.log
+  rm -f "/boot/initrd.img-$KVER"
+  echo "__CASPER_INSTALL_FAIL__ noinitrd"; exit 1
+fi
+tail -5 /tmp/qp-ir.log
+[ -s "/boot/initrd.img-$KVER" ] || { echo "__CASPER_INSTALL_FAIL__ noinitrd"; exit 1; }
 update-grub 2>&1 | tail -5 || grub-mkconfig -o /boot/grub/grub.cfg 2>&1 | tail -3 || true
 [ -s /boot/grub/grub.cfg ] || { echo "__CASPER_INSTALL_FAIL__ nogrubcfg"; exit 1; }
 grep -q 'vmlinuz' /boot/grub/grub.cfg || { echo "__CASPER_INSTALL_FAIL__ nolinuxentry"; exit 1; }
@@ -350,5 +382,4 @@ echo "__CASPER_INSTALL_DONE__"
 sync
 umount /mnt/dst/dev/pts /mnt/dst/dev /mnt/dst/proc /mnt/dst/sys /mnt/dst/boot/efi /mnt/dst 2>/dev/null || true
 `)
-	return b.String()
 }

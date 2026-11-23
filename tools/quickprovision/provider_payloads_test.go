@@ -79,11 +79,14 @@ func renderAll(p *Profile, hash string, keys []string) map[string]string {
 		"hardenedbsd-shell":   renderHardenedBSDInstall(p, keys),
 		"harvester-configurl": renderHarvesterConfig(p, hash, keys),
 		"kairos-configurl":    renderKairosConfig(p, hash, keys),
-		"live-clone":          renderLiveCloneInstall(p, hash, keys),
-		"macos-golden":        renderMacSetup(p, pub),
-		"macos-recovery":      renderMacSetup(p, pub),
-		"mageia-autoinst":     renderAutoInst(p, hash, keys),
-		"netbsd-sets":         renderNetbsdInstall(p, hash, keys, 40167),
+		"k3os-configurl": renderK3osConfig(p, keys[0]) +
+			renderK3osBootArgs(p.Identity.Hostname, 8080),
+		"knoppix-clone":   renderKnoppixInstall(p, hash, keys),
+		"live-clone":      renderLiveCloneInstall(p, hash, keys, "archiso"),
+		"macos-golden":    renderMacSetup(p, pub),
+		"macos-recovery":  renderMacSetup(p, pub),
+		"mageia-autoinst": renderAutoInst(p, hash, keys),
+		"netbsd-sets":     renderNetbsdInstall(p, hash, keys, 40167),
 		"nixos-serial": renderNixosConfig(p, hash, keys, false) +
 			renderNixosConfig(p, hash, keys, true) +
 			renderNixosInstall(p, 8080),
@@ -94,6 +97,8 @@ func renderAll(p *Profile, hash string, keys []string) map[string]string {
 		"parrot-live":         renderParrotInstall(p, hash, keys),
 		"proxmox-autoinstall": renderProxmoxAnswer(p, hash, keys, 8080) +
 			renderProxmoxFirstboot(p, keys),
+		"rancheros-configurl": renderRancherosConfig(p, keys,
+			"http://10.0.2.2:8080/config.yaml", true),
 		"routeros-chr":   renderRouterosConfig(p),
 		"slackware-live": renderSlackwareInstall(p, hash, keys),
 		"turnkey-clone":  renderTurnkeyCloneInstall(p, hash, keys),
@@ -281,6 +286,23 @@ func TestProviderConfigCoverage(t *testing.T) {
 			map[string]string{
 				"net":   "kairos stages are installer-defined",
 				"agent": "no qemu-guest-agent in kairos base"}},
+		"k3os-configurl": {payloads["k3os-configurl"], map[string][]string{
+			"keys": anyKey, "host": anyHost, "serial": anySerial},
+			map[string]string{
+				"user":  "k3os ships the rancher account — config.yaml carries no user stanza",
+				"sudo":  "rancher privileges are image-defined",
+				"sshd":  "k3os image ships openssh — config.yaml injects authorized_keys only",
+				"net":   "slirp dhcp default",
+				"boot":  "k3os install.sh owns the boot entries",
+				"agent": "no qemu-guest-agent in k3os"}},
+		"knoppix-clone": {payloads["knoppix-clone"], map[string][]string{
+			"sshd": {"sshd", "S99ssh"}, "keys": anyKey, "host": anyHost,
+			"serial": anySerial, "boot": {"syslinux"}},
+			map[string]string{
+				"user":  "stock knoppix account — password patched via data-image shadow, no useradd",
+				"sudo":  "knoppix live-account privileges are image-defined",
+				"net":   "knoppix live networking is cheatcode/image-defined",
+				"agent": "no qemu-guest-agent in the knoppix cloop"}},
 		"live-clone": {payloads["live-clone"], map[string][]string{
 			"user": anyUser, "sudo": anySudo, "sshd": {"sshd", "openssh"},
 			"keys": anyKey, "host": anyHost, "net": anyNet,
@@ -348,6 +370,15 @@ func TestProviderConfigCoverage(t *testing.T) {
 				"user": "root-admin model", "sudo": "root model",
 				"sshd": "PVE image ships sshd", "serial": "PVE grub",
 				"boot": "proxmox installer", "agent": "qemu-guest-agent not applicable to the hypervisor install"}},
+		"rancheros-configurl": {payloads["rancheros-configurl"], map[string][]string{
+			"keys": anyKey, "host": anyHost, "serial": anySerial},
+			map[string]string{
+				"user":  "rancher account is fixed by the ROS image",
+				"sudo":  "rancher sudo is image-defined",
+				"sshd":  "ROS image ships sshd — user-data injects keys only",
+				"net":   "slirp dhcp default",
+				"boot":  "ros install owns the boot entries",
+				"agent": "no qemu-guest-agent in RancherOS"}},
 		"routeros-chr": {payloads["routeros-chr"], map[string][]string{
 			"sshd": {"ip service set ssh"}, "keys": {"ssh-keys import"},
 			"host": {"identity set name"}, "net": {"dhcp-client"}},

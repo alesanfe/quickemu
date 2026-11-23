@@ -131,6 +131,29 @@ menuentry 'Guix System' {
 	// nixos store pair (versioned dir suffix pairs bzimage+initrd)
 	put("/boot/nix/store/nnn-26.05/bzimage", "KERNEL")
 	put("/boot/nix/store/nnn-26.05/initrd", "KERNEL")
+	// k3os: /k3os/system/kernel/<ver>/{kernel.squashfs,initrd*} —
+	// prepare() unsquashfs's vmlinuz out of the squashfs, so the
+	// payload must be a REAL filesystem image, not a stub. Only
+	// embedded when the host has both squashfs tools; the matrix
+	// skips k3os-configurl honestly otherwise.
+	if _, err := exec.LookPath("mksquashfs"); err == nil {
+		if _, err := exec.LookPath("unsquashfs"); err == nil {
+			sqDir := filepath.Join(t.TempDir(), "sq")
+			if err := os.MkdirAll(sqDir, 0o755); err == nil {
+				if err := os.WriteFile(filepath.Join(sqDir, "vmlinuz"),
+					make([]byte, 1<<20), 0o644); err == nil {
+					sqOut := filepath.Join(t.TempDir(), "kernel.squashfs")
+					if err := exec.Command("mksquashfs", sqDir, sqOut,
+						"-noappend", "-quiet").Run(); err == nil {
+						if b, err := os.ReadFile(sqOut); err == nil {
+							putBin("/k3os/system/kernel/VER1/kernel.squashfs", b)
+							put("/k3os/system/kernel/VER1/initrd-k3os.img", "INITRD")
+						}
+					}
+				}
+			}
+		}
+	}
 	// debian d-i + suite metadata
 	put("/install.amd/vmlinuz", "KERNEL")
 	put("/install.amd/initrd.gz", "INITRD")
@@ -239,6 +262,30 @@ var providerMatrixSetup = map[string]func(t *testing.T, r *runCtx){
 		gentooStage3Base = srv.URL + "/"
 		t.Cleanup(func() { gentooStage3Base = old })
 	},
+	"rancheros-configurl": func(t *testing.T, r *runCtx) {
+		// Real ROS media keeps exactly one versioned pair in /boot;
+		// the shared kitchen /boot pool is deliberately crowded for
+		// the generic walkers, so rancheros gets its own honest ISO.
+		dir := t.TempDir()
+		kv := filepath.Join(dir, "vmlinuz")
+		ii := filepath.Join(dir, "initrd")
+		if err := os.WriteFile(kv, []byte("KERNEL"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(ii, []byte("INITRD"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		iso := filepath.Join(dir, "ros.iso")
+		if err := writeFilesISO(iso, "ROS", map[string]string{
+			"/boot/vmlinuz-4.14.138-rancher": kv,
+			"/boot/initrd-v1.5.8":            ii,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := confSet(r.confPath, map[string]string{"iso": iso}); err != nil {
+			t.Fatal(err)
+		}
+	},
 	"proxmox-autoinstall": func(t *testing.T, r *runCtx) {
 		stubProxmoxAIEnv(t)
 		dir := t.TempDir()
@@ -274,6 +321,11 @@ func TestProviderPrepareMatrix(t *testing.T) {
 		"arch-pacstrap":     true, // initramfs-linux.img >8.3 stem
 		"artix-basestrap":   true, // vmlinuz-x86_64 dash names
 	}
+	// k3os prepare() runs host unsquashfs on a real kernel.squashfs —
+	// the kitchen ISO only carries one when mksquashfs built it.
+	_, hasMksq := exec.LookPath("mksquashfs")
+	_, hasUnsq := exec.LookPath("unsquashfs")
+	k3osSQ := hasMksq == nil && hasUnsq == nil
 	names := make([]string, 0, len(providerCtors))
 	for n := range providerCtors {
 		names = append(names, n)
@@ -283,6 +335,9 @@ func TestProviderPrepareMatrix(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if needsRR[name] && !hasRR {
 				t.Skip("needs Rock Ridge ISO names — no xorriso/genisoimage on PATH")
+			}
+			if name == "k3os-configurl" && !k3osSQ {
+				t.Skip("needs mksquashfs+unsquashfs to embed/extract kernel.squashfs")
 			}
 			r := matrixRunCtx(t, iso)
 			prov := providerCtors[name]()

@@ -139,7 +139,7 @@ func fetchImage(url, dest, sha string) int {
 		return 1
 	}
 	if p != dest {
-		if err := copyFile(p, dest); err != nil {
+		if err := linkOrCopy(p, dest); err != nil {
 			fmt.Println(err)
 			return 1
 		}

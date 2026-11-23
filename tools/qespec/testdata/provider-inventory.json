@@ -1,0 +1,1153 @@
+{
+  "schema": "provider-inventory/v1",
+  "generatedAt": "2026-11-23T11:20:21Z",
+  "providers": {
+    "ubuntu-autoinstall": {
+      "id": "ubuntu-autoinstall",
+      "families": 1,
+      "cases": 21,
+      "arches": [
+        "amd64",
+        "arm64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 1,
+        "runningRetry": 0
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "ubuntu-desktop-autoinstall": {
+      "id": "ubuntu-desktop-autoinstall",
+      "families": 7,
+      "cases": 91,
+      "arches": [
+        "amd64",
+        "arm64"
+      ],
+      "lane": "install",
+      "completionKind": "serial",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 7,
+        "runningRetry": 0
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "nocloud-image": {
+      "id": "nocloud-image",
+      "families": 12,
+      "cases": 87,
+      "arches": [
+        "amd64",
+        "arm64"
+      ],
+      "lane": "install",
+      "completionKind": "none",
+      "needsSecondBoot": false,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "first-boot-image",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 12,
+        "runningRetry": 0
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "debian-preseed": {
+      "id": "debian-preseed",
+      "families": 12,
+      "cases": 51,
+      "arches": [
+        "amd64",
+        "arm64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 6,
+        "runningRetry": 5
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "windows-autounattend": {
+      "id": "windows-autounattend",
+      "families": 2,
+      "cases": 6,
+      "arches": [
+        "amd64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 1,
+        "runningRetry": 1
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "anaconda-kickstart": {
+      "id": "anaconda-kickstart",
+      "families": 21,
+      "cases": 335,
+      "arches": [
+        "amd64",
+        "arm64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 9,
+        "runningRetry": 11
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "photon-kickstart": {
+      "id": "photon-kickstart",
+      "families": 1,
+      "cases": 5,
+      "arches": [
+        "amd64"
+      ],
+      "lane": "install",
+      "completionKind": "webhook",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 0,
+        "runningRetry": 0
+      },
+      "lastRealResult": "never-run",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "opensuse-autoyast": {
+      "id": "opensuse-autoyast",
+      "families": 2,
+      "cases": 19,
+      "arches": [
+        "amd64",
+        "arm64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 0,
+        "runningRetry": 2
+      },
+      "lastRealResult": "running-retry",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "mageia-autoinst": {
+      "id": "mageia-autoinst",
+      "families": 1,
+      "cases": 1,
+      "arches": [
+        "amd64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 1,
+        "runningRetry": 0
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "alpine-unattended": {
+      "id": "alpine-unattended",
+      "families": 1,
+      "cases": 8,
+      "arches": [
+        "amd64",
+        "arm64"
+      ],
+      "lane": "install",
+      "completionKind": "serial",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 1,
+        "runningRetry": 0
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "arch-pacstrap": {
+      "id": "arch-pacstrap",
+      "families": 2,
+      "cases": 2,
+      "arches": [
+        "amd64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 2,
+        "runningRetry": 0
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "nixos-serial": {
+      "id": "nixos-serial",
+      "families": 1,
+      "cases": 14,
+      "arches": [
+        "amd64",
+        "arm64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 0,
+        "runningRetry": 1
+      },
+      "lastRealResult": "running-retry",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "proxmox-autoinstall": {
+      "id": "proxmox-autoinstall",
+      "families": 4,
+      "cases": 18,
+      "arches": [
+        "amd64"
+      ],
+      "lane": "install",
+      "completionKind": "webhook",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 3,
+        "runningRetry": 1
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "openbsd-autoinstall": {
+      "id": "openbsd-autoinstall",
+      "families": 1,
+      "cases": 59,
+      "arches": [
+        "amd64",
+        "arm64"
+      ],
+      "lane": "install",
+      "completionKind": "serial",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 1,
+        "runningRetry": 0
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "freebsd-shell": {
+      "id": "freebsd-shell",
+      "families": 1,
+      "cases": 26,
+      "arches": [
+        "amd64",
+        "arm64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 1,
+        "runningRetry": 0
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "void-xbps": {
+      "id": "void-xbps",
+      "families": 1,
+      "cases": 19,
+      "arches": [
+        "amd64",
+        "arm64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 0,
+        "runningRetry": 1
+      },
+      "lastRealResult": "running-retry",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "gentoo-stage3": {
+      "id": "gentoo-stage3",
+      "families": 2,
+      "cases": 3,
+      "arches": [
+        "amd64",
+        "arm64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 0,
+        "runningRetry": 1
+      },
+      "lastRealResult": "running-retry",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "flatcar-ignition": {
+      "id": "flatcar-ignition",
+      "families": 1,
+      "cases": 9,
+      "arches": [
+        "amd64",
+        "arm64"
+      ],
+      "lane": "install",
+      "completionKind": "serial",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 1,
+        "runningRetry": 0
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "coreos-ignition": {
+      "id": "coreos-ignition",
+      "families": 1,
+      "cases": 5,
+      "arches": [
+        "amd64",
+        "arm64"
+      ],
+      "lane": "install",
+      "completionKind": "none",
+      "needsSecondBoot": false,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "first-boot-image",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 1,
+        "runningRetry": 0
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "combustion": {
+      "id": "combustion",
+      "families": 0,
+      "cases": 0,
+      "arches": [],
+      "lane": "none",
+      "completionKind": "none",
+      "needsSecondBoot": false,
+      "interactive": false,
+      "maxValidationLevel": "L0",
+      "installMethod": "first-boot-image",
+      "finalAccess": "none",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 0,
+        "runningRetry": 0
+      },
+      "lastRealResult": "never-run",
+      "limitations": [],
+      "exception": "microos-combustion-kvm",
+      "notes": "registered but unreachable: the only MicroOS kvm image never fires firstboot.target (upstream)"
+    },
+    "ubiquity-preseed": {
+      "id": "ubiquity-preseed",
+      "families": 15,
+      "cases": 119,
+      "arches": [
+        "amd64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 10,
+        "runningRetry": 2
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "slackware-live": {
+      "id": "slackware-live",
+      "families": 1,
+      "cases": 6,
+      "arches": [
+        "amd64"
+      ],
+      "lane": "install",
+      "completionKind": "serial",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 1,
+        "runningRetry": 0
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "artix-basestrap": {
+      "id": "artix-basestrap",
+      "families": 1,
+      "cases": 15,
+      "arches": [
+        "amd64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 0,
+        "runningRetry": 1
+      },
+      "lastRealResult": "running-retry",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "calculate-clinstall": {
+      "id": "calculate-clinstall",
+      "families": 1,
+      "cases": 1,
+      "arches": [
+        "amd64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 0,
+        "runningRetry": 1
+      },
+      "lastRealResult": "running-retry",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "guix-serial": {
+      "id": "guix-serial",
+      "families": 1,
+      "cases": 6,
+      "arches": [
+        "amd64",
+        "arm64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 0,
+        "runningRetry": 1
+      },
+      "lastRealResult": "running-retry",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "netbsd-sets": {
+      "id": "netbsd-sets",
+      "families": 1,
+      "cases": 11,
+      "arches": [
+        "amd64",
+        "arm64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 1,
+        "runningRetry": 0
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "vyos-live": {
+      "id": "vyos-live",
+      "families": 1,
+      "cases": 6,
+      "arches": [
+        "amd64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 1,
+        "runningRetry": 0
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "openwrt-serial": {
+      "id": "openwrt-serial",
+      "families": 1,
+      "cases": 79,
+      "arches": [
+        "amd64",
+        "arm64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 1,
+        "runningRetry": 0
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "kairos-configurl": {
+      "id": "kairos-configurl",
+      "families": 1,
+      "cases": 2,
+      "arches": [
+        "amd64",
+        "arm64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 1,
+        "runningRetry": 0
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "harvester-configurl": {
+      "id": "harvester-configurl",
+      "families": 1,
+      "cases": 2,
+      "arches": [
+        "amd64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 0,
+        "runningRetry": 1
+      },
+      "lastRealResult": "running-retry",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "rancheros-configurl": {
+      "id": "rancheros-configurl",
+      "families": 1,
+      "cases": 1,
+      "arches": [
+        "amd64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 0,
+        "runningRetry": 0
+      },
+      "lastRealResult": "never-run",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "turnkey-live": {
+      "id": "turnkey-live",
+      "families": 2,
+      "cases": 176,
+      "arches": [
+        "amd64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 0,
+        "runningRetry": 1
+      },
+      "lastRealResult": "running-retry",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "turnkey-clone": {
+      "id": "turnkey-clone",
+      "families": 1,
+      "cases": 91,
+      "arches": [
+        "amd64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 1,
+        "runningRetry": 0
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "solus-clone": {
+      "id": "solus-clone",
+      "families": 1,
+      "cases": 24,
+      "arches": [
+        "amd64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 0,
+        "runningRetry": 0
+      },
+      "lastRealResult": "never-run",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "parrot-live": {
+      "id": "parrot-live",
+      "families": 1,
+      "cases": 6,
+      "arches": [
+        "amd64",
+        "arm64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 0,
+        "runningRetry": 1
+      },
+      "lastRealResult": "running-retry",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "casper-clone": {
+      "id": "casper-clone",
+      "families": 30,
+      "cases": 156,
+      "arches": [
+        "amd64",
+        "arm64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 1,
+        "runningRetry": 2
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "live-clone": {
+      "id": "live-clone",
+      "families": 114,
+      "cases": 641,
+      "arches": [
+        "amd64",
+        "arm64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 0,
+        "runningRetry": 1
+      },
+      "lastRealResult": "running-retry",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "knoppix-clone": {
+      "id": "knoppix-clone",
+      "families": 1,
+      "cases": 3,
+      "arches": [
+        "amd64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 0,
+        "runningRetry": 0
+      },
+      "lastRealResult": "never-run",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "k3os-configurl": {
+      "id": "k3os-configurl",
+      "families": 1,
+      "cases": 1,
+      "arches": [
+        "amd64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 0,
+        "runningRetry": 0
+      },
+      "lastRealResult": "never-run",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "hardenedbsd-shell": {
+      "id": "hardenedbsd-shell",
+      "families": 1,
+      "cases": 3,
+      "arches": [
+        "amd64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 1,
+        "runningRetry": 0
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "ultramarine-live": {
+      "id": "ultramarine-live",
+      "families": 2,
+      "cases": 8,
+      "arches": [
+        "amd64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 2,
+        "runningRetry": 0
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "routeros-chr": {
+      "id": "routeros-chr",
+      "families": 1,
+      "cases": 1,
+      "arches": [
+        "amd64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 1,
+        "runningRetry": 0
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "macos-recovery": {
+      "id": "macos-recovery",
+      "families": 1,
+      "cases": 15,
+      "arches": [
+        "amd64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": true,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "second-boot-install",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 0,
+        "runningRetry": 2
+      },
+      "lastRealResult": "running-retry",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "macos-golden": {
+      "id": "macos-golden",
+      "families": 1,
+      "cases": 2,
+      "arches": [
+        "amd64"
+      ],
+      "lane": "install",
+      "completionKind": "none",
+      "needsSecondBoot": false,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "first-boot-image",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 2,
+        "runningRetry": 0
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "appliance-image": {
+      "id": "appliance-image",
+      "families": 24,
+      "cases": 104,
+      "arches": [
+        "amd64",
+        "arm64"
+      ],
+      "lane": "install",
+      "completionKind": "none",
+      "needsSecondBoot": true,
+      "interactive": true,
+      "maxValidationLevel": "L5",
+      "installMethod": "interactive-launch",
+      "finalAccess": "none",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 1,
+        "runningRetry": 0
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "visual": {
+      "id": "visual",
+      "families": 136,
+      "cases": 571,
+      "arches": [
+        "amd64",
+        "arm64"
+      ],
+      "lane": "install",
+      "completionKind": "none",
+      "needsSecondBoot": true,
+      "interactive": true,
+      "maxValidationLevel": "L4",
+      "installMethod": "interactive-launch",
+      "finalAccess": "none",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 1,
+        "runningRetry": 0
+      },
+      "lastRealResult": "pass",
+      "limitations": [],
+      "exception": null,
+      "notes": ""
+    },
+    "attach": {
+      "id": "attach",
+      "families": 0,
+      "cases": 0,
+      "arches": [],
+      "lane": "none",
+      "completionKind": "none",
+      "needsSecondBoot": false,
+      "interactive": false,
+      "maxValidationLevel": "L0",
+      "installMethod": "first-boot-image",
+      "finalAccess": "none",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 0,
+        "runningRetry": 0
+      },
+      "lastRealResult": "never-run",
+      "limitations": [],
+      "exception": null,
+      "notes": "not an installer \u2014 operates on a pre-existing VM; out of the install matrix by design"
+    }
+  }
+}

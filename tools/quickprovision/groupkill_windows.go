@@ -15,3 +15,7 @@ func groupKill(cmd *exec.Cmd) {
 		return cmd.Process.Kill()
 	}
 }
+
+// janitorDetach: Windows has no sessions to escape — the janitor is
+// already a separate process tree from the runner.
+func janitorDetach(cmd *exec.Cmd) {}

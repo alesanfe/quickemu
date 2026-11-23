@@ -1,42 +1,55 @@
 package qespec
 
 // e2e_provision_levels_test.go — E2E-001: every provisionMatrix case
-// carries an explicit automation level (L0–L7) derived from its
-// declared steps. The test is ungated and offline: it asserts the
-// classification invariants and logs the distribution so coverage
-// claims in reports always trace to a level, never to a bare "case
-// exists".
+// carries an explicit validation ceiling on the L0–L10 scale
+// (qelib.ValidationLevel) derived from its declared steps. The test
+// is ungated and offline: it asserts the classification invariants
+// and logs the distribution so coverage claims in reports always
+// trace to a level, never to a bare "case exists".
 
 import (
 	"slices"
 	"testing"
+
+	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
-// TestProvisionMatrixLevels classifies all cases and enforces the
-// contract between flags and steps:
-//   - interactive ⇒ L5 (visual hand-over can never claim install)
-//   - selfCompletes ⇒ L5 (the image IS the installed system, but the
-//     run still ends at launch — evidence is download+boot, not
-//     functional verification; appliance ≠ verified)
-//   - verify+seal ⇒ L7; wait-ssh without them ⇒ L6
-//   - postReboot cases must already be L7 (a reboot re-verify on a
-//     non-verified install would be meaningless)
+// TestProvisionMatrixLevels classifies all cases on the L0–L10
+// validation scale (qelib.ValidationLevel) and enforces the contract
+// between flags and steps:
+//   - interactive ⇒ L4 (visual hand-over: launch+boot-probe is the
+//     honest ceiling — no op channel to prove L5 live-env)
+//   - selfCompletes ⇒ L5 (the image IS the installed live system)
+//   - wait-ssh / verify+seal ⇒ L9 (SSH/QGA confirms identity)
+//   - launch-installed without ssh ⇒ L8 (clean reboot from disk)
+//   - await-install without second boot ⇒ L7 (install completed)
+//   - live-clone ⇒ ≥L8 (a clone that never reboots off disk is
+//     not validated)
+//   - postReboot ⇒ L9 already (re-verify on a non-verified install
+//     would be meaningless)
 func TestProvisionMatrixLevels(t *testing.T) {
 	counts := map[string]int{}
 	var offenders []string
+	rank := func(l string) int {
+		lvl, _ := qelib.ParseValidationLevel(l)
+		return int(lvl)
+	}
 	for _, tc := range provisionMatrix {
 		lvl := tc.e2eLevel()
 		counts[lvl]++
 		switch {
-		case tc.interactive && lvl != "L5":
+		case tc.interactive && lvl != "L4":
 			offenders = append(offenders,
 				tc.name+": interactive but level "+lvl)
 		case tc.selfCompletes && lvl != "L5":
 			offenders = append(offenders,
 				tc.name+": selfCompletes but level "+lvl)
-		case tc.postReboot && lvl != "L7":
+		case tc.postReboot && lvl != "L9":
 			offenders = append(offenders,
 				tc.name+": postReboot but level "+lvl)
+		case tc.wantProvide == "live-clone" && rank(lvl) < 8:
+			offenders = append(offenders,
+				tc.name+": live-clone below L8 ("+lvl+")")
 		}
 	}
 	if len(offenders) > 0 {
@@ -57,7 +70,10 @@ func TestProvisionMatrixLevels(t *testing.T) {
 	// Provider rollup: a provider's level is the MAX its cases
 	// reach — "nivel real a cada provider" (E2E-001). interactive
 	// providers cap at L5 by construction.
-	lvlRank := map[string]int{"L0": 0, "L4": 4, "L5": 5, "L6": 6, "L7": 7}
+	lvlRank := map[string]int{}
+	for i := 0; i <= 10; i++ {
+		lvlRank[qelib.ValidationLevel(i).String()] = i
+	}
 	provBest := map[string]string{}
 	provCases := map[string]int{}
 	for _, tc := range provisionMatrix {

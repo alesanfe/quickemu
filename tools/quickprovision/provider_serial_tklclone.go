@@ -251,6 +251,9 @@ if ! grep -q 'console=ttyS0' /mnt/dst/etc/default/grub; then
     /mnt/dst/etc/default/grub
 fi
 
+# chroot starts a fresh shell — DISK must be exported or the
+# grub-install target inside resolves empty.
+export DISK
 chroot /mnt/dst /bin/bash -s <<'CHROOT'
 set -ex
 export DEBIAN_FRONTEND=noninteractive DEBIAN_PRIORITY=critical
@@ -297,9 +300,16 @@ apt-get install -y qemu-guest-agent 2>&1 | tail -3 || true
 systemctl enable qemu-guest-agent 2>/dev/null || true
 # bootloader: grub-pc only exists for i386-pc in this image — the conf
 # boots this disk with boot="legacy" so SeaBIOS finds the MBR bootimg.
-grub-install --target=i386-pc /dev/vda 2>&1 | tail -8 || true
+# $DISK is the detected root disk (vda under virtio, sda otherwise) —
+# the old hardcoded /dev/vda + || true installed nowhere on non-virtio
+# guests and still read as success.
+grub-install --target=i386-pc "$DISK" 2>&1 | tail -8 || \
+  { echo "__TKL_CLONE_FAIL__ grubinstall"; exit 1; }
 update-grub 2>&1 | tail -5 || grub-mkconfig -o /boot/grub/grub.cfg 2>&1 | tail -3 || true
 [ -s /boot/grub/grub.cfg ] || { echo "__TKL_CLONE_FAIL__ nogrubcfg"; exit 1; }
+# A cfg with no linux entry (memtest-only or stale) boots nowhere —
+# same D23-class check casper-clone already runs.
+grep -q 'vmlinuz' /boot/grub/grub.cfg || { echo "__TKL_CLONE_FAIL__ nolinuxentry"; exit 1; }
 sync
 CHROOT
 

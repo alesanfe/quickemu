@@ -38,6 +38,8 @@ func dispatch(args []string) int {
 		return cmdPlan(args[2:])
 	case "validate":
 		return cmdValidate(args[2:])
+	case "janitor":
+		return janitorMain(args)
 	case "run":
 		return cmdRun(args[2:])
 	case "status":
@@ -74,6 +76,8 @@ Usage:
   quickprovision run    --profile <file.toml>   Execute a run; JSONL events on stdout
                    [--dir <workdir>]         where quickget places the VM (default: .)
                    [--keep]                  leave the VM running on failure
+                   [--delete-vm]             delete the VM dir+conf when the run
+                                             ends (created VMs only — CI/matrix)
                    [--repair-approve <lvls>] auto-run gated repairs — csv of
                                               safe-confirm|privileged-confirm|all
                    [--attach <vm|dir|conf>]   provision+verify an already-installed
@@ -141,6 +145,9 @@ var amd64OnlyProviders = map[string]bool{
 	"harvester-configurl":  true, // Harvester OS is x86_64 only
 	"routeros-chr":         true, // CHR images are x86 only
 	"openwrt-serial":       true, // OpenWrt x86/64 target images
+	"live-clone":           true, // install script installs i386-pc grub
+	"casper-clone":         true, // grub-install targets x86_64-efi/i386-pc
+	"rancheros-configurl":  true, // RancherOS ships x86_64 ISOs only
 }
 
 // normArch folds the common aliases so warnings compare canonically.
@@ -403,13 +410,24 @@ func cmdRun(args []string) int {
 	// --attach <vm|dir|conf> provisions/verifies an already-installed
 	// VM — no provider inference, no install, no seal.
 	if attachArg != "" {
+		if hasFlag(args, "--delete-vm") {
+			emitErr("BAD_ARGS",
+				"--attach borrows the user's VM — --delete-vm would destroy it")
+			return 2
+		}
 		return runAttach(p, filepath.Dir(abs), dir, attachArg, hasFlag(args, "--keep"))
+	}
+	if hasFlag(args, "--keep") && hasFlag(args, "--delete-vm") {
+		emitErr("BAD_ARGS",
+			"--keep (leave the VM running on failure) and --delete-vm are mutually exclusive")
+		return 2
 	}
 	if _, err := pickProvider(p); err != nil {
 		emitErr("NO_PROVIDER", err.Error())
 		return 1
 	}
-	return run(p, filepath.Dir(abs), dir, hasFlag(args, "--keep"))
+	return run(p, filepath.Dir(abs), dir,
+		hasFlag(args, "--keep"), hasFlag(args, "--delete-vm"))
 }
 
 func cmdStatus(args []string) int {
@@ -718,7 +736,8 @@ func cmdResume(args []string) int {
 		return 1
 	}
 	return runSteps(p, filepath.Dir(st.Profile), st.Workdir,
-		hasFlag(args, "--keep"), st, provOverride)
+		hasFlag(args, "--keep"), hasFlag(args, "--delete-vm"),
+		st, provOverride)
 }
 
 // latestUnfinishedRun scans <vmdir>/.quickprovision/*/state.json and picks

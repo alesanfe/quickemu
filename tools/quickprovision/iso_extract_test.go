@@ -140,6 +140,78 @@ func TestExtractBootfilesRockRidge(t *testing.T) {
 	}
 }
 
+// Flavoured archiso respins (omarchy t2, ultimate-edition zen,
+// athenaos aegis) suffix the kernel/initrd pair — the exact wants
+// can't spell them, but a dir holding exactly one vmlinuz*linux* and
+// one initramfs*linux* file is an unambiguous pair.
+func TestExtractLivePairFlavoured(t *testing.T) {
+	iso := isoFixture(t, "ARCH", map[string]string{
+		"/arch/boot/x86_64/vmlinuz-linux-zen":       "K",
+		"/arch/boot/x86_64/initramfs-linux-zen.img": "I",
+		"/arch/airootfs.sfs":                        "S",
+	})
+	got, err := extractLivePair(iso, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for canon, want := range map[string]string{
+		"vmlinuz-linux": "K", "initramfs-linux.img": "I"} {
+		b, err := os.ReadFile(got[canon])
+		if err != nil || string(b) != want {
+			t.Fatalf("%s → %q/%v", canon, b, err)
+		}
+	}
+}
+
+// Two dirs each holding a valid pair → the pick would be a guess;
+// fail honestly so the OS stays on the visual path.
+func TestExtractLivePairAmbiguous(t *testing.T) {
+	iso := isoFixture(t, "ARCH", map[string]string{
+		"/a/boot/x86_64/vmlinuz-linux-zen":       "K1",
+		"/a/boot/x86_64/initramfs-linux-zen.img": "I1",
+		"/b/boot/x86_64/vmlinuz-linux-lts":       "K2",
+		"/b/boot/x86_64/initramfs-linux-lts.img": "I2",
+	})
+	if _, err := extractLivePair(iso, t.TempDir()); err == nil {
+		t.Fatal("two live pairs must fail, not guess")
+	}
+}
+
+// A dir with a kernel but no matching initrd is not a pair.
+func TestExtractLivePairIncomplete(t *testing.T) {
+	iso := isoFixture(t, "ARCH", map[string]string{
+		"/arch/boot/x86_64/vmlinuz-linux-zen": "K",
+		"/arch/airootfs.sfs":                  "S",
+	})
+	if _, err := extractLivePair(iso, t.TempDir()); err == nil {
+		t.Fatal("kernel without initrd must fail")
+	}
+}
+
+// isoLiveBasedir reports the top-level dir holding airootfs.sfs —
+// blackarch/sysresccd respins rename it and the cmdline needs
+// archisobasedir=… to find the rootfs.
+func TestISOLiveBasedir(t *testing.T) {
+	iso := isoFixture(t, "ARCH", map[string]string{
+		"/sysresccd/airootfs.sfs":              "S",
+		"/sysresccd/boot/x86_64/vmlinuz":       "K",
+		"/sysresccd/boot/x86_64/sysresccd.img": "I",
+	})
+	got, err := isoLiveBasedir(iso)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "sysresccd" {
+		t.Fatalf("basedir %q, want sysresccd", got)
+	}
+	// No squashfs → empty, caller falls back to the arch default.
+	iso2 := isoFixture(t, "X", map[string]string{"/a/b": "x"})
+	got, err = isoLiveBasedir(iso2)
+	if err != nil || got != "" {
+		t.Fatalf("no-squashfs basedir %q/%v", got, err)
+	}
+}
+
 // PVD volume id: space-padded to 32 bytes — interior spaces survive,
 // trailing pad is trimmed, and the field never leaks past byte 72.
 func TestIsoVolumeIDPadding(t *testing.T) {

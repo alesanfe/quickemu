@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
 // ---- spec/functional/quickreport_entry_spec.sh ----
@@ -15,7 +17,7 @@ func TestQuickreportComposition(t *testing.T) {
 	if r.Failed() {
 		t.Fatalf("quickreport rc=%d\n%s", r.Code, r.Combined())
 	}
-	r.Contains(t, "Quickemu", "Memory", "QEMU", "CPU", "Quickemu 5.1.0")
+	r.Contains(t, "Quickemu", "Memory", "QEMU", "CPU", "Quickemu "+qelib.QEVersion)
 }
 
 func TestQuickreportMissingQuickemu(t *testing.T) {

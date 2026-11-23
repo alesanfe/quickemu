@@ -284,6 +284,89 @@ func cacheDownload(url, data, meta, key string, m *cacheMeta, wantSHA string) (s
 	return data, nil
 }
 
+// linkOrCopy hardlinks src to dst when the filesystem allows — the
+// VM-dir ISO then shares the cache entry's inode at zero extra bytes
+// (cache artifacts are never rewritten in place: revalidation stores
+// a fresh inode via .part+rename, and eviction only unlinks). Falls
+// back to a real copy for cross-device or existing destinations.
+func linkOrCopy(src, dst string) error {
+	if err := os.Link(src, dst); err == nil {
+		return nil
+	}
+	return copyFile(src, dst)
+}
+
+// stalePartAge bounds how long an orphaned .part may sit in the
+// cache: fetch resumes in-flight parts, but a crash or a killed
+// process leaves one forever — a single 4 GB remnant would survive
+// every eviction pass since only data files are counted.
+const stalePartAge = 24 * time.Hour
+
+// liveLock reports whether a *.lock dir names a still-running pid —
+// the same liveness contract cacheLock uses for reclaim. A lockdir
+// whose pid file is absent or still empty counts as live while its
+// mtime is inside the creation window: reclaiming in that gap is
+// exactly the race cacheLock refuses to take.
+func liveLock(lockdir string) bool {
+	b, err := os.ReadFile(filepath.Join(lockdir, "pid"))
+	var pid int
+	if err == nil {
+		if _, serr := fmt.Sscanf(string(b), "%d", &pid); serr == nil && pid > 0 {
+			return qelib.Alive(pid)
+		}
+	}
+	if st, err := os.Stat(lockdir); err == nil &&
+		time.Since(st.ModTime()) < time.Minute {
+		return true
+	}
+	return false
+}
+
+// cacheHygiene removes entries the LRU pass must never count: stale
+// .part remnants, orphan .meta sidecars whose data file is gone and
+// .lock dirs left by dead downloaders.
+func cacheHygiene(dir string, ents []os.DirEntry) {
+	live := map[string]bool{}
+	for _, e := range ents {
+		n := e.Name()
+		if strings.HasSuffix(n, ".lock") && e.IsDir() {
+			live[strings.TrimSuffix(n, ".lock")] = liveLock(filepath.Join(dir, n))
+		}
+	}
+	data := map[string]bool{}
+	for _, e := range ents {
+		n := e.Name()
+		if !strings.HasSuffix(n, ".meta") && !strings.HasSuffix(n, ".lock") &&
+			!strings.HasSuffix(n, ".part") && e.Type().IsRegular() {
+			data[n] = true
+		}
+	}
+	for _, e := range ents {
+		n := e.Name()
+		p := filepath.Join(dir, n)
+		switch {
+		case strings.HasSuffix(n, ".part"):
+			key := strings.TrimSuffix(n, ".part")
+			if live[key] {
+				continue // in-flight download — resumable, keep
+			}
+			if st, err := e.Info(); err == nil &&
+				time.Since(st.ModTime()) > stalePartAge {
+				os.Remove(p)
+			}
+		case strings.HasSuffix(n, ".meta"):
+			key := strings.TrimSuffix(n, ".meta")
+			if !data[key] {
+				os.Remove(p)
+			}
+		case strings.HasSuffix(n, ".lock") && e.IsDir():
+			if !live[strings.TrimSuffix(n, ".lock")] {
+				os.RemoveAll(p)
+			}
+		}
+	}
+}
+
 // evictLRU drops least-recently-used entries until the cache fits
 // dlCacheMax(). Lock dirs and in-flight .part files are skipped —
 // an entry being downloaded by another process is never evicted.
@@ -293,6 +376,7 @@ func evictLRU() {
 	if err != nil {
 		return
 	}
+	cacheHygiene(dir, ents)
 	type item struct {
 		path string
 		size int64

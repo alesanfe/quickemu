@@ -228,6 +228,6 @@ func runAttach(p *Profile, profileDir, workdir, attachArg string, keepVM bool) i
 		emitErr("BAD_ATTACH", err.Error())
 		return 1
 	}
-	return runSteps(p, profileDir, workdir, keepVM, nil,
+	return runSteps(p, profileDir, workdir, keepVM, false, nil,
 		&attachProvider{confPath: confPath})
 }

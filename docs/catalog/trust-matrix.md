@@ -10,6 +10,7 @@ output / the `--trust` gate in quickget-cli.
 
 | Grade | Meaning | Download policy |
 |-------|---------|-----------------|
+| A+ | Checksum document carries a vendor signature verified at resolution time (signify/Ed25519; e.g. openbsd `SHA256.sig`) | verified + authenticated |
 | A | Digest fetched over HTTPS from the same origin (or a related subdomain) as the artifact | verified |
 | B | Digest present but from a different origin, or served over cleartext | verified, warning |
 | C | Digest returned by a scrape resolver with opaque provenance | verified, warning |

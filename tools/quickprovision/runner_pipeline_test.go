@@ -570,7 +570,7 @@ func TestRunStepsFullPipeline(t *testing.T) {
 	workdir, confPath, srv := pipelineEnv(t, fakeQuickemuSh)
 	vmDir := filepath.Dir(confPath)
 
-	rc := runSteps(pipelineProfile(srv), "", workdir, false, nil,
+	rc := runSteps(pipelineProfile(srv), "", workdir, false, false, nil,
 		fakePipeProvider{})
 	if rc != 0 {
 		t.Fatalf("runSteps rc=%d", rc)
@@ -720,7 +720,7 @@ func TestRunStepsResumePipeline(t *testing.T) {
 		CurrentStep: "await-install", LastError: "old boom",
 		CreatedAt: "2020-01-01T00:00:00Z", UpdatedAt: "2020-01-01T00:00:00Z",
 	}
-	rc := runSteps(pipelineProfile(srv), "", workdir, false, prior,
+	rc := runSteps(pipelineProfile(srv), "", workdir, false, false, prior,
 		fakePipeProvider{})
 	if rc != 0 {
 		t.Fatalf("resume rc=%d", rc)
@@ -761,7 +761,7 @@ func TestRunStepsResumePipeline(t *testing.T) {
 // where/why, the VM is shut down and rc=1.
 func TestRunStepsStepFailure(t *testing.T) {
 	workdir, confPath, srv := pipelineEnv(t, fakeQuickemuSh)
-	rc := runSteps(pipelineProfile(srv), "", workdir, false, nil,
+	rc := runSteps(pipelineProfile(srv), "", workdir, false, false, nil,
 		fakePipeProvider{failStep: "prepare"})
 	if rc != 1 {
 		t.Fatalf("rc=%d, want 1", rc)
@@ -811,7 +811,7 @@ func TestRunStepsCancelled(t *testing.T) {
 		OpID: "op-cancel", CompletedIndex: 0, Status: "running",
 		CreatedAt: "2020-01-01T00:00:00Z",
 	}
-	rc := runSteps(pipelineProfile(srv), "", workdir, false, prior,
+	rc := runSteps(pipelineProfile(srv), "", workdir, false, false, prior,
 		fakePipeProvider{})
 	if rc != 1 {
 		t.Fatalf("rc=%d, want 1", rc)
@@ -855,7 +855,7 @@ func TestRunStepsVisualFallback(t *testing.T) {
 	workdir, confPath, srv := pipelineEnv(t, fakeQuickemuFailOnceSh)
 	p := pipelineProfile(srv)
 	p.Automation.AllowVisualInstall = true
-	rc := runSteps(p, "", workdir, false, nil, fakePipeProvider{})
+	rc := runSteps(p, "", workdir, false, false, nil, fakePipeProvider{})
 	if rc != 0 {
 		t.Fatalf("rc=%d", rc)
 	}

@@ -243,6 +243,15 @@ func getArgs(osName, release, edition string, noConf bool) []string {
 	if unattended {
 		args = append(args, "--unattended")
 	}
+	if cacheGet {
+		args = append(args, "--cache")
+	}
+	if offlineGet {
+		args = append(args, "--offline")
+	}
+	if overlayGet {
+		args = append(args, "--overlay")
+	}
 	return args
 }
 

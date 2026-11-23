@@ -242,7 +242,7 @@ func renderUbuntuAutoinstall(p *Profile, hash, keysYAML string) string {
 	fmt.Fprintf(&sb, "    allow-pw: %v\n", p.Identity.AllowPwAuth || p.Identity.Password != "")
 	sb.WriteString("    authorized-keys:\n")
 	sb.WriteString(keysYAML)
-	sb.WriteString("  storage:\n    layout:\n      name: direct\n")
+	sb.WriteString("  storage:\n    layout:\n      name: lvm\n")
 	sb.WriteString("  packages:\n    - qemu-guest-agent\n")
 	sb.WriteString("  late-commands:\n")
 	fmt.Fprintf(&sb, "    - 'echo \"%s ALL=(ALL) NOPASSWD:ALL\" > /target/etc/sudoers.d/%s'\n", user, user)

@@ -1,0 +1,6 @@
+{
+	"json.maxItemsComputed": 500,
+	"files.watcherExclude": {
+		"**/catalog/data/catalog.json": true
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"github.com/alesanfe/quickemu/tools/qelib"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -25,14 +26,75 @@ func (r *runCtx) resolve() error {
 			r.opID = id
 		}
 	}
+	// B-002: pin the resolution — a "latest"/empty release resolves
+	// to the concrete cell the variants API reports, so a resumed or
+	// replayed campaign never re-resolves a moving alias. Best-effort:
+	// an unresolvable probe records the request only.
+	req := r.p.System.Release
+	resRel, resEd, resArch := r.resolveVariant(req)
+	r.resolvedRelease, r.resolvedEdition, r.resolvedArch = resRel, resEd, resArch
 	r.e.emit("plan.resolved", map[string]any{
 		"conf": r.confPath, "sshPort": r.sshPort,
 		// AUT-STA-004/005: the ops-journal id + VM dir let consumers
 		// poll `status` for THIS run without waiting for
 		// run.completed to reveal the layout.
 		"vmDir": r.vmDir, "opId": r.opID,
-		"steps": planSteps(r.prov, r.p)})
+		"steps":            planSteps(r.prov, r.p),
+		"requestedRelease": req, "requestedEdition": r.p.System.Edition,
+		"resolvedRelease": resRel, "resolvedEdition": resEd,
+		"resolvedArch": resArch})
 	return nil
+}
+
+// resolveVariant asks `quickget --variants <os> <release>` which
+// concrete cell the requested pin materialises into — the domain
+// boundary for latest/empty aliases, so the runner never re-derives
+// release resolution. Returns ""s when the probe fails or the entry
+// resolves no matching row.
+func (r *runCtx) resolveVariant(release string) (rel, ed, arch string) {
+	bin, err := qelib.FindTool("quickget")
+	if err != nil {
+		return "", "", ""
+	}
+	args := []string{"--variants", r.p.System.OS}
+	if release != "" {
+		args = append(args, release)
+	}
+	out, err := exec.Command(bin, args...).Output()
+	if err != nil {
+		return "", "", ""
+	}
+	var env struct {
+		Data struct {
+			Variants []struct {
+				Release   string `json:"release"`
+				Edition   string `json:"edition"`
+				Arch      string `json:"arch"`
+				Available bool   `json:"available"`
+			} `json:"variants"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(out, &env) != nil {
+		return "", "", ""
+	}
+	wantEd := r.p.System.Edition
+	wantArch := r.p.System.Arch
+	if wantArch == "" {
+		wantArch = "amd64"
+	}
+	for _, v := range env.Data.Variants {
+		if !v.Available {
+			continue
+		}
+		if wantEd != "" && v.Edition != wantEd {
+			continue
+		}
+		if v.Arch != "" && v.Arch != wantArch {
+			continue
+		}
+		return v.Release, v.Edition, v.Arch
+	}
+	return "", "", ""
 }
 
 // emitIdentity publishes the ops-journal identity as soon as it is
@@ -73,7 +135,11 @@ func (r *runCtx) acquire(ctx context.Context) error {
 		r.emitIdentity()
 		return nil
 	}
-	args := []string{"--disable-unattended", r.p.System.OS, r.p.System.Release}
+	// --cache routes the ISO fetch through the shared dl cache —
+	// back-to-back provisions of the same release dedupe the download
+	// instead of re-pulling gigabytes per run.
+	args := []string{"--disable-unattended", "--cache",
+		r.p.System.OS, r.p.System.Release}
 	if r.p.System.Edition != "" {
 		args = append(args, r.p.System.Edition)
 	}
@@ -260,6 +326,12 @@ func (r *runCtx) bootProbe(ctx context.Context) error {
 		ev["serialTail"] = tail
 	} else {
 		ev["serialBytes"] = 0
+	}
+	// Framebuffer evidence: a launched installer/desktop that drew on
+	// screen is stronger proof than a live pid — blank/dead display is
+	// recorded honestly (drawn=false), never fatal to the probe.
+	if st := r.screenEvidence("boot"); st != nil {
+		ev["screen"] = st
 	}
 	if js, err := json.MarshalIndent(ev, "", "  "); err == nil {
 		_ = os.WriteFile(filepath.Join(r.artDir, "boot-evidence.json"),

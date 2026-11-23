@@ -61,11 +61,11 @@ func inventoryProviders(t *testing.T) []providerFacts {
 // QP-GOV-001/004: the canonical count is whatever providerCtors
 // holds — pinned so adding/removing a provider forces a conscious
 // update of every consumer (matrix, docs, tests). The original
-// analysis said 34; the map actually holds 37 — reconciled here.
+// analysis said 34; the map actually holds 45 — reconciled here.
 func TestProviderInventoryCount(t *testing.T) {
 	inv := inventoryProviders(t)
-	if len(inv) != 44 {
-		t.Fatalf("providerCtors holds %d providers, expected 44", len(inv))
+	if len(inv) != 47 {
+		t.Fatalf("providerCtors holds %d providers, expected 47", len(inv))
 	}
 	seen := map[string]bool{}
 	for _, f := range inv {
@@ -97,7 +97,8 @@ func TestProviderSerialDriverCensus(t *testing.T) {
 	wantDrivers := []string{
 		"arch-pacstrap", "artix-basestrap", "calculate-clinstall",
 		"casper-clone", "flatcar-ignition", "freebsd-shell", "gentoo-stage3",
-		"guix-serial", "hardenedbsd-shell", "live-clone", "macos-recovery",
+		"guix-serial", "hardenedbsd-shell", "knoppix-clone", "live-clone",
+		"macos-recovery",
 		"netbsd-sets", "nixos-serial", "openbsd-autoinstall",
 		"openwrt-serial", "parrot-live",
 		"proxmox-autoinstall", "routeros-chr",
@@ -134,6 +135,7 @@ func TestDriveSerialScriptCallers(t *testing.T) {
 		"gentoo-stage3": true, "guix-serial": true,
 		"nixos-serial": true, "slackware-live": true,
 		"solus-clone": true, "void-xbps": true, "live-clone": true,
+		"knoppix-clone": true,
 	}
 	files, err := filepath.Glob("provider_*.go")
 	if err != nil {
@@ -178,15 +180,16 @@ func TestDriveSerialScriptCallers(t *testing.T) {
 			fileHasCall[fn] = true
 		}
 	}
-	// Eleven call sites — flatcar-ignition lives in provider_misc.go
+	// Twelve call sites — flatcar-ignition lives in provider_misc.go
 	// and was missed by the original "eight providers" census; artix
 	// is back on the serial channel via init=/bin/sh (its live media
 	// exposes no ttyS0 getty, and the VGA sendkey path raced the
 	// getty login fields); solus-clone joined once its Calamares-only
 	// media proved it needs the serial clone path; live-clone
-	// generalises that clone to any live rootfs.
-	if total != 11 {
-		t.Fatalf("driveSerialScript call sites = %d, want 11", total)
+	// generalises that clone to any live rootfs; knoppix-clone drives
+	// the documented poor-man's install over init=/bin/bash.
+	if total != 12 {
+		t.Fatalf("driveSerialScript call sites = %d, want 12", total)
 	}
 	// Each expected provider's id() string and a driveSerialScript
 	// call must share a file — that file is its driveInstall home.

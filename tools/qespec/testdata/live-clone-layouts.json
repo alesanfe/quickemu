@@ -1,0 +1,3858 @@
+{
+  "cases": {
+    "abora-latest-cosmic": {
+      "edition": "cosmic",
+      "layout": "generic",
+      "os": "abora",
+      "release": "latest"
+    },
+    "abora-latest-gnome": {
+      "edition": "gnome",
+      "layout": "generic",
+      "os": "abora",
+      "release": "latest"
+    },
+    "abora-latest-hyprland": {
+      "edition": "hyprland",
+      "layout": "generic",
+      "os": "abora",
+      "release": "latest"
+    },
+    "abora-latest-kde": {
+      "edition": "kde",
+      "layout": "generic",
+      "os": "abora",
+      "release": "latest"
+    },
+    "abora-latest-other": {
+      "edition": "other",
+      "layout": "generic",
+      "os": "abora",
+      "release": "latest"
+    },
+    "abora-v4-0-cosmic": {
+      "edition": "cosmic",
+      "layout": "generic",
+      "os": "abora",
+      "release": "v4.0"
+    },
+    "abora-v4-0-gnome": {
+      "edition": "gnome",
+      "layout": "generic",
+      "os": "abora",
+      "release": "v4.0"
+    },
+    "abora-v4-0-hyprland": {
+      "edition": "hyprland",
+      "layout": "generic",
+      "os": "abora",
+      "release": "v4.0"
+    },
+    "abora-v4-0-kde": {
+      "edition": "kde",
+      "layout": "generic",
+      "os": "abora",
+      "release": "v4.0"
+    },
+    "abora-v4-0-other": {
+      "edition": "other",
+      "layout": "generic",
+      "os": "abora",
+      "release": "v4.0"
+    },
+    "abora-v4-1-cosmic": {
+      "edition": "cosmic",
+      "layout": "generic",
+      "os": "abora",
+      "release": "v4.1"
+    },
+    "abora-v4-1-gnome": {
+      "edition": "gnome",
+      "layout": "generic",
+      "os": "abora",
+      "release": "v4.1"
+    },
+    "abora-v4-1-hyprland": {
+      "edition": "hyprland",
+      "layout": "generic",
+      "os": "abora",
+      "release": "v4.1"
+    },
+    "abora-v4-1-kde": {
+      "edition": "kde",
+      "layout": "generic",
+      "os": "abora",
+      "release": "v4.1"
+    },
+    "abora-v4-1-other": {
+      "edition": "other",
+      "layout": "generic",
+      "os": "abora",
+      "release": "v4.1"
+    },
+    "adelie-1-0-install": {
+      "edition": "install",
+      "layout": "generic",
+      "os": "adelie",
+      "release": "1.0"
+    },
+    "adelie-1-0-kde": {
+      "edition": "kde",
+      "layout": "generic",
+      "os": "adelie",
+      "release": "1.0"
+    },
+    "adelie-1-0-lxqt": {
+      "edition": "lxqt",
+      "layout": "generic",
+      "os": "adelie",
+      "release": "1.0"
+    },
+    "adelie-1-0-mate": {
+      "edition": "mate",
+      "layout": "generic",
+      "os": "adelie",
+      "release": "1.0"
+    },
+    "adelie-1-0-xfce": {
+      "edition": "xfce",
+      "layout": "generic",
+      "os": "adelie",
+      "release": "1.0"
+    },
+    "altlinux-11-education": {
+      "edition": "education",
+      "layout": "generic",
+      "os": "altlinux",
+      "release": "11"
+    },
+    "altlinux-11-kworkstation": {
+      "edition": "kworkstation",
+      "layout": "generic",
+      "os": "altlinux",
+      "release": "11"
+    },
+    "altlinux-11-simply": {
+      "edition": "simply",
+      "layout": "generic",
+      "os": "altlinux",
+      "release": "11"
+    },
+    "altlinux-11-workstation": {
+      "edition": "workstation",
+      "layout": "generic",
+      "os": "altlinux",
+      "release": "11"
+    },
+    "amogos-x64-1-2-0": {
+      "edition": "",
+      "layout": "modular",
+      "os": "amogos",
+      "release": "x64-1.2.0"
+    },
+    "amogos-x64-1-3-0": {
+      "edition": "",
+      "layout": "modular",
+      "os": "amogos",
+      "release": "x64-1.3.0"
+    },
+    "amogos-x64-1-4-0": {
+      "edition": "",
+      "layout": "modular",
+      "os": "amogos",
+      "release": "x64-1.4.0"
+    },
+    "amogos-x64-1-4-1": {
+      "edition": "",
+      "layout": "modular",
+      "os": "amogos",
+      "release": "x64-1.4.1"
+    },
+    "amogos-x64-1-5-0": {
+      "edition": "",
+      "layout": "modular",
+      "os": "amogos",
+      "release": "x64-1.5.0"
+    },
+    "antergos-latest-minimal": {
+      "edition": "minimal",
+      "layout": "archiso",
+      "os": "antergos",
+      "release": "latest"
+    },
+    "antergos-latest-standard": {
+      "edition": "standard",
+      "layout": "archiso",
+      "os": "antergos",
+      "release": "latest"
+    },
+    "antix-21-base-runit": {
+      "edition": "base-runit",
+      "layout": "modular",
+      "os": "antix",
+      "release": "21"
+    },
+    "antix-21-base-sysv": {
+      "edition": "base-sysv",
+      "layout": "modular",
+      "os": "antix",
+      "release": "21"
+    },
+    "antix-21-core-runit": {
+      "edition": "core-runit",
+      "layout": "modular",
+      "os": "antix",
+      "release": "21"
+    },
+    "antix-21-core-sysv": {
+      "edition": "core-sysv",
+      "layout": "modular",
+      "os": "antix",
+      "release": "21"
+    },
+    "antix-21-full-runit": {
+      "edition": "full-runit",
+      "layout": "modular",
+      "os": "antix",
+      "release": "21"
+    },
+    "antix-21-full-sysv": {
+      "edition": "full-sysv",
+      "layout": "modular",
+      "os": "antix",
+      "release": "21"
+    },
+    "antix-21-net-runit": {
+      "edition": "net-runit",
+      "layout": "modular",
+      "os": "antix",
+      "release": "21"
+    },
+    "antix-21-net-sysv": {
+      "edition": "net-sysv",
+      "layout": "modular",
+      "os": "antix",
+      "release": "21"
+    },
+    "antix-22-base-runit": {
+      "edition": "base-runit",
+      "layout": "modular",
+      "os": "antix",
+      "release": "22"
+    },
+    "antix-22-base-sysv": {
+      "edition": "base-sysv",
+      "layout": "modular",
+      "os": "antix",
+      "release": "22"
+    },
+    "antix-22-core-runit": {
+      "edition": "core-runit",
+      "layout": "modular",
+      "os": "antix",
+      "release": "22"
+    },
+    "antix-22-core-sysv": {
+      "edition": "core-sysv",
+      "layout": "modular",
+      "os": "antix",
+      "release": "22"
+    },
+    "antix-22-full-runit": {
+      "edition": "full-runit",
+      "layout": "modular",
+      "os": "antix",
+      "release": "22"
+    },
+    "antix-22-full-sysv": {
+      "edition": "full-sysv",
+      "layout": "modular",
+      "os": "antix",
+      "release": "22"
+    },
+    "antix-22-net-runit": {
+      "edition": "net-runit",
+      "layout": "modular",
+      "os": "antix",
+      "release": "22"
+    },
+    "antix-22-net-sysv": {
+      "edition": "net-sysv",
+      "layout": "modular",
+      "os": "antix",
+      "release": "22"
+    },
+    "antix-23-1-base-runit": {
+      "edition": "base-runit",
+      "layout": "modular",
+      "os": "antix",
+      "release": "23.1"
+    },
+    "antix-23-1-base-sysv": {
+      "edition": "base-sysv",
+      "layout": "modular",
+      "os": "antix",
+      "release": "23.1"
+    },
+    "antix-23-1-core-runit": {
+      "edition": "core-runit",
+      "layout": "modular",
+      "os": "antix",
+      "release": "23.1"
+    },
+    "antix-23-1-core-sysv": {
+      "edition": "core-sysv",
+      "layout": "modular",
+      "os": "antix",
+      "release": "23.1"
+    },
+    "antix-23-1-full-runit": {
+      "edition": "full-runit",
+      "layout": "modular",
+      "os": "antix",
+      "release": "23.1"
+    },
+    "antix-23-1-full-sysv": {
+      "edition": "full-sysv",
+      "layout": "modular",
+      "os": "antix",
+      "release": "23.1"
+    },
+    "antix-23-1-net-runit": {
+      "edition": "net-runit",
+      "layout": "modular",
+      "os": "antix",
+      "release": "23.1"
+    },
+    "antix-23-1-net-sysv": {
+      "edition": "net-sysv",
+      "layout": "modular",
+      "os": "antix",
+      "release": "23.1"
+    },
+    "antix-23-2-base-runit": {
+      "edition": "base-runit",
+      "layout": "modular",
+      "os": "antix",
+      "release": "23.2"
+    },
+    "antix-23-2-base-sysv": {
+      "edition": "base-sysv",
+      "layout": "modular",
+      "os": "antix",
+      "release": "23.2"
+    },
+    "antix-23-2-core-runit": {
+      "edition": "core-runit",
+      "layout": "modular",
+      "os": "antix",
+      "release": "23.2"
+    },
+    "antix-23-2-core-sysv": {
+      "edition": "core-sysv",
+      "layout": "modular",
+      "os": "antix",
+      "release": "23.2"
+    },
+    "antix-23-2-full-runit": {
+      "edition": "full-runit",
+      "layout": "modular",
+      "os": "antix",
+      "release": "23.2"
+    },
+    "antix-23-2-full-sysv": {
+      "edition": "full-sysv",
+      "layout": "modular",
+      "os": "antix",
+      "release": "23.2"
+    },
+    "antix-23-2-net-runit": {
+      "edition": "net-runit",
+      "layout": "modular",
+      "os": "antix",
+      "release": "23.2"
+    },
+    "antix-23-2-net-sysv": {
+      "edition": "net-sysv",
+      "layout": "modular",
+      "os": "antix",
+      "release": "23.2"
+    },
+    "antix-23-base-runit": {
+      "edition": "base-runit",
+      "layout": "modular",
+      "os": "antix",
+      "release": "23"
+    },
+    "antix-23-base-sysv": {
+      "edition": "base-sysv",
+      "layout": "modular",
+      "os": "antix",
+      "release": "23"
+    },
+    "antix-23-core-runit": {
+      "edition": "core-runit",
+      "layout": "modular",
+      "os": "antix",
+      "release": "23"
+    },
+    "antix-23-core-sysv": {
+      "edition": "core-sysv",
+      "layout": "modular",
+      "os": "antix",
+      "release": "23"
+    },
+    "antix-23-full-runit": {
+      "edition": "full-runit",
+      "layout": "modular",
+      "os": "antix",
+      "release": "23"
+    },
+    "antix-23-full-sysv": {
+      "edition": "full-sysv",
+      "layout": "modular",
+      "os": "antix",
+      "release": "23"
+    },
+    "antix-23-net-runit": {
+      "edition": "net-runit",
+      "layout": "modular",
+      "os": "antix",
+      "release": "23"
+    },
+    "antix-23-net-sysv": {
+      "edition": "net-sysv",
+      "layout": "modular",
+      "os": "antix",
+      "release": "23"
+    },
+    "antix-26-1-core-sysv": {
+      "edition": "core-sysv",
+      "layout": "modular",
+      "os": "antix",
+      "release": "26.1"
+    },
+    "antix-26-1-full-sysv": {
+      "edition": "full-sysv",
+      "layout": "modular",
+      "os": "antix",
+      "release": "26.1"
+    },
+    "antix-26-core-sysv": {
+      "edition": "core-sysv",
+      "layout": "modular",
+      "os": "antix",
+      "release": "26"
+    },
+    "antix-26-full-sysv": {
+      "edition": "full-sysv",
+      "layout": "modular",
+      "os": "antix",
+      "release": "26"
+    },
+    "arch-linux-gui-latest-gnome": {
+      "edition": "gnome",
+      "layout": "archiso",
+      "os": "arch-linux-gui",
+      "release": "latest"
+    },
+    "arch-linux-gui-latest-plasma": {
+      "edition": "plasma",
+      "layout": "archiso",
+      "os": "arch-linux-gui",
+      "release": "latest"
+    },
+    "arch-linux-gui-latest-xfce": {
+      "edition": "xfce",
+      "layout": "archiso",
+      "os": "arch-linux-gui",
+      "release": "latest"
+    },
+    "archbang-latest": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "archbang",
+      "release": "latest"
+    },
+    "archcraft-latest": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "archcraft",
+      "release": "latest"
+    },
+    "archman-latest-xfce": {
+      "edition": "xfce",
+      "layout": "archiso",
+      "os": "archman",
+      "release": "latest"
+    },
+    "archstrike-2021-12-31": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "archstrike",
+      "release": "2021.12.31"
+    },
+    "armbian-latest-cinnamon": {
+      "edition": "cinnamon",
+      "layout": "generic",
+      "os": "armbian",
+      "release": "latest"
+    },
+    "armbian-latest-gnome": {
+      "edition": "gnome",
+      "layout": "generic",
+      "os": "armbian",
+      "release": "latest"
+    },
+    "armbian-latest-i3-wm": {
+      "edition": "i3-wm",
+      "layout": "generic",
+      "os": "armbian",
+      "release": "latest"
+    },
+    "armbian-latest-kde-plasma": {
+      "edition": "kde-plasma",
+      "layout": "generic",
+      "os": "armbian",
+      "release": "latest"
+    },
+    "armbian-latest-mate": {
+      "edition": "mate",
+      "layout": "generic",
+      "os": "armbian",
+      "release": "latest"
+    },
+    "armbian-latest-minimal": {
+      "edition": "minimal",
+      "layout": "generic",
+      "os": "armbian",
+      "release": "latest"
+    },
+    "armbian-latest-xfce": {
+      "edition": "xfce",
+      "layout": "generic",
+      "os": "armbian",
+      "release": "latest"
+    },
+    "athenaos-latest": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "athenaos",
+      "release": "latest"
+    },
+    "avlinux-latest": {
+      "edition": "",
+      "layout": "modular",
+      "os": "avlinux",
+      "release": "latest"
+    },
+    "biglinux-2026-10-03-k612": {
+      "edition": "k612",
+      "layout": "archiso",
+      "os": "biglinux",
+      "release": "2026-10-03"
+    },
+    "biglinux-2026-10-03-k618": {
+      "edition": "k618",
+      "layout": "archiso",
+      "os": "biglinux",
+      "release": "2026-10-03"
+    },
+    "biglinux-2026-10-03-k72": {
+      "edition": "k72",
+      "layout": "archiso",
+      "os": "biglinux",
+      "release": "2026-10-03"
+    },
+    "blackarch-2023-04-01": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "blackarch",
+      "release": "2023.04.01"
+    },
+    "blackarch-2023-05-01": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "blackarch",
+      "release": "2023.05.01"
+    },
+    "blankon-sinambung": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "blankon",
+      "release": "sinambung"
+    },
+    "bunsenlabs-beryllium": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "bunsenlabs",
+      "release": "beryllium"
+    },
+    "bunsenlabs-boron": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "bunsenlabs",
+      "release": "boron"
+    },
+    "bunsenlabs-carbon": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "bunsenlabs",
+      "release": "carbon"
+    },
+    "cachyos-latest-desktop": {
+      "edition": "desktop",
+      "layout": "archiso",
+      "os": "cachyos",
+      "release": "latest"
+    },
+    "cachyos-latest-handheld": {
+      "edition": "handheld",
+      "layout": "archiso",
+      "os": "cachyos",
+      "release": "latest"
+    },
+    "chimeralinux-20250214-base": {
+      "edition": "base",
+      "layout": "generic",
+      "os": "chimeralinux",
+      "release": "20250214"
+    },
+    "chimeralinux-20250214-gnome": {
+      "edition": "gnome",
+      "layout": "generic",
+      "os": "chimeralinux",
+      "release": "20250214"
+    },
+    "chimeralinux-20250214-plasma": {
+      "edition": "plasma",
+      "layout": "generic",
+      "os": "chimeralinux",
+      "release": "20250214"
+    },
+    "chimeralinux-20250420-base": {
+      "edition": "base",
+      "layout": "generic",
+      "os": "chimeralinux",
+      "release": "20250420"
+    },
+    "chimeralinux-20250420-gnome": {
+      "edition": "gnome",
+      "layout": "generic",
+      "os": "chimeralinux",
+      "release": "20250420"
+    },
+    "chimeralinux-20250420-plasma": {
+      "edition": "plasma",
+      "layout": "generic",
+      "os": "chimeralinux",
+      "release": "20250420"
+    },
+    "chimeralinux-20251220-base": {
+      "edition": "base",
+      "layout": "generic",
+      "os": "chimeralinux",
+      "release": "20251220"
+    },
+    "chimeralinux-20251220-gnome": {
+      "edition": "gnome",
+      "layout": "generic",
+      "os": "chimeralinux",
+      "release": "20251220"
+    },
+    "chimeralinux-20251220-plasma": {
+      "edition": "plasma",
+      "layout": "generic",
+      "os": "chimeralinux",
+      "release": "20251220"
+    },
+    "chimeralinux-latest-base": {
+      "edition": "base",
+      "layout": "generic",
+      "os": "chimeralinux",
+      "release": "latest"
+    },
+    "chimeralinux-latest-gnome": {
+      "edition": "gnome",
+      "layout": "generic",
+      "os": "chimeralinux",
+      "release": "latest"
+    },
+    "chimeralinux-latest-plasma": {
+      "edition": "plasma",
+      "layout": "generic",
+      "os": "chimeralinux",
+      "release": "latest"
+    },
+    "clearndr-1-0-0-desktop": {
+      "edition": "desktop",
+      "layout": "debianlive",
+      "os": "clearndr",
+      "release": "1.0.0"
+    },
+    "clearndr-1-0-0-nodesktop": {
+      "edition": "nodesktop",
+      "layout": "debianlive",
+      "os": "clearndr",
+      "release": "1.0.0"
+    },
+    "clearndr-latest-desktop": {
+      "edition": "desktop",
+      "layout": "debianlive",
+      "os": "clearndr",
+      "release": "latest"
+    },
+    "clearndr-latest-nodesktop": {
+      "edition": "nodesktop",
+      "layout": "debianlive",
+      "os": "clearndr",
+      "release": "latest"
+    },
+    "clonezilla-3-1-2-22": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "clonezilla",
+      "release": "3.1.2-22"
+    },
+    "clonezilla-3-1-3-16": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "clonezilla",
+      "release": "3.1.3-16"
+    },
+    "clonezilla-3-2-0-5": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "clonezilla",
+      "release": "3.2.0-5"
+    },
+    "clonezilla-3-2-1-9": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "clonezilla",
+      "release": "3.2.1-9"
+    },
+    "clonezilla-3-2-2-15": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "clonezilla",
+      "release": "3.2.2-15"
+    },
+    "clonezilla-3-2-2-5": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "clonezilla",
+      "release": "3.2.2-5"
+    },
+    "clonezilla-3-3-0-33": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "clonezilla",
+      "release": "3.3.0-33"
+    },
+    "clonezilla-3-3-1-35": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "clonezilla",
+      "release": "3.3.1-35"
+    },
+    "clonezilla-3-3-2-31": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "clonezilla",
+      "release": "3.3.2-31"
+    },
+    "clonezilla-3-3-3-15": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "clonezilla",
+      "release": "3.3.3-15"
+    },
+    "clonezilla-3-3-3-37": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "clonezilla",
+      "release": "3.3.3-37"
+    },
+    "crunchbang-10-1": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "crunchbang++",
+      "release": "10.1"
+    },
+    "crunchbang-11-2": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "crunchbang++",
+      "release": "11.2"
+    },
+    "crunchbang-12-0": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "crunchbang++",
+      "release": "12.0"
+    },
+    "crunchbang-9-0": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "crunchbang++",
+      "release": "9.0"
+    },
+    "crystal-linux-latest": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "crystal-linux",
+      "release": "latest"
+    },
+    "ctlos-latest": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "ctlos",
+      "release": "latest"
+    },
+    "cuerdos-latest-plasma": {
+      "edition": "plasma",
+      "layout": "debianlive",
+      "os": "cuerdos",
+      "release": "latest"
+    },
+    "cuerdos-latest-shell": {
+      "edition": "shell",
+      "layout": "debianlive",
+      "os": "cuerdos",
+      "release": "latest"
+    },
+    "cuerdos-latest-sway": {
+      "edition": "sway",
+      "layout": "debianlive",
+      "os": "cuerdos",
+      "release": "latest"
+    },
+    "cuerdos-latest-xfce": {
+      "edition": "xfce",
+      "layout": "debianlive",
+      "os": "cuerdos",
+      "release": "latest"
+    },
+    "debian-11-11-0-cinnamon": {
+      "edition": "cinnamon",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "11.11.0"
+    },
+    "debian-11-11-0-gnome": {
+      "edition": "gnome",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "11.11.0"
+    },
+    "debian-11-11-0-kde": {
+      "edition": "kde",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "11.11.0"
+    },
+    "debian-11-11-0-lxde": {
+      "edition": "lxde",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "11.11.0"
+    },
+    "debian-11-11-0-lxqt": {
+      "edition": "lxqt",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "11.11.0"
+    },
+    "debian-11-11-0-mate": {
+      "edition": "mate",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "11.11.0"
+    },
+    "debian-11-11-0-xfce": {
+      "edition": "xfce",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "11.11.0"
+    },
+    "debian-12-15-0-cinnamon": {
+      "edition": "cinnamon",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "12.15.0"
+    },
+    "debian-12-15-0-gnome": {
+      "edition": "gnome",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "12.15.0"
+    },
+    "debian-12-15-0-kde": {
+      "edition": "kde",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "12.15.0"
+    },
+    "debian-12-15-0-lxde": {
+      "edition": "lxde",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "12.15.0"
+    },
+    "debian-12-15-0-lxqt": {
+      "edition": "lxqt",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "12.15.0"
+    },
+    "debian-12-15-0-mate": {
+      "edition": "mate",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "12.15.0"
+    },
+    "debian-12-15-0-xfce": {
+      "edition": "xfce",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "12.15.0"
+    },
+    "debian-13-7-0-cinnamon": {
+      "edition": "cinnamon",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "13.7.0"
+    },
+    "debian-13-7-0-gnome": {
+      "edition": "gnome",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "13.7.0"
+    },
+    "debian-13-7-0-kde": {
+      "edition": "kde",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "13.7.0"
+    },
+    "debian-13-7-0-lxde": {
+      "edition": "lxde",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "13.7.0"
+    },
+    "debian-13-7-0-lxqt": {
+      "edition": "lxqt",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "13.7.0"
+    },
+    "debian-13-7-0-mate": {
+      "edition": "mate",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "13.7.0"
+    },
+    "debian-13-7-0-xfce": {
+      "edition": "xfce",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "13.7.0"
+    },
+    "deepin": {
+      "edition": "",
+      "layout": "generic",
+      "os": "deepin",
+      "release": "25.2.0"
+    },
+    "deepin-20-9": {
+      "edition": "",
+      "layout": "generic",
+      "os": "deepin",
+      "release": "20.9"
+    },
+    "deepin-23-1": {
+      "edition": "",
+      "layout": "generic",
+      "os": "deepin",
+      "release": "23.1"
+    },
+    "deepin-23-1-arm64": {
+      "edition": "",
+      "layout": "generic",
+      "os": "deepin",
+      "release": "23.1"
+    },
+    "deepin-25-0-1": {
+      "edition": "",
+      "layout": "generic",
+      "os": "deepin",
+      "release": "25.0.1"
+    },
+    "deepin-25-0-1-arm64": {
+      "edition": "",
+      "layout": "generic",
+      "os": "deepin",
+      "release": "25.0.1"
+    },
+    "deepin-25-0-10": {
+      "edition": "",
+      "layout": "generic",
+      "os": "deepin",
+      "release": "25.0.10"
+    },
+    "deepin-25-0-10-arm64": {
+      "edition": "",
+      "layout": "generic",
+      "os": "deepin",
+      "release": "25.0.10"
+    },
+    "deepin-25-1-0": {
+      "edition": "",
+      "layout": "generic",
+      "os": "deepin",
+      "release": "25.1.0"
+    },
+    "deepin-25-1-0-arm64": {
+      "edition": "",
+      "layout": "generic",
+      "os": "deepin",
+      "release": "25.1.0"
+    },
+    "deepin-25-2-0-arm64": {
+      "edition": "",
+      "layout": "generic",
+      "os": "deepin",
+      "release": "25.2.0"
+    },
+    "drbl-latest": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "drbl",
+      "release": "latest"
+    },
+    "dynebolic-4-0-0": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "dynebolic",
+      "release": "4.0.0"
+    },
+    "dynebolic-4-0-0-beta": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "dynebolic",
+      "release": "4.0.0-beta"
+    },
+    "emmabuntus-13-7-core": {
+      "edition": "core",
+      "layout": "debianlive",
+      "os": "emmabuntus",
+      "release": "13.7"
+    },
+    "emmabuntus-13-7-full": {
+      "edition": "full",
+      "layout": "debianlive",
+      "os": "emmabuntus",
+      "release": "13.7"
+    },
+    "endeavouros-apollo-22-1": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "endeavouros",
+      "release": "apollo_22_1"
+    },
+    "endeavouros-artemis-22-6": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "endeavouros",
+      "release": "artemis-22_6"
+    },
+    "endeavouros-artemis-neo-22-7": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "endeavouros",
+      "release": "artemis_neo_22_7"
+    },
+    "endeavouros-artemis-neo-22-8": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "endeavouros",
+      "release": "artemis_neo_22_8"
+    },
+    "endeavouros-artemis-nova-22-9": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "endeavouros",
+      "release": "artemis_nova_22_9"
+    },
+    "endeavouros-atlantis-21-4": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "endeavouros",
+      "release": "atlantis-21_4"
+    },
+    "endeavouros-atlantis-neo-21-5": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "endeavouros",
+      "release": "atlantis_neo-21_5"
+    },
+    "endeavouros-cassini-22-12": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "endeavouros",
+      "release": "cassini_22_12"
+    },
+    "endeavouros-cassini-neo-22-12": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "endeavouros",
+      "release": "cassini_neo_22_12"
+    },
+    "endeavouros-cassini-nova-03-2023": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "endeavouros",
+      "release": "cassini_nova-03-2023"
+    },
+    "endeavouros-cassini-nova-03-2023-r1": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "endeavouros",
+      "release": "cassini_nova-03-2023_r1"
+    },
+    "endeavouros-endeavour-2024-06-25": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "endeavouros",
+      "release": "endeavour-2024.06.25"
+    },
+    "endeavouros-endeavour-neo-2024-09-22": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "endeavouros",
+      "release": "endeavour_neo-2024.09.22"
+    },
+    "endeavouros-galileo-neo-2024-01-25": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "endeavouros",
+      "release": "galileo-neo-2024.01.25"
+    },
+    "endeavouros-ganymede-2025-11-24": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "endeavouros",
+      "release": "ganymede-2025.11.24"
+    },
+    "endeavouros-ganymede-neo-2026-01-12": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "endeavouros",
+      "release": "ganymede-neo-2026.01.12"
+    },
+    "endeavouros-gemini-2024-04-20": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "endeavouros",
+      "release": "gemini-2024.04.20"
+    },
+    "endeavouros-mercury-2025-02-08": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "endeavouros",
+      "release": "mercury-2025.02.08"
+    },
+    "endeavouros-mercury-neo-2025-03-19": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "endeavouros",
+      "release": "mercury-neo-2025.03.19"
+    },
+    "endeavouros-titan-2026-03-06": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "endeavouros",
+      "release": "titan-2026.03.06"
+    },
+    "endeavouros-titan-neo-2026-04-27": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "endeavouros",
+      "release": "titan-neo-2026.04.27"
+    },
+    "endeavouros-titan-nova-2026-08-15": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "endeavouros",
+      "release": "titan-nova-2026.08.15"
+    },
+    "extix-26-4": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "extix",
+      "release": "26.4"
+    },
+    "extix-26-7": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "extix",
+      "release": "26.7"
+    },
+    "extix-26-8": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "extix",
+      "release": "26.8"
+    },
+    "eznixos-13-kde": {
+      "edition": "kde",
+      "layout": "debianlive",
+      "os": "eznixos",
+      "release": "13"
+    },
+    "eznixos-13-xfce": {
+      "edition": "xfce",
+      "layout": "debianlive",
+      "os": "eznixos",
+      "release": "13"
+    },
+    "fedora-43-budgie": {
+      "edition": "Budgie",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "43"
+    },
+    "fedora-43-cinnamon": {
+      "edition": "Cinnamon",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "43"
+    },
+    "fedora-43-cosmic": {
+      "edition": "COSMIC",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "43"
+    },
+    "fedora-43-cosmic-arm64": {
+      "edition": "COSMIC",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "43"
+    },
+    "fedora-43-i3": {
+      "edition": "i3",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "43"
+    },
+    "fedora-43-i3-arm64": {
+      "edition": "i3",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "43"
+    },
+    "fedora-43-kde": {
+      "edition": "KDE",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "43"
+    },
+    "fedora-43-kde-arm64": {
+      "edition": "KDE",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "43"
+    },
+    "fedora-43-lxde": {
+      "edition": "LXDE",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "43"
+    },
+    "fedora-43-lxqt": {
+      "edition": "LXQt",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "43"
+    },
+    "fedora-43-lxqt-arm64": {
+      "edition": "LXQt",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "43"
+    },
+    "fedora-43-mate": {
+      "edition": "Mate",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "43"
+    },
+    "fedora-43-miraclewm": {
+      "edition": "MiracleWM",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "43"
+    },
+    "fedora-43-miraclewm-arm64": {
+      "edition": "MiracleWM",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "43"
+    },
+    "fedora-43-sway": {
+      "edition": "Sway",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "43"
+    },
+    "fedora-43-workstation": {
+      "edition": "Workstation",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "43"
+    },
+    "fedora-43-workstation-arm64": {
+      "edition": "Workstation",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "43"
+    },
+    "fedora-43-xfce": {
+      "edition": "Xfce",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "43"
+    },
+    "fedora-43-xfce-arm64": {
+      "edition": "Xfce",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "43"
+    },
+    "fedora-44-budgie": {
+      "edition": "Budgie",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "44"
+    },
+    "fedora-44-cinnamon": {
+      "edition": "Cinnamon",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "44"
+    },
+    "fedora-44-cosmic": {
+      "edition": "COSMIC",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "44"
+    },
+    "fedora-44-cosmic-arm64": {
+      "edition": "COSMIC",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "44"
+    },
+    "fedora-44-i3": {
+      "edition": "i3",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "44"
+    },
+    "fedora-44-i3-arm64": {
+      "edition": "i3",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "44"
+    },
+    "fedora-44-kde": {
+      "edition": "KDE",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "44"
+    },
+    "fedora-44-kde-arm64": {
+      "edition": "KDE",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "44"
+    },
+    "fedora-44-lxde": {
+      "edition": "LXDE",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "44"
+    },
+    "fedora-44-lxqt": {
+      "edition": "LXQt",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "44"
+    },
+    "fedora-44-lxqt-arm64": {
+      "edition": "LXQt",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "44"
+    },
+    "fedora-44-mate": {
+      "edition": "Mate",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "44"
+    },
+    "fedora-44-miraclewm": {
+      "edition": "MiracleWM",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "44"
+    },
+    "fedora-44-miraclewm-arm64": {
+      "edition": "MiracleWM",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "44"
+    },
+    "fedora-44-sway": {
+      "edition": "Sway",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "44"
+    },
+    "fedora-44-workstation": {
+      "edition": "Workstation",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "44"
+    },
+    "fedora-44-workstation-arm64": {
+      "edition": "Workstation",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "44"
+    },
+    "fedora-44-xfce": {
+      "edition": "Xfce",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "44"
+    },
+    "fedora-44-xfce-arm64": {
+      "edition": "Xfce",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "44"
+    },
+    "fedora-45-budgie": {
+      "edition": "Budgie",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "45"
+    },
+    "fedora-45-cinnamon": {
+      "edition": "Cinnamon",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "45"
+    },
+    "fedora-45-cosmic": {
+      "edition": "COSMIC",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "45"
+    },
+    "fedora-45-cosmic-arm64": {
+      "edition": "COSMIC",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "45"
+    },
+    "fedora-45-i3": {
+      "edition": "i3",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "45"
+    },
+    "fedora-45-i3-arm64": {
+      "edition": "i3",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "45"
+    },
+    "fedora-45-kde": {
+      "edition": "KDE",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "45"
+    },
+    "fedora-45-kde-arm64": {
+      "edition": "KDE",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "45"
+    },
+    "fedora-45-lxde": {
+      "edition": "LXDE",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "45"
+    },
+    "fedora-45-lxqt": {
+      "edition": "LXQt",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "45"
+    },
+    "fedora-45-lxqt-arm64": {
+      "edition": "LXQt",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "45"
+    },
+    "fedora-45-mate": {
+      "edition": "Mate",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "45"
+    },
+    "fedora-45-miraclewm": {
+      "edition": "MiracleWM",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "45"
+    },
+    "fedora-45-miraclewm-arm64": {
+      "edition": "MiracleWM",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "45"
+    },
+    "fedora-45-sway": {
+      "edition": "Sway",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "45"
+    },
+    "fedora-45-workstation": {
+      "edition": "Workstation",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "45"
+    },
+    "fedora-45-workstation-arm64": {
+      "edition": "Workstation",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "45"
+    },
+    "fedora-45-xfce": {
+      "edition": "Xfce",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "45"
+    },
+    "fedora-45-xfce-arm64": {
+      "edition": "Xfce",
+      "layout": "generic",
+      "os": "fedora",
+      "release": "45"
+    },
+    "feren-os-latest": {
+      "edition": "",
+      "layout": "casper",
+      "os": "feren-os",
+      "release": "latest"
+    },
+    "finnix": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "finnix",
+      "release": "latest"
+    },
+    "fuduntu-latest-lite": {
+      "edition": "lite",
+      "layout": "generic",
+      "os": "fuduntu",
+      "release": "latest"
+    },
+    "fuduntu-latest-live": {
+      "edition": "live",
+      "layout": "generic",
+      "os": "fuduntu",
+      "release": "latest"
+    },
+    "garuda-latest-cinnamon": {
+      "edition": "cinnamon",
+      "layout": "archiso",
+      "os": "garuda",
+      "release": "latest"
+    },
+    "garuda-latest-dr460nized": {
+      "edition": "dr460nized",
+      "layout": "archiso",
+      "os": "garuda",
+      "release": "latest"
+    },
+    "garuda-latest-dr460nized-gaming": {
+      "edition": "dr460nized-gaming",
+      "layout": "archiso",
+      "os": "garuda",
+      "release": "latest"
+    },
+    "garuda-latest-gnome": {
+      "edition": "gnome",
+      "layout": "archiso",
+      "os": "garuda",
+      "release": "latest"
+    },
+    "garuda-latest-hyprland": {
+      "edition": "hyprland",
+      "layout": "archiso",
+      "os": "garuda",
+      "release": "latest"
+    },
+    "garuda-latest-i3": {
+      "edition": "i3",
+      "layout": "archiso",
+      "os": "garuda",
+      "release": "latest"
+    },
+    "garuda-latest-kde-lite": {
+      "edition": "kde-lite",
+      "layout": "archiso",
+      "os": "garuda",
+      "release": "latest"
+    },
+    "garuda-latest-mokka": {
+      "edition": "mokka",
+      "layout": "archiso",
+      "os": "garuda",
+      "release": "latest"
+    },
+    "garuda-latest-sway": {
+      "edition": "sway",
+      "layout": "archiso",
+      "os": "garuda",
+      "release": "latest"
+    },
+    "garuda-xfce": {
+      "edition": "xfce",
+      "layout": "archiso",
+      "os": "garuda",
+      "release": "latest"
+    },
+    "geckolinux-rolling-barebones": {
+      "edition": "barebones",
+      "layout": "generic",
+      "os": "geckolinux",
+      "release": "rolling"
+    },
+    "geckolinux-rolling-budgie": {
+      "edition": "budgie",
+      "layout": "generic",
+      "os": "geckolinux",
+      "release": "rolling"
+    },
+    "geckolinux-rolling-cinnamon": {
+      "edition": "cinnamon",
+      "layout": "generic",
+      "os": "geckolinux",
+      "release": "rolling"
+    },
+    "geckolinux-rolling-gnome": {
+      "edition": "gnome",
+      "layout": "generic",
+      "os": "geckolinux",
+      "release": "rolling"
+    },
+    "geckolinux-rolling-kde": {
+      "edition": "kde",
+      "layout": "generic",
+      "os": "geckolinux",
+      "release": "rolling"
+    },
+    "geckolinux-rolling-lxqt": {
+      "edition": "lxqt",
+      "layout": "generic",
+      "os": "geckolinux",
+      "release": "rolling"
+    },
+    "geckolinux-rolling-mate": {
+      "edition": "mate",
+      "layout": "generic",
+      "os": "geckolinux",
+      "release": "rolling"
+    },
+    "geckolinux-rolling-xfce": {
+      "edition": "xfce",
+      "layout": "generic",
+      "os": "geckolinux",
+      "release": "rolling"
+    },
+    "geckolinux-static-barebones": {
+      "edition": "barebones",
+      "layout": "generic",
+      "os": "geckolinux",
+      "release": "static"
+    },
+    "geckolinux-static-budgie": {
+      "edition": "budgie",
+      "layout": "generic",
+      "os": "geckolinux",
+      "release": "static"
+    },
+    "geckolinux-static-cinnamon": {
+      "edition": "cinnamon",
+      "layout": "generic",
+      "os": "geckolinux",
+      "release": "static"
+    },
+    "geckolinux-static-gnome": {
+      "edition": "gnome",
+      "layout": "generic",
+      "os": "geckolinux",
+      "release": "static"
+    },
+    "geckolinux-static-kde": {
+      "edition": "kde",
+      "layout": "generic",
+      "os": "geckolinux",
+      "release": "static"
+    },
+    "geckolinux-static-lxqt": {
+      "edition": "lxqt",
+      "layout": "generic",
+      "os": "geckolinux",
+      "release": "static"
+    },
+    "geckolinux-static-mate": {
+      "edition": "mate",
+      "layout": "generic",
+      "os": "geckolinux",
+      "release": "static"
+    },
+    "geckolinux-static-xfce": {
+      "edition": "xfce",
+      "layout": "generic",
+      "os": "geckolinux",
+      "release": "static"
+    },
+    "gentoo-livegui": {
+      "edition": "livegui",
+      "layout": "generic",
+      "os": "gentoo",
+      "release": "latest"
+    },
+    "gnulinex-v0-0-1-classic": {
+      "edition": "classic",
+      "layout": "debianlive",
+      "os": "gnulinex",
+      "release": "v0.0.1"
+    },
+    "gnulinex-v0-0-1-netinst": {
+      "edition": "netinst",
+      "layout": "debianlive",
+      "os": "gnulinex",
+      "release": "v0.0.1"
+    },
+    "gparted-live-latest": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "gparted-live",
+      "release": "latest"
+    },
+    "grml-2026-04-full": {
+      "edition": "full",
+      "layout": "debianlive",
+      "os": "grml",
+      "release": "2026.04"
+    },
+    "grml-2026-04-full-arm64": {
+      "edition": "full",
+      "layout": "debianlive",
+      "os": "grml",
+      "release": "2026.04"
+    },
+    "grml-2026-04-small": {
+      "edition": "small",
+      "layout": "debianlive",
+      "os": "grml",
+      "release": "2026.04"
+    },
+    "grml-2026-04-small-arm64": {
+      "edition": "small",
+      "layout": "debianlive",
+      "os": "grml",
+      "release": "2026.04"
+    },
+    "grml-2026-09-full": {
+      "edition": "full",
+      "layout": "debianlive",
+      "os": "grml",
+      "release": "2026.09"
+    },
+    "grml-2026-09-full-arm64": {
+      "edition": "full",
+      "layout": "debianlive",
+      "os": "grml",
+      "release": "2026.09"
+    },
+    "grml-2026-09-small": {
+      "edition": "small",
+      "layout": "debianlive",
+      "os": "grml",
+      "release": "2026.09"
+    },
+    "grml-2026-09-small-arm64": {
+      "edition": "small",
+      "layout": "debianlive",
+      "os": "grml",
+      "release": "2026.09"
+    },
+    "grml-latest-full": {
+      "edition": "full",
+      "layout": "debianlive",
+      "os": "grml",
+      "release": "latest"
+    },
+    "grml-latest-full-arm64": {
+      "edition": "full",
+      "layout": "debianlive",
+      "os": "grml",
+      "release": "latest"
+    },
+    "grml-latest-small": {
+      "edition": "small",
+      "layout": "debianlive",
+      "os": "grml",
+      "release": "latest"
+    },
+    "grml-latest-small-arm64": {
+      "edition": "small",
+      "layout": "debianlive",
+      "os": "grml",
+      "release": "latest"
+    },
+    "grommunio-latest-offline": {
+      "edition": "offline",
+      "layout": "generic",
+      "os": "grommunio",
+      "release": "latest"
+    },
+    "grommunio-latest-standard": {
+      "edition": "standard",
+      "layout": "generic",
+      "os": "grommunio",
+      "release": "latest"
+    },
+    "guadalinex-1-0-standard": {
+      "edition": "standard",
+      "layout": "casper",
+      "os": "guadalinex",
+      "release": "1.0"
+    },
+    "guadalinex-2004-standard": {
+      "edition": "standard",
+      "layout": "casper",
+      "os": "guadalinex",
+      "release": "2004"
+    },
+    "guadalinex-mini2004-standard": {
+      "edition": "standard",
+      "layout": "casper",
+      "os": "guadalinex",
+      "release": "mini2004"
+    },
+    "guadalinex-v6-standard": {
+      "edition": "standard",
+      "layout": "casper",
+      "os": "guadalinex",
+      "release": "v6"
+    },
+    "guadalinex-v7-standard": {
+      "edition": "standard",
+      "layout": "casper",
+      "os": "guadalinex",
+      "release": "v7"
+    },
+    "guadalinex-v8-standard": {
+      "edition": "standard",
+      "layout": "casper",
+      "os": "guadalinex",
+      "release": "v8"
+    },
+    "guadalinex-v9-standard": {
+      "edition": "standard",
+      "layout": "casper",
+      "os": "guadalinex",
+      "release": "v9"
+    },
+    "guadalinexedu-10-04-centros": {
+      "edition": "centros",
+      "layout": "casper",
+      "os": "guadalinexedu",
+      "release": "10.04"
+    },
+    "guadalinexedu-10-04-desktop": {
+      "edition": "desktop",
+      "layout": "casper",
+      "os": "guadalinexedu",
+      "release": "10.04"
+    },
+    "guadalinexedu-10-04-nextslim": {
+      "edition": "nextslim",
+      "layout": "casper",
+      "os": "guadalinexedu",
+      "release": "10.04"
+    },
+    "guadalinexedu-10-04-sdi": {
+      "edition": "sdi",
+      "layout": "casper",
+      "os": "guadalinexedu",
+      "release": "10.04"
+    },
+    "guadalinexedu-2013-centros": {
+      "edition": "centros",
+      "layout": "casper",
+      "os": "guadalinexedu",
+      "release": "2013"
+    },
+    "guadalinexedu-2013-desktop": {
+      "edition": "desktop",
+      "layout": "casper",
+      "os": "guadalinexedu",
+      "release": "2013"
+    },
+    "guadalinexedu-2013-nextslim": {
+      "edition": "nextslim",
+      "layout": "casper",
+      "os": "guadalinexedu",
+      "release": "2013"
+    },
+    "guadalinexedu-2013-sdi": {
+      "edition": "sdi",
+      "layout": "casper",
+      "os": "guadalinexedu",
+      "release": "2013"
+    },
+    "guadalinexedu-9-04-centros": {
+      "edition": "centros",
+      "layout": "casper",
+      "os": "guadalinexedu",
+      "release": "9.04"
+    },
+    "guadalinexedu-9-04-desktop": {
+      "edition": "desktop",
+      "layout": "casper",
+      "os": "guadalinexedu",
+      "release": "9.04"
+    },
+    "guadalinexedu-9-04-nextslim": {
+      "edition": "nextslim",
+      "layout": "casper",
+      "os": "guadalinexedu",
+      "release": "9.04"
+    },
+    "guadalinexedu-9-04-sdi": {
+      "edition": "sdi",
+      "layout": "casper",
+      "os": "guadalinexedu",
+      "release": "9.04"
+    },
+    "hannahmontana-26-1-1-classic": {
+      "edition": "classic",
+      "layout": "debianlive",
+      "os": "hannahmontana",
+      "release": "26.1.1"
+    },
+    "hannahmontana-26-1-1-lite": {
+      "edition": "lite",
+      "layout": "debianlive",
+      "os": "hannahmontana",
+      "release": "26.1.1"
+    },
+    "hefftorlinux-latest-kodi": {
+      "edition": "kodi",
+      "layout": "archiso",
+      "os": "hefftorlinux",
+      "release": "latest"
+    },
+    "hefftorlinux-latest-plasma": {
+      "edition": "plasma",
+      "layout": "archiso",
+      "os": "hefftorlinux",
+      "release": "latest"
+    },
+    "hefftorlinux-latest-xfce": {
+      "edition": "xfce",
+      "layout": "archiso",
+      "os": "hefftorlinux",
+      "release": "latest"
+    },
+    "instantos-latest": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "instantos",
+      "release": "latest"
+    },
+    "jatayuos-1-0-udaan": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "jatayuos",
+      "release": "1.0-Udaan"
+    },
+    "justbrowsing-20140808-chrome": {
+      "edition": "chrome",
+      "layout": "generic",
+      "os": "justbrowsing",
+      "release": "20140808"
+    },
+    "justbrowsing-20140808-firefox": {
+      "edition": "firefox",
+      "layout": "generic",
+      "os": "justbrowsing",
+      "release": "20140808"
+    },
+    "justbrowsing-20140808-standard": {
+      "edition": "standard",
+      "layout": "generic",
+      "os": "justbrowsing",
+      "release": "20140808"
+    },
+    "kamarada-latest-gnome": {
+      "edition": "gnome",
+      "layout": "generic",
+      "os": "kamarada",
+      "release": "latest"
+    },
+    "kamarada-latest-kde": {
+      "edition": "kde",
+      "layout": "generic",
+      "os": "kamarada",
+      "release": "latest"
+    },
+    "kurumin-7-0-standard": {
+      "edition": "standard",
+      "layout": "generic",
+      "os": "kurumin",
+      "release": "7.0"
+    },
+    "kurumin-8-06-standard": {
+      "edition": "standard",
+      "layout": "generic",
+      "os": "kurumin",
+      "release": "8.06"
+    },
+    "lernstick-12-exam": {
+      "edition": "exam",
+      "layout": "debianlive",
+      "os": "lernstick",
+      "release": "12"
+    },
+    "lernstick-13-edu": {
+      "edition": "edu",
+      "layout": "debianlive",
+      "os": "lernstick",
+      "release": "13"
+    },
+    "lernstick-13-edu-mini": {
+      "edition": "edu-mini",
+      "layout": "debianlive",
+      "os": "lernstick",
+      "release": "13"
+    },
+    "lernstick-13-exam": {
+      "edition": "exam",
+      "layout": "debianlive",
+      "os": "lernstick",
+      "release": "13"
+    },
+    "lliurex-16-06-desktop": {
+      "edition": "desktop",
+      "layout": "casper",
+      "os": "lliurex",
+      "release": "16.06"
+    },
+    "lliurex-19-07-desktop": {
+      "edition": "desktop",
+      "layout": "casper",
+      "os": "lliurex",
+      "release": "19.07"
+    },
+    "lliurex-21-07-desktop": {
+      "edition": "desktop",
+      "layout": "casper",
+      "os": "lliurex",
+      "release": "21.07"
+    },
+    "lliurex-23-desktop": {
+      "edition": "desktop",
+      "layout": "casper",
+      "os": "lliurex",
+      "release": "23"
+    },
+    "lliurex-25-desktop": {
+      "edition": "desktop",
+      "layout": "debianlive",
+      "os": "lliurex",
+      "release": "25"
+    },
+    "lmde-4-cinnamon": {
+      "edition": "cinnamon",
+      "layout": "debianlive",
+      "os": "lmde",
+      "release": "4"
+    },
+    "lmde-5-cinnamon": {
+      "edition": "cinnamon",
+      "layout": "debianlive",
+      "os": "lmde",
+      "release": "5"
+    },
+    "lmde-6-cinnamon": {
+      "edition": "cinnamon",
+      "layout": "debianlive",
+      "os": "lmde",
+      "release": "6"
+    },
+    "lmde-7-cinnamon": {
+      "edition": "cinnamon",
+      "layout": "debianlive",
+      "os": "lmde",
+      "release": "7"
+    },
+    "loc-os-23-ahs": {
+      "edition": "ahs",
+      "layout": "generic",
+      "os": "loc-os",
+      "release": "23"
+    },
+    "loc-os-23-current": {
+      "edition": "current",
+      "layout": "generic",
+      "os": "loc-os",
+      "release": "23"
+    },
+    "loc-os-23-kde": {
+      "edition": "kde",
+      "layout": "generic",
+      "os": "loc-os",
+      "release": "23"
+    },
+    "loc-os-23-lumina": {
+      "edition": "lumina",
+      "layout": "generic",
+      "os": "loc-os",
+      "release": "23"
+    },
+    "loc-os-23-lxde": {
+      "edition": "lxde",
+      "layout": "generic",
+      "os": "loc-os",
+      "release": "23"
+    },
+    "loc-os-23-xfce": {
+      "edition": "xfce",
+      "layout": "generic",
+      "os": "loc-os",
+      "release": "23"
+    },
+    "loc-os-24-ahs": {
+      "edition": "ahs",
+      "layout": "generic",
+      "os": "loc-os",
+      "release": "24"
+    },
+    "loc-os-24-current": {
+      "edition": "current",
+      "layout": "generic",
+      "os": "loc-os",
+      "release": "24"
+    },
+    "loc-os-24-kde": {
+      "edition": "kde",
+      "layout": "generic",
+      "os": "loc-os",
+      "release": "24"
+    },
+    "loc-os-24-lumina": {
+      "edition": "lumina",
+      "layout": "generic",
+      "os": "loc-os",
+      "release": "24"
+    },
+    "loc-os-24-lxde": {
+      "edition": "lxde",
+      "layout": "generic",
+      "os": "loc-os",
+      "release": "24"
+    },
+    "loc-os-24-xfce": {
+      "edition": "xfce",
+      "layout": "generic",
+      "os": "loc-os",
+      "release": "24"
+    },
+    "mageia-10-gnome": {
+      "edition": "GNOME",
+      "layout": "generic",
+      "os": "mageia",
+      "release": "10"
+    },
+    "mageia-10-plasma": {
+      "edition": "Plasma",
+      "layout": "generic",
+      "os": "mageia",
+      "release": "10"
+    },
+    "mageia-10-xfce": {
+      "edition": "Xfce",
+      "layout": "generic",
+      "os": "mageia",
+      "release": "10"
+    },
+    "mageia-9-plasma": {
+      "edition": "Plasma",
+      "layout": "generic",
+      "os": "mageia",
+      "release": "9"
+    },
+    "mageia-9-xfce": {
+      "edition": "Xfce",
+      "layout": "generic",
+      "os": "mageia",
+      "release": "9"
+    },
+    "makulu-latest": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "makulu",
+      "release": "latest"
+    },
+    "manjaro-cinnamon-full": {
+      "edition": "full",
+      "layout": "archiso",
+      "os": "manjaro",
+      "release": "cinnamon"
+    },
+    "manjaro-cinnamon-minimal": {
+      "edition": "minimal",
+      "layout": "archiso",
+      "os": "manjaro",
+      "release": "cinnamon"
+    },
+    "manjaro-gnome-full": {
+      "edition": "full",
+      "layout": "archiso",
+      "os": "manjaro",
+      "release": "gnome"
+    },
+    "manjaro-gnome-minimal": {
+      "edition": "minimal",
+      "layout": "archiso",
+      "os": "manjaro",
+      "release": "gnome"
+    },
+    "manjaro-i3-full": {
+      "edition": "full",
+      "layout": "archiso",
+      "os": "manjaro",
+      "release": "i3"
+    },
+    "manjaro-i3-minimal": {
+      "edition": "minimal",
+      "layout": "archiso",
+      "os": "manjaro",
+      "release": "i3"
+    },
+    "manjaro-plasma-full": {
+      "edition": "full",
+      "layout": "archiso",
+      "os": "manjaro",
+      "release": "plasma"
+    },
+    "manjaro-plasma-minimal": {
+      "edition": "minimal",
+      "layout": "archiso",
+      "os": "manjaro",
+      "release": "plasma"
+    },
+    "manjaro-sway-full": {
+      "edition": "full",
+      "layout": "archiso",
+      "os": "manjaro",
+      "release": "sway"
+    },
+    "manjaro-xfce-full": {
+      "edition": "full",
+      "layout": "archiso",
+      "os": "manjaro",
+      "release": "xfce"
+    },
+    "manjaro-xfce-minimal": {
+      "edition": "minimal",
+      "layout": "archiso",
+      "os": "manjaro",
+      "release": "xfce"
+    },
+    "matriux-latest": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "matriux",
+      "release": "latest"
+    },
+    "metamorphose-8-5-7": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "metamorphose",
+      "release": "8.5.7"
+    },
+    "minino-artabros-32": {
+      "edition": "32",
+      "layout": "generic",
+      "os": "minino",
+      "release": "artabros"
+    },
+    "minino-artabros-64": {
+      "edition": "64",
+      "layout": "generic",
+      "os": "minino",
+      "release": "artabros"
+    },
+    "minino-artabros-full": {
+      "edition": "full",
+      "layout": "generic",
+      "os": "minino",
+      "release": "artabros"
+    },
+    "minino-artabros-minimal": {
+      "edition": "minimal",
+      "layout": "generic",
+      "os": "minino",
+      "release": "artabros"
+    },
+    "minino-queiles-32": {
+      "edition": "32",
+      "layout": "generic",
+      "os": "minino",
+      "release": "queiles"
+    },
+    "minino-queiles-64": {
+      "edition": "64",
+      "layout": "generic",
+      "os": "minino",
+      "release": "queiles"
+    },
+    "minino-queiles-full": {
+      "edition": "full",
+      "layout": "generic",
+      "os": "minino",
+      "release": "queiles"
+    },
+    "minino-queiles-minimal": {
+      "edition": "minimal",
+      "layout": "generic",
+      "os": "minino",
+      "release": "queiles"
+    },
+    "minios-latest-standard": {
+      "edition": "standard",
+      "layout": "debianlive",
+      "os": "minios",
+      "release": "latest"
+    },
+    "minios-latest-toolbox": {
+      "edition": "toolbox",
+      "layout": "debianlive",
+      "os": "minios",
+      "release": "latest"
+    },
+    "minios-latest-ultra": {
+      "edition": "ultra",
+      "layout": "debianlive",
+      "os": "minios",
+      "release": "latest"
+    },
+    "mocaccinoos-latest-cosmic": {
+      "edition": "cosmic",
+      "layout": "generic",
+      "os": "mocaccinoos",
+      "release": "latest"
+    },
+    "mocaccinoos-latest-gnome": {
+      "edition": "gnome",
+      "layout": "generic",
+      "os": "mocaccinoos",
+      "release": "latest"
+    },
+    "mocaccinoos-latest-kde": {
+      "edition": "kde",
+      "layout": "generic",
+      "os": "mocaccinoos",
+      "release": "latest"
+    },
+    "mocaccinoos-latest-mate": {
+      "edition": "mate",
+      "layout": "generic",
+      "os": "mocaccinoos",
+      "release": "latest"
+    },
+    "mocaccinoos-latest-xfce": {
+      "edition": "xfce",
+      "layout": "generic",
+      "os": "mocaccinoos",
+      "release": "latest"
+    },
+    "mofolinux-latest": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "mofolinux",
+      "release": "latest"
+    },
+    "molinux-6-0-zoraida": {
+      "edition": "zoraida",
+      "layout": "casper",
+      "os": "molinux",
+      "release": "6.0"
+    },
+    "mxlinux-25-3-fluxbox": {
+      "edition": "Fluxbox",
+      "layout": "modular",
+      "os": "mxlinux",
+      "release": "25.3"
+    },
+    "mxlinux-25-3-kde": {
+      "edition": "KDE",
+      "layout": "modular",
+      "os": "mxlinux",
+      "release": "25.3"
+    },
+    "mxlinux-xfce": {
+      "edition": "Xfce",
+      "layout": "modular",
+      "os": "mxlinux",
+      "release": "25.3"
+    },
+    "nemesis-26-09-cinnamon": {
+      "edition": "cinnamon",
+      "layout": "modular",
+      "os": "nemesis",
+      "release": "26.09"
+    },
+    "nemesis-26-09-lxde": {
+      "edition": "lxde",
+      "layout": "modular",
+      "os": "nemesis",
+      "release": "26.09"
+    },
+    "nemesis-26-09-lxqt": {
+      "edition": "lxqt",
+      "layout": "modular",
+      "os": "nemesis",
+      "release": "26.09"
+    },
+    "nemesis-26-09-xfce": {
+      "edition": "xfce",
+      "layout": "modular",
+      "os": "nemesis",
+      "release": "26.09"
+    },
+    "nemesis-latest-cinnamon": {
+      "edition": "cinnamon",
+      "layout": "modular",
+      "os": "nemesis",
+      "release": "latest"
+    },
+    "nemesis-latest-lxde": {
+      "edition": "lxde",
+      "layout": "modular",
+      "os": "nemesis",
+      "release": "latest"
+    },
+    "nemesis-latest-lxqt": {
+      "edition": "lxqt",
+      "layout": "modular",
+      "os": "nemesis",
+      "release": "latest"
+    },
+    "nemesis-latest-xfce": {
+      "edition": "xfce",
+      "layout": "modular",
+      "os": "nemesis",
+      "release": "latest"
+    },
+    "neptune-7": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "neptune",
+      "release": "7"
+    },
+    "neptune-8": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "neptune",
+      "release": "8"
+    },
+    "neptune-9": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "neptune",
+      "release": "9"
+    },
+    "netrunner-latest": {
+      "edition": "",
+      "layout": "casper",
+      "os": "netrunner",
+      "release": "latest"
+    },
+    "nitrux-latest": {
+      "edition": "",
+      "layout": "casper",
+      "os": "nitrux",
+      "release": "latest"
+    },
+    "nobara": {
+      "edition": "Official",
+      "layout": "generic",
+      "os": "nobara",
+      "release": "44"
+    },
+    "nobara-44-gnome": {
+      "edition": "GNOME",
+      "layout": "generic",
+      "os": "nobara",
+      "release": "44"
+    },
+    "nobara-44-kde": {
+      "edition": "KDE",
+      "layout": "generic",
+      "os": "nobara",
+      "release": "44"
+    },
+    "nobara-44-steam-handheld": {
+      "edition": "Steam-Handheld",
+      "layout": "generic",
+      "os": "nobara",
+      "release": "44"
+    },
+    "nobara-steam-htpc": {
+      "edition": "Steam-HTPC",
+      "layout": "generic",
+      "os": "nobara",
+      "release": "44"
+    },
+    "nova-7-0-escritorio": {
+      "edition": "escritorio",
+      "layout": "generic",
+      "os": "nova",
+      "release": "7.0"
+    },
+    "nwg-shell-2025-06-08": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "nwg-shell",
+      "release": "2025.06.08"
+    },
+    "nwg-shell-2025-07-01": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "nwg-shell",
+      "release": "2025.07.01"
+    },
+    "nyarch-26-04-gnome": {
+      "edition": "gnome",
+      "layout": "archiso",
+      "os": "nyarch",
+      "release": "26.04"
+    },
+    "nyarch-26-04-kde": {
+      "edition": "kde",
+      "layout": "archiso",
+      "os": "nyarch",
+      "release": "26.04"
+    },
+    "nyarch-26-04-nv-gnome": {
+      "edition": "nv-gnome",
+      "layout": "archiso",
+      "os": "nyarch",
+      "release": "26.04"
+    },
+    "nyarch-26-04-nv-kde": {
+      "edition": "nv-kde",
+      "layout": "archiso",
+      "os": "nyarch",
+      "release": "26.04"
+    },
+    "omarchy-4-0-0": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "omarchy",
+      "release": "4.0.0"
+    },
+    "openkylin-2-0-desktop": {
+      "edition": "desktop",
+      "layout": "casper",
+      "os": "openkylin",
+      "release": "2.0"
+    },
+    "openkylin-2-0-server": {
+      "edition": "server",
+      "layout": "casper",
+      "os": "openkylin",
+      "release": "2.0"
+    },
+    "openkylin-2-0-sp1-desktop": {
+      "edition": "desktop",
+      "layout": "casper",
+      "os": "openkylin",
+      "release": "2.0-SP1"
+    },
+    "openkylin-2-0-sp1-server": {
+      "edition": "server",
+      "layout": "casper",
+      "os": "openkylin",
+      "release": "2.0-SP1"
+    },
+    "openkylin-2-0-sp2-desktop": {
+      "edition": "desktop",
+      "layout": "casper",
+      "os": "openkylin",
+      "release": "2.0-SP2"
+    },
+    "openkylin-2-0-sp2-server": {
+      "edition": "server",
+      "layout": "casper",
+      "os": "openkylin",
+      "release": "2.0-SP2"
+    },
+    "openkylin-3-0-desktop": {
+      "edition": "desktop",
+      "layout": "casper",
+      "os": "openkylin",
+      "release": "3.0"
+    },
+    "openkylin-3-0-server": {
+      "edition": "server",
+      "layout": "casper",
+      "os": "openkylin",
+      "release": "3.0"
+    },
+    "openmandriva-rome-gnome": {
+      "edition": "gnome",
+      "layout": "generic",
+      "os": "openmandriva",
+      "release": "rome"
+    },
+    "openmandriva-rome-lxqt": {
+      "edition": "lxqt",
+      "layout": "generic",
+      "os": "openmandriva",
+      "release": "rome"
+    },
+    "openmandriva-rome-plasma": {
+      "edition": "plasma",
+      "layout": "generic",
+      "os": "openmandriva",
+      "release": "rome"
+    },
+    "openmandriva-rome-plasma-wayland": {
+      "edition": "plasma-wayland",
+      "layout": "generic",
+      "os": "openmandriva",
+      "release": "rome"
+    },
+    "pardus-19-5-gnome": {
+      "edition": "gnome",
+      "layout": "generic",
+      "os": "pardus",
+      "release": "19.5"
+    },
+    "pardus-19-5-xfce": {
+      "edition": "xfce",
+      "layout": "generic",
+      "os": "pardus",
+      "release": "19.5"
+    },
+    "pardus-21-5-gnome": {
+      "edition": "gnome",
+      "layout": "generic",
+      "os": "pardus",
+      "release": "21.5"
+    },
+    "pardus-21-5-xfce": {
+      "edition": "xfce",
+      "layout": "generic",
+      "os": "pardus",
+      "release": "21.5"
+    },
+    "pardus-23-2-gnome": {
+      "edition": "gnome",
+      "layout": "generic",
+      "os": "pardus",
+      "release": "23.2"
+    },
+    "pardus-23-2-xfce": {
+      "edition": "xfce",
+      "layout": "generic",
+      "os": "pardus",
+      "release": "23.2"
+    },
+    "pardus-23-4-gnome": {
+      "edition": "gnome",
+      "layout": "generic",
+      "os": "pardus",
+      "release": "23.4"
+    },
+    "pardus-23-4-xfce": {
+      "edition": "xfce",
+      "layout": "generic",
+      "os": "pardus",
+      "release": "23.4"
+    },
+    "pclinuxos-latest-kde": {
+      "edition": "kde",
+      "layout": "generic",
+      "os": "pclinuxos",
+      "release": "latest"
+    },
+    "pclinuxos-latest-kde-darkstar": {
+      "edition": "kde-darkstar",
+      "layout": "generic",
+      "os": "pclinuxos",
+      "release": "latest"
+    },
+    "pclinuxos-latest-mate": {
+      "edition": "mate",
+      "layout": "generic",
+      "os": "pclinuxos",
+      "release": "latest"
+    },
+    "pclinuxos-latest-xfce": {
+      "edition": "xfce",
+      "layout": "generic",
+      "os": "pclinuxos",
+      "release": "latest"
+    },
+    "pentoo-latest-core": {
+      "edition": "core",
+      "layout": "generic",
+      "os": "pentoo",
+      "release": "latest"
+    },
+    "pentoo-latest-full": {
+      "edition": "full",
+      "layout": "generic",
+      "os": "pentoo",
+      "release": "latest"
+    },
+    "peppermint-latest-debian-xfce": {
+      "edition": "debian-xfce",
+      "layout": "casper",
+      "os": "peppermint",
+      "release": "latest"
+    },
+    "peppermint-latest-devuan-xfce": {
+      "edition": "devuan-xfce",
+      "layout": "casper",
+      "os": "peppermint",
+      "release": "latest"
+    },
+    "peppermintos-latest-xfce": {
+      "edition": "xfce",
+      "layout": "casper",
+      "os": "peppermintos",
+      "release": "latest"
+    },
+    "pisilinux-2-4-kde6": {
+      "edition": "kde6",
+      "layout": "generic",
+      "os": "pisilinux",
+      "release": "2.4"
+    },
+    "pisilinux-2-4-lxqt": {
+      "edition": "lxqt",
+      "layout": "generic",
+      "os": "pisilinux",
+      "release": "2.4"
+    },
+    "pisilinux-2-4-minimal": {
+      "edition": "minimal",
+      "layout": "generic",
+      "os": "pisilinux",
+      "release": "2.4"
+    },
+    "porteus-3-2-2-cinnamon": {
+      "edition": "cinnamon",
+      "layout": "modular",
+      "os": "porteus",
+      "release": "3.2.2"
+    },
+    "porteus-3-2-2-kde": {
+      "edition": "kde",
+      "layout": "modular",
+      "os": "porteus",
+      "release": "3.2.2"
+    },
+    "porteus-3-2-2-mate": {
+      "edition": "mate",
+      "layout": "modular",
+      "os": "porteus",
+      "release": "3.2.2"
+    },
+    "porteus-3-2-2-xfce": {
+      "edition": "xfce",
+      "layout": "modular",
+      "os": "porteus",
+      "release": "3.2.2"
+    },
+    "porteus-4-0-cinnamon": {
+      "edition": "cinnamon",
+      "layout": "modular",
+      "os": "porteus",
+      "release": "4.0"
+    },
+    "porteus-4-0-kde": {
+      "edition": "kde",
+      "layout": "modular",
+      "os": "porteus",
+      "release": "4.0"
+    },
+    "porteus-4-0-lxde": {
+      "edition": "lxde",
+      "layout": "modular",
+      "os": "porteus",
+      "release": "4.0"
+    },
+    "porteus-4-0-lxqt": {
+      "edition": "lxqt",
+      "layout": "modular",
+      "os": "porteus",
+      "release": "4.0"
+    },
+    "porteus-4-0-mate": {
+      "edition": "mate",
+      "layout": "modular",
+      "os": "porteus",
+      "release": "4.0"
+    },
+    "porteus-4-0-openbox": {
+      "edition": "openbox",
+      "layout": "modular",
+      "os": "porteus",
+      "release": "4.0"
+    },
+    "porteus-4-0-xfce": {
+      "edition": "xfce",
+      "layout": "modular",
+      "os": "porteus",
+      "release": "4.0"
+    },
+    "porteus-5-01-cinnamon": {
+      "edition": "cinnamon",
+      "layout": "modular",
+      "os": "porteus",
+      "release": "5.01"
+    },
+    "porteus-5-01-gnome": {
+      "edition": "gnome",
+      "layout": "modular",
+      "os": "porteus",
+      "release": "5.01"
+    },
+    "porteus-5-01-kde": {
+      "edition": "kde",
+      "layout": "modular",
+      "os": "porteus",
+      "release": "5.01"
+    },
+    "porteus-5-01-lxde": {
+      "edition": "lxde",
+      "layout": "modular",
+      "os": "porteus",
+      "release": "5.01"
+    },
+    "porteus-5-01-lxqt": {
+      "edition": "lxqt",
+      "layout": "modular",
+      "os": "porteus",
+      "release": "5.01"
+    },
+    "porteus-5-01-mate": {
+      "edition": "mate",
+      "layout": "modular",
+      "os": "porteus",
+      "release": "5.01"
+    },
+    "porteus-5-01-openbox": {
+      "edition": "openbox",
+      "layout": "modular",
+      "os": "porteus",
+      "release": "5.01"
+    },
+    "porteus-5-01-xfce": {
+      "edition": "xfce",
+      "layout": "modular",
+      "os": "porteus",
+      "release": "5.01"
+    },
+    "predator-os-v3-5-home-mac": {
+      "edition": "home-mac",
+      "layout": "debianlive",
+      "os": "predator-os",
+      "release": "v3.5"
+    },
+    "predator-os-v3-5-home-mate": {
+      "edition": "home-mate",
+      "layout": "debianlive",
+      "os": "predator-os",
+      "release": "v3.5"
+    },
+    "predator-os-v3-5-home-nodesktop": {
+      "edition": "home-nodesktop",
+      "layout": "debianlive",
+      "os": "predator-os",
+      "release": "v3.5"
+    },
+    "predator-os-v3-5-home-plasma": {
+      "edition": "home-plasma",
+      "layout": "debianlive",
+      "os": "predator-os",
+      "release": "v3.5"
+    },
+    "predator-os-v3-5-home-windows": {
+      "edition": "home-windows",
+      "layout": "debianlive",
+      "os": "predator-os",
+      "release": "v3.5"
+    },
+    "predator-os-v3-5-sec-mate": {
+      "edition": "sec-mate",
+      "layout": "debianlive",
+      "os": "predator-os",
+      "release": "v3.5"
+    },
+    "predator-os-v3-5-sec-nodesktop": {
+      "edition": "sec-nodesktop",
+      "layout": "debianlive",
+      "os": "predator-os",
+      "release": "v3.5"
+    },
+    "predator-os-v3-5-sec-plasma": {
+      "edition": "sec-plasma",
+      "layout": "debianlive",
+      "os": "predator-os",
+      "release": "v3.5"
+    },
+    "pureos-latest-gnome": {
+      "edition": "gnome",
+      "layout": "debianlive",
+      "os": "pureos",
+      "release": "latest"
+    },
+    "pureos-latest-plasma": {
+      "edition": "plasma",
+      "layout": "debianlive",
+      "os": "pureos",
+      "release": "latest"
+    },
+    "q4os-6-10-kde": {
+      "edition": "kde",
+      "layout": "debianlive",
+      "os": "q4os",
+      "release": "6.10"
+    },
+    "q4os-6-10-trinity": {
+      "edition": "trinity",
+      "layout": "debianlive",
+      "os": "q4os",
+      "release": "6.10"
+    },
+    "raspberrypios-desktop-latest": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "raspberrypios-desktop",
+      "release": "latest"
+    },
+    "rebornos-latest": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "rebornos",
+      "release": "latest"
+    },
+    "redo-rescue-latest": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "redo-rescue",
+      "release": "latest"
+    },
+    "refracta-latest": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "refracta",
+      "release": "latest"
+    },
+    "regataos-latest-en-us": {
+      "edition": "en-us",
+      "layout": "generic",
+      "os": "regataos",
+      "release": "latest"
+    },
+    "regataos-latest-nv": {
+      "edition": "nv",
+      "layout": "generic",
+      "os": "regataos",
+      "release": "latest"
+    },
+    "regataos-latest-pt-br": {
+      "edition": "pt-br",
+      "layout": "generic",
+      "os": "regataos",
+      "release": "latest"
+    },
+    "rescatux-latest": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "rescatux",
+      "release": "latest"
+    },
+    "robolinux-latest-cinnamon": {
+      "edition": "cinnamon",
+      "layout": "debianlive",
+      "os": "robolinux",
+      "release": "latest"
+    },
+    "robolinux-latest-mate": {
+      "edition": "mate",
+      "layout": "debianlive",
+      "os": "robolinux",
+      "release": "latest"
+    },
+    "robolinux-latest-xfce": {
+      "edition": "xfce",
+      "layout": "debianlive",
+      "os": "robolinux",
+      "release": "latest"
+    },
+    "rosa-13-0-gnome": {
+      "edition": "gnome",
+      "layout": "generic",
+      "os": "rosa",
+      "release": "13.0"
+    },
+    "rosa-13-0-plasma6": {
+      "edition": "plasma6",
+      "layout": "generic",
+      "os": "rosa",
+      "release": "13.0"
+    },
+    "rosa-13-1-gnome": {
+      "edition": "gnome",
+      "layout": "generic",
+      "os": "rosa",
+      "release": "13.1"
+    },
+    "rosa-13-1-plasma6": {
+      "edition": "plasma6",
+      "layout": "generic",
+      "os": "rosa",
+      "release": "13.1"
+    },
+    "rosa-13-2-gnome": {
+      "edition": "gnome",
+      "layout": "generic",
+      "os": "rosa",
+      "release": "13.2"
+    },
+    "rosa-13-2-lxqt": {
+      "edition": "lxqt",
+      "layout": "generic",
+      "os": "rosa",
+      "release": "13.2"
+    },
+    "rosa-13-2-plasma5": {
+      "edition": "plasma5",
+      "layout": "generic",
+      "os": "rosa",
+      "release": "13.2"
+    },
+    "rosa-13-2-plasma6": {
+      "edition": "plasma6",
+      "layout": "generic",
+      "os": "rosa",
+      "release": "13.2"
+    },
+    "rosa-13-3-gnome": {
+      "edition": "gnome",
+      "layout": "generic",
+      "os": "rosa",
+      "release": "13.3"
+    },
+    "rosa-13-3-lxqt": {
+      "edition": "lxqt",
+      "layout": "generic",
+      "os": "rosa",
+      "release": "13.3"
+    },
+    "rosa-13-3-plasma5": {
+      "edition": "plasma5",
+      "layout": "generic",
+      "os": "rosa",
+      "release": "13.3"
+    },
+    "rosa-13-3-plasma6": {
+      "edition": "plasma6",
+      "layout": "generic",
+      "os": "rosa",
+      "release": "13.3"
+    },
+    "rosa-latest-gnome": {
+      "edition": "gnome",
+      "layout": "generic",
+      "os": "rosa",
+      "release": "latest"
+    },
+    "rosa-latest-lxqt": {
+      "edition": "lxqt",
+      "layout": "generic",
+      "os": "rosa",
+      "release": "latest"
+    },
+    "rosa-latest-plasma5": {
+      "edition": "plasma5",
+      "layout": "generic",
+      "os": "rosa",
+      "release": "latest"
+    },
+    "rosa-latest-plasma6": {
+      "edition": "plasma6",
+      "layout": "generic",
+      "os": "rosa",
+      "release": "latest"
+    },
+    "rosalinux-13-gnome": {
+      "edition": "gnome",
+      "layout": "generic",
+      "os": "rosalinux",
+      "release": "13"
+    },
+    "rosalinux-13-lxqt": {
+      "edition": "lxqt",
+      "layout": "generic",
+      "os": "rosalinux",
+      "release": "13"
+    },
+    "rosalinux-13-plasma5": {
+      "edition": "plasma5",
+      "layout": "generic",
+      "os": "rosalinux",
+      "release": "13"
+    },
+    "rosalinux-13-plasma6": {
+      "edition": "plasma6",
+      "layout": "generic",
+      "os": "rosalinux",
+      "release": "13"
+    },
+    "rosalinux-13-server": {
+      "edition": "server",
+      "layout": "generic",
+      "os": "rosalinux",
+      "release": "13"
+    },
+    "septor-latest": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "septor",
+      "release": "latest"
+    },
+    "siduction-latest-kde": {
+      "edition": "kde",
+      "layout": "debianlive",
+      "os": "siduction",
+      "release": "latest"
+    },
+    "siduction-latest-lxqt": {
+      "edition": "lxqt",
+      "layout": "debianlive",
+      "os": "siduction",
+      "release": "latest"
+    },
+    "siduction-latest-nox": {
+      "edition": "nox",
+      "layout": "debianlive",
+      "os": "siduction",
+      "release": "latest"
+    },
+    "siduction-latest-xfce": {
+      "edition": "xfce",
+      "layout": "debianlive",
+      "os": "siduction",
+      "release": "latest"
+    },
+    "siduction-latest-xorg": {
+      "edition": "xorg",
+      "layout": "debianlive",
+      "os": "siduction",
+      "release": "latest"
+    },
+    "slackel-latest-mate": {
+      "edition": "mate",
+      "layout": "modular",
+      "os": "slackel",
+      "release": "latest"
+    },
+    "slackel-latest-openbox": {
+      "edition": "openbox",
+      "layout": "modular",
+      "os": "slackel",
+      "release": "latest"
+    },
+    "slax-latest-debian": {
+      "edition": "debian",
+      "layout": "modular",
+      "os": "slax",
+      "release": "latest"
+    },
+    "slax-latest-slackware": {
+      "edition": "slackware",
+      "layout": "modular",
+      "os": "slax",
+      "release": "latest"
+    },
+    "solydxk-13-solydk": {
+      "edition": "solydk",
+      "layout": "debianlive",
+      "os": "solydxk",
+      "release": "13"
+    },
+    "solydxk-13-solydx": {
+      "edition": "solydx",
+      "layout": "debianlive",
+      "os": "solydxk",
+      "release": "13"
+    },
+    "sparkylinux-2026-03-gameover": {
+      "edition": "gameover",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "2026.03"
+    },
+    "sparkylinux-2026-03-multimedia": {
+      "edition": "multimedia",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "2026.03"
+    },
+    "sparkylinux-2026-03-rescue": {
+      "edition": "rescue",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "2026.03"
+    },
+    "sparkylinux-2026-06-gameover": {
+      "edition": "gameover",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "2026.06"
+    },
+    "sparkylinux-2026-06-kde": {
+      "edition": "kde",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "2026.06"
+    },
+    "sparkylinux-2026-06-lxqt": {
+      "edition": "lxqt",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "2026.06"
+    },
+    "sparkylinux-2026-06-mate": {
+      "edition": "mate",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "2026.06"
+    },
+    "sparkylinux-2026-06-minimalcli": {
+      "edition": "minimalcli",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "2026.06"
+    },
+    "sparkylinux-2026-06-minimalgui": {
+      "edition": "minimalgui",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "2026.06"
+    },
+    "sparkylinux-2026-06-multimedia": {
+      "edition": "multimedia",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "2026.06"
+    },
+    "sparkylinux-2026-06-rescue": {
+      "edition": "rescue",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "2026.06"
+    },
+    "sparkylinux-2026-06-xfce": {
+      "edition": "xfce",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "2026.06"
+    },
+    "sparkylinux-2026-09-kde": {
+      "edition": "kde",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "2026.09"
+    },
+    "sparkylinux-2026-09-lxqt": {
+      "edition": "lxqt",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "2026.09"
+    },
+    "sparkylinux-2026-09-mate": {
+      "edition": "mate",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "2026.09"
+    },
+    "sparkylinux-2026-09-minimalcli": {
+      "edition": "minimalcli",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "2026.09"
+    },
+    "sparkylinux-2026-09-minimalgui": {
+      "edition": "minimalgui",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "2026.09"
+    },
+    "sparkylinux-2026-09-xfce": {
+      "edition": "xfce",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "2026.09"
+    },
+    "sparkylinux-6-7-kde": {
+      "edition": "kde",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "6.7"
+    },
+    "sparkylinux-6-7-lxqt": {
+      "edition": "lxqt",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "6.7"
+    },
+    "sparkylinux-6-7-minimalcli": {
+      "edition": "minimalcli",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "6.7"
+    },
+    "sparkylinux-6-7-minimalgui": {
+      "edition": "minimalgui",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "6.7"
+    },
+    "sparkylinux-6-7-xfce": {
+      "edition": "xfce",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "6.7"
+    },
+    "sparkylinux-7-8-kde": {
+      "edition": "kde",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "7.8"
+    },
+    "sparkylinux-7-8-lxqt": {
+      "edition": "lxqt",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "7.8"
+    },
+    "sparkylinux-7-8-mate": {
+      "edition": "mate",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "7.8"
+    },
+    "sparkylinux-7-8-minimalcli": {
+      "edition": "minimalcli",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "7.8"
+    },
+    "sparkylinux-7-8-minimalgui": {
+      "edition": "minimalgui",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "7.8"
+    },
+    "sparkylinux-7-8-xfce": {
+      "edition": "xfce",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "7.8"
+    },
+    "sparkylinux-8-4-kde": {
+      "edition": "kde",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "8.4"
+    },
+    "sparkylinux-8-4-lxqt": {
+      "edition": "lxqt",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "8.4"
+    },
+    "sparkylinux-8-4-mate": {
+      "edition": "mate",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "8.4"
+    },
+    "sparkylinux-8-4-minimalcli": {
+      "edition": "minimalcli",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "8.4"
+    },
+    "sparkylinux-8-4-minimalgui": {
+      "edition": "minimalgui",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "8.4"
+    },
+    "sparkylinux-8-4-xfce": {
+      "edition": "xfce",
+      "layout": "debianlive",
+      "os": "sparkylinux",
+      "release": "8.4"
+    },
+    "spirallinux-latest-budgie": {
+      "edition": "Budgie",
+      "layout": "debianlive",
+      "os": "spirallinux",
+      "release": "latest"
+    },
+    "spirallinux-latest-builder": {
+      "edition": "Builder",
+      "layout": "debianlive",
+      "os": "spirallinux",
+      "release": "latest"
+    },
+    "spirallinux-latest-cinnamon": {
+      "edition": "Cinnamon",
+      "layout": "debianlive",
+      "os": "spirallinux",
+      "release": "latest"
+    },
+    "spirallinux-latest-gnome": {
+      "edition": "Gnome",
+      "layout": "debianlive",
+      "os": "spirallinux",
+      "release": "latest"
+    },
+    "spirallinux-latest-lxqt": {
+      "edition": "LXQt",
+      "layout": "debianlive",
+      "os": "spirallinux",
+      "release": "latest"
+    },
+    "spirallinux-latest-mate": {
+      "edition": "Mate",
+      "layout": "debianlive",
+      "os": "spirallinux",
+      "release": "latest"
+    },
+    "spirallinux-latest-plasma": {
+      "edition": "Plasma",
+      "layout": "debianlive",
+      "os": "spirallinux",
+      "release": "latest"
+    },
+    "spirallinux-latest-xfce": {
+      "edition": "XFCE",
+      "layout": "debianlive",
+      "os": "spirallinux",
+      "release": "latest"
+    },
+    "syslinuxos-latest-gnome": {
+      "edition": "gnome",
+      "layout": "debianlive",
+      "os": "syslinuxos",
+      "release": "latest"
+    },
+    "syslinuxos-latest-mate": {
+      "edition": "mate",
+      "layout": "debianlive",
+      "os": "syslinuxos",
+      "release": "latest"
+    },
+    "systemrescue-10-00": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "systemrescue",
+      "release": "10.00"
+    },
+    "systemrescue-10-01": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "systemrescue",
+      "release": "10.01"
+    },
+    "systemrescue-10-02": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "systemrescue",
+      "release": "10.02"
+    },
+    "systemrescue-11-00": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "systemrescue",
+      "release": "11.00"
+    },
+    "systemrescue-11-01": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "systemrescue",
+      "release": "11.01"
+    },
+    "systemrescue-11-02": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "systemrescue",
+      "release": "11.02"
+    },
+    "systemrescue-11-03": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "systemrescue",
+      "release": "11.03"
+    },
+    "systemrescue-12-00": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "systemrescue",
+      "release": "12.00"
+    },
+    "systemrescue-12-01": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "systemrescue",
+      "release": "12.01"
+    },
+    "systemrescue-12-02": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "systemrescue",
+      "release": "12.02"
+    },
+    "systemrescue-12-03": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "systemrescue",
+      "release": "12.03"
+    },
+    "systemrescue-13-00": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "systemrescue",
+      "release": "13.00"
+    },
+    "systemrescue-13-01": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "systemrescue",
+      "release": "13.01"
+    },
+    "systemrescue-13-02": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "systemrescue",
+      "release": "13.02"
+    },
+    "systemrescue-9-00": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "systemrescue",
+      "release": "9.00"
+    },
+    "systemrescue-9-01": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "systemrescue",
+      "release": "9.01"
+    },
+    "systemrescue-9-02": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "systemrescue",
+      "release": "9.02"
+    },
+    "systemrescue-9-03": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "systemrescue",
+      "release": "9.03"
+    },
+    "systemrescue-9-04": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "systemrescue",
+      "release": "9.04"
+    },
+    "systemrescue-9-05": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "systemrescue",
+      "release": "9.05"
+    },
+    "systemrescue-9-06": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "systemrescue",
+      "release": "9.06"
+    },
+    "trisquel-11-0-1-kde": {
+      "edition": "kde",
+      "layout": "casper",
+      "os": "trisquel",
+      "release": "11.0.1"
+    },
+    "trisquel-11-0-1-lxde": {
+      "edition": "lxde",
+      "layout": "casper",
+      "os": "trisquel",
+      "release": "11.0.1"
+    },
+    "trisquel-11-0-1-mate": {
+      "edition": "mate",
+      "layout": "casper",
+      "os": "trisquel",
+      "release": "11.0.1"
+    },
+    "trisquel-11-0-1-sugar": {
+      "edition": "sugar",
+      "layout": "casper",
+      "os": "trisquel",
+      "release": "11.0.1"
+    },
+    "trisquel-12-0-kde": {
+      "edition": "kde",
+      "layout": "casper",
+      "os": "trisquel",
+      "release": "12.0"
+    },
+    "trisquel-12-0-lxde": {
+      "edition": "lxde",
+      "layout": "casper",
+      "os": "trisquel",
+      "release": "12.0"
+    },
+    "trisquel-12-0-mate": {
+      "edition": "mate",
+      "layout": "casper",
+      "os": "trisquel",
+      "release": "12.0"
+    },
+    "trisquel-12-0-sugar": {
+      "edition": "sugar",
+      "layout": "casper",
+      "os": "trisquel",
+      "release": "12.0"
+    },
+    "ultimate-edition-latest": {
+      "edition": "",
+      "layout": "archiso",
+      "os": "ultimate-edition",
+      "release": "latest"
+    },
+    "vanillaos-22-10": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "vanillaos",
+      "release": "22.10"
+    },
+    "vanillaos-22-10-arm64": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "vanillaos",
+      "release": "22.10"
+    },
+    "vanillaos-22-10-r1": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "vanillaos",
+      "release": "22.10-r1"
+    },
+    "vanillaos-22-10-r1-arm64": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "vanillaos",
+      "release": "22.10-r1"
+    },
+    "vanillaos-22-10-r2": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "vanillaos",
+      "release": "22.10-r2"
+    },
+    "vanillaos-22-10-r2-arm64": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "vanillaos",
+      "release": "22.10-r2"
+    },
+    "vanillaos-22-10-r3": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "vanillaos",
+      "release": "22.10-r3"
+    },
+    "vanillaos-22-10-r3-arm64": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "vanillaos",
+      "release": "22.10-r3"
+    },
+    "vanillaos-22-10-r4": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "vanillaos",
+      "release": "22.10-r4"
+    },
+    "vanillaos-22-10-r4-arm64": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "vanillaos",
+      "release": "22.10-r4"
+    },
+    "vanillaos-22-10-r5": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "vanillaos",
+      "release": "22.10-r5"
+    },
+    "vanillaos-22-10-r5-arm64": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "vanillaos",
+      "release": "22.10-r5"
+    },
+    "vanillaos-22-10-r6": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "vanillaos",
+      "release": "22.10-r6"
+    },
+    "vanillaos-22-10-r6-arm64": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "vanillaos",
+      "release": "22.10-r6"
+    },
+    "vanillaos-22-10-r7": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "vanillaos",
+      "release": "22.10-r7"
+    },
+    "vanillaos-22-10-r7-5": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "vanillaos",
+      "release": "22.10-r7.5"
+    },
+    "vanillaos-22-10-r7-5-arm64": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "vanillaos",
+      "release": "22.10-r7.5"
+    },
+    "vanillaos-22-10-r7-arm64": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "vanillaos",
+      "release": "22.10-r7"
+    },
+    "vanillaos-22-10-r8": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "vanillaos",
+      "release": "22.10-r8"
+    },
+    "vanillaos-22-10-r8-arm64": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "vanillaos",
+      "release": "22.10-r8"
+    },
+    "vanillaos-3-0": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "vanillaos",
+      "release": "3.0"
+    },
+    "vanillaos-3-0-arm64": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "vanillaos",
+      "release": "3.0"
+    },
+    "vicibox-12-0-2-md": {
+      "edition": "md",
+      "layout": "generic",
+      "os": "vicibox",
+      "release": "12.0.2"
+    },
+    "vicibox-12-0-2-standard": {
+      "edition": "standard",
+      "layout": "generic",
+      "os": "vicibox",
+      "release": "12.0.2"
+    },
+    "voyager-latest-debian": {
+      "edition": "debian",
+      "layout": "debianlive",
+      "os": "voyager",
+      "release": "latest"
+    },
+    "xebian-trixie": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "xebian",
+      "release": "trixie"
+    },
+    "xebian-unstable": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "xebian",
+      "release": "unstable"
+    }
+  },
+  "families": {
+    "archiso": "archiso/miso boot tree (arch/boot, manjaro/boot, miso/boot)",
+    "casper": "ubuntu live machinery (casper/ dir)",
+    "debianlive": "live-build media (live/, d-live/ kernel+initrd)",
+    "generic": "dracut/PID1 fallback \u2014 root=live or init=/bin/sh",
+    "modular": "stacked .sb/.xzm modules (slax, porteus, antiX, minios)"
+  },
+  "schema": "live-clone-layouts/v1"
+}

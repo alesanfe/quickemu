@@ -120,12 +120,15 @@ var providerCtors = map[string]func() provider{
 	"openwrt-serial":             func() provider { return &openwrtSerial{} },
 	"kairos-configurl":           func() provider { return &kairosConfigURL{} },
 	"harvester-configurl":        func() provider { return &harvesterConfigURL{} },
+	"rancheros-configurl":        func() provider { return &rancherosConfigURL{} },
 	"turnkey-live":               func() provider { return &turnkeyLive{} },
 	"turnkey-clone":              func() provider { return &turnkeyClone{} },
 	"solus-clone":                func() provider { return &solusClone{} },
 	"parrot-live":                func() provider { return &parrotLive{} },
 	"casper-clone":               func() provider { return &casperClone{} },
 	"live-clone":                 func() provider { return &liveClone{} },
+	"knoppix-clone":              func() provider { return &knoppixClone{} },
+	"k3os-configurl":             func() provider { return &k3osConfigURL{} },
 	"hardenedbsd-shell":          func() provider { return &hardenedBSDShell{} },
 	"ultramarine-live":           func() provider { return &ultramarineLive{} },
 	"routeros-chr":               func() provider { return &routerosChr{} },
@@ -236,6 +239,9 @@ func commonConfEdits(r *runCtx) map[string]string {
 	}
 	if r.p.Machine.Boot != "" {
 		m["boot"] = r.p.Machine.Boot
+	}
+	if r.p.Machine.SecureBoot {
+		m["secureboot"] = "on"
 	}
 	return m
 }

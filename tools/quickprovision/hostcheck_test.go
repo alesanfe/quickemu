@@ -1,8 +1,10 @@
 package main
 
 import (
+	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -46,7 +48,37 @@ func TestHostCheckTCP(t *testing.T) {
 	}
 }
 
-// proc check: own pid is alive; a pidfile with a dead pid fails.
+// spawnFakeQEMU launches a sleep process whose argv[0] contains
+// "qemu" — the proc check verifies the pid's cmdline names a qemu
+// binary, so the test binary's own pid correctly reads as "reused".
+func spawnFakeQEMU(t *testing.T) int {
+	t.Helper()
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip("sleep not on PATH")
+	}
+	cmd := exec.Command(sleep, "60")
+	cmd.Args[0] = "qemu-system-x86_64"
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	// Start() returns at fork — poll cmdline until the child has
+	// exec'd, or the check races it and sees the parent's name.
+	for i := 0; i < 200; i++ {
+		if cl, err := os.ReadFile(fmt.Sprintf(
+			"/proc/%d/cmdline", cmd.Process.Pid)); err == nil &&
+			strings.Contains(string(cl), "qemu") {
+			return cmd.Process.Pid
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("fake qemu never exec'd (pid %d)", cmd.Process.Pid)
+	return 0
+}
+
+// proc check: a dead pid fails, a live non-qemu pid reports reuse,
+// and only a live qemu-cmdline pid reads as alive.
 func TestHostCheckProc(t *testing.T) {
 	dir := t.TempDir()
 	r := &runCtx{vmDir: dir, vmName: "t"}
@@ -58,7 +90,14 @@ func TestHostCheckProc(t *testing.T) {
 	if rc == 0 {
 		t.Fatalf("dead pid should fail: out=%q", out)
 	}
+	// The test binary is alive but not qemu — pid reuse must not
+	// read as a living guest.
 	r.qemuPID.Store(int64(os.Getpid()))
+	out, rc, _ = r.hostCheck(VerifyCheck{Type: "proc"}, time.Second)
+	if rc != 1 || !strings.Contains(out, "reused") {
+		t.Fatalf("reused pid: rc=%d out=%q", rc, out)
+	}
+	r.qemuPID.Store(int64(spawnFakeQEMU(t)))
 	out, rc, _ = r.hostCheck(VerifyCheck{Type: "proc"}, time.Second)
 	if rc != 0 || !strings.Contains(out, "alive") {
 		t.Fatalf("live pid: rc=%d out=%q", rc, out)

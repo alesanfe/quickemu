@@ -27,6 +27,12 @@ These are the options and defaults for the \<vm\>.conf file
 # Lowercase variables are used in the VM config file only
 arch=""           # x86_64 (default) or aarch64
 boot="efi"
+boot_order=""     # QEMU -boot order letters (a/b floppy, c first hard
+                  # disk, d CD-ROM, n network) — first-boot device
+                  # override; quickget stamps it on vom machines from
+                  # the museum's Boot-Script metadata, or from the
+                  # machine package's own emulator config (.vom-boot)
+                  # when the script targets a non-QEMU launcher
 cpu_cores=""
 disk_img=""
 extra_disks=()   # secondary disks: extra_disks=("data.qcow2" "scratch.img:raw")

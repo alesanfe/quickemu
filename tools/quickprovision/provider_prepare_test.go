@@ -367,3 +367,25 @@ func TestUbuntuPrepare(t *testing.T) {
 		}
 	}
 }
+
+// The apkovl's /etc overlay lands on the installed system — lbu
+// commits it to the boot media and setup-disk copies the live etc —
+// so auto-provision.start would re-run on the first real boot: a
+// fast setup-alpine failure followed by the script's trailing
+// poweroff kills the guest seconds after sshd comes up (observed
+// live: SSH answer → RST + QEMU exit ~4 s later). The post-install
+// section must remove its own hook, the answers file, the local
+// runlevel link and any *.apkovl* copy on the target's boot media.
+func TestAlpineAutoStartSelfCleanup(t *testing.T) {
+	for _, want := range []string{
+		"/mnt/tgt/etc/local.d/auto-provision.start",
+		"/mnt/tgt/etc/answers",
+		"/mnt/tgt/etc/runlevels/default/local",
+		"*.apkovl*",
+	} {
+		if !strings.Contains(alpineAutoStart, want) {
+			t.Fatalf("auto-provision.start must scrub %s from the target:\n%s",
+				want, alpineAutoStart)
+		}
+	}
+}

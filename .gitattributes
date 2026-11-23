@@ -5,3 +5,6 @@
 * text=auto eol=lf
 # bin/ holds compiled ELF binaries — never normalize.
 bin/* -text
+# catalog.json is ~700KB of bulk generated data — suppress patch output
+# so `git diff`/`git show` never dumps it whole into agent transcripts.
+catalog/data/catalog.json -diff linguist-generated

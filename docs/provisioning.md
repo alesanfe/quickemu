@@ -7,6 +7,66 @@ Las guías operativas por marco, la checklist de autoría de providers y
 el troubleshooting están en
 [quickprovision-operators.md](quickprovision-operators.md).
 
+## 0. Aceptación de evidencias y alcance de la evaluación
+
+La existencia de una celda de matriz, un `plan` correcto o un job programado
+no demuestra una instalación. `e2eLevel()` expresa el **techo planificado**;
+las evidencias de una ejecución concreta deben demostrar el nivel alcanzado.
+Un `run.completed` demuestra la finalización del pipeline, no por sí solo
+que todas las comprobaciones del entorno hayan pasado.
+
+La revisión usa como referencias ISO/IEC 25010:2023 (calidad del producto),
+ISO/IEC/IEEE 29119-2:2021 (procesos de prueba), ISO/IEC 25019:2023 (calidad
+en uso) y principios de integridad y protección de evidencias de NIST
+SP 800-53 Rev. 5. Es una evaluación técnica orientada por esos modelos,
+**no una certificación ni una declaración de conformidad con sus cláusulas**.
+Los resúmenes públicos no sustituyen el texto normativo completo.
+
+| Control local | Requisito observable | Evidencia / prueba | Límite de la afirmación |
+|---|---|---|---|
+| EV-01 — integridad | Cada check planificado tiene exactamente un resultado; no hay ids extra | `probeIntegrity`, `TestProbeIntegrity`, `TestEnvironmentEvidenceAcceptance` | Valida completitud del protocolo, no que un guest hostil diga la verdad |
+| EV-02 — canales | SSH, QGA y serial conservan identidad del check y código de salida | `TestEnvironmentChannelIntegrity`, `TestSerialEnvExec`, `TestProbeTerminalFraming` | SSH/QGA simulados validan transporte; cada SO necesita ejecución real |
+| EV-03 — aceptación | Evidencia ausente, parcial, duplicada o fallida impide aprobar la campaña | `assertEnvironmentEvidence` en `TestProvisionRunE2E` | Los casos interactivos/appliance conservan su techo inferior; no se promocionan a validación operacional |
+| EV-04 — cobertura | La clasificación incluye todos los SO de la matriz y usa vocabulario cerrado | `TestEnvCheckFamilyCoversMatrix`, `TestEnvCheckFamilyVocabClosed`, `TestProvisionPlanMatrix` | Cobertura estática, no instalaciones ejecutadas |
+| FN-01 — funcionalidad | Red, almacenamiento, servicios, identidad y roles producen resultados explícitos | `envPlanFor`, `[[verify]]`, `verifyChecks` | Proceso escuchando no demuestra un vhost o transacción de negocio correctos; declararlos en `[[verify]]` |
+| RL-01 — fiabilidad | Soak y reboots solicitados no pasan con muestras vacías, cancelación o canal ausente | `soak.complete`, `bootTrials.complete`, `TestTemporalEvidenceUnavailable` | Faltan campañas prolongadas y varias repeticiones por plataforma para afirmar estabilidad |
+| PF-01 — rendimiento | Se mide bajo recursos y acelerador conocidos | `bench-*`, recursos del perfil | Umbrales absolutos no sustituyen regresiones contra baseline ni comparación KVM/TCG |
+| SC-01 — secretos | La batería no inserta la contraseña del perfil en comandos que se puedan ecoar | `TestEnvironmentPlanDoesNotEmbedPassword`; `sudo-auth` declara RC=77 | La autenticación por contraseña requiere un canal dedicado no ecoable; no está demostrada por este skip |
+| UX-01 — interacción | Hay framebuffer válido y evidencia visual revisable | `TestVisualEvidenceRealQEMU`, `visual`, `screen-final.ppm` | SeaBIOS con texto no demuestra escritorio sano, respuesta a tareas ni calidad estética; hacen falta escenarios con referencias visuales |
+| OP-01 — reproducibilidad | El informe distingue planificación, ejecución, resultado e infraestructura | `envChecks.planned/complete/status/notExecuted/errors` en `guest-evidence.json` y `run-summary.json` | Procedencia/frescura de todos los artefactos y ejecución reproducida siguen requiriendo revisión |
+
+### Estados que no deben confundirse
+
+- `passed`: batería completa sin fallos observados.
+- `failed`: defecto observado; no se transforma en skip para hacer verde una celda.
+- `not-applicable`: todos los checks devuelven RC=77; no equivale a éxito operacional.
+- `incomplete`: faltan resultados, hay duplicados/ids extra, falla el transporte
+  o no puede completarse una capa solicitada.
+- `notExecuted`: ids concretos sin resultado. Un skip del arnés completo no
+  demuestra que los checks del guest sean no aplicables.
+
+La campaña exige evidencia completa y coherente para las celdas operacionales.
+Con `QESPEC_PROVISION_E2E=1`, KVM ausente es un error de precondición, no un
+PASS por skip, salvo la aceptación explícita de TCG con `QESPEC_ALLOW_TCG=1`.
+El modo normal, sin esa variable, mantiene las pruebas de
+instalación inertes. Una campaña bloqueada no se cuenta como ejecutada.
+
+### Comparación con marcos de validación
+
+[openQA](https://open.qa/docs/) separa jobs, módulos, resultados y referencias
+visuales (*needles*). Aquí se aplican la separación planificación/resultado y
+la aceptación por evidencia; la heurística de color de un screendump **no es**
+equivalente a sus aserciones visuales.
+[LISA](https://github.com/microsoft/lisa) separa orquestación, requisitos del
+entorno y suites funcionales. Sus categorías de arranque, red, almacenamiento,
+reinicio y rendimiento orientan el inventario, pero no se ha ejecutado LISA
+ni se afirma equivalencia de cobertura.
+
+Referencias públicas: [ISO 25010](https://www.iso.org/standard/78176.html),
+[ISO 29119-2](https://www.iso.org/standard/79428.html),
+[ISO 25019](https://www.iso.org/standard/78177.html),
+[NIST SP 800-53 Rev. 5](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r5.pdf).
+
 ## 1. Arquitectura
 
 `quickprovision` convierte una VM recién descargada (conf + imagen) en
@@ -74,7 +134,7 @@ serial.log, o webhook `.install-done`.
 7. **autounattend / visual** — windows-autounattend (XML, poweroff) y
    visual (interactivo por diseño).
 
-## 2. Inventario canónico (43 providers)
+## 2. Inventario canónico (47 providers)
 
 Generado por `TestProviderInventoryDump`; cualquier cambio exige
 actualizar este documento y el test.
@@ -99,6 +159,8 @@ actualizar este documento y el test.
 | hardenedbsd-shell | serial propio | sí | poweroff | sí | no |
 | harvester-configurl | seedBootSpec | no | poweroff | sí | no |
 | kairos-configurl | seedBootSpec | no | poweroff | sí | no |
+| k3os-configurl | kernel args `k3os.install.*` + config url | no | poweroff (`k3os.install.power_off`) | sí | no |
+| knoppix-clone | serial (shared) | sí | poweroff | sí | no |
 | live-clone | serial (shared) | sí | poweroff | sí | no |
 | mageia-autoinst | seedBootSpec | no | poweroff | sí | no |
 | macos-golden | ssh bootstrap (pw→key) | no | poweroff | no | no |
@@ -112,6 +174,7 @@ actualizar este documento y el test.
 | parrot-live | serial propio | sí | poweroff | sí | no |
 | photon-kickstart | seedBootSpec | no | webhook | sí | no |
 | proxmox-autoinstall | remaster+webhook | no | webhook | sí | no |
+| rancheros-configurl | cloud-init url datasource | no | poweroff (`ROS_RC` fail-regex) | sí | no |
 | routeros-chr | serial propio | sí | poweroff | sí | no |
 | slackware-live | serial (shared) | sí | serial `__SLACKWARE_SETUP_DONE__` | sí | no |
 | solus-clone | serial propio | sí | poweroff | sí | no |
@@ -128,11 +191,12 @@ actualizar este documento y el test.
 
 **Recuentos reconciliados** (corrigen el análisis inicial):
 
-- **44 providers** en `providerCtors` (el análisis decía 34 — el mapa
-  siempre tuvo 35; `TestProviderInventoryCount` lo pinea, y
-  macos-recovery lo subió a 36; macos-golden a 37; turnkey-clone a 38;
-  appliance-image a 39; casper-clone a 40; attach a 41; photon-kickstart
-  a 42; solus-clone a 43; live-clone a 44).
+- **47 providers** en `providerCtors` (el análisis decía 34 — el mapa
+  siempre tuvo 35; `TestProviderInventoryCount` lo pinea, y cada
+  provider nuevo lo incrementa: macos-recovery 36, macos-golden 37,
+  turnkey-clone 38, appliance-image 39, casper-clone 40, attach 41,
+  photon-kickstart 42, solus-clone 43, live-clone 44, knoppix-clone
+  45, rancheros-configurl 46, k3os-configurl 47).
 - **25 serialDriver** (driveInstall propio o delegado — incluye
   macos-recovery, que conduce recoveryOS por el monitor HMP en vez
   de por puerto serie).
@@ -142,13 +206,13 @@ actualizar este documento y el test.
   dmsquash-live, mismo patrón que artix/turnkey); live-clone es el
   undécimo y generaliza el clonado a cualquier live rootfs
   (debian-live, dracut, archiso merged, modular slax/antiX).
-- **2912 casos** de matriz `qespec` sobre 42 de los 44 providers
+- **2834 casos** de matriz `qespec` sobre 45 de los 47 providers
   registrados — una por celda `os×release×edición×arch` del
-  catálogo COMPLETO (2863 celdas: 2491 amd64 + 372 arm64 de las 38
-  entradas multi-arch; experimental/archived/discontinued
+  catálogo COMPLETO (2785 celdas; 2540 casos amd64 + 294 arm64 de
+  las 38 entradas multi-arch; experimental/archived/discontinued
   incluidas porque sus URLs siguen resolviendo — `quickget
   --check` lo confirma; 124 cubiertas por los 173 casos base a
-  mano más 2739 generadas por `gen-matrix-cases.py`, que prueba
+  mano más 2661 generadas por `gen-matrix-cases.py`, que prueba
   cada celda con `quickprovision plan` a SU release Y arch — la
   inferencia de provider es release-aware: turnkey≥19→live,
   alpine floors, freepbx 17 vs 16). La enumeración replica
@@ -403,6 +467,12 @@ de sus criterios, no la media.
 | D21 | mythbuntu 16.04: ubiquity headless cuelga >1 h (reproducido en vivo — ni `auto=true priority=critical` lo destraba) | corregido — reroute a `casper-clone` + verificado E2E real con el ISO: `__CASPER_INSTALL_DONE__`, disco bootea en SeaBIOS hasta login, sshd vivo en :22 | — |
 | D22 | windows-server-2016/2019: 2 h sin señal de fin | mitigado — colisión de medios corregida (`unattended.iso` iba a `index=2` igual que el ISO de instalación → ahora `index=3` + clave conf `unattended_iso` explícita + `existingFile` anti-stale); XML autounattend escapado (`&`→`&amp;`); OpenSSH 2016 vía MSI Win32-OpenSSH (sin capability en esa versión); imagen eval server fijada a index 4 sin ProductKey en windowsPE | — |
 | D23 | casper-clone/parrot-live: `unsquashfs -d /mnt/dst` sobre mountpoint → squashfs-tools 4.3 aborta dir_scan con "File exists" y crea 0 ficheros → FAIL nokernel | corregido — extracción a leaf `/mnt/dst/.rootfs` + `mv` del árbol (mismo fs, rename) en ambos providers; verificado en guest real Xenial | — |
+| D24 | alpine: el hook `auto-provision.start` sobrevive al sistema instalado — setup-disk copia el /etc vivo (y lbu el apkovl) al target, así que el primer boot real re-corre `setup-alpine`; éste falla rápido sin su entorno y el `poweroff` final del script apaga el guest segundos después de subir sshd (verificado KVM: SSH responde → RST + QEMU exit ~4s después, run 20261123-051211) | corregido — el script monta la raíz instalada y borra el hook, `/etc/answers`, el link `runlevels/default/local` y cualquier `*.apkovl*` del media de boot del target; regresión en `TestAlpineAutoStartSelfCleanup`; **E2E verde KVM** run 053148+ (241s, install→reboot→ssh→verify→batería 128✓→seal) | — |
+| D25 | providers que instalan vía `kernel=`+sys-install y cuyo mecanismo de instalación se auto-persiste (hooks local.d/answers/apkovl que aterrizan en el target) producen guests que se re-instalan o se apagan solos en el primer boot real | mitigado — D24 fija alpine; el patrón exige scrub-explicit del hook en cada provider con hooks auto-ejecutables | — |
+| D26 | live-clone/casper-clone (32+ respins mapeados por layout ISO): el initramfs LIVE clonado espera cdrom/overlay — un regen fallido en silencio dejaba el ramdisk roto y el fallo solo afloraba como timeout de wait-ssh; casper-clone instalaba grub-pc en `/dev/vda` hardcodeado con `|| true` (invisible en guests no-virtio) y `update-initramfs` iba tras `| tail || true` (un initrd truncado pasaba el check de existencia); el rootfs clonado conservaba live-config (re-ejecuta hostname/user-setup en cada boot), presets mkinitcpio/dracut con hooks live y usuarios de sesión live | corregido — live-clone exige regen de initramfs exitoso para familias live-bound (`noinitramfs`, modular exento por diseño) y purga live-config/hooks/presets/rc.local del target; casper-clone borra el initrd previo, exige exit-status + fichero no-vacío (`noinitrd`), instala grub en `$DISK` detectado con fallo explícito (`grubinstall`) y purga paquetes live-*; regresiones en `TestLiveCloneInitramfsGate`/`TestCasperScriptInvariants` | — |
+| D27 | rancheros era `visual` por contrato no probado: `ros install` parecía exigir prompt interactivo + pull de `rancher/os` desde Docker Hub | resuelto — provider `rancheros-configurl`: cloud-init url datasource (`rancher.cloud_init.datasources=[url:…]`, arg documentado) sirve `user-data` con `write_files` → `/etc/rc.local` que corre `ros install -f --no-reboot -d /dev/vda -c <config.yaml>` tras `wait-for-docker`, imprime `ROS_RC` a ttyS0 y apaga; `config.yaml` (sin hooks) es lo que `ros install -c` persiste a la state partition — el segundo boot no tiene plumbing de instalador; el guard `[ -b /dev/sr0 ]` impide re-ejecución porque `dropConfKeys` quita `iso=`; `failRegex ROS_RC=[1-9]` evita que un install fallido lea como éxito; par kernel/initrd versionado (`vmlinuz-4.14.138-rancher`/`initrd-v1.5.8`) vía `extractDirPair` (1+1 exacto en `/boot`, prefijos vmlinuz/kernel/bzimage + initrd/initramfs/initrfs — los helpers isolinux no pueden emparejar); **E2E VERDE KVM** run 20261123-090114 — install→`ROS_RC=0`→poweroff→boot SeaBIOS del disco→ssh(rancher)→verify→seal, L9, `health_os_version=v1.5.8`; dos bugs cazados en vivo: (a) `seedPublicFiles` 404 con nombres no-whitelisted → `user-data`/`config.yaml`; (b) `ros install` escribe syslinux/MBR (RancherOS 1.5.x no soporta EFI) → `boot="legacy"` en conf. envChecks: 108✓/13✗/95skip — los fallos son gaps honestos del OS (sin qga, usuario `rancher`, sin lvm) | — |
+| D28 | knoppix era `visual`: su layout (kernel `linux`/`linux64` + `minirt.gz` + cloop `KNOPPIX/KNOPPIX`, sin squashfs ni par initrd reconocible) no encajaba en ningún extractor compartido, y el "poor man's install" documentado (`tohd`/`fromhd`/`mkimage`/`image`) exige orquestar partición + imagen persistente + bootloader a mano | resuelto — provider `knoppix-clone`: `extractKnoppixBoot` elige kernel por ranking (linux64>linux>vmlinuz64>vmlinuz — el ISO trae ambos anchos) y minirt por prefijo en `/boot/isolinux`; boot con cheatcode documentado `init=/bin/bash` → PID1 bash en ttyS0 (root shell sin login); el script serial particiona+formatea, copia cloop+boot files a `/KNOPPIX/`, crea `knoppix-data.img` ext2 2G (la capa rw del unionfs que `mountdata` monta desde `/mnt-system/$knoppix_dir/knoppix-data.img` — sin ella QEMU fuerza ro y nada persiste; el cheatcode `image` la activa), siembra host keys ssh + pubkey del run + `/etc/shadow` parcheado + symlinks `rc?.d/S99ssh` (openssh-server ya viene en el cloop) dentro de la imagen, instala syslinux MBR+VBR (la familia de boot del propio ISO — no hay grub-install) y apaga con `__KNOPPIX_DONE__`; segundo boot `fromhd=/dev/vdaN knoppix_dir=KNOPPIX image` + `boot="legacy"` (syslinux no tiene EFI); contrato pineado en `TestKnoppixInstallContract`/`TestKnoppixScriptParses`/`TestKnoppixExtractRealISO` | pendiente E2E KVM — promovido por contrato documentado + probes de ISO/initramfs, verificación real en curso |
+| D29 | k3os era `visual`: su ISO es GRUB puro — el kernel vive dentro de `/k3os/system/kernel/current/kernel.squashfs` (GRUB hace loopback y bootea `(loop0)/vmlinuz`) y NO hay vmlinuz plano para `-kernel/-initrd`; además k3os está discontinuado (superseeded por Elemental) | resuelto — provider `k3os-configurl`: `extractK3osBoot` localiza el par `kernel.squashfs`+`initrd` bajo `/k3os/system/kernel/<ver>/` (matching por nombre normalizado — `dirNorm` elimina puntos, así que `kernel.squashfs`→`kernelsquashfs`), los extrae y recupera `vmlinuz` del squashfs con `unsquashfs` del host (verificado: bzImage 5.4.0-88 real); boot con el contrato documentado `k3os.mode=install k3os.install.silent=true k3os.install.power_off=true k3os.install.device=/dev/vda k3os.install.config_url=http://10.0.2.2:<port>/config.yaml k3os.hostname=<h>` (README rancher/k3os + install.sh env mapping); el seed sirve `config.yaml` (nombre whitelisted) con `ssh.authorized_keys` — install.sh lo persiste en `/k3os/system/config.yaml` del target; el ISO queda como cdrom `iso=` (`keep_media=on`) porque install.sh localiza el medio por `blkid -L K3OS`; `power_off` apaga el instalador y el segundo boot es GRUB del disco sin args de install; contrato pineado en `TestK3osConfigContract`/`TestK3osBootArgsContract`/`TestK3osExtractReal`/`TestK3osInfer` | pendiente E2E KVM — promovido por contrato documentado + extracción verificada contra ISO real |
 
 ## 5. Política de versiones (QP-GOV-011)
 
@@ -449,7 +519,7 @@ os×release×edición×arch-efectivo del catálogo completo, una por
 caso** — los 173 casos base cubren 124 celdas concretas (sus
 releases pineadas) y `gen-matrix-cases.py` emite las 2661
 restantes, cada una probada con `quickprovision plan` a su propia
-release y arch. Las 731 celdas `visual` tienen caso propio: cada
+release y arch. Las 600 celdas `visual` tienen caso propio: cada
 una ejerce descarga + prepare + launch + boot-probe (evidencia de
 arranque real), pero NO instalación unattended, SSH, verify ni
 seal — ese sigue siendo su techo honesto.
@@ -492,10 +562,315 @@ launch+boot, nunca instalación: un caso visual PASS significa
 "ISO descargada, conf generada, qemu arrancó y siguió vivo" — la
 instalación sigue siendo manual por diseño.
 
+### Evidencia de framebuffer ("arrancada en el escritorio")
+
+Además del probe de proceso, el runner vuelca el **framebuffer del
+guest** por QMP `screendump` y analiza el PPM (`runner_screen.go`):
+
+- **En `bootProbe`** (casos launch-ended): `boot-evidence.json` lleva
+  `screen.drawn` + métricas — un instalador/escritorio que pinta en
+  pantalla es prueba más fuerte que un pid vivo.
+- **En el último paso con guest vivo** de CADA pipeline
+  (`guestUpAfterStep` + `anyLaterGuestUp`): `final-evidence.json` +
+  `screen-*.ppm` — la prueba de "la máquina se quedó arrancada en su
+  UI" para TODAS las formas de run: carriles `verify`, `verify-post`,
+  `provision`, `await-install`, `launch-installed`, `attach`… El
+  guest instalado llegó hasta dibujar su escritorio, greeter o
+  consola de login (lo que sea honestamente visible se registra;
+  `drawn=false` en pantalla negra/muerta no infla el resultado).
+
+El análisis es conservador: `drawn` = el color dominante cubre <99.5%
+del frame (un cursor, banner u widget rompe la uniformidad; una
+consola muerta no). `run-summary.json` refleja `bootScreenDrawn` y
+`finalScreenDrawn` para que la campaña distinga "instalado + SSH"
+de "instalado + UI visible" sin abrir PPMs.
+
+### Checks de entorno por familia ("todo el entorno funciona")
+
+`runner_envchecks.go` implementa el equivalente del `basic_test` /
+`network` de openQA adaptado a cada familia del catálogo: una
+batería de sondeos POSIX/Windows ejecutada en el último momento con
+guest vivo, por el mejor canal disponible (SSH > QGA `guest-exec` >
+`channel:"none"` honesto). Cada check devuelve rc: `0` pasa, `1`
+falla, `77` *skipped* (herramienta ausente — n/a honesto, nunca un
+cero fabricado):
+
+- **Universales** (todo guest POSIX): ruta por defecto, DNS real,
+  HTTPS saliente, reloj sincronizado, entropía/hwrng, swap, errores
+  de fs en dmesg, OOM-kills, restos de crash, drivers virtio
+  *bound* (presente ≠ cargado), agente corriendo, sshd enabled.
+- **Servicios** (init-aware): `systemctl --failed`/`is-system-running`,
+  `rc-status --crashed`, `sv status` runit, s6, dinit, sysvinit,
+  `service -e` BSD, `rcctl ls failed`, **`svcs -xv` vacío** (SMF) y
+  `launchctl`.
+- **Familia de paquetes** (tabla `osFamily`, ~390 OSes → 33
+  familias): coherencia de la base de paquetes (`apt-get check` +
+  `dpkg --audit`, `dnf check`, `zypper verify`, `xbps-pkgdb -a`,
+  `nix-store --verify`, `eopkg`, `urpmi`, `pkg -q` BSD, `pkg_add`,
+  IPS, `svcs`, tazpkg, tce, petget, snap, ostree, moss, pisi, luet,
+  pkgtools…) + repos configurados.
+- **Update real del gestor** (`pm-refresh`/`pm-updates`, ~25
+  familias): no basta coherencia de db — se ejercita la vía de
+  actualización de verdad: `apt-get update`+`-s upgrade`,
+  `dnf makecache`+`check-update` (rc≤100 = repos OK),
+  `zypper ref`+`lu`, `pacman -Sy`+`-Sup`, `apk update`, `xbps -S`+`-n`,
+  `eopkg ur`, `emerge --sync`, `nix-channel --update`, `slackpkg update`,
+  `opkg update`, `pkg update`+`upgrade -n` BSD, `syspatch -c`,
+  `pkgin update`, `pkg refresh` IPS, `tazpkg recharge`,
+  `rpm-ostree upgrade --check`, `snap refresh --list`, `pkgman refresh`,
+  `softwareupdate -l` (macOS)… Van al final del script: si el deadline
+  cae a mitad, los checks baratos ya emitieron sus marcadores.
+
+La misma tabla `osFamily` alimenta a los providers: el post-script
+chroot de `live-clone` ya no hace *shotgun probing* — `pmTryScript`
+ordena sus bucles `for try` de sshd/qemu-ga/grub poniendo primero el
+pm real de la familia (un guest debian intenta apt antes que las
+otras 16 alternativas; void, xbps). El fallback completo se
+conserva — la familia es prior, nunca puerta.
+- **Escritorio** (cuando la edición lo espera — `desktopExpected`
+  por tokens DE vs server/minimal/cloud): display-manager activo,
+  sesión en `loginctl`/`who`, proceso de DE vivo, `/dev/dri`,
+  `graphical.target`, audio, spice-vdagent, conf de autologin y
+  `display-out` — salida realmente conectada vía xrandr/DRM-status.
+- **LISA/Canonical-derived** (test-spec de Microsoft LISA + guía de
+  certificación de servidor de Canonical, mapeados a POSIX): ciclo
+  real de `cpu-hotplug` en sysfs, `time-source` (NTP bound),
+  `sb-state` (mokutil), `disk-discard` (TRIM anunciado), `disk-nvme`,
+  `mem-balloon` (virtio_balloon), `net-arp`/`net-inetdiag`/
+  `net-congestion`/`net-stats`/`net-speed` (estadísticas RX>0 y
+  ethtool), `crypto-ssl` (openssl rand real), `fips-flag`,
+  `drm-driver` (driver vinculado, no solo nodo), `kmods`, `dbus`
+  (ListNames real), `share-fs` (9p/virtiofs/vboxsf/vmhgfs/smb3),
+  `watchdog`, `console-serial`, `floppy`, `cloud-init status: done`,
+  `fstab-uuid` (montajes por UUID/PARTUUID), `selinux-mode`,
+  `hist-clean` (historiales de shell vacíos en plantilla),
+  `power-freeze` (rtcwake — suspend/resume real *dentro* del guest),
+  `machine-id`, `boot-entries`, `cdrom`, `ssh-hostkeys`, `cron`,
+  `kdump`, `logs-journal` (journald escribe), `net-dns6` (AAAA).
+- **RHEL-cert / LISA-extended** (suspend, cpuscaling, Docker,
+  Nested, Msr, Zram, Mdatp, MetricsExtension): `power-s3` (`rtcwake
+  -m mem` — S3 real, más profundo que freeze), `cpu-freq` (cpufreq
+  sysfs + governor), `container-rt` (docker/podman/nerdctl info —
+  §7 contenedores), `nested-virt` (vmx/svm en cpuinfo), `zram`,
+  `msr`, `edr-agent` (antimalware vivo cuando existe), `mon-agent`
+  (observabilidad viva — node_exporter/telegraf/beats…), `time-ptp`
+  (ptp4l cuando se usa PTP), `rtc` (hwclock legible), `net-cfg`
+  (config de red persistida), `sudoers-cfg` (sudoers legible con
+  reglas), `win-hibernate` (powercfg /a), `win-audio`, `mac-audio`.
+- **openQA console / kernel-interface** (módulos mount/proc/auth
+  de os-autoinst): `pseudo-fs` (/proc montado), `root-rw` (root rw
+  — ro = boot degradado), `dev-nodes` (null/zero/urandom char),
+  `shm` (/dev/shm escribible — DBs/browsers lo requieren),
+  `cgroups` (cgroup2 — prerrequisito de systemd-slices y
+  contenedores), `sysctl-ok`, `ulimits`, `ca-certs` (bundle CA —
+  raíz de confianza TLS), `pam`/`nss`/`polkit` (pila de auth
+  completa), `getty` (vía de login serie — binario presente pero
+  sin proceso es defecto real), `lvm`/`raid` (volúmenes/arrays
+  cuando existen).
+- **Canonical virtual-machine-full** (plan de certificación de VM,
+  blockers): `kernel-taint` (tainted & oops|warn|badpage == 0),
+  `cpu-topo` (sockets/cores/threads), `cpu-cstate`, `disk-hdparm`
+  (identify read-only), `container-rt`+lxc/incus (verify_lxd),
+  `debsums -c` dentro de `pkg-apt` (integridad de ficheros
+  instalados).
+- **QEMU/virtio + kernel-health**: `fw-cfg` (fingerprint QEMU real),
+  `qga-channel` (puerto virtio-serial del agente — transporte,
+  distinto del daemon), `virtio-input`, `vsock`, `ivshmem`,
+  `zombies` (procesos defunct), `lockups` (soft/hard/RCU stall),
+  `clocksource` (unstable = find), `mitigations` (vulnerabilities
+  reportadas), `seccomp`, `ptrace-scope`, `thp`.
+- **Canonical server-functional** (plan `server-functional-*.pxu`,
+  blockers) + espacio de fs/DMI genérico: `dmi` (tabla SMBIOS con
+  producto real — `dmitest_server`), `cpu-es` (no engineering-sample),
+  `disk-smart` (SMART donde aplica → 77 en virtio), `fstrim` (exec
+  real cuando hay discard-capable), `net-v6ll` (link-local inet6),
+  `net-selfname` (el propio hostname resuelve — sudo/cron/mail lo
+  necesitan), `fs-free`/`fs-inodes`/`boot-space` (≥5% de holgura en
+  root, inodos y /boot — una imagen al 98% es una avería latente),
+  `tmp-w` (/tmp escribible), `efi-vars` (nvram UEFI accesible —
+  BIOS → 77), `acpi` (tablas presentes), `initrd` (initramfs/initrd
+  cuando el modelo lo usa), `core-pattern` (los volcados tienen
+  destino), `zfs-pools` (pools importados cuando ZFS existe).
+- **Superficie de sistema base** (lo que toda suite asume y
+  ninguna lista): `ld-missing` (`ldd` sin "not found" en binarios
+  núcleo), `ldconfig` (cache ld.so regenera), `iconv` (conversión
+  real — locales *generados*), `terminfo` (db para serie/tmux),
+  `path-ok` (PATH alcanza /usr/bin), `ipc` (SysV shm/sem/msg),
+  `namespaces` (prerrequisito real de container-rt), `udev`
+  (device-manager vivo — sin él no hay hotplug ni naming),
+  `logrotate` (config parsea — logs que no rotan llenan el disco),
+  `auditd` (auditctl habla con el kernel), `io-sched` (scheduler
+  registrado en el disco de boot), `pci-enum` (bus PCI poblado —
+  todo virtio cuelga de él), `thermal` (zonas ACPI), `fs-native`
+  (btrfs/xfs/zfs tools responden sobre su propia fs), `dkms`
+  (módulos compilados para el kernel corriente), `iommu`,
+  `input-dev` (event* — la otra mitad de virtio-input).
+- **Paravirtualización y estado de boot** (capa implícita que
+  toda suite asume): `disk-vio`/`net-vio` (disco de boot y NIC
+  en bus virtio/nvme — un fallback e1000/ata_piix es degradación
+  silenciosa), `systemd-running` (is-system-running —
+  'starting'/'maintenance' = boot inacabado), `hosts-local`
+  (localhost resuelve — sin él sudo/X11/cron-mail se rompen),
+  `nss-resolve` (getent resuelve root por la cadena real — un
+  nsswitch.conf existente no basta), `cmdline-root` (root= en
+  cmdline — boot reproducible), `irq` (entrega de interrupciones
+  fluyendo), `load-sane` (<50 — provisioning no dejó un
+  fork-bomb), `inotify` (file-watchers vivos), `geom` (gpart —
+  BSD), `pseudo-fs`+devpts (pty allocation — SSH lo necesita).
+- **Sedimento de seguridad/auditoría**: `lockdown`/`ima`
+  (superficie de integridad del kernel), `tpm2-cap` (query TPM2
+  real por protocolo — swtpm end-to-end), `apparmor` (perfiles
+  cargados), `sssd` (dominios resueltos cuando unido), `wtmp`
+  (rastro forense de logins), `pm-history` (transacciones de
+  paquetes audibles), `env-basic` (HOME/USER/umask sanos),
+  `moddep` (modules.dep consistente), `mem-avail`, `procs`;
+  `win-lsa` (lsass vivo), `win-restore` (System Restore),
+  `win-wer` (WER), `mac-boot` (volumen blessed — el firmware
+  lo arrancará).
+- **Capas opt-in** (`envchecks_purpose.go`): los `provision.purposes`
+  declarados añaden `svc-<purpose>` — todo servicio candidato que
+  resuelve a una unidad instalada debe estar activo (los nombres
+  alternativos tipo `php8.2/8.3/8.4-fpm` cuentan el instalado;
+  ninguno presente → 77 honesto, la verdad de instalación es de la
+  fase verify) — **más probes funcionales por rol** (`purposeProbes`,
+  ~30 roles cubiertos): `web-server-port`+`-http` (ss :80 + curl
+  responde HTTP/), `db-server-port`+`-ready` (pg_isready),
+  `db-mysql-port`+`-ping` (mysqladmin), `cache-redis-port`+`-ping`
+  (redis-cli PONG), `db-nosql-port`+`-ping` (mongosh ping),
+  `observability-metrics` (curl :9100/metrics con `node_`),
+  `file-server-port`+`-proto` (smbclient -L), `dns-filter-answer`
+  (dig/nslookup real contra 127.0.0.1), `k3s-node-api`
+  (:6443/healthz), `mail-server-smtp`+`-imap`+`-postfix`,
+  `object-storage-health` (minio /health/live), `mq-ctl`
+  (rabbitmqctl status), `cms-http` (contenido wp-*),
+  `print-server-http` (CUPS :631), `iot-home-sub` (mosquitto_sub
+  real a $SYS), `directory-ping` (ldapsearch namingContexts),
+  roles dockerizados (media/cloud-files/photos/paas/…) →
+  `-docker-ps` (contenedores realmente arriba, no solo compose
+  desplegado), `backup-server-tool`, `mumble`/`crafty`/`xrdp`-port.
+  `provision.benchmark = true` añade la batería de
+  rendimiento `bench-cpu`/`bench-mem` (stress-ng bogo-ops/s,
+  floor 20), `bench-disk` (fio randrw 4k, floor 100 IOPS) y
+  `bench-net` (iperf3 loopback, floor 200 Mbit) — **juzgan**: los
+  floors cazan degradación patológica (disco en ATA emulado,
+  virtio-net roto, TCG disfrazado de KVM), no son SLA de
+  rendimiento; rc 77 si la herramienta falta y la métrica viaja
+  en `out` para el scorecard.
+- **Transacción real de paquetes** (`pm-install`, 15 familias —
+  `verify_package_install_remove` de LISA): install+remove real de
+  `ed` (editor POSIX, presente en todo repo base) — `apt`, `aptrpm`,
+  `dnf`/`yum`/`tdnf`, `zypper`, `pacman`, `apk`, `xbps`, `emerge`,
+  `urpmi`, `opkg`, `slack` (slackpkg), `bsdpkg`, `openbsd`, `ips` y
+  `pisi` con guard de disponibilidad (`pkg list -a`/`pisi search` →
+  77 honesto si el repo no lo ofrece).
+- **Identidad por perfil**: `hostname`, `locale`, `timezone`
+  (cuando `identity.hostname`/`locale.lang`/`locale.timezone` están
+  declarados), `home-dir`, `user-shell` y `sudo-auth` — su+sudo con
+  la contraseña real del perfil, no solo pertenencia a grupo.
+- **Windows** vía `guest-exec` cmd.exe: drivers virtio en
+  `driverquery`, cero "problem devices" en `pnputil`, servicio
+  QEMU-GA, IPv4 + gateway + DNS, `fsutil`, eventos críticos
+  `wevtutil`, sesión `query session`, usuario y `AutoAdminLogon`,
+  `win-rdp` (TermService), `win-pending-reboot`, `win-secureboot`
+  (Confirm-SecureBootUEFI), `win-optical`, `win-arp`, `win-whea`
+  (WHEA-Logger = fallos de hardware virtual), `win-defsig`
+  (firmas de Defender ≤30d — el servicio corre *y* se actualiza).
+- **macOS** vía `guest-exec` sh: `sw_vers`, red, `launchctl`, disco,
+  `mac-sip` (csrutil) y `mac-gatekeeper` (spctl assessments).
+
+Los resultados caen en `guest-evidence.json → envChecks`
+(`channel`, `family`, contadores pass/fail/skip, `failures`,
+detalle por check) y `run-summary.json` expone el resumen para el
+scorecard. La cobertura OS↔familia está testeada en CI
+(`TestEnvCheckFamilyCoversMatrix`): todo OS de la matriz tiene
+familia asignada — "none" es una decisión explícita (boot tools,
+kernels exóticos, appliances sin shell), no una omisión.
+
+**Paridad de nivel** (`TestEnvPlanParity` + `TestEnvNetBatteryAllFamilies`,
+contratos en CI): dos OS de la misma familia y forma (desktop/server)
+planean el *mismo* conjunto de check-ids — ninguna OS se valida más
+hondo que su hermana por accidente de tabla. La batería `net-*`
+(link, IP, ruta, DNS, resolv.conf, gateway, gestor, HTTPS) es
+obligatoria en toda familia POSIX; Windows y macOS reciben sus
+equivalentes nativos (`win-route`, `win-fs-dirty`, `win-services`,
+`win-swap`, `win-time`, `mac-failed`…). Familias sin gestor emiten
+`pkg-none` con rc 77 — el slot de veredicto existe para todas.
+
+**Canales de ejecución** (orden: `ssh` > `guest-exec` > `serial` >
+`none`): SSH ejecuta la batería en **chunks por bytes** (≤6 KiB por
+sesión) — los sshd antiguos (dropbear en cirros/openwrt) cierran la
+conexión ante exec-requests de ~34 KB, y un deadline único no puede
+tarifar 200+ sondeos en busybox. Si un chunk muere a nivel de
+transporte se conservan los resultados parciales y el error queda en
+`channelFailures`; cuando no se obtuvo nada se **cae al siguiente
+canal** en vez de abandonar la batería (`ssh-failed` → `serial` si
+hay consola). El canal que sí produjo resultados queda en
+`channel`, y los intentos fallidos en `channelFailures`. Cuando ni
+SSH ni QEMU Guest Agent producen datos, el runner usa la
+**consola serie** como canal — es el mecanismo openQA. `serialEnvExec`
+escribe por el `serialTap` sobre la conexión que ya alimenta
+`serial.log`: login con las credenciales del perfil (fallback `root`),
+centinela de shell spliceado (`echo '@@SER_'42` — el eco del tty nunca
+produce el token esperado), y cada check como `sh -c '…'` cuyos
+marcadores `@@PROBE:…:RC=$rc` / `@@DONE:…:$((40+2))` se computan
+*dentro* del guest — el eco del comando tecleado contiene `$rc`/`$((…))`
+literales, jamás los dígitos que los patrones exigen, así que ni el
+eco ni un wrap a 80 cols pueden fabricar un veredicto. Tras la
+batería se lee el mismo bundle `key=value` de identidad+salud
+(`health_*`, `osObserved`/`osMatch`) que por SSH — la profundidad de
+evidencia no depende del canal. `none` queda solo para lo
+estructuralmente inalcanzable: guests sin canal alguno (Windows/macOS
+sin QGA — su `-serial none` no da shell — o POSIX sin getty ni
+credenciales válidas), registrado honesto, no fabricado.
+
+**Familia `routeros`** (mikrotik-chr): RouterOS no tiene shell POSIX
+pero sí su propia CLI sobre SSH — `routerosChecks` expresa la misma
+evidencia en comandos nativos: cada check es una línea RouterOS que
+calcula su veredicto dentro del guest (`:if`/`:do`+`on-error`) y
+emite el marcador `@@PROBE:<id>:RC=<rc>` vía `:put`. Una sesión SSH
+por check (`routerosBattery`), misma tabla de rcs (0/1/77), mismas
+reglas de integridad. Incluye veredictos reales que el canal POSIX
+no podía medir: `net-dns` (`:resolve`), `net-https` (`/tool/fetch
+mode=https`), `disk-write` (`/system/backup/save` real + borrado),
+`pm-refresh` (`/system/package/update/check-for-updates`),
+`cpu-count`/`mem-total`/`fs-free` desde `/system/resource`, y
+`pm-install`/`fw-efi` declarados 77 — RouterOS no tiene instalación
+remota de paquetes (.npk exige upload+reboot) ni expone firmware.
+`provisionRouterOS` además repara el entorno de verdad: fija
+`/ip/dns/set servers=` al upstream real del host con
+`use-peer-dns=no` (un renew DHCP no lo deshace) y habilita el
+cliente SNTP. `envNA` sigue existiendo para casos donde ningún
+canal de comandos puede existir — una batería parcial sigue siendo
+sospechosa.
+
+**Remediación de guest** (POSIX): `ensureGuestDNS` detecta un
+resolver roto (p.ej. hosts con stub systemd-resolved `127.0.0.53`
+inalcanzable vía slirp `10.0.2.3`) y escribe el upstream real del
+host en `resolv.conf` + persistencia (`resolved.conf.d/qp-dns.conf`,
+`dhclient.conf` `supersede`), más líneas `localhost`/`<hostname>`
+en `/etc/hosts`. `normalizeGuestFiles` reescribe `/etc/fstab` a
+UUIDs estables, borra restos de configuración (`*.ucf-dist`,
+`*.rpmnew`/`*.rpmsave`) y espera acotada a la primera sincronización
+NTP — los checks `fstab-uuid`/`cfg-leftover`/`clock-sync` miden un
+sistema ya corregido, no tolerado.
+
+**Cobertura contra la matriz de certificación** (`TestEnvMatrixCoverage`,
+contrato en CI): cada sección genérica §1–§19 mapea a checks
+concretos exigidos por plataforma — §3 cpu/mem/disco/usb/tpm
+(`cpu-count`/`cpu-arch`/`mem-total` comparan contra `machine.*`,
+`disk-write` ejecuta el dd+fsync de la matriz), §2 firmware
+(`fw-efi`/`fw-secure` hard-checks cuando `machine.boot` lo declara),
+§6 red/hora, §4+§5 servicios/agentes, §7 admin (`svc-listening`),
+§8 paquetes/updates, §10 seguridad (`fw-active`, `mac-active`,
+`win-defender`, `win-wu`), §11 logs sin errores, §12 ciclo de vida
+(`suspendResume` QMP stop→cont + re-ping del agente y skew del reloj
+post-resume; persistencia vía `certifyChecks` post-reboot). Un plan
+que pierda el último check de una sección rompe el build.
+
 La matriz se divide en `provisionMatrixBase` (casos
 hand-tuned en `e2e_provision_test.go`) + `provisionMatrixExtra`
-(generada en `e2e_provision_matrix_extra_test.go`: 231 casos de
-providers automatizables + 378 casos visual de evidencia
+(generada en `e2e_provision_matrix_extra_test.go`: 2064 casos de
+providers automatizables + 597 casos visual de evidencia
 launch/boot — regenerable desde catálogo+base, no editar a mano;
 el generador idempotente vive en `prov-e2e/gen-matrix-cases.py`
 (sibling del repo, junto a scorecard.py — requiere
@@ -511,3 +886,97 @@ multiplicar el coste KVM (un boot extra por caso, no una segunda
 matriz).
 El batch real corre aparte vía `prov-e2e/run-batch.sh` +
 `scorecard.py` (PASS/FAIL/fail-class por caso sobre KVM).
+
+## 7. Niveles de validación L0–L10 y estados terminales
+
+La taxonomía compartida vive en `tools/qelib/provstatus.go` y es el
+vocabulario único de tests, runner y scorecards. Los niveles se
+**derivan** de la evidencia producida, nunca se declaran a mano:
+
+| Nivel | Significado | Evidencia que lo otorga |
+|-------|-------------|-------------------------|
+| L0 | Declarada | celda existe en catálogo |
+| L1 | Resuelta | `resolve` completado (variant + URL) |
+| L2 | Adquirida | `acquire-image` completado |
+| L3 | Planificable | `prepare` completado (conf + payloads) |
+| L4 | Lanzable | `launch*` completado (qemu vivo) |
+| L5 | Live/instalador | medio arrancado y alcanzable |
+| L6 | Instalación iniciada | installer corriendo |
+| L7 | Instalación completada | `await-install` completado |
+| L8 | Reboot limpio | `launch-installed`/`await-reboot` OK |
+| L9 | Guest operativo | `wait-ssh`/`verify`/`seal` OK |
+| L10 | Reproducible | manifiesto inmutable re-ejecutado |
+
+Los casos visual/interactivos tienen techo honesto en L5 — no
+cuentan como instalación unattended. `e2e_provision_levels_test.go`
+fija el contrato nivel↔flags por caso y por provider.
+
+### Estados terminales (cerrados, nunca ambiguos)
+
+`TerminalStatus` en `qelib/provstatus.go`: `PASS`,
+`FAIL_{PRODUCT,PROVIDER,CATALOG,DOWNLOAD,INTEGRITY,GUEST,HOST,INFRA,UPSTREAM}`,
+`BLOCKED_STRUCTURAL`, `SKIPPED_POLICY`, `CANCELLED`, `EXPIRED`,
+`QUARANTINED`. `RUNNING`/`RETRYING`/`QUEUED` existen como estados
+*en curso* pero nunca son resultado terminal — una campaña cerrada no
+puede dejar ninguno sin reclasificar (`failStatus` en
+`runner_summary.go` mapea fase+código de fallo al estado terminal
+correcto).
+
+## 8. run-summary.json — registro terminal por run
+
+Cada run escribe `run-summary.json` en su directorio de artefactos,
+tanto en éxito como en fallo (`runner_summary.go`). El esquema
+`run-summary/v1` incluye: identidad (runId, vm, os, provider),
+resolución (requested vs resolved release/edition/arch),
+clasificación (`status`, `failureClass`, `failedStep`, `lastError`),
+nivel alcanzado (`level`/`levelRank` derivado de pasos completados),
+identidad de código/config (`profileHash`, `origin`, `catalogSHA256`),
+host, timestamps y duración. Es la unidad de agregación de
+campañas — el scorecard lo consume directamente en vez de parsear
+logs.
+
+## 9. Contratos CI de la matriz
+
+- **`TestCatalogMatrixBijection`** (`e2e_provision_bijection_test.go`):
+  cada celda efectiva del catálogo ↔ exactamente un caso. 0 missing,
+  0 phantom, 0 duplicados, 0 pines `unavailable`. Emite
+  `catalog-matrix-bijection.json` con `QESPEC_ARTIFACT_DIR`.
+- **`TestProvisionMatrixVariants`**: cada caso es una variante
+  `available` — respeta `release_editions`/`release_arches`/
+  `edition_arches` y excepciones registradas.
+- **`TestProvisionFamilyTotals`**: el conteo por provider se verifica
+  contra `testdata/provision-family-totals.json`, regenerado por
+  `prov-e2e/gen-matrix-cases.py`.
+- **`TestProviderFichas*`** (`e2e_provision_fichas_test.go`):
+  `provider-inventory.json` (44 providers, generado por
+  `prov-e2e/gen-provider-fichas.py`) — cada provider con casos tiene
+  ficha consistente, vocabularios cerrados (lane/kind/access), y los
+  únicos sin carril son `combustion` y `attach` (excepciones
+  estructurales registradas).
+- **`TestLiveCloneLayoutTable`**
+  (`e2e_provision_liveclone_test.go`): los 510 casos `live-clone`
+  llevan familia de layout esperada del conjunto cerrado
+  `archiso|debianlive|casper|modular|generic` — el mismo que
+  `liveBootCands` en `provider_serial_liveclone.go`; el test parsea
+  el vocabulario del código fuente para que no pueda derivar.
+- **Registro de excepciones**
+  (`testdata/provision-exceptions.json` + schema test): toda celda
+  sin caso o caso sin celda requiere entrada con `kind`, `reason`,
+  `owner`, `review` y condición de cierre — las excepciones no
+  inflan la cobertura.
+
+## 10. Campañas: cola, shards y canarios
+
+`prov-e2e/gen-queue.py` clasifica los ~2832 casos en shards por
+coste (`special`=restringidos/macOS, `tcg`=sin KVM/arm64,
+`heavy`=disco≥25G, `install`=instaladores KVM, `quick`=imágenes) y
+ordena `queue-prioritized.txt` por **riskScore** — novedad del
+provider, fallo histórico (RUNNING/RETRY previo pesa ×4), arquitectura
+no-amd64, volatilidad de scrape, alias `latest`, estado archived.
+`prov-e2e/gen-canary.py` selecciona la **ola-1 estructural**
+(`shards/canary-wave1.txt`): 60 casos de máxima información — uno por
+provider, por familia de layout live-clone, por arquitectura,
+representantes visual/appliance, y fracasos históricos que deben
+reprobarse. Olas posteriores consumen los shards restantes por orden
+de la cola priorizada.
+| D27 | runner podía quedar vivo sin QEMU: run 20261123-042448 (alpine) — QEMU murió 04:26:39 durante await-reboot→wait-ssh y el proceso quickprovision siguió >1 h sin emitir un solo evento. Todos los waits auditados tienen deadline propio (waitSSH=ssh_timeout, serialMatch, qgaExec, waitSSHDown, sshDialAuth=5s), así que el bloqueo exacto queda sin localizar — el stack capturado mostraba el TEST esperando en exec.Cmd.Wait, no el punto interno | mitigado — `context.WithTimeout` global = install_timeout + ssh_timeout + 90 min en runner.go (acota cualquier paso enredado); abierto: capturar goroutine-dump del hijo la próxima vez (el dump del test solo muestra dónde espera el padre) | QP-RUN |

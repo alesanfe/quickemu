@@ -2,14 +2,34 @@
   "$comment": "Canonical quickprovision purposes catalogue fields — quickgui mirrors devPurposes at test/fixtures/dev_purposes.json",
   "purposes": [
     {
+      "id": "abiotic-factor-server",
+      "minCpus": 0,
+      "minGiB": 8,
+      "needsEnv": [
+        "QP_GAME_BOOT"
+      ]
+    },
+    {
+      "id": "affine",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
       "id": "ai-cli",
       "minCpus": 0,
       "minGiB": 0,
       "needsEnv": [
+        "GEMINI_API_KEY",
         "ANTHROPIC_API_KEY",
-        "DEVIN_API_KEY",
-        "GEMINI_API_KEY"
+        "DEVIN_API_KEY"
       ]
+    },
+    {
+      "id": "analytics",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
     },
     {
       "id": "android",
@@ -18,20 +38,62 @@
       "needsEnv": []
     },
     {
+      "id": "ansible",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
       "id": "ark-server",
       "minCpus": 0,
       "minGiB": 8,
       "needsEnv": [
-        "ARK_ADMIN_PASSWORD",
-        "ARK_SERVER_PASSWORD",
         "ARK_SESSION_NAME",
+        "ARK_SERVER_PASSWORD",
+        "ARK_ADMIN_PASSWORD",
         "QP_GAME_BOOT"
+      ]
+    },
+    {
+      "id": "arma3-server",
+      "minCpus": 0,
+      "minGiB": 8,
+      "needsEnv": [
+        "STEAM_USER",
+        "STEAM_PASS",
+        "QP_GAME_BOOT"
+      ]
+    },
+    {
+      "id": "arr-stack",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": [
+        "ARR_QBIT_PASS"
       ]
     },
     {
       "id": "audio-production",
       "minCpus": 0,
       "minGiB": 8,
+      "needsEnv": []
+    },
+    {
+      "id": "audiobooks",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "authelia",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "automation",
+      "minCpus": 0,
+      "minGiB": 4,
       "needsEnv": []
     },
     {
@@ -45,9 +107,21 @@
       "minCpus": 0,
       "minGiB": 0,
       "needsEnv": [
-        "BORG_PASSPHRASE",
-        "RESTIC_PASSWORD"
+        "RESTIC_PASSWORD",
+        "BORG_PASSPHRASE"
       ]
+    },
+    {
+      "id": "bookmarks",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "broadcast",
+      "minCpus": 4,
+      "minGiB": 4,
+      "needsEnv": []
     },
     {
       "id": "browser-test",
@@ -56,9 +130,39 @@
       "needsEnv": []
     },
     {
+      "id": "bun-deno",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
       "id": "cache-redis",
       "minCpus": 0,
       "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "cad",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "changedetection",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "ci",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "ci-controller",
+      "minCpus": 4,
+      "minGiB": 8,
       "needsEnv": []
     },
     {
@@ -74,13 +178,65 @@
       "needsEnv": []
     },
     {
+      "id": "clickhouse",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "cloud-files",
+      "minCpus": 0,
+      "minGiB": 8,
+      "needsEnv": []
+    },
+    {
       "id": "cloud-ops",
       "minCpus": 0,
       "minGiB": 0,
       "needsEnv": [
         "AWS_ACCESS_KEY_ID",
-        "AWS_DEFAULT_REGION",
-        "AWS_SECRET_ACCESS_KEY"
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_DEFAULT_REGION"
+      ]
+    },
+    {
+      "id": "cms",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "code-server",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "coder",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "comfyui",
+      "minCpus": 4,
+      "minGiB": 8,
+      "needsEnv": []
+    },
+    {
+      "id": "conan-exiles-server",
+      "minCpus": 0,
+      "minGiB": 8,
+      "needsEnv": [
+        "QP_GAME_BOOT"
+      ]
+    },
+    {
+      "id": "core-keeper-server",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": [
+        "QP_GAME_BOOT"
       ]
     },
     {
@@ -108,6 +264,64 @@
       "minCpus": 4,
       "minGiB": 8,
       "needsEnv": []
+    },
+    {
+      "id": "crm",
+      "minCpus": 0,
+      "minGiB": 8,
+      "needsEnv": []
+    },
+    {
+      "id": "crowdsec",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "cs2-server",
+      "minCpus": 0,
+      "minGiB": 8,
+      "needsEnv": [
+        "STEAM_USER",
+        "STEAM_PASS",
+        "QP_GAME_BOOT"
+      ]
+    },
+    {
+      "id": "css-server",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": [
+        "QP_GAME_BOOT"
+      ]
+    },
+    {
+      "id": "dashboard",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "data-eng",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "data-science",
+      "minCpus": 2,
+      "minGiB": 8,
+      "needsEnv": []
+    },
+    {
+      "id": "dayz-server",
+      "minCpus": 0,
+      "minGiB": 8,
+      "needsEnv": [
+        "STEAM_USER",
+        "STEAM_PASS",
+        "QP_GAME_BOOT"
+      ]
     },
     {
       "id": "db-mysql",
@@ -138,7 +352,49 @@
       "needsEnv": []
     },
     {
+      "id": "dhcp",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "directory",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "directus",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "dns-auth",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "dns-filter",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
       "id": "docker",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "docker-ui",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "docs",
       "minCpus": 0,
       "minGiB": 4,
       "needsEnv": []
@@ -148,6 +404,44 @@
       "minCpus": 2,
       "minGiB": 4,
       "needsEnv": []
+    },
+    {
+      "id": "e2e-lab",
+      "minCpus": 4,
+      "minGiB": 8,
+      "needsEnv": []
+    },
+    {
+      "id": "ebooks",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "ecommerce",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "elixir",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "embedded-dev",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "enshrouded-server",
+      "minCpus": 0,
+      "minGiB": 8,
+      "needsEnv": [
+        "QP_GAME_BOOT"
+      ]
     },
     {
       "id": "factorio-server",
@@ -162,6 +456,24 @@
       "needsEnv": []
     },
     {
+      "id": "filebrowser",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "finance",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "fleet",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
       "id": "flutter",
       "minCpus": 4,
       "minGiB": 8,
@@ -171,6 +483,24 @@
       "id": "forensics",
       "minCpus": 0,
       "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "forge",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "forum",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "fpga-dev",
+      "minCpus": 0,
+      "minGiB": 4,
       "needsEnv": []
     },
     {
@@ -198,6 +528,12 @@
       "needsEnv": []
     },
     {
+      "id": "gamedev",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
       "id": "gaming",
       "minCpus": 4,
       "minGiB": 8,
@@ -210,9 +546,53 @@
       "needsEnv": []
     },
     {
+      "id": "gitops",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "gmod-server",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": [
+        "QP_GAME_BOOT"
+      ]
+    },
+    {
       "id": "go",
       "minCpus": 0,
       "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "graylog",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "headscale",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "hedgedoc",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "helpdesk",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "home-automation",
+      "minCpus": 0,
+      "minGiB": 4,
       "needsEnv": []
     },
     {
@@ -222,9 +602,77 @@
       "needsEnv": []
     },
     {
+      "id": "homebox",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "honeypot",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "iac",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "identity",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "ids",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "influxdb",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "insurgency-ss-server",
+      "minCpus": 0,
+      "minGiB": 8,
+      "needsEnv": [
+        "QP_GAME_BOOT"
+      ]
+    },
+    {
+      "id": "inventree",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "invoice-ninja",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
       "id": "iot-home",
       "minCpus": 0,
       "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "ipam",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "irc",
+      "minCpus": 0,
+      "minGiB": 1,
       "needsEnv": []
     },
     {
@@ -240,9 +688,90 @@
       "needsEnv": []
     },
     {
+      "id": "jitsi",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "julia",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "k3s-node",
+      "minCpus": 2,
+      "minGiB": 4,
+      "needsEnv": [
+        "K3S_URL",
+        "K3S_TOKEN"
+      ]
+    },
+    {
+      "id": "k8s-lab",
+      "minCpus": 4,
+      "minGiB": 8,
+      "needsEnv": []
+    },
+    {
+      "id": "kafka",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "kernel-dev",
+      "minCpus": 4,
+      "minGiB": 8,
+      "needsEnv": []
+    },
+    {
+      "id": "kf2-server",
+      "minCpus": 0,
+      "minGiB": 8,
+      "needsEnv": [
+        "QP_GAME_BOOT"
+      ]
+    },
+    {
+      "id": "kimai",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "kiosk",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": [
+        "KIOSK_URL"
+      ]
+    },
+    {
+      "id": "kotlin",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
       "id": "kubernetes",
       "minCpus": 0,
       "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "l4d2-server",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": [
+        "QP_GAME_BOOT"
+      ]
+    },
+    {
+      "id": "latex",
+      "minCpus": 0,
+      "minGiB": 4,
       "needsEnv": []
     },
     {
@@ -252,9 +781,39 @@
       "needsEnv": []
     },
     {
+      "id": "lemmy",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
       "id": "linuxgsm",
       "minCpus": 0,
       "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "listmonk",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "lms",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "loadbalancer",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "loadtest",
+      "minCpus": 0,
+      "minGiB": 1,
       "needsEnv": []
     },
     {
@@ -264,8 +823,62 @@
       "needsEnv": []
     },
     {
+      "id": "log-server",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "lua",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "macos-apps",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "mail-server",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
       "id": "malware-lab",
       "minCpus": 2,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "mastodon",
+      "minCpus": 0,
+      "minGiB": 6,
+      "needsEnv": []
+    },
+    {
+      "id": "mealie",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "media-server",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "memos",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "mesh-vpn",
+      "minCpus": 0,
       "minGiB": 4,
       "needsEnv": []
     },
@@ -287,9 +900,59 @@
       ]
     },
     {
+      "id": "minetest-server",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "monitoring-lite",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "mordhau-server",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": [
+        "QP_GAME_BOOT"
+      ]
+    },
+    {
+      "id": "mq",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
       "id": "mumble-server",
       "minCpus": 0,
       "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "music",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "neo4j",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "nested-virt",
+      "minCpus": 4,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "netdata",
+      "minCpus": 0,
+      "minGiB": 2,
       "needsEnv": []
     },
     {
@@ -299,9 +962,39 @@
       "needsEnv": []
     },
     {
+      "id": "nocodb",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
       "id": "node",
       "minCpus": 0,
       "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "ntfy",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "ntopng",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "nvr",
+      "minCpus": 0,
+      "minGiB": 8,
+      "needsEnv": []
+    },
+    {
+      "id": "object-storage",
+      "minCpus": 0,
+      "minGiB": 2,
       "needsEnv": []
     },
     {
@@ -317,9 +1010,33 @@
       "needsEnv": []
     },
     {
+      "id": "open-webui",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
       "id": "openttd",
       "minCpus": 0,
       "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "osint",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "overseerr",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "paas",
+      "minCpus": 0,
+      "minGiB": 8,
       "needsEnv": []
     },
     {
@@ -335,6 +1052,60 @@
       "needsEnv": [
         "QP_GAME_BOOT"
       ]
+    },
+    {
+      "id": "passwords",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "pbx",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "peertube",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "perl",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "photo-edit",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "photos",
+      "minCpus": 0,
+      "minGiB": 8,
+      "needsEnv": []
+    },
+    {
+      "id": "php",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "pki",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "pocketbase",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
     },
     {
       "id": "podman",
@@ -355,6 +1126,12 @@
       "needsEnv": []
     },
     {
+      "id": "project",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
       "id": "project-zomboid-server",
       "minCpus": 0,
       "minGiB": 8,
@@ -363,15 +1140,69 @@
       ]
     },
     {
+      "id": "proxy-cache",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "pxe",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
       "id": "python",
       "minCpus": 0,
       "minGiB": 0,
       "needsEnv": []
     },
     {
+      "id": "qdrant",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
       "id": "quickgui",
       "minCpus": 8,
       "minGiB": 16,
+      "needsEnv": []
+    },
+    {
+      "id": "r-lang",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "radius",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "re-lab",
+      "minCpus": 4,
+      "minGiB": 8,
+      "needsEnv": []
+    },
+    {
+      "id": "read-later",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "registry",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "remote-desktop",
+      "minCpus": 0,
+      "minGiB": 1,
       "needsEnv": []
     },
     {
@@ -382,6 +1213,30 @@
     },
     {
       "id": "retroarch",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "reverse-proxy",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "romm",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "rss",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "ruby",
       "minCpus": 0,
       "minGiB": 2,
       "needsEnv": []
@@ -401,12 +1256,42 @@
       ]
     },
     {
+      "id": "sast",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
       "id": "satisfactory-server",
       "minCpus": 0,
       "minGiB": 8,
       "needsEnv": [
         "QP_GAME_BOOT"
       ]
+    },
+    {
+      "id": "scala",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "search",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "secret-scan",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "secrets",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
     },
     {
       "id": "security",
@@ -429,7 +1314,61 @@
       ]
     },
     {
+      "id": "siem",
+      "minCpus": 4,
+      "minGiB": 8,
+      "needsEnv": []
+    },
+    {
+      "id": "snipe-it",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "sons-of-the-forest-server",
+      "minCpus": 0,
+      "minGiB": 8,
+      "needsEnv": [
+        "QP_GAME_BOOT"
+      ]
+    },
+    {
+      "id": "squad-server",
+      "minCpus": 0,
+      "minGiB": 8,
+      "needsEnv": [
+        "QP_GAME_BOOT"
+      ]
+    },
+    {
+      "id": "static-site",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "stationeers-server",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": [
+        "QP_GAME_BOOT"
+      ]
+    },
+    {
+      "id": "status-page",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
       "id": "steamcmd",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "stirling-pdf",
       "minCpus": 0,
       "minGiB": 1,
       "needsEnv": []
@@ -441,12 +1380,42 @@
       "needsEnv": []
     },
     {
+      "id": "supabase",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "supply-chain",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "surrealdb",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "syncthing",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "team-chat",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
       "id": "teamspeak-server",
       "minCpus": 0,
       "minGiB": 1,
       "needsEnv": [
-        "QP_GAME_BOOT",
-        "TEAMSPEAK_LICENSE_ACCEPTED"
+        "TEAMSPEAK_LICENSE_ACCEPTED",
+        "QP_GAME_BOOT"
       ]
     },
     {
@@ -464,9 +1433,64 @@
       ]
     },
     {
+      "id": "tf2-server",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": [
+        "QP_GAME_BOOT"
+      ]
+    },
+    {
+      "id": "thin-client",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "time-server",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "timescaledb",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "torrent-box",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
       "id": "unturned-server",
       "minCpus": 0,
       "minGiB": 4,
+      "needsEnv": [
+        "QP_GAME_BOOT"
+      ]
+    },
+    {
+      "id": "url-shortener",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "usenet",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": [
+        "USENET_SERVER",
+        "USENET_KEY"
+      ]
+    },
+    {
+      "id": "v-rising-server",
+      "minCpus": 0,
+      "minGiB": 8,
       "needsEnv": [
         "QP_GAME_BOOT"
       ]
@@ -480,15 +1504,87 @@
       ]
     },
     {
+      "id": "velociraptor",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "video-edit",
+      "minCpus": 4,
+      "minGiB": 8,
+      "needsEnv": []
+    },
+    {
+      "id": "vikunja",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
       "id": "vpn-network",
       "minCpus": 0,
       "minGiB": 0,
       "needsEnv": []
     },
     {
+      "id": "vuln-scan",
+      "minCpus": 4,
+      "minGiB": 8,
+      "needsEnv": []
+    },
+    {
+      "id": "wallos",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "web-fuzz",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
       "id": "web-server",
       "minCpus": 0,
       "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "webmail",
+      "minCpus": 0,
+      "minGiB": 1,
+      "needsEnv": []
+    },
+    {
+      "id": "wiki",
+      "minCpus": 0,
+      "minGiB": 2,
+      "needsEnv": []
+    },
+    {
+      "id": "windows-rdp",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "windows-server",
+      "minCpus": 0,
+      "minGiB": 4,
+      "needsEnv": []
+    },
+    {
+      "id": "windows-toolkit",
+      "minCpus": 0,
+      "minGiB": 0,
+      "needsEnv": []
+    },
+    {
+      "id": "xmpp",
+      "minCpus": 0,
+      "minGiB": 1,
       "needsEnv": []
     }
   ]

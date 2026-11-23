@@ -10,12 +10,15 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"github.com/alesanfe/quickemu/tools/qelib"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -62,26 +65,42 @@ type runCtx struct {
 	curStep           string // step currently dispatching — lands in run.failed.phase
 	lastErr           string // last step failure — persisted for `list` (AUT-STA-003)
 	diagDone          bool   // run.diagnostics already emitted this failure
+	// plan/completedIdx feed run-summary.json (N-001): the summary
+	// needs the step list and how far the run reached.
+	plan         []string
+	completedIdx int
+	// resolved* are the concrete cell the request materialised into
+	// (B-002) — persisted to state.json so resume keeps the pin.
+	resolvedRelease string
+	resolvedEdition string
+	resolvedArch    string
 	// verifyAll accumulates verifyRuns rows across phases (install +
 	// post-reboot) — verify-results.json exports the merged set.
 	// lastVerifyStatus is the install pass's final name→status map,
 	// pre-seeding the post-reboot pass's dependency resolution.
 	verifyAll        []verifyRuns
 	lastVerifyStatus map[string]string
-	origin           string            // QUICKPROVISION_ORIGIN — gui|cli|batch|…
-	profileHash      string            // sha256 of the loaded profile file
-	profileChanged   bool              // resume detected a drifted profile (AUT-MID-001)
-	srcHash          map[string]string // AUT-FILE-004: dest → "size:sha256" at run start
-	privPrefix       string            // cached "sudo "|"doas " probed on first priv() call
-	pkgMgrName       string            // cached detectPkgMgr result ("" = none found)
-	svcMgrName       string            // cached detectSvcMgr result
-	capsProbed       bool              // pkgMgrName/svcMgrName already resolved
-	escProbed        bool              // privPrefix resolved (may be "" for root)
-	dialect          string            // guest shell dialect: "" unprobed, posix|windows|routeros
-	detectMu         sync.Mutex        // serializes the lazy caps/esc/dialect probes — verify runs 4-way concurrent
-	skipsMu          sync.Mutex        // guards provSkips — provision paths append from several sections
-	provSkips        []provisionSkip   // ignored provision items → provision-results.json
-	vs               *verifyShared     // live scheduler state — set for the duration of verify()
+	origin           string // QUICKPROVISION_ORIGIN — gui|cli|batch|…
+	profileHash      string // sha256 of the loaded profile file
+	profileChanged   bool   // resume detected a drifted profile (AUT-MID-001)
+	// deleteVM (--delete-vm) drops the VM dir+conf when the run ends —
+	// disposable CI/matrix runs must not accumulate guests on disk.
+	// ownsVM is only set when the run created the VM itself (no conf
+	// existed at start): an attached or pre-existing VM is never
+	// deleted. Both persist in state.json so resume honours intent.
+	deleteVM   bool
+	ownsVM     bool
+	srcHash    map[string]string // AUT-FILE-004: dest → "size:sha256" at run start
+	privPrefix string            // cached "sudo "|"doas " probed on first priv() call
+	pkgMgrName string            // cached detectPkgMgr result ("" = none found)
+	svcMgrName string            // cached detectSvcMgr result
+	capsProbed bool              // pkgMgrName/svcMgrName already resolved
+	escProbed  bool              // privPrefix resolved (may be "" for root)
+	dialect    string            // guest shell dialect: "" unprobed, posix|windows|routeros
+	detectMu   sync.Mutex        // serializes the lazy caps/esc/dialect probes — verify runs 4-way concurrent
+	skipsMu    sync.Mutex        // guards provSkips — provision paths append from several sections
+	provSkips  []provisionSkip   // ignored provision items → provision-results.json
+	vs         *verifyShared     // live scheduler state — set for the duration of verify()
 }
 
 // verifyShared is the scheduler state verify() exposes to
@@ -160,8 +179,8 @@ func hasPostRebootChecks(p *Profile) bool {
 
 // run executes the pipeline. Errors are reported via run.failed +
 // opFail; cancel is checked at every step boundary.
-func run(p *Profile, profileDir, workdir string, keepVM bool) int {
-	return runSteps(p, profileDir, workdir, keepVM, nil, nil)
+func run(p *Profile, profileDir, workdir string, keepVM, deleteVM bool) int {
+	return runSteps(p, profileDir, workdir, keepVM, deleteVM, nil, nil)
 }
 
 // runState is the resume checkpoint — persisted to the artifacts dir
@@ -199,12 +218,25 @@ type runState struct {
 	// (RFC3339) — the dwell floor in awaitPoweroff measures from here
 	// so a resumed run doesn't read ~0 and false-fail "too early".
 	InstallLaunchedAt string `json:"installLaunchedAt,omitempty"`
+	// Resolved* pin the concrete cell the request materialised into
+	// (B-002): a "latest" request resolves once and stays pinned, so
+	// resume never re-resolves a moved upstream alias.
+	ResolvedRelease string `json:"resolvedRelease,omitempty"`
+	ResolvedEdition string `json:"resolvedEdition,omitempty"`
+	ResolvedArch    string `json:"resolvedArch,omitempty"`
 	// WorkerPID is the runner's own pid — the authoritative liveness
 	// signal for runAppearsLive. File mtimes can't heartbeat during
 	// quiet waits (state.json only moves at step boundaries,
 	// events.jsonl only on emitted progress), but the process is
 	// either alive or not regardless of which step it sits in.
 	WorkerPID int `json:"workerPid,omitempty"`
+	// OwnsVM/DeleteVM ride state so a resumed run keeps the original
+	// run's disposal intent — the resume command doesn't re-pass
+	// --delete-vm, and ownership must never be re-derived (a conf
+	// that exists at resume time would read as "pre-existing" and
+	// the cleanup intent would silently die with it).
+	OwnsVM   bool `json:"ownsVM,omitempty"`
+	DeleteVM bool `json:"deleteVM,omitempty"`
 }
 
 // profileHashOf returns the sha256 of the profile file — empty when
@@ -249,9 +281,14 @@ func (r *runCtx) saveState(completed int, status string) {
 		Origin: r.origin, ProfileHash: r.profileHash,
 		CompletedIndex: completed, Status: status,
 		CurrentStep: r.curStep, LastError: r.lastErr,
-		CreatedAt: r.createdAt.Format(time.RFC3339),
-		UpdatedAt: time.Now().Format(time.RFC3339),
-		WorkerPID: os.Getpid(),
+		ResolvedRelease: r.resolvedRelease,
+		ResolvedEdition: r.resolvedEdition,
+		ResolvedArch:    r.resolvedArch,
+		CreatedAt:       r.createdAt.Format(time.RFC3339),
+		UpdatedAt:       time.Now().Format(time.RFC3339),
+		WorkerPID:       os.Getpid(),
+		OwnsVM:          r.ownsVM,
+		DeleteVM:        r.deleteVM,
 	}
 	if !r.installLaunchedAt.IsZero() {
 		st.InstallLaunchedAt = r.installLaunchedAt.Format(time.RFC3339)
@@ -265,7 +302,7 @@ func (r *runCtx) saveState(completed int, status string) {
 // set, the run keeps its id, artifacts, key and SSH port, and the loop
 // starts at the first step that never completed. provOverride, when
 // set, replaces the profile's inferred provider (attach runs).
-func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runState, provOverride provider) int {
+func runSteps(p *Profile, profileDir, workdir string, keepVM, deleteVM bool, prior *runState, provOverride provider) (rc int) {
 	prov, err := pickProvider(p)
 	if provOverride != nil {
 		prov, err = provOverride, nil
@@ -275,15 +312,84 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 		return 1
 	}
 	steps := planSteps(prov, p)
-	r := &runCtx{p: p, prov: prov, workdir: workdir,
+	r := &runCtx{p: p, prov: prov, plan: steps, workdir: workdir,
 		profileDir: profileDir, runID: newRunID(), startedAt: time.Now(),
 		createdAt: time.Now(),
 		origin:    os.Getenv("QUICKPROVISION_ORIGIN")}
+	r.deleteVM = deleteVM
+	if prior != nil && prior.DeleteVM {
+		r.deleteVM = true
+	}
+	// --delete-vm: remove the VM dir+conf once every reporter has
+	// written — this defer is registered before the panic net and the
+	// emitter close so it runs last on the way out. ownsVM is the
+	// guard: a VM the run did not create is borrowed, never deleted.
+	defer func() {
+		if !r.deleteVM || r.vmDir == "" {
+			return
+		}
+		if !r.ownsVM {
+			if r.e != nil {
+				r.e.emit("warning", map[string]any{
+					"code": "DELETE_SKIPPED",
+					"message": "--delete-vm: " + r.vmDir +
+						" was not created by this run — kept"})
+			}
+			return
+		}
+		r.shutdownVM() // idempotent — terminal paths already stopped it
+		if r.e != nil {
+			r.e.emit("run.vm_deleted", map[string]any{"dir": r.vmDir})
+		}
+		os.RemoveAll(r.vmDir)
+		if r.confPath != "" &&
+			!strings.HasPrefix(r.confPath, r.vmDir+string(os.PathSeparator)) {
+			os.Remove(r.confPath)
+		}
+	}()
 	// AUT-TOML-001: the profile's content hash travels with the run —
 	// evidence can prove which exact TOML produced it.
 	r.profileHash = profileHashOf(p.sourcePath)
-	ctx, cancel := context.WithCancel(context.Background())
+	// Global safety net: every step has its own deadline, but a
+	// wedged wait must never hang the run forever — a qemu exit mid-
+	// run was observed leaving the runner alive >1h past every step
+	// bound. install+ssh are the profile's own ceilings; the slack
+	// covers verify/seal/envChecks plus resume bookkeeping.
+	ctx, cancel := context.WithTimeout(context.Background(),
+		time.Duration(p.Automation.InstallTimeoutMin+p.Automation.SSHTimeoutMin+90)*time.Minute)
 	defer cancel()
+	// SIGTERM/SIGINT route through ctx so the loop's error path runs
+	// shutdownVM + failRun — a graceful signal must not orphan the
+	// guest. SIGKILL still can't be caught; the janitor covers it.
+	sigCh := make(chan os.Signal, 2)
+	signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
+	defer signal.Stop(sigCh)
+	go func() {
+		select {
+		case <-ctx.Done():
+		case s := <-sigCh:
+			if r.e != nil {
+				r.e.progress("signal", fmt.Sprintf("received %s — aborting run", s))
+			}
+			cancel()
+		}
+	}()
+	// Panic net: an unrecovered panic otherwise exits silently (clean
+	// stdout, stderr only) leaving the guest running and state.json
+	// stuck at "running" — the same wound an external kill leaves.
+	defer func() {
+		if rec := recover(); rec != nil {
+			r.lastErr = fmt.Sprintf("panic: %v", rec)
+			if r.e == nil {
+				fmt.Fprintf(os.Stderr, "panic before emitter setup: %v\n", rec)
+				rc = 1
+				return
+			}
+			r.shutdownVM()
+			r.saveState(r.completedIdx, "failed")
+			rc = r.failRun("PANIC", fmt.Errorf("panic: %v", rec))
+		}
+	}()
 	// Host safety net: a guest disk write can outgrow the free space
 	// underneath it (a sparse 250G qcow2 does NOT bound what an
 	// installer actually writes). Below the floor, cancelling the run
@@ -310,6 +416,15 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 		guess := filepath.Join(workdir, p.System.OS+"-"+p.System.Release)
 		r.artDir = filepath.Join(guess, ".quickprovision", r.runID)
 	}
+	// Ownership for --delete-vm: only a VM the run creates itself is
+	// disposable (no conf at start → acquire will make one). A conf
+	// already sitting in the workdir, or an attach target, is a
+	// borrowed guest — deleting it would destroy the user's VM.
+	if prior == nil {
+		r.ownsVM = ferr != nil && prov.id() != "attach"
+	} else {
+		r.ownsVM = prior.OwnsVM
+	}
 
 	start := 0
 	if prior != nil {
@@ -333,6 +448,11 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 		// AUT-STA-005: keep the SAME journal entry — the ops store is
 		// the recovery source, a resumed run must not orphan it.
 		r.opID = prior.OpID
+		// B-002: the resolved pin survives resume — a "latest"
+		// request keeps the concrete cell it originally materialised.
+		r.resolvedRelease = prior.ResolvedRelease
+		r.resolvedEdition = prior.ResolvedEdition
+		r.resolvedArch = prior.ResolvedArch
 	}
 	os.MkdirAll(r.artDir, 0o755)
 	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, false)
@@ -387,7 +507,9 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 		r.e.emit("run.started", map[string]any{
 			"profile": p.Profile.Name, "os": p.System.OS,
 			"release": p.System.Release, "provider": prov.id(),
-			"steps": steps, "reuse": ferr == nil,
+			"requestedRelease": p.System.Release,
+			"requestedEdition": p.System.Edition,
+			"steps":            steps, "reuse": ferr == nil,
 			"recheckIntervalMin": p.Automation.RecheckIntervalMin,
 			"profileHash":        r.profileHash, "origin": r.origin})
 		if off := purposesInapplicable(p); len(off) > 0 {
@@ -410,6 +532,10 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 		}
 	}
 	r.saveState(start, "running")
+	// Detached watchdog: if this process dies abruptly (SIGKILL, OOM)
+	// the janitor kills the run's VMs and closes state.json — an
+	// aborted run must never leave a live guest behind.
+	spawnJanitor(r.artDir, r.workdir)
 
 	// AUT-FILE-004: fingerprint every provision.files source now —
 	// the install can take tens of minutes and the file could be
@@ -424,6 +550,7 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 			r.shutdownVM()
 			r.lastErr = "run cancelled"
 			r.saveState(i, "failed")
+			r.completedIdx = i
 			return r.failRun("CANCELLED", fmt.Errorf("run cancelled"))
 		}
 		opSet(r.vmDir, r.opID, "running", i*100/total)
@@ -445,16 +572,33 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM bool, prior *runSta
 			// currentStep+lastError without replaying events.jsonl.
 			r.lastErr = err.Error()
 			r.saveState(i, "failed")
+			r.completedIdx = i
 			r.shutdownVM()
 			return r.failRun("STEP_FAILED", fmt.Errorf("%s: %w", id, err))
 		}
 		// Step done — curStep must not point at a finished step in the
 		// next "running" snapshot.
 		r.curStep = ""
+		// Universal framebuffer evidence (user requirement: every run
+		// proves the guest reached a drawn UI): the last step during
+		// which the guest is alive dumps+analyses the screen into
+		// final-evidence.json — "arrancada en el escritorio" for
+		// desktops, console/greeter/login prompt honestly otherwise.
+		// "launch" is skipped: launchEnded runs already probe+screenshot
+		// in bootProbe, and install lanes keep going to later steps.
+		if guestUpAfterStep[id] && !anyLaterGuestUp(steps[i+1:]) && id != "launch" {
+			r.finalScreenEvidence()
+			// Same last-live-moment: did the guest load its
+			// acceleration stack (QGA + virtio devices + agent
+			// processes)? guest-evidence.json records what answered.
+			r.guestStackEvidence(ctx)
+		}
 		r.saveState(i+1, "running")
 	}
 	opDone(r.vmDir, r.opID)
 	r.saveState(total, "completed")
+	r.completedIdx = total
+	r.writeRunSummary(qelib.StatusPass, steps, total)
 	r.e.emit("run.completed", map[string]any{"vm": r.vmName,
 		"dir": r.vmDir, "artifacts": r.artDir})
 	return 0

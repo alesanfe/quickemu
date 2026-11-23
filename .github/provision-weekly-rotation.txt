@@ -1,0 +1,18 @@
+# Weekly deep-tier rotation — one line per ISO week (date +%V mod N),
+# fed to QESPEC_PROVISION_ONLY in provision-deep.yml. Each line is a
+# comma-separated group sized for the 360min GH-runner budget.
+#
+# Mix intent:
+#   - boot-probe evidence for visual/appliance cases (HP-13)
+#   - repeated `solus` slots accumulate the hardening soak (HP-05)
+#   - deep provider families spread real-KVM coverage (HP-02/HP-18)
+#
+# Case names must exist in tools/qespec provisionMatrix
+# (name or provider also matches ONLY).
+solus,reactos
+freedos-1-4,haiku-r1beta5-x86-64,kolibrios-latest-en-us
+solus,easyos-5.9,zimaos
+dietpi,dietpi-forky-uefi,postmarketos-latest-console
+solus,ubuntu-core-24,truenas-core-13-0
+openbsd,netbsd-10-1,freebsd-15-0-bootonly
+solus,gentoo,nixos-25-11-minimal

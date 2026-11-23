@@ -280,6 +280,12 @@ func (t *serialTap) write(s string) error {
 	return err
 }
 
+func (t *serialTap) connected() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.conn != nil
+}
+
 // tailSerial attaches to the VM's serial socket and streams output to
 // the artifact log until the socket closes or ctx ends. Serial is
 // diagnostics only — install completion is signalled by the guest

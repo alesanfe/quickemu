@@ -122,6 +122,10 @@ dev tooling are Go; `completions/` holds shell-syntax completion data.
 - Go tools emit the v1 JSON envelope (`schemas/v1/`) for `--format json`
 - User-facing errors go to **stdout** (historical contract); only
   integrity/trust warnings go to stderr
+- `catalog/data/catalog.json` is ~700KB of bulk generated data —
+  never dump it whole into tool output; query it with `jq` or ranged
+  reads (`sed -n`), and diff it with `--stat`/`-U0` (it carries
+  `-diff` in .gitattributes, so `git diff` already stays quiet)
 
 ## Adding a new OS to quickget
 

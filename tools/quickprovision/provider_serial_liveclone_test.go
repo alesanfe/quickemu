@@ -23,7 +23,7 @@ func TestLiveCloneScriptParses(t *testing.T) {
 	p.Identity.Hostname = "h1"
 	p.Identity.Password = "pw"
 	script := renderLiveCloneInstall(p, "$6$x$deadbeef",
-		[]string{"ssh-ed25519 AAAATEST run"})
+		[]string{"ssh-ed25519 AAAATEST run"}, "archiso")
 	f := filepath.Join(t.TempDir(), "install.sh")
 	if err := os.WriteFile(f, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
@@ -41,17 +41,24 @@ func TestLiveCloneScriptInvariants(t *testing.T) {
 	p.Identity.Username = "u1"
 	p.Identity.Hostname = "h1"
 	script := renderLiveCloneInstall(p, "$6$x$deadbeef",
-		[]string{"ssh-ed25519 AAAATEST run"})
+		[]string{"ssh-ed25519 AAAATEST run"}, "archiso")
 	for _, want := range []string{
 		"__LIVECLONE_DONE__",
 		"nosquashfs", "sqmount", "nopart", "cp",
 		"nosshd", "sshdlink", "nogrub", "grubinstall", "nogrubcfg",
+		"noinitramfs",
 		"filesystem.squashfs", "squashfs.img", "rootfs.img",
 		"airootfs.sfs", "linuxfs", ".xzm",
 		"mkfs.ext4", "grub-install --target=i386-pc",
 		"authorized_keys", "serial-getty@ttyS0", "console=ttyS0",
 		"update-initramfs", "dracut", "mkinitcpio",
 		"qemu-guest-agent",
+		// D24/D25 de-live scrub: live-config re-runs on installed
+		// boots, live-named mkinitcpio presets and dracut live
+		// modules would poison the regenerated initramfs.
+		"live-config.service", "live/config.d", "rc.local",
+		"mkinitcpio.d", "dracut.conf.d", "livenet",
+		"demo guest slax porteus",
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("install script missing %q", want)
@@ -59,32 +66,58 @@ func TestLiveCloneScriptInvariants(t *testing.T) {
 	}
 }
 
+// TestLiveCloneInitramfsGate pins the D24/D25 strictness: live-bound
+// families must regenerate the initramfs or fail loudly — a cloned
+// live ramdisk still expects the medium and would only surface as a
+// wait-ssh timeout. Modular guests keep their own initrfs by design.
+func TestLiveCloneInitramfsGate(t *testing.T) {
+	p := &Profile{}
+	p.Identity.Username = "u1"
+	p.Identity.Hostname = "h1"
+	arch := renderLiveCloneInstall(p, "$6$x$deadbeef",
+		[]string{"k"}, "archiso")
+	if !strings.Contains(arch, `"archiso" = modular`) ||
+		!strings.Contains(arch, "noinitramfs") {
+		t.Fatal("archiso script must gate initramfs regen on non-modular")
+	}
+	mod := renderLiveCloneInstall(p, "$6$x$deadbeef",
+		[]string{"k"}, "modular")
+	if !strings.Contains(mod, `"modular" = modular`) {
+		t.Fatal("modular script lost its initrfs exemption")
+	}
+}
+
 // TestLiveCloneBootSpec pins the per-family kernel args — the whole
 // family-detection point is picking an entry mode whose live
 // framework actually assembles the rootfs.
 func TestLiveCloneBootSpec(t *testing.T) {
-	if s := liveBootSpec("archiso", false, "", "h"); !s.merged ||
+	if s := liveBootSpec("archiso", false, "", "h", "arch"); !s.merged ||
 		!strings.Contains(s.args, "archisodevice") {
 		t.Fatalf("archiso spec %+v", s)
 	}
-	if s := liveBootSpec("archiso", true, "", "h"); !s.merged ||
+	if s := liveBootSpec("archiso", true, "", "h", "arch"); !s.merged ||
 		!strings.Contains(s.args, "misobasedir=manjaro") {
 		t.Fatalf("miso spec %+v", s)
 	}
-	if s := liveBootSpec("debianlive", false, "", "h"); s.merged ||
+	// Respin basedirs must reach the cmdline or the initramfs looks
+	// for /arch/ and strands us in a shell.
+	if s := liveBootSpec("archiso", false, "", "h", "sysresccd"); !strings.Contains(s.args, "archisobasedir=sysresccd") {
+		t.Fatalf("custom basedir spec %+v", s)
+	}
+	if s := liveBootSpec("debianlive", false, "", "h", ""); s.merged ||
 		!strings.Contains(s.args, "boot=live") ||
 		!strings.Contains(s.args, "init=/bin/sh") {
 		t.Fatalf("debian-live spec %+v", s)
 	}
-	if s := liveBootSpec("casper", false, "", "h"); s.merged ||
+	if s := liveBootSpec("casper", false, "", "h", ""); s.merged ||
 		!strings.Contains(s.args, "boot=casper") {
 		t.Fatalf("casper spec %+v", s)
 	}
-	if s := liveBootSpec("modular", false, "", "h"); !s.merged ||
+	if s := liveBootSpec("modular", false, "", "h", ""); !s.merged ||
 		strings.Contains(s.args, "init=/bin/sh") {
 		t.Fatalf("modular spec must boot merged, got %+v", s)
 	}
-	if s := liveBootSpec("generic", false, "LIVE", "h"); s.merged ||
+	if s := liveBootSpec("generic", false, "LIVE", "h", ""); s.merged ||
 		!strings.Contains(s.args, "root=live:CDLABEL=LIVE") ||
 		!strings.Contains(s.args, "rd.retry") {
 		t.Fatalf("dracut spec %+v", s)
@@ -107,6 +140,15 @@ func TestLiveCloneInference(t *testing.T) {
 		"chimeralinux", "mocaccinoos", "pentoo", "altlinux", "pisilinux",
 		"clearndr", "armbian", "gnulinex", "guadalinex", "guadalinexedu",
 		"hannahmontana", "kurumin", "molinux", "minino", "nova", "cuerdos",
+		// probe-verified additions (remote ISO9660 layout check)
+		"endeavouros", "archbang", "archcraft", "archstrike",
+		"crystal-linux", "nwg-shell", "ctlos", "blackarch", "instantos",
+		"bunsenlabs", "crunchbang++", "gparted-live", "xebian", "matriux",
+		"blankon", "dynebolic", "septor", "metamorphose", "feren-os",
+		// second batch — flavored archiso pairs + custom basedirs
+		"omarchy", "ultimate-edition", "athenaos", "rebornos",
+		"systemrescue", "raspberrypios-desktop", "neptune", "vanillaos",
+		"amogos",
 	}
 	for _, osName := range clone {
 		var p Profile
@@ -116,7 +158,11 @@ func TestLiveCloneInference(t *testing.T) {
 		}
 	}
 	casper := []string{"popos", "rhino-linux", "rescuezilla", "galliumos",
-		"gecos", "pinguy", "caelinux", "caine"}
+		"gecos", "pinguy", "caelinux", "caine",
+		// probe-verified additions (remote ISO9660 layout check)
+		"wubuntu", "rebeccablackos", "vitalinux", "linkat", "primtux",
+		"blackbuntu", "osgeolive", "boot-repair", "openartist", "apodio",
+		"drweb", "nodezero"}
 	for _, osName := range casper {
 		var p Profile
 		p.System.OS = osName

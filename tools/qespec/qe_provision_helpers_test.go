@@ -34,7 +34,7 @@ func TestStashProvisionArtifacts(t *testing.T) {
 		os.WriteFile(p, []byte("payload-"+rel), 0o600)
 	}
 
-	got := stashProvisionArtifacts(work, dest)
+	got := stashProvisionArtifacts(work, dest, true)
 	if got != 4 {
 		t.Fatalf("stashed %d files, want 4", got)
 	}
@@ -140,7 +140,7 @@ func TestArtifactPhase(t *testing.T) {
 }
 
 func TestStashProvisionArtifactsEmpty(t *testing.T) {
-	if got := stashProvisionArtifacts(t.TempDir(), filepath.Join(t.TempDir(), "d")); got != 0 {
+	if got := stashProvisionArtifacts(t.TempDir(), filepath.Join(t.TempDir(), "d"), true); got != 0 {
 		t.Fatalf("empty run stashed %d files", got)
 	}
 }

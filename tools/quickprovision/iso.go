@@ -228,6 +228,298 @@ func extractBootfiles(isoPath, dirPrefix, outDir string, want []string) (got map
 	return got, nil
 }
 
+// extractLivePair handles archiso respins whose kernel/initrd carry a
+// flavour suffix the exact-name want sets cannot spell —
+// vmlinuz-linux-zen / initramfs-linux-t2.img (omarchy, ultimate
+// edition, athenaos all ship single-flavour pairs). A directory
+// holding exactly one vmlinuz*linux* file and one initramfs*linux*
+// file is an unambiguous pair; zero or several qualifying dirs fail
+// honestly so the caller can fall through to visual.
+func extractLivePair(isoPath, outDir string) (got map[string]string, err error) {
+	defer isoPanicGuard(isoPath, &err)
+	f, err := os.Open(isoPath)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	img, err := iso9660.OpenImage(f)
+	if err != nil {
+		return nil, err
+	}
+	root, err := img.RootDir()
+	if err != nil {
+		return nil, err
+	}
+	type slot struct {
+		file *iso9660.File
+		name string
+		n    int
+	}
+	type pair struct{ k, i slot }
+	dirs := map[string]*pair{}
+	budget := &isoBudget{}
+	var walk func(dir *iso9660.File, path string, depth int) error
+	walk = func(dir *iso9660.File, path string, depth int) error {
+		if err := budget.enter(depth); err != nil {
+			return err
+		}
+		kids, err := isoChildren(dir)
+		if err != nil {
+			return nil
+		}
+		for _, k := range kids {
+			name := strings.ToLower(strings.SplitN(k.Name(), ";", 2)[0])
+			name = strings.TrimSuffix(name, ".")
+			if k.IsDir() {
+				if err := walk(k, path+"/"+name, depth+1); err != nil {
+					return err
+				}
+				continue
+			}
+			if k.Mode()&os.ModeSymlink != 0 {
+				continue
+			}
+			if _, ok := isoEntryName(name); !ok {
+				continue
+			}
+			nn := dirNorm(name)
+			isK := strings.HasPrefix(nn, "vmlinuz") && strings.Contains(nn, "linux")
+			isI := strings.HasPrefix(nn, "initramfs") && strings.Contains(nn, "linux")
+			if !isK && !isI {
+				continue
+			}
+			p := dirs[path]
+			if p == nil {
+				p = &pair{}
+				dirs[path] = p
+			}
+			if isK {
+				p.k.n++
+				if p.k.n == 1 {
+					p.k.file, p.k.name = k, name
+				}
+			} else {
+				p.i.n++
+				if p.i.n == 1 {
+					p.i.file, p.i.name = k, name
+				}
+			}
+		}
+		return nil
+	}
+	if err := walk(root, "", 0); err != nil {
+		return nil, err
+	}
+	var pick *pair
+	pickDir := ""
+	for d, p := range dirs {
+		if p.k.n != 1 || p.i.n != 1 {
+			continue // ambiguous or incomplete dir
+		}
+		if pick != nil {
+			return nil, fmt.Errorf("multiple live kernel pairs under %s (e.g. %s and %s)", isoPath, pickDir, d)
+		}
+		pick, pickDir = p, d
+	}
+	if pick == nil {
+		return nil, fmt.Errorf("no single vmlinuz*linux*/initramfs*linux* pair in %s", isoPath)
+	}
+	got = map[string]string{}
+	for _, s := range []struct {
+		canon string
+		slot  slot
+	}{{"vmlinuz-linux", pick.k}, {"initramfs-linux.img", pick.i}} {
+		dst := filepath.Join(outDir, s.slot.name)
+		w, err := os.Create(dst)
+		if err != nil {
+			return nil, err
+		}
+		err = budget.copy(w, s.slot.file.Reader(), s.slot.file.Size())
+		w.Close()
+		if err != nil {
+			return nil, err
+		}
+		got[s.canon] = dst
+	}
+	return got, nil
+}
+
+// extractDirPair finds a kernel+initrd pair among the DIRECT children
+// of one ISO directory — for media whose boot names are versioned
+// (rancheros ships vmlinuz-4.14.138-rancher + initrd-v1.5.8) so no
+// exact want set can spell them. Kernels match vmlinuz|kernel|
+// bzimage prefixes, initrds initrd|initramfs|initrfs — deliberately
+// narrower than extractLivePair's linux-flavoured matchers so
+// isolinux helpers (linux.c32, linux-current.cfg) can never pair.
+// Exactly one of each must exist or extraction fails: ambiguous or
+// incomplete layouts stay honest rather than guessing a pair.
+func extractDirPair(isoPath, isoDir, outDir string) (got map[string]string, err error) {
+	defer isoPanicGuard(isoPath, &err)
+	f, err := os.Open(isoPath)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	img, err := iso9660.OpenImage(f)
+	if err != nil {
+		return nil, err
+	}
+	root, err := img.RootDir()
+	if err != nil {
+		return nil, err
+	}
+	// Navigate to the exact directory — each segment must match a
+	// child dir name, no fuzzy/containment matching.
+	dir := root
+	segs := strings.FieldsFunc(isoDir, func(r rune) bool { return r == '/' })
+	for _, seg := range segs {
+		want := dirNorm(seg)
+		kids, kerr := isoChildren(dir)
+		if kerr != nil {
+			return nil, fmt.Errorf("iso dir %s: %w", isoDir, kerr)
+		}
+		var next *iso9660.File
+		for _, k := range kids {
+			if !k.IsDir() {
+				continue
+			}
+			nm := strings.ToLower(strings.SplitN(k.Name(), ";", 2)[0])
+			nm = strings.TrimSuffix(nm, ".")
+			if dirNorm(nm) == want {
+				next = k
+				break
+			}
+		}
+		if next == nil {
+			return nil, fmt.Errorf("iso dir %s not found in %s", isoDir, isoPath)
+		}
+		dir = next
+	}
+	kids, err := isoChildren(dir)
+	if err != nil {
+		return nil, fmt.Errorf("iso dir %s: %w", isoDir, err)
+	}
+	var kern, init *iso9660.File
+	var kernName, initName string
+	var nK, nI int
+	for _, k := range kids {
+		if k.IsDir() || k.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		name := strings.ToLower(strings.SplitN(k.Name(), ";", 2)[0])
+		name = strings.TrimSuffix(name, ".")
+		if _, ok := isoEntryName(name); !ok {
+			continue
+		}
+		nn := dirNorm(name)
+		switch {
+		case strings.HasPrefix(nn, "vmlinuz") || strings.HasPrefix(nn, "kernel") ||
+			strings.HasPrefix(nn, "bzimage"):
+			nK++
+			if nK == 1 {
+				kern, kernName = k, name
+			}
+		case strings.HasPrefix(nn, "initrd") || strings.HasPrefix(nn, "initramfs") ||
+			strings.HasPrefix(nn, "initrfs"):
+			nI++
+			if nI == 1 {
+				init, initName = k, name
+			}
+		}
+	}
+	if nK != 1 || nI != 1 {
+		return nil, fmt.Errorf("iso dir %s in %s holds %d kernels + %d initrds — need exactly 1+1",
+			isoDir, isoPath, nK, nI)
+	}
+	got = map[string]string{}
+	budget := &isoBudget{}
+	for _, s := range []struct {
+		canon string
+		file  *iso9660.File
+		name  string
+	}{{"kernel", kern, kernName}, {"initrd", init, initName}} {
+		dst := filepath.Join(outDir, s.name)
+		w, err := os.Create(dst)
+		if err != nil {
+			return nil, err
+		}
+		err = budget.copy(w, s.file.Reader(), s.file.Size())
+		w.Close()
+		if err != nil {
+			return nil, err
+		}
+		got[s.canon] = dst
+	}
+	return got, nil
+}
+
+// isoLiveBasedir locates the archiso basedir — the top-level ISO
+// directory holding airootfs.sfs — so the kernel cmdline can pass
+// archisobasedir=… for respins that renamed it (blackarch, instos,
+// sysresccd all ship <basedir>/boot/x86_64 + <basedir>/airootfs.sfs).
+// Without it the initramfs looks for /arch/ and drops to a shell.
+// Returns "" when no squashfs is found.
+func isoLiveBasedir(isoPath string) (basedir string, err error) {
+	defer isoPanicGuard(isoPath, &err)
+	f, err := os.Open(isoPath)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	img, err := iso9660.OpenImage(f)
+	if err != nil {
+		return "", err
+	}
+	root, err := img.RootDir()
+	if err != nil {
+		return "", err
+	}
+	budget := &isoBudget{}
+	// top carries the first path component under root — the basedir
+	// candidate once airootfs.sfs is found inside it.
+	var found string
+	var walk func(dir *iso9660.File, top string, depth int) error
+	walk = func(dir *iso9660.File, top string, depth int) error {
+		if found != "" {
+			return nil
+		}
+		if err := budget.enter(depth); err != nil {
+			return err
+		}
+		kids, err := isoChildren(dir)
+		if err != nil {
+			return nil
+		}
+		for _, k := range kids {
+			name := strings.ToLower(strings.SplitN(k.Name(), ";", 2)[0])
+			name = strings.TrimSuffix(name, ".")
+			if k.IsDir() {
+				nt := top
+				if nt == "" {
+					nt = name
+				}
+				if err := walk(k, nt, depth+1); err != nil {
+					return err
+				}
+				continue
+			}
+			if k.Mode()&os.ModeSymlink != 0 {
+				continue
+			}
+			nn := dirNorm(name)
+			if strings.Contains(nn, "airootfs") && strings.HasSuffix(nn, "sfs") && top != "" {
+				found = top
+				return nil
+			}
+		}
+		return nil
+	}
+	if err := walk(root, "", 0); err != nil {
+		return "", err
+	}
+	return found, nil
+}
+
 // isoLabel reads the Primary Volume Descriptor's volume identifier —
 // live-boot cmdlines key on it (dracut's root=live:CDLABEL=…).
 func isoLabel(isoPath string) (label string, err error) {

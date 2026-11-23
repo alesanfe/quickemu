@@ -1,0 +1,117 @@
+package main
+
+// The janitor is the last line of defense against orphaned guests:
+// a runner killed mid-run (SIGKILL, OOM) used to leave QEMU alive and
+// state.json frozen at "running" forever. These tests exercise the
+// reap + condemn path directly — no VM needed, the pidfile contract
+// is all the janitor consumes.
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// fakeQemu spawns a sleeper whose argv0 contains "qemu" so the
+// janitor's cmdline check accepts it as a run VM.
+func fakeQemu(t *testing.T) *exec.Cmd {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("procfs cmdline check is linux-only")
+	}
+	cmd := exec.Command("bash", "-c", `exec -a qemu-janitor-test sleep 120`)
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("spawn fake qemu: %v", err)
+	}
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	return cmd
+}
+
+func janitorFixture(t *testing.T, status string) (runDir, work string) {
+	t.Helper()
+	work = t.TempDir()
+	runDir = filepath.Join(work, "run")
+	if err := os.MkdirAll(runDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := json.Marshal(map[string]any{"status": status, "WorkerPID": 1})
+	if err := os.WriteFile(filepath.Join(runDir, "state.json"), st, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return runDir, work
+}
+
+func TestJanitorReapsOrphanedRun(t *testing.T) {
+	runDir, work := janitorFixture(t, "running")
+	vm := fakeQemu(t)
+	pidFile := filepath.Join(work, "orphan.pid")
+	if err := os.WriteFile(pidFile,
+		[]byte(strconv.Itoa(vm.Process.Pid)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rc := janitorMain([]string{"--rundir", runDir, "--workdir", work, "--watch", "1"})
+	if rc != 0 {
+		t.Fatalf("janitorMain rc=%d", rc)
+	}
+	// state.json must be closed honestly.
+	b, _ := os.ReadFile(filepath.Join(runDir, "state.json"))
+	var st map[string]any
+	if json.Unmarshal(b, &st) != nil || st["status"] != "failed" {
+		t.Fatalf("state not marked failed: %s", b)
+	}
+	// A run.failed event must exist for the step contract.
+	ev, err := os.ReadFile(filepath.Join(runDir, "events.jsonl"))
+	if err != nil || len(ev) == 0 {
+		t.Fatalf("no run.failed event written")
+	}
+	// The fake qemu must be gone (TERM then KILL inside the janitor).
+	// An un-Wait()ed child lingers as a zombie — signal(0) answers a
+	// zombie, so read the procfs state instead.
+	time.Sleep(300 * time.Millisecond)
+	pstat, err := os.ReadFile("/proc/" + strconv.Itoa(vm.Process.Pid) + "/stat")
+	if err == nil && !strings.Contains(string(pstat), ") Z ") {
+		t.Fatal("orphaned qemu still alive")
+	}
+}
+
+func TestJanitorLeavesFinishedRunAlone(t *testing.T) {
+	runDir, work := janitorFixture(t, "completed")
+	vm := fakeQemu(t)
+	pidFile := filepath.Join(work, "done.pid")
+	if err := os.WriteFile(pidFile,
+		[]byte(strconv.Itoa(vm.Process.Pid)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if rc := janitorMain([]string{"--rundir", runDir, "--workdir", work, "--watch", "1"}); rc != 0 {
+		t.Fatalf("janitorMain rc=%d", rc)
+	}
+	if err := vm.Process.Signal(syscall.Signal(0)); err != nil {
+		t.Fatal("janitor killed a VM belonging to a finished run")
+	}
+}
+
+func TestJanitorIgnoresPidReuse(t *testing.T) {
+	runDir, work := janitorFixture(t, "running")
+	// A pidfile pointing at an innocent process — cmdline check must
+	// refuse to kill it even though the run is condemned.
+	innocent := exec.Command("sleep", "60")
+	if err := innocent.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { innocent.Process.Kill(); innocent.Wait() })
+	if err := os.WriteFile(filepath.Join(work, "stale.pid"),
+		[]byte(strconv.Itoa(innocent.Process.Pid)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	janitorMain([]string{"--rundir", runDir, "--workdir", work, "--watch", "1"})
+	if err := innocent.Process.Signal(syscall.Signal(0)); err != nil {
+		t.Fatal("janitor killed a pid-reused innocent process")
+	}
+}

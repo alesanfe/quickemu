@@ -19,3 +19,10 @@ func groupKill(cmd *exec.Cmd) {
 		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
 }
+
+// janitorDetach cuts the janitor loose from the runner's session —
+// group kills and terminal signals aimed at the runner or its tools
+// must never reach the watchdog.
+func janitorDetach(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+}

@@ -65,18 +65,29 @@ var liveBootCands = []struct {
 		{"arch/boot/x86_64", "vmlinuz", "initramfs.img"},
 		{"miso/boot/x86_64", "vmlinuz-linux", "initramfs-linux.img"},
 		{"manjaro/boot/x86_64", "vmlinuz-linux", "initramfs-linux.img"},
+		// sysresccd names its initrd after the basedir, not
+		// initramfs-*; the ucode images are optional early cpios.
+		{"sysresccd/boot/x86_64", "vmlinuz", "sysresccd.img"},
 		{"boot", "vmlinuz-linux", "initramfs-linux.img"},
 	}},
 	{"debianlive", [][]string{
 		{"live", "vmlinuz", "initrd.img"},
 		{"live", "vmlinuz0", "initrd0.img"},
 		{"live", "vmlinuz", "initrd"},
+		{"live", "vmlinuz", "initrd.gz"},
 		{"d-live", "vmlinuz", "initrd.img"},
+		// Redo Rescue keeps the pair at ISO root (vmlinuz.+initrd.)
+		// with only the squashfs under /live — verified ISO9660 probe.
+		{"", "vmlinuz", "initrd"},
 	}},
 	{"casper", [][]string{
 		{"casper", "vmlinuz", "initrd"},
 		{"casper", "vmlinuz", "initrd.img"},
 		{"casper", "vmlinuz", "initrd.lz"},
+		// Netrunner/Nitrux ship kernel+initramfs under /boot named
+		// kernel./initramfs. — the casper squashfs still lives in
+		// /casper, so boot=casper finds it (probe-verified).
+		{"boot", "kernel", "initramfs"},
 	}},
 	{"modular", [][]string{
 		// slax/porteus/minios stack .sb/.xzm modules; antiX keeps a
@@ -86,6 +97,7 @@ var liveBootCands = []struct {
 		{"boot/syslinux", "vmlinuz", "initrd.xz"},
 		{"boot", "vmlinuz", "initrd.xz"},
 		{"antiX", "vmlinuz", "initrd.gz"},
+		{"linux/boot", "vmlinuz", "initrfs.img"}, // amogos (antiX respin)
 		{"minios/boot", "vmlinuz", "initrfs.img"},
 		{"minios/boot", "vmlinuz", "initrd.img"},
 	}},
@@ -110,7 +122,7 @@ var liveBootCands = []struct {
 // drops to an emergency shell before airootfs mounts; manjaro's miso
 // fork reads its own miso_* params, so both are passed — each
 // initramfs ignores the other's.
-func liveBootSpec(fam string, miso bool, label, host string) liveBoot {
+func liveBootSpec(fam string, miso bool, label, host, basedir string) liveBoot {
 	switch {
 	case fam == "archiso" || fam == "modular":
 		// Normal boot into the merged live root — archiso autologins
@@ -121,6 +133,11 @@ func liveBootSpec(fam string, miso bool, label, host string) liveBoot {
 		args := "console=ttyS0"
 		if fam == "archiso" {
 			args += " archisodevice=/dev/sr0"
+			if basedir != "" && basedir != "arch" {
+				// Respin basedirs (blackarch, instos, sysresccd)
+				// must be named or the initramfs looks for /arch/.
+				args += " archisobasedir=" + basedir
+			}
 			if miso {
 				args += " misobasedir=manjaro misodevice=/dev/sr0"
 			}
@@ -173,6 +190,17 @@ func (p *liveClone) prepare(r *runCtx) error {
 			fam = t.fam
 			break
 		}
+		if t.fam == "archiso" {
+			// Flavoured archiso kernels (vmlinuz-linux-zen,
+			// initramfs-linux-t2.img — omarchy, ultimate edition,
+			// athenaos) can't be named by exact wants; a dir with
+			// exactly one linux-named kernel+initrd pair is
+			// unambiguous, anything else stays honest.
+			if got, ferr = extractLivePair(iso, r.vmDir); ferr == nil {
+				fam = "archiso"
+				break
+			}
+		}
 	}
 	if ferr != nil {
 		return fmt.Errorf("live boot files: %w", ferr)
@@ -189,14 +217,15 @@ func (p *liveClone) prepare(r *runCtx) error {
 	r.artPort = port
 	keys := append([]string{r.kp.pub}, r.p.Identity.SSHAuthorizedKeys...)
 	if err := os.WriteFile(filepath.Join(r.artDir, "install.sh"),
-		[]byte(renderLiveCloneInstall(r.p, hash, keys)), 0o644); err != nil {
+		[]byte(renderLiveCloneInstall(r.p, hash, keys, fam)), 0o644); err != nil {
 		return err
 	}
 	r.e.progress("prepare",
 		fmt.Sprintf("install script at http://10.0.2.2:%d/install.sh", port))
 	label, _ := isoLabel(iso)
 	miso, _ := isoHasTopDir(iso, "miso", "manjaro")
-	spec := liveBootSpec(fam, miso, label, r.p.Identity.Hostname)
+	basedir, _ := isoLiveBasedir(iso)
+	spec := liveBootSpec(fam, miso, label, r.p.Identity.Hostname, basedir)
 	r.e.progress("prepare", fmt.Sprintf("live family %s (merged=%v)", fam, spec.merged))
 	edits := commonConfEdits(r)
 	delete(edits, "seed")
@@ -230,6 +259,7 @@ var liveCloneLogin = map[string]string{
 	"finnix":   "root\n",
 	"grml":     "root\n",
 	"altlinux": "root\n",
+	"amogos":   "root\nroot\n",
 }
 
 // driveInstall waits for the root shell and hands install.sh to the
@@ -260,9 +290,19 @@ func (p *liveClone) driveInstall(ctx context.Context, r *runCtx) error {
 // Fedora LiveOS/rootfs.img nesting). All profile values are
 // interpolated host-side; the script carries no secrets beyond the
 // already-hashed password.
-func renderLiveCloneInstall(p *Profile, hash string, keys []string) string {
+func renderLiveCloneInstall(p *Profile, hash string, keys []string, fam string) string {
 	u := p.Identity.Username
 	var b strings.Builder
+	emitLiveCloneBase(&b, p, u)
+	emitLiveCloneIdentity(&b, u, hash, keys)
+	emitLiveCloneServices(&b, p.System.OS, fam)
+	return b.String()
+}
+
+// emitLiveCloneBase writes the shebang, hostname and the de-live pass —
+// installer autostarts, live autologin and live-session users are
+// stripped before the chroot section starts.
+func emitLiveCloneBase(b *strings.Builder, p *Profile, u string) {
 	b.WriteString(`#!/bin/sh
 # generic live rootfs -> installed system clone (provider_serial_liveclone.go).
 # set -e + explicit fail marker: a half-written disk must fail the run.
@@ -398,8 +438,8 @@ cat > /mnt/dst/etc/fstab <<EOF
 UUID=$ROOTUUID / ext4 defaults 0 1
 EOF
 `)
-	fmt.Fprintf(&b, "echo %s > /mnt/dst/etc/hostname\n", p.Identity.Hostname)
-	fmt.Fprintf(&b, "grep -q %[1]s /mnt/dst/etc/hosts || echo '127.0.1.1 %[1]s' >> /mnt/dst/etc/hosts\n",
+	fmt.Fprintf(b, "echo %s > /mnt/dst/etc/hostname\n", p.Identity.Hostname)
+	fmt.Fprintf(b, "grep -q %[1]s /mnt/dst/etc/hosts || echo '127.0.1.1 %[1]s' >> /mnt/dst/etc/hosts\n",
 		p.Identity.Hostname)
 	b.WriteString(`cat /proc/sys/kernel/random/uuid > /mnt/dst/etc/machine-id 2>/dev/null || true
 rm -f /mnt/dst/etc/ssh/ssh_host_*
@@ -417,48 +457,90 @@ for f in /mnt/dst/etc/sddm.conf /mnt/dst/etc/sddm.conf.d/*.conf \
 done
 rm -f /mnt/dst/etc/lightdm/lightdm.conf.d/*live* /mnt/dst/etc/sddm.conf.d/*live* 2>/dev/null || true
 
+# --- live-session services that would re-run on the installed boot ---
+# debian-live's live-config re-executes its components every boot:
+# hostname reset, live user re-creation, distro hooks. Purge its
+# enablement + hook dirs so the clone boots as a plain system.
+rm -rf /mnt/dst/etc/live/config.d /mnt/dst/lib/live/config.d \
+      /mnt/dst/usr/lib/live/config.d /mnt/dst/usr/local/lib/live/config.d 2>/dev/null || true
+rm -f /mnt/dst/etc/systemd/system/multi-user.target.wants/live-config.service \
+      /mnt/dst/etc/systemd/system/*.wants/live-config.service \
+      /mnt/dst/lib/systemd/system/multi-user.target.wants/live-config.service \
+      /mnt/dst/etc/systemd/system/sockets.target.wants/live-config* 2>/dev/null || true
+rm -f /mnt/dst/etc/rc*.d/*live-config* /mnt/dst/etc/rc*.d/*live-boot* \
+      /mnt/dst/etc/rc*.d/*casper* /mnt/dst/etc/init.d/live-config \
+      /mnt/dst/etc/init.d/live-boot /mnt/dst/etc/init.d/casper 2>/dev/null || true
+# Some lives chain installer/persistence through rc.local — drop it
+# only when it actually references live machinery; a stock rc.local
+# is user content and stays.
+if [ -f /mnt/dst/etc/rc.local ] && \
+   grep -qiE 'live|casper|toram|clone|instal' /mnt/dst/etc/rc.local; then
+  rm -f /mnt/dst/etc/rc.local
+fi
+# mkinitcpio/dracut: presets and conf.d can force live hooks/modules
+# into the REGENERATED initramfs — a ramdisk still hunting for the
+# medium never reaches the disk root. Drop live-named presets and
+# strip the live-family words (no-op on guests whose configs never
+# carried them).
+rm -f /mnt/dst/etc/mkinitcpio.d/*archiso* /mnt/dst/etc/mkinitcpio.d/*miso* \
+      /mnt/dst/etc/mkinitcpio.d/*sysresccd* /mnt/dst/etc/mkinitcpio.d/*knoppix* \
+      2>/dev/null || true
+for f in /mnt/dst/etc/mkinitcpio.conf /mnt/dst/etc/mkinitcpio.conf.d/*.conf \
+         /mnt/dst/etc/mkinitcpio.d/*.preset \
+         /mnt/dst/etc/dracut.conf /mnt/dst/etc/dracut.conf.d/*.conf; do
+  # \< \> are zero-width word boundaries — a consuming boundary
+  # pattern eats the separator space and skips adjacent live words.
+  [ -f "$f" ] && sed -i -E \
+    's/\<(archiso_shutdown|archiso_pxe|archiso|miso|sysresccd|knoppix|toram|casper|livenet|live)\>/ /g' \
+    "$f" || true
+done
+
 export DISK
 chroot /mnt/dst /bin/sh -s <<'CHROOT'
 set -ex
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 `)
-	fmt.Fprintf(&b, "QPUSER='%s'\n", u)
+	fmt.Fprintf(b, "QPUSER='%s'\n", u)
+}
+
+// emitLiveCloneIdentity writes the account + SSH-key provisioning —
+// non-root users get sudo NOPASSWD like every other provider.
+func emitLiveCloneIdentity(b *strings.Builder, u, hash string, keys []string) {
 	b.WriteString(`# Retire the live-session users — a cloned system greets the
 # provisioned identity, not the installer persona.
-for lu in live liveuser manjaro user anon; do
+for lu in live liveuser manjaro user anon demo guest slax porteus antix nx knopper; do
   [ "$lu" = "$QPUSER" ] || userdel -rf "$lu" 2>/dev/null || true
 done
 `)
 	if u != "root" {
-		fmt.Fprintf(&b, "useradd -m -s /bin/bash %s 2>/dev/null || useradd -m -s /bin/sh %s 2>/dev/null || true\n", u, u)
-		fmt.Fprintf(&b, "for g in sudo wheel dialout audio video cdrom lpadmin fuse plugdev input render netdev; do getent group $g >/dev/null && usermod -aG $g %s; done; true\n", u)
+		fmt.Fprintf(b, "useradd -m -s /bin/bash %s 2>/dev/null || useradd -m -s /bin/sh %s 2>/dev/null || true\n", u, u)
+		fmt.Fprintf(b, "for g in sudo wheel dialout audio video cdrom lpadmin fuse plugdev input render netdev; do getent group $g >/dev/null && usermod -aG $g %s; done; true\n", u)
 	}
-	fmt.Fprintf(&b, "usermod -p '%s' %s\n", hash, u)
-	fmt.Fprintf(&b, "usermod -p '%s' root\n", hash)
-	fmt.Fprintf(&b, "mkdir -p /home/%s/.ssh /root/.ssh\n", u)
-	fmt.Fprintf(&b, "cat > /home/%s/.ssh/authorized_keys <<'KEYS'\n%s\nKEYS\n", u, strings.Join(keys, "\n"))
-	fmt.Fprintf(&b, "cat > /root/.ssh/authorized_keys <<'KEYS'\n%s\nKEYS\n", strings.Join(keys, "\n"))
-	fmt.Fprintf(&b, "chmod 700 /home/%s/.ssh /root/.ssh; chmod 600 /home/%s/.ssh/authorized_keys /root/.ssh/authorized_keys\n", u, u)
-	fmt.Fprintf(&b, "chown -R %s:%s /home/%s/.ssh 2>/dev/null; chown -R root:root /root/.ssh\n", u, u, u)
+	fmt.Fprintf(b, "usermod -p '%s' %s\n", hash, u)
+	fmt.Fprintf(b, "usermod -p '%s' root\n", hash)
+	fmt.Fprintf(b, "mkdir -p /home/%s/.ssh /root/.ssh\n", u)
+	fmt.Fprintf(b, "cat > /home/%s/.ssh/authorized_keys <<'KEYS'\n%s\nKEYS\n", u, strings.Join(keys, "\n"))
+	fmt.Fprintf(b, "cat > /root/.ssh/authorized_keys <<'KEYS'\n%s\nKEYS\n", strings.Join(keys, "\n"))
+	fmt.Fprintf(b, "chmod 700 /home/%s/.ssh /root/.ssh; chmod 600 /home/%s/.ssh/authorized_keys /root/.ssh/authorized_keys\n", u, u)
+	fmt.Fprintf(b, "chown -R %s:%s /home/%s/.ssh 2>/dev/null; chown -R root:root /root/.ssh\n", u, u, u)
 	if u != "root" {
-		fmt.Fprintf(&b, "mkdir -p /etc/sudoers.d; echo '%s ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/%s; chmod 440 /etc/sudoers.d/%s\n", u, u, u)
+		fmt.Fprintf(b, "mkdir -p /etc/sudoers.d; echo '%s ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/%s; chmod 440 /etc/sudoers.d/%s\n", u, u, u)
 	}
+}
+
+// emitLiveCloneServices writes the sshd/qga/grub asserts — each tries
+// the guest-native package manager first (pmTryScript) and fails the
+// install loudly instead of surfacing as a boot-time timeout.
+func emitLiveCloneServices(b *strings.Builder, osName, fam string) {
 	b.WriteString(`# sshd: assert first — most desktop lives ship openssh already.
 # Missing → the native pm installs it through slirp; still missing is
 # an honest install failure instead of a 15min wait-ssh dead end.
+# The try order comes from the catalog family (pmTryScript) — the
+# guest's own pm goes first, the rest remain as fallback.
 if [ ! -x /usr/sbin/sshd ]; then
-  for try in "apt-get update && apt-get install -y openssh-server" \
-             "pacman -Sy --noconfirm openssh" \
-             "dnf install -y openssh-server" \
-             "yum install -y openssh-server" \
-             "zypper --non-interactive install openssh" \
-             "xbps-install -Sy openssh" \
-             "apk add openssh" \
-             "eopkg install -y --ignore-dependency --ignore-file-conflicts openssh-server" \
-             "urpmi --auto openssh-server" \
-             "tazpkg -gi openssh"; do
-    sh -c "$try" >/dev/null 2>&1 && break
-  done
+`)
+	b.WriteString(pmTryScript(osName, "sshd"))
+	b.WriteString(`
 fi
 [ -x /usr/sbin/sshd ] || { echo "${TM}FAIL__ nosshd"; exit 1; }
 # A pm-installed sshd can still outrun the cloned libs — surface it
@@ -468,17 +550,9 @@ ldd -r /usr/sbin/sshd 2>/dev/null | grep -qE 'not found|undefined' && \
 # qemu-guest-agent: best-effort — the pm-install path is the same
 # as sshd; a guest without the package simply loses QMP conveniences.
 if [ ! -x /usr/sbin/qemu-ga ] && [ ! -x /usr/bin/qemu-ga ]; then
-  for try in "apt-get update && apt-get install -y qemu-guest-agent" \
-             "pacman -Sy --noconfirm qemu-guest-agent" \
-             "dnf install -y qemu-guest-agent" \
-             "zypper --non-interactive install qemu-guest-agent" \
-             "xbps-install -Sy qemu-guest-agent" \
-             "apk add qemu-guest-agent" \
-             "eopkg install -y --ignore-dependency --ignore-file-conflicts qemu-guest-agent" \
-             "urpmi --auto qemu-guest-agent" \
-             "emerge -1 app-emulation/qemu-guest-agent"; do
-    sh -c "$try" >/dev/null 2>&1 && break
-  done
+`)
+	b.WriteString(pmTryScript(osName, "qga"))
+	b.WriteString(`
 fi
 ssh-keygen -A 2>/dev/null || ssh-keygen -t ed25519 -f /etc/ssh/ssh_host_ed25519_key -N '' 2>/dev/null || true
 # sshd_config: drop-in dir + password+key auth whatever the base was.
@@ -560,18 +634,9 @@ grep -q 'console=ttyS0' /etc/default/grub || \
 # i386-pc modules must exist — lives tuned for pure-UEFI sometimes
 # lack them; the pm fallback installs grub-pc-bin/grub2-pc/grub.
 if [ ! -d /usr/lib/grub/i386-pc ] && [ ! -d /usr/share/grub2/i386-pc ]; then
-  for try in "apt-get update && apt-get install -y grub-pc-bin" \
-             "pacman -Sy --noconfirm grub" \
-             "dnf install -y grub2-pc" \
-             "yum install -y grub2-pc" \
-             "zypper --non-interactive install grub2-i386-pc" \
-             "xbps-install -Sy grub" \
-             "apk add grub-bios" \
-             "eopkg install -y --ignore-dependency --ignore-file-conflicts grub" \
-             "urpmi --auto grub" \
-             "emerge -1 sys-boot/grub"; do
-    sh -c "$try" >/dev/null 2>&1 && break
-  done
+`)
+	b.WriteString(pmTryScript(osName, "grub"))
+	b.WriteString(`
 fi
 { [ -d /usr/lib/grub/i386-pc ] || [ -d /usr/share/grub2/i386-pc ]; } || \
   { echo "${TM}FAIL__ nogrub"; exit 1; }
@@ -584,10 +649,20 @@ grub-install --target=i386-pc --boot-directory=/boot "$DISK" 2>&1 | tail -6 || \
 [ -s /boot/grub/grub.cfg ] || [ -s /boot/grub2/grub.cfg ] || \
   { echo "${TM}FAIL__ nogrubcfg"; exit 1; }
 # Regenerate the initramfs — the clone carries the LIVE image's ramdisk
-# whose hooks expect a cdrom/overlay, not a bare ext4 root.
-( update-initramfs -u -k all 2>&1 || dracut --regenerate-all --force 2>&1 || \
-  mkinitcpio -P 2>&1 || dracut -f 2>&1 ) | tail -8 || true
-sync
+# whose hooks expect a cdrom/overlay, not a bare ext4 root (D24/D25
+# class: a silent miss here turns into a wait-ssh timeout on a guest
+# that can never boot). modular guests (slax/porteus/antiX) boot their
+# own initrfs by design — same file is the installed boot path — so
+# only the live-bound families fail loudly when no regen tool ran.
+IRLOG=/tmp/qp-ir.log; : > "$IRLOG"; IR_OK=
+for t in "update-initramfs -u -k all" "dracut --regenerate-all --force" "mkinitcpio -P" "dracut -f"; do
+  command -v "${t%% *}" >/dev/null 2>&1 || continue
+  $t >>"$IRLOG" 2>&1 && { IR_OK=1; break; }
+done
+tail -8 "$IRLOG" 2>/dev/null || true
+`)
+	fmt.Fprintf(b, "[ -n \"$IR_OK\" ] || [ \"%s\" = modular ] || \\\n  { echo \"${TM}FAIL__ noinitramfs\"; exit 1; }\n", fam)
+	b.WriteString(`sync
 CHROOT
 
 echo "__LIVECLONE_DONE__"
@@ -597,5 +672,4 @@ umount /mnt/dst/dev/pts /mnt/dst/dev /mnt/dst/proc /mnt/dst/sys /mnt/dst 2>/dev/
 # poweroff -f first for normal (archiso) boots.
 poweroff -f 2>/dev/null || { echo 1 > /proc/sys/kernel/sysrq; echo o > /proc/sysrq-trigger; }
 `)
-	return b.String()
 }

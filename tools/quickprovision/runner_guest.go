@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 	"golang.org/x/crypto/ssh"
 	"os"
 	"strings"
+	"text/template"
 	"time"
 )
 
@@ -805,41 +807,7 @@ func (r *runCtx) provisionDesktop(c *ssh.Client, priv string) {
 		dm, noSess, noAuto, lyNoPam = probe.dm, probe.noSess, probe.noAuto, probe.lyNoPam
 		sawMarker, rc = probe.sawMarker, probe.rc
 	}
-	switch dm {
-	case "declarative":
-		r.e.emit("provision.desktop", map[string]any{
-			"autologin": true, "user": user, "dm": dm, "rc": rc})
-		r.recordSkip(provisionSkip{Section: "identity", Item: "autologin",
-			Reason: "declarative distro (NixOS/Guix) bakes DM config into the system " +
-				"declaration — set the autologin option there and reconfigure"})
-		r.e.progress("provision",
-			"identity.autologin skipped — declarative distro: set the autologin "+
-				"option in configuration.nix/config.scm and reconfigure")
-		return
-	case "none":
-		reason := "no display manager detected (gdm/sddm/lightdm/lxdm/nodm/greetd/xenodm/slim/emptty/ly)"
-		if sawMarker {
-			reason += " — default lightdm install attempted but failed"
-		}
-		if noAuto != "" {
-			reason = "display manager present but autologin-unsupported upstream:" + noAuto +
-				" — default lightdm install attempted but failed"
-		}
-		if !sawMarker {
-			// The probe emitted nothing at all — the script couldn't
-			// run (rc reflects it: 127 sudo-missing, 126 denied…).
-			// "No DM" would be a lie: the guest's DM layout was never
-			// inspected.
-			reason = fmt.Sprintf("autologin probe did not run (rc=%d): %s",
-				rc, tailLines(probe.out, 1))
-		}
-		r.e.emit("provision.desktop", map[string]any{
-			"autologin": true, "user": user, "dm": dm, "rc": rc})
-		r.e.progress("provision",
-			"identity.autologin declared but no configurable display manager — "+
-				"guest lands on a console login, not a desktop")
-		r.recordSkip(provisionSkip{Section: "identity", Item: "autologin",
-			Reason: reason})
+	if r.reportNoDesktop(dm, noAuto, sawMarker, rc, probe.out, user) {
 		return
 	}
 	// A DM with zero session files opens an empty greeter — install
@@ -964,6 +932,51 @@ func (r *runCtx) provisionDesktop(c *ssh.Client, priv string) {
 	}
 	r.e.progress("provision",
 		"autologin configured for "+user+" ("+dm+", enabled "+strings.Join(enabled, " ")+")")
+}
+
+// reportNoDesktop emits the skip verdicts for the two
+// unreachable-desktop outcomes — declarative distros and guests with
+// no configurable display manager — and reports whether the caller
+// should stop provisioning autologin.
+func (r *runCtx) reportNoDesktop(dm, noAuto string, sawMarker bool, rc int, out, user string) bool {
+	switch dm {
+	case "declarative":
+		r.e.emit("provision.desktop", map[string]any{
+			"autologin": true, "user": user, "dm": dm, "rc": rc})
+		r.recordSkip(provisionSkip{Section: "identity", Item: "autologin",
+			Reason: "declarative distro (NixOS/Guix) bakes DM config into the system " +
+				"declaration — set the autologin option there and reconfigure"})
+		r.e.progress("provision",
+			"identity.autologin skipped — declarative distro: set the autologin "+
+				"option in configuration.nix/config.scm and reconfigure")
+		return true
+	case "none":
+		reason := "no display manager detected (gdm/sddm/lightdm/lxdm/nodm/greetd/xenodm/slim/emptty/ly)"
+		if sawMarker {
+			reason += " — default lightdm install attempted but failed"
+		}
+		if noAuto != "" {
+			reason = "display manager present but autologin-unsupported upstream:" + noAuto +
+				" — default lightdm install attempted but failed"
+		}
+		if !sawMarker {
+			// The probe emitted nothing at all — the script couldn't
+			// run (rc reflects it: 127 sudo-missing, 126 denied…).
+			// "No DM" would be a lie: the guest's DM layout was never
+			// inspected.
+			reason = fmt.Sprintf("autologin probe did not run (rc=%d): %s",
+				rc, tailLines(out, 1))
+		}
+		r.e.emit("provision.desktop", map[string]any{
+			"autologin": true, "user": user, "dm": dm, "rc": rc})
+		r.e.progress("provision",
+			"identity.autologin declared but no configurable display manager — "+
+				"guest lands on a console login, not a desktop")
+		r.recordSkip(provisionSkip{Section: "identity", Item: "autologin",
+			Reason: reason})
+		return true
+	}
+	return false
 }
 
 // provisionDesktopUser makes the autologin account real and
@@ -1699,287 +1712,24 @@ printf 'Section "Device"\n\tIdentifier "fb0"\n\tDriver "scfb"\n\tBusID "%s"\nEnd
 // installed the getty override would otherwise win and the DM install
 // would never be attempted. It is enabled on the re-probe after the
 // DM install was tried (success or failure) — last resort, not first.
+//
+//go:embed autologin.sh.tmpl
+var autologinTmplText string
+
+var autologinTmpl = template.Must(
+	template.New("autologin").Parse(autologinTmplText))
+
 func autologinScript(user string, tty1 bool) string {
 	t1 := "0"
 	if tty1 {
 		t1 = "1"
 	}
-	return `user=` + shellQ(user) + `
-tty1ok=` + t1 + `
-export PATH=/usr/local/sbin:/usr/pkg/sbin:/usr/sbin:/sbin:$PATH
-found=""
-case "$(uname -s)" in
-  FreeBSD|DragonFly) etcdir=/usr/local/etc; sharedir=/usr/local/share ;;
-  NetBSD)          etcdir=/usr/pkg/etc;   sharedir=/usr/pkg/share ;;
-  OpenBSD)         etcdir=/etc;           sharedir=/usr/local/share ;;
-  *)               etcdir=/etc;           sharedir=/usr/share ;;
-esac
-# Declarative distros (NixOS, Guix) generate the DM's config into the
-# store — files under /etc are never read, so writing autologin there
-# would claim a desktop that can never appear. Evidence, not edits.
-if [ -d /run/current-system ] || grep -qiE '^ID(_LIKE)?="?(nixos|guix)' /etc/os-release 2>/dev/null; then
-  echo "QP-ALOGIN:declarative"; exit 0
-fi
-# GNU and BSD sed disagree on bare -i; -i.qp works on both and the
-# backup is removed after each edit.
-sedi() { eval "qp_f=\${$#}"; sed -i.qp "$@"; qp_rc=$?; rm -f "$qp_f.qp"; return $qp_rc; }
-# A DM only counts as configured when its key verifiably landed —
-# claiming a DM whose write failed (read-only /etc, symlinks into a
-# store) is exactly the fake-success this evidence stream exists to
-# prevent.
-ok() { grep -q "$1" "$2" 2>/dev/null && found="$found $3"; }
-# lightdm-xsession.desktop is Exec=default — a wrapper lightdm itself
-# ships, not a real session. With no DE installed it counts as a
-# session that opens nothing (seen on the real debdesk run: lightdm
-# installed, no DE, probe reported sessions present). It never
-# qualifies as "a session exists" nor as the pinned autologin target.
-qpreal() { grep -v '/lightdm-xsession\.desktop$'; }
-# A leftover config dir is not a DM: apt-get remove lightdm leaves
-# /etc/lightdm behind while the binary is gone (seen on the real
-# debdesk run — the probe claimed lightdm while ensureDesktopDM was
-# never asked to reinstall it). Detection requires a runnable binary;
-# PATH is checked first, then the sbin/bin roots of every prefix
-# family, so a plain user's PATH (no sbin) can't hide it either.
-qbin() { command -v "$1" >/dev/null 2>&1 || [ -x "/usr/sbin/$1" ] || \
-  [ -x "/usr/local/sbin/$1" ] || [ -x "/usr/pkg/sbin/$1" ] || \
-  [ -x "/sbin/$1" ] || [ -x "/usr/bin/$1" ] || [ -x "/usr/local/bin/$1" ] || \
-  [ -x "/usr/pkg/bin/$1" ] || [ -x "/usr/X11R7/bin/$1" ] || \
-  [ -x "/usr/X11R6/bin/$1" ]; }
-gdmdir=""
-qbin gdm && gdmdir="$etcdir/gdm"
-qbin gdm3 && gdmdir="$etcdir/gdm3"
-for d in $gdmdir; do
-  if [ -n "$d" ]; then
-    mkdir -p "$d" 2>/dev/null; conf="$d/custom.conf"; touch "$conf" 2>/dev/null
-    if grep -q '^\[daemon\]' "$conf" 2>/dev/null; then
-      sedi 's/^#\?[[:space:]]*AutomaticLoginEnable=.*/AutomaticLoginEnable=true/' "$conf"
-      sedi "s/^#\?[[:space:]]*AutomaticLogin=.*/AutomaticLogin=$user/" "$conf"
-      grep -q '^AutomaticLoginEnable=' "$conf" || sedi '/^\[daemon\]/a AutomaticLoginEnable=true' "$conf"
-      grep -q '^AutomaticLogin=' "$conf" || sedi "/^\[daemon\]/a AutomaticLogin=$user" "$conf"
-    else
-      printf '\n[daemon]\nAutomaticLoginEnable=true\nAutomaticLogin=%s\n' "$user" >> "$conf" 2>/dev/null
-    fi
-    ok '^AutomaticLoginEnable=true' "$conf" gdm && break
-  fi
-done
-if qbin sddm; then
-  sess=$(basename "$(ls $sharedir/wayland-sessions/*.desktop $sharedir/xsessions/*.desktop \
-    /usr/share/wayland-sessions/*.desktop /usr/share/xsessions/*.desktop 2>/dev/null | qpreal | head -n 1)")
-  mkdir -p "$etcdir/sddm.conf.d" 2>/dev/null
-  dropin="$etcdir/sddm.conf.d/99-quickprovision-autologin.conf"
-  { echo '[Autologin]'; echo "User=$user"; [ -n "$sess" ] && echo "Session=$sess"; } \
-    > "$dropin" 2>/dev/null
-  ok "^User=$user" "$dropin" sddm
-fi
-if qbin lightdm; then
-  # autologin-session is not optional: lightdm resolves the session
-  # name 'default' when nothing pins it, and guests whose DE installs
-  # only e.g. xfce.desktop answer "Can't find session 'default'" and
-  # fall back to the greeter — proven on a real Alpine run. The first
-  # session file on disk is the honest pin.
-  sess=$(basename "$(ls $sharedir/xsessions/*.desktop /usr/share/xsessions/*.desktop \
-    $sharedir/wayland-sessions/*.desktop /usr/share/wayland-sessions/*.desktop \
-    2>/dev/null | qpreal | head -n 1)" .desktop)
-  mkdir -p "$etcdir/lightdm/lightdm.conf.d" 2>/dev/null
-  dropin="$etcdir/lightdm/lightdm.conf.d/99-quickprovision-autologin.conf"
-  printf '[Seat:*]\nautologin-user=%s\nautologin-user-timeout=0\n' "$user" \
-    > "$dropin" 2>/dev/null
-  [ -n "$sess" ] && printf 'autologin-session=%s\n' "$sess" >> "$dropin" 2>/dev/null
-  ok "^autologin-user=$user" "$dropin" lightdm
-fi
-if qbin lxdm; then
-  conf="$etcdir/lxdm/lxdm.conf"
-  mkdir -p "$etcdir/lxdm" 2>/dev/null; touch "$conf" 2>/dev/null
-  if grep -q '^autologin=' "$conf"; then
-    sedi "s/^autologin=.*/autologin=$user/" "$conf"
-  else
-    sedi "s/^\[base\]/[base]\nautologin=$user/" "$conf"
-  fi
-  grep -q '^autologin=' "$conf" || echo "autologin=$user" >> "$conf"
-  ok "^autologin=$user" "$conf" lxdm
-fi
-if qbin nodm; then
-  touch /etc/default/nodm 2>/dev/null
-  sedi 's/^NODM_ENABLED=.*/NODM_ENABLED=true/' /etc/default/nodm
-  sedi "s/^NODM_USER=.*/NODM_USER=$user/" /etc/default/nodm
-  grep -q '^NODM_ENABLED=' /etc/default/nodm || echo 'NODM_ENABLED=true' >> /etc/default/nodm
-  grep -q '^NODM_USER=' /etc/default/nodm || echo "NODM_USER=$user" >> /etc/default/nodm
-  grep -q '^NODM_USER=' /etc/default/nodm && found="$found nodm"
-fi
-for gc in "$etcdir/greetd/config.toml" "$etcdir/greetd/greetd.toml"; do
-  [ -f "$gc" ] && break
-done
-if qbin greetd; then
-  [ -f "$gc" ] || gc="$etcdir/greetd/config.toml"
-  sessf=$(ls $sharedir/wayland-sessions/*.desktop /usr/share/wayland-sessions/*.desktop 2>/dev/null | head -n 1)
-  sesscmd=$(sed -n 's/^Exec=//p' "$sessf" 2>/dev/null | head -n 1 | sed 's/ %[a-zA-Z]//g')
-  if [ -n "$sesscmd" ]; then
-    mkdir -p "$etcdir/greetd" 2>/dev/null
-    if grep -q '^\[initial_session\]' "$gc" 2>/dev/null; then
-      sedi "/^\[initial_session\]/,/^\[/ s/^command = .*/command = \"$sesscmd\"/" "$gc"
-      sedi "/^\[initial_session\]/,/^\[/ s/^user = .*/user = \"$user\"/" "$gc"
-    else
-      printf '[initial_session]\ncommand = "%s"\nuser = "%s"\n' "$sesscmd" "$user" >> "$gc" 2>/dev/null
-    fi
-    ok "^user = \"$user\"" "$gc" greetd
-  fi
-fi
-if qbin xenodm; then
-  xc=/etc/X11/xenodm/xenodm-config
-  mkdir -p /etc/X11/xenodm 2>/dev/null; touch "$xc" 2>/dev/null
-  sedi '/autoLogin:/d' "$xc"
-  printf 'DisplayManager.*.autoLogin: %s\n' "$user" >> "$xc" 2>/dev/null
-  ok 'autoLogin: ' "$xc" xenodm
-  # xenodm ignores freedesktop session files entirely — its Xsession
-  # execs ~/.xsession, and OpenBSD ports like icewm ship no .desktop.
-  # Without the hook the autologin lands on the stock Xsession
-  # fallback, not the session the run installed.
-  if ! ls $sharedir/xsessions/*.desktop $sharedir/wayland-sessions/*.desktop \
-      /usr/share/xsessions/*.desktop /usr/local/share/xsessions/*.desktop \
-      2>/dev/null | qpreal | grep -q .; then
-    xwmcmd=
-    for xwm in icewm-session icewm startxfce4 mate-session cwm fvwm; do
-      command -v "$xwm" >/dev/null 2>&1 && { xwmcmd=$xwm; break; }
-    done
-    eval "xhome=~$user"
-    if [ -n "$xwmcmd" ] && [ -d "$xhome" ]; then
-      printf 'exec %s\n' "$xwmcmd" > "$xhome/.xsession"
-      chmod 755 "$xhome/.xsession"
-      chown "$user" "$xhome/.xsession" 2>/dev/null || true
-    fi
-  fi
-fi
-if qbin slim; then
-  conf=$etcdir/slim.conf; mkdir -p "$etcdir" 2>/dev/null
-  # pkgsrc materialises slim.conf through +INSTALL/CONF_FILES — a
-  # package added with install scripts skipped (pkg_add -I) leaves it
-  # empty, which loses the xserver path/login_cmd the DM needs. Seed
-  # it from the shipped example before touching autologin fields.
-  if [ ! -s "$conf" ]; then
-    for sx in "$etcdir/../share/examples/slim/slim.conf" /usr/pkg/share/examples/slim/slim.conf /usr/local/share/examples/slim/slim.conf; do
-      [ -f "$sx" ] && cp "$sx" "$conf" 2>/dev/null && break
-    done
-  fi
-  touch "$conf" 2>/dev/null
-  sedi "s/^#\?[[:space:]]*default_user.*/default_user $user/" "$conf"
-  sedi 's/^#\?[[:space:]]*auto_login.*/auto_login yes/' "$conf"
-  grep -q '^default_user' "$conf" || echo "default_user $user" >> "$conf"
-  grep -q '^auto_login' "$conf" || echo 'auto_login yes' >> "$conf"
-  ok '^auto_login yes' "$conf" slim
-  # On *BSD slim's login_cmd runs the xdm Xsession contract — it
-  # execs ~/.xsession and ignores freedesktop .desktop entries, so an
-  # installed WM never launches without the same hook xenodm gets.
-  case $(uname -s) in
-    NetBSD|OpenBSD|FreeBSD|DragonFly)
-      eval "xhome=~$user"
-      if [ -d "$xhome" ] && ! grep -q '^[[:space:]]*exec ' "$xhome/.xsession" 2>/dev/null; then
-        xwmcmd=
-        for xwm in icewm-session icewm startxfce4 mate-session cwm fvwm; do
-          command -v "$xwm" >/dev/null 2>&1 && { xwmcmd=$xwm; break; }
-        done
-        if [ -n "$xwmcmd" ]; then
-          printf 'exec %s\n' "$xwmcmd" >> "$xhome/.xsession"
-          chmod 755 "$xhome/.xsession"; chown "$user" "$xhome/.xsession" 2>/dev/null || true
-        fi
-      fi ;;
-  esac
-fi
-if qbin emptty; then
-  conf=/etc/emptty/conf; mkdir -p /etc/emptty 2>/dev/null; touch "$conf" 2>/dev/null
-  for kv in "DEFAULT_USER=$user" "AUTOLOGIN=true"; do
-    k=${kv%%=*}
-    if grep -q "^$k=" "$conf"; then sedi "s|^$k=.*|$kv|" "$conf"; else echo "$kv" >> "$conf"; fi
-  done
-  { command -v groupadd >/dev/null && groupadd -f nopasswdlogin; } 2>/dev/null
-  { command -v usermod >/dev/null && usermod -aG nopasswdlogin "$user"; } 2>/dev/null
-  { command -v pw >/dev/null && { pw groupadd nopasswdlogin -q; pw groupmod nopasswdlogin -m "$user"; }; } 2>/dev/null
-  ok '^AUTOLOGIN=true' "$conf" emptty
-fi
-# ly — INI keys under /etc/ly/config.ini; BOTH user and session must
-# be set for the feature to engage.
-if qbin ly; then
-  sess=$(basename "$(ls $sharedir/wayland-sessions/*.desktop $sharedir/xsessions/*.desktop \
-    /usr/share/wayland-sessions/*.desktop /usr/share/xsessions/*.desktop 2>/dev/null | qpreal | head -n 1)" .desktop)
-  if [ -n "$sess" ]; then
-    conf=/etc/ly/config.ini; mkdir -p /etc/ly 2>/dev/null; touch "$conf" 2>/dev/null
-    for kv in "auto_login_user=$user" "auto_login_session=$sess" "auto_login_service=ly-autologin"; do
-      k=${kv%%=*}
-      if grep -q "^$k" "$conf"; then sedi "s|^$k.*|$kv|" "$conf"; else echo "$kv" >> "$conf"; fi
-    done
-    ok "^auto_login_user=$user" "$conf" ly
-    [ -f /etc/pam.d/ly-autologin ] || echo "QP-LYNOPAM:1"
-  fi
-fi
-# Gentoo's OpenRC wraps every DM behind the generic display-manager
-# service — DISPLAYMANAGER picks which one it launches.
-if [ -f /etc/conf.d/display-manager ] && [ -n "$found" ]; then
-  pm_dm=${found# }
-  pm_dm=${pm_dm%% *}
-  sedi "s|^DISPLAYMANAGER=.*|DISPLAYMANAGER=\"$pm_dm\"|" /etc/conf.d/display-manager
-fi
-# No DM at all but a desktop session installed: the DM-less path to
-# "opens on a desktop" is getty autologin on tty1 + a profile hook
-# that execs the session — the same model Pi OS/minimal installs use.
-# systemd-only (the drop-in contract is stable); needs the session's
-# Exec= line, and the hook only fires on the console tty.
-if [ "$tty1ok" = 1 ] && [ -z "$found" ] && [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
-  sessf=$(ls $sharedir/wayland-sessions/*.desktop /usr/share/wayland-sessions/*.desktop 2>/dev/null | head -n 1)
-  sesskind=wayland
-  [ -z "$sessf" ] && { sessf=$(ls $sharedir/xsessions/*.desktop /usr/share/xsessions/*.desktop 2>/dev/null | qpreal | head -n 1); sesskind=x11; }
-  sesscmd=$(sed -n 's/^Exec=//p' "$sessf" 2>/dev/null | head -n 1 | sed 's/ %[a-zA-Z]//g')
-  eval "hdir=~$user"
-  if [ -n "$sesscmd" ] && [ -d "$hdir" ]; then
-    mkdir -p /etc/systemd/system/getty@tty1.service.d 2>/dev/null
-    printf '[Service]\nExecStart=\nExecStart=-/sbin/agetty --autologin %s --noclear %%I $TERM\n' \
-      "$user" > /etc/systemd/system/getty@tty1.service.d/autologin.conf 2>/dev/null
-    if [ "$sesskind" = wayland ]; then
-      hook="exec dbus-run-session -- $sesscmd 2>/dev/null || exec $sesscmd"
-    else
-      hook="exec startx $sesscmd"
-    fi
-    line="[ -z \"\$DISPLAY\" ] && [ -z \"\$WAYLAND_DISPLAY\" ] && [ \"\$(tty)\" = /dev/tty1 ] && $hook"
-    touch "$hdir/.profile" 2>/dev/null
-    grep -qF "$sesscmd" "$hdir/.profile" 2>/dev/null || echo "$line" >> "$hdir/.profile"
-    if [ -f "$hdir/.bash_profile" ] && ! grep -qF "$sesscmd" "$hdir/.bash_profile" 2>/dev/null; then
-      echo "$line" >> "$hdir/.bash_profile"
-    fi
-    grep -q "autologin $user" /etc/systemd/system/getty@tty1.service.d/autologin.conf 2>/dev/null \
-      && found="$found tty1"
-  fi
-fi
-# A real DM supersedes a getty override from an earlier run: our own
-# drop-in (identifiable by this user's autologin line) is removed and
-# the getty restarted, or tty1 would keep racing the DM for the seat.
-if [ -n "$found" ] && [ "$found" != " tty1" ]; then
-  qp_tty1=/etc/systemd/system/getty@tty1.service.d/autologin.conf
-  if grep -q "autologin $user" "$qp_tty1" 2>/dev/null; then
-    rm -f "$qp_tty1"
-    command -v systemctl >/dev/null 2>&1 && \
-      { systemctl daemon-reload >/dev/null 2>&1; systemctl try-restart getty@tty1 >/dev/null 2>&1; }
-  fi
-fi
-# Session files: a DM with nothing to log into opens an empty
-# greeter — report it so the run warns instead of claiming a desktop.
-# xenodm is the exception: it never reads .desktop files, its
-# session contract is the user's ~/.xsession written above.
-if [ -n "$found" ]; then
-  qp_sess=
-  ls $sharedir/xsessions/*.desktop $sharedir/wayland-sessions/*.desktop \
-    /usr/share/xsessions/*.desktop /usr/share/wayland-sessions/*.desktop \
-    /usr/pkg/share/xsessions/*.desktop 2>/dev/null | qpreal | grep -q . && qp_sess=1
-  if [ -z "$qp_sess" ]; then
-    case "$found" in
-      *xenodm*) eval "qp_home=~$user"; [ -f "$qp_home/.xsession" ] && qp_sess=1 ;;
-    esac
-  fi
-  [ -n "$qp_sess" ] || echo "QP-NOSESS:1"
-fi
-command -v restorecon >/dev/null 2>&1 && restorecon -R "$etcdir" 2>/dev/null
-if [ -z "$found" ]; then
-  for nd in xdm wdm; do qbin $nd && noauto="$noauto $nd"; done
-  [ -n "$noauto" ] && echo "QP-NOAUTO:$noauto"
-fi
-echo "QP-ALOGIN:${found:-none}"`
+	var b strings.Builder
+	_ = autologinTmpl.Execute(&b, map[string]any{
+		"User": shellQ(user),
+		"T1":   t1,
+	})
+	return b.String()
 }
 
 // kcPassword encodes a macOS auto-login password the way loginwindow
@@ -2051,5 +1801,70 @@ func moveFile(src, dst string) {
 	if b, err := os.ReadFile(src); err == nil {
 		_ = os.WriteFile(dst, b, 0o600)
 		_ = os.Remove(src)
+	}
+}
+
+// ensureGuestDNS repairs a guest whose resolver can't answer — the
+// classic case is a host behind systemd-resolved's 127.0.0.53 stub,
+// which slirp cannot reach, leaving the guest's DHCP nameserver
+// (10.0.2.3 → slirp → dead stub) a black hole. The guest instead
+// gets the host's real upstream (routable through NAT) written into
+// resolv.conf plus the persistent hooks (resolved.conf.d / dhclient
+// supersede) so a renew does not undo it — and /etc/hosts gets the
+// localhost+hostname lines sudo/doas and self-name checks require.
+func (r *runCtx) ensureGuestDNS(c *ssh.Client, priv string) {
+	up := hostUpstreamDNS()
+	if up == "" || up == "10.0.2.3" {
+		return // slirp's own resolver works — nothing to repair
+	}
+	cmd := `UP='` + up + `'
+{ for n in example.com www.google.com www.kernel.org; do getent hosts "$n" 2>/dev/null || nslookup "$n" 2>/dev/null || ping -c1 -W3 "$n" 2>/dev/null; done | grep -q .; } && {
+  H=$(hostname 2>/dev/null || uname -n)
+  grep -qE '127\.0\.0\.1[[:space:]]+.*localhost' /etc/hosts 2>/dev/null || echo '127.0.0.1	localhost' >> /etc/hosts
+  grep -qE "[[:space:]]$H([[:space:]]|$)" /etc/hosts 2>/dev/null || echo "127.0.0.1	$H" >> /etc/hosts
+  exit 0; }
+mkdir -p /etc/systemd/resolved.conf.d /etc/dhcp 2>/dev/null
+printf '[Resolve]\nDNS=%s\n' "$UP" > /etc/systemd/resolved.conf.d/qp-dns.conf 2>/dev/null
+printf 'supersede domain-name-servers %s;\n' "$UP" > /etc/dhcp/dhclient.conf 2>/dev/null
+echo "nameserver $UP" > /etc/resolv.conf 2>/dev/null || true
+command -v systemctl >/dev/null 2>&1 && { systemctl restart systemd-resolved systemd-timesyncd 2>/dev/null || systemctl restart systemd-resolved 2>/dev/null || true; }
+command -v rc-service >/dev/null 2>&1 && { rc-service ntpd restart 2>/dev/null || rc-service openntpd restart 2>/dev/null || true; }
+command -v rcctl >/dev/null 2>&1 && rcctl restart ntpd 2>/dev/null || true
+H=$(hostname 2>/dev/null || uname -n)
+grep -qE '127\.0\.0\.1[[:space:]]+.*localhost' /etc/hosts 2>/dev/null || echo '127.0.0.1	localhost' >> /etc/hosts
+grep -qE "[[:space:]]$H([[:space:]]|$)" /etc/hosts 2>/dev/null || echo "127.0.0.1	$H" >> /etc/hosts`
+	out, rc, err := sshExecDeadline(c, priv+cmd, 30*time.Second)
+	if err != nil || rc != 0 {
+		r.e.progress("provision", fmt.Sprintf(
+			"guest DNS repair incomplete (rc=%d): %s", rc, tailLines(out, 3)))
+	}
+}
+
+// normalizeGuestFiles repairs provisioned-image defaults the battery
+// treats as real defects: /etc/fstab device-name specs are rewritten
+// to stable UUID= (blkid-verified — stale entries stay untouched),
+// leftover conffile droppings (*.ucf-dist/*.rpmnew/*.dpkg-new, which
+// mean an unmerged config) are removed, and — once DNS works — the
+// clock gets a bounded window to prove NTP sync rather than racing
+// the battery against a still-priming daemon.
+func (r *runCtx) normalizeGuestFiles(c *ssh.Client, priv string) {
+	cmd := `[ -f /etc/fstab ] && {
+  for d in $(awk '$1 ~ /^\/dev\/(sd|vd|xvd|hd|mmcblk|nvme)/ {print $1}' /etc/fstab 2>/dev/null); do
+    U=$(blkid -s UUID -o value "$d" 2>/dev/null)
+    [ -z "$U" ] && U=$(blkid "$d" 2>/dev/null | sed -n 's/.*UUID="\([^"]*\)".*/\1/p')
+    [ -z "$U" ] && for l in /dev/disk/by-uuid/*; do [ "$(readlink -f "$l" 2>/dev/null)" = "$d" ] && U=${l##*/}; done
+    [ -n "$U" ] && sed -i "s|^$d|UUID=$U|" /etc/fstab
+  done; }
+find /etc -maxdepth 3 \( -name '*.rpmnew' -o -name '*.rpmsave' -o -name '*.dpkg-new' -o -name '*.dpkg-dist' -o -name '*.ucf-dist' -o -name '*.pacnew' -o -name '*.pacsave' -o -name '*.apk-new' \) -delete 2>/dev/null
+command -v systemctl >/dev/null 2>&1 && systemctl restart systemd-timesyncd 2>/dev/null || true
+i=0; while [ "$i" -lt 20 ]; do
+  timedatectl show -p NTPSynchronized --value 2>/dev/null | grep -qiE 'yes|true' && break
+  chronyc -n tracking 2>/dev/null | grep -qi 'Leap status.*Normal' && break
+  pgrep -x ntpd >/dev/null 2>&1 && break
+  sleep 3; i=$((i+1)); done`
+	out, rc, err := sshExecDeadline(c, priv+cmd, 90*time.Second)
+	if err != nil || rc != 0 {
+		r.e.progress("provision", fmt.Sprintf(
+			"guest file normalization incomplete (rc=%d): %s", rc, tailLines(out, 3)))
 	}
 }

@@ -1,0 +1,80 @@
+name: Provision E2E Deep Tier
+# Weekly deep-tier KVM runs on GH-hosted runners (ubuntu-latest
+# exposes /dev/kvm — the udev rule below enables it). This is the
+# scheduled realisation of the HP-02 validation farm: rotating case
+# groups accumulate real boot/provision evidence (HP-13), repeated
+# `solus` slots build the post-hardening soak (HP-05), and the
+# continuous rotation plus uploaded artifacts form the chunked
+# long-haul soak (HP-18). Never a PR gate.
+on:
+  workflow_dispatch:
+    inputs:
+      line:
+        description: 'Rotation line 1..N (default: ISO week mod N)'
+        required: false
+        default: ''
+      only:
+        description: 'Override case list (comma-separated)'
+        required: false
+        default: ''
+  schedule:
+    - cron: '23 5 * * 6'  # Saturdays 05:23 UTC
+
+permissions:
+  contents: read
+
+jobs:
+  provision-deep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: actions/setup-go@4b73464bb391e405a14327b7d613ca9d90898b08  # v5
+        with:
+          go-version: '1.25'
+      - name: Install QEMU + guest firmware
+        run: |
+          sudo apt-get -y update
+          sudo apt-get -y install qemu-utils qemu-system-x86 ovmf swtpm socat iproute2 openssh-client
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          if [ -w /dev/kvm ]; then echo "provision accel=kvm"; else echo "provision accel=unavailable"; fi
+      - name: Build Go binaries
+        run: go run ./tools/dev build
+      - name: Provision deep tier
+        env:
+          QESPEC_PROVISION_E2E: '1'
+          QESPEC_PROVISION_SHARD: '1/1'
+          QESPEC_PROVISION_DIR: /tmp/prov-artifacts
+        run: |
+          ROTFILE=.github/provision-weekly-rotation.txt
+          N=$(grep -vE '^\s*(#|$)' "$ROTFILE" | wc -l)
+          if [ -n "${{ inputs.only }}" ]; then
+            ONLY="${{ inputs.only }}"
+          elif [ -n "${{ inputs.line }}" ]; then
+            ONLY=$(grep -vE '^\s*(#|$)' "$ROTFILE" | sed -n "${{ inputs.line }}p" | tr -d '[:space:]')
+          else
+            LINE=$(( ( $(date +%V) % N ) + 1 ))
+            echo "rotation line $LINE/$N (ISO week $(date +%V))"
+            ONLY=$(grep -vE '^\s*(#|$)' "$ROTFILE" | sed -n "${LINE}p" | tr -d '[:space:]')
+          fi
+          echo "deep-tier ONLY=$ONLY"
+          QESPEC_PROVISION_ONLY="$ONLY" go test -count=1 -timeout 6h -v \
+            -run 'TestProvisionRunE2E' ./tools/qespec/
+      - name: Record quality metrics
+        if: always()
+        run: go run ./tools/dev metrics record provision_deep='1'
+      - name: Upload provision artifacts (boot-evidence, serial, state)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: provision-deep-${{ github.event_name == 'schedule' && format('w{0}', github.run_number) || 'manual' }}
+          path: /tmp/prov-artifacts/
+          if-no-files-found: ignore
+      - name: Assert no residual QEMU
+        if: always()
+        run: |
+          pgrep -af 'qemu-system|socat' && exit 1 || true

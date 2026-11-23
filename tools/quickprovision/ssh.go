@@ -119,6 +119,12 @@ func sshDialPassword(port int, user, password string) (*ssh.Client, error) {
 }
 
 // sshDialAuth is the shared dial with an explicit auth-method list.
+// ClientConfig.Timeout bounds only the TCP connect — NewClientConn's
+// handshake carries no deadline of its own (x/crypto v0.46), so a
+// peer that accepts and then stays silent (a forwarded port whose
+// guest never answers, a tarpit) would block the caller forever.
+// The same budget is applied to the handshake via a conn deadline
+// and lifted once the mux owns the transport.
 func sshDialAuth(port int, user string, methods ...ssh.AuthMethod) (*ssh.Client, error) {
 	cfg := &ssh.ClientConfig{
 		User:            user,
@@ -126,7 +132,19 @@ func sshDialAuth(port int, user string, methods ...ssh.AuthMethod) (*ssh.Client,
 		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
 		Timeout:         5 * time.Second,
 	}
-	return ssh.Dial("tcp", net.JoinHostPort("127.0.0.1", fmt.Sprint(port)), cfg)
+	addr := net.JoinHostPort("127.0.0.1", fmt.Sprint(port))
+	conn, err := net.DialTimeout("tcp", addr, cfg.Timeout)
+	if err != nil {
+		return nil, err
+	}
+	_ = conn.SetDeadline(time.Now().Add(cfg.Timeout))
+	c, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	_ = conn.SetDeadline(time.Time{})
+	return ssh.NewClient(c, chans, reqs), nil
 }
 
 // sshExec runs cmd over a fresh session and returns combined output

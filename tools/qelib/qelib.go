@@ -19,7 +19,7 @@ import (
 )
 
 // QEVersion is the product version reported in meta.quickemuVersion.
-const QEVersion = "5.2.0"
+const QEVersion = "5.3.0"
 
 // NormArgs expands "--flag=value" into "--flag value" so flag.Parse
 // accepts both spellings. The output is a fresh slice — writing into

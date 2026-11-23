@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"strings"
 )
 
@@ -597,7 +598,11 @@ mkdir -p /mnt/var/db/xbps/keys
 cp -a /var/db/xbps/keys/* /mnt/var/db/xbps/keys/
 xbps-install -Sy -R $REPO -r /mnt base-system openssh sudo dhcpcd grub qemu-guest-agent
 for d in dev proc sys run; do mount --rbind /$d /mnt/$d; done
-cp /etc/resolv.conf /mnt/etc/
+cp /etc/resolv.conf /mnt/etc/ 2>/dev/null
+echo 'nameserver ` + hostUpstreamDNS() + `' > /mnt/etc/resolv.conf
+mkdir -p /mnt/etc/dhcp /mnt/etc/systemd/resolved.conf.d 2>/dev/null || true
+printf 'supersede domain-name-servers ` + hostUpstreamDNS() + `;\n' > /mnt/etc/dhcp/dhclient.conf 2>/dev/null || true
+printf '[Resolve]\nDNS=` + hostUpstreamDNS() + `\n' > /mnt/etc/systemd/resolved.conf.d/qp-dns.conf 2>/dev/null || true
 chroot /mnt xbps-reconfigure -fa
 echo 'hostname=` + host + `' >> /mnt/etc/rc.conf
 ln -sf /usr/share/zoneinfo/` + tz + ` /mnt/etc/localtime
@@ -673,7 +678,11 @@ curl -fLO $STAGE3
 tar xpf stage3-*.tar.xz --xattrs-include='*.*' --numeric-owner
 rm stage3-*.tar.xz
 for d in proc sys dev run; do mount --rbind /$d /mnt/$d; done
-cp /etc/resolv.conf /mnt/etc/
+cp /etc/resolv.conf /mnt/etc/ 2>/dev/null
+echo 'nameserver ` + hostUpstreamDNS() + `' > /mnt/etc/resolv.conf
+mkdir -p /mnt/etc/dhcp /mnt/etc/systemd/resolved.conf.d 2>/dev/null || true
+printf 'supersede domain-name-servers ` + hostUpstreamDNS() + `;\n' > /mnt/etc/dhcp/dhclient.conf 2>/dev/null || true
+printf '[Resolve]\nDNS=` + hostUpstreamDNS() + `\n' > /mnt/etc/systemd/resolved.conf.d/qp-dns.conf 2>/dev/null || true
 cat > /mnt/root/setup.sh <<'CHROOT'
 set -e
 emerge-webrsync -q || true
@@ -853,7 +862,7 @@ for qpif in eth0 ens3 enp0s3 enp1s0; do
 done
 ip addr add 10.0.2.15/24 dev "$qpif" 2>/dev/null || true
 ip route add default via 10.0.2.2 dev "$qpif" 2>/dev/null || true
-rm -f /etc/resolv.conf; echo 'nameserver 10.0.2.3' > /etc/resolv.conf || true
+rm -f /etc/resolv.conf; echo 'nameserver ` + hostUpstreamDNS() + `' > /etc/resolv.conf || true
 # EF fat32 + ext4 — the efi grub-install below needs a real ESP;
 # a bare ext4 disk is unbootable under OVMF (nixos, real KVM).
 printf 'label: dos\n,512M,EF,*\n,,L\n' | sfdisk /dev/vda
@@ -940,7 +949,11 @@ cl-install -d /dev/vda -u root || cl-install --disk /dev/vda
 mount /dev/vda1 /mnt 2>/dev/null || mount /dev/vda3 /mnt
 for d in proc sys dev run; do mount --rbind /$d /mnt/$d; done
 chroot /mnt ssh-keygen -A 2>/dev/null || true
-cp /etc/resolv.conf /mnt/etc/
+cp /etc/resolv.conf /mnt/etc/ 2>/dev/null
+echo 'nameserver ` + hostUpstreamDNS() + `' > /mnt/etc/resolv.conf
+mkdir -p /mnt/etc/dhcp /mnt/etc/systemd/resolved.conf.d 2>/dev/null || true
+printf 'supersede domain-name-servers ` + hostUpstreamDNS() + `;\n' > /mnt/etc/dhcp/dhclient.conf 2>/dev/null || true
+printf '[Resolve]\nDNS=` + hostUpstreamDNS() + `\n' > /mnt/etc/systemd/resolved.conf.d/qp-dns.conf 2>/dev/null || true
 chroot /mnt useradd -m -G wheel -s /bin/bash ` + user + ` || true
 chroot /mnt usermod -p '` + hash + `' ` + user + `
 mkdir -p /mnt/etc/sudoers.d /mnt/home/` + user + `/.ssh
@@ -981,4 +994,29 @@ GRUBEOF
 fi
 poweroff
 `
+}
+
+// hostUpstreamDNS returns the host's real upstream resolver — the
+// link-level DNS systemd-resolved proxies to (/run/.../resolv.conf),
+// falling back to /etc/resolv.conf and slirp's built-in 10.0.2.3.
+// A loopback stub (127.0.0.53) is unreachable from the guest, so
+// guests must be handed a routable upstream, not the stub.
+func hostUpstreamDNS() string {
+	for _, f := range []string{"/run/systemd/resolve/resolv.conf", "/etc/resolv.conf"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		for _, l := range strings.Split(string(b), "\n") {
+			f2 := strings.Fields(l)
+			if len(f2) == 2 && f2[0] == "nameserver" &&
+				!strings.HasPrefix(f2[1], "127.") && f2[1] != "::1" &&
+				!strings.Contains(f2[1], ":") {
+				// v4 only — slirp guests have no v6 route, so a v6
+				// upstream would be repair-theater.
+				return f2[1]
+			}
+		}
+	}
+	return "10.0.2.3"
 }

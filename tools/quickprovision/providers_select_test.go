@@ -601,7 +601,8 @@ func TestInferProviderChain(t *testing.T) {
 		"lxle":     "ubiquity-preseed", // Lubuntu respin, ubiquity era
 		"ubuntuce": "ubiquity-preseed", // CE stays on ubiquity stack
 		"funtoo":   "gentoo-stage3",    // Gentoo twin, same stage3 flow
-		"xcp-ng":   "anaconda-kickstart",
+		// xcp-ng is deliberately unmapped (VISTA-048): Xen multiboot2
+		// installer needs the hypervisor — falls through to "visual".
 	}
 	for osName, want := range derivs {
 		var p Profile
@@ -631,11 +632,12 @@ func TestInferProviderChain(t *testing.T) {
 			t.Fatalf("%s → %q, want nocloud-image", osName, got)
 		}
 	}
-	// ISO live distros with no provider still end at visual.
+	// ISO live distros with no provider still end at visual —
+	// slitaz ships no clonable kernel/initrd pair (probe-verified).
 	var v Profile
-	v.System.OS = "endeavouros"
+	v.System.OS = "slitaz"
 	if got := inferProvider(&v); got != "visual" {
-		t.Fatalf("endeavouros → %q, want visual", got)
+		t.Fatalf("slitaz → %q, want visual", got)
 	}
 }
 

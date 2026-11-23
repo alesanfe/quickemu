@@ -280,6 +280,14 @@ func fetchSolusPackages(artDir string) ([]string, error) {
 func renderSolusCloneInstall(p *Profile, hash string, keys []string, seedPort int, pkgs []string) string {
 	u := p.Identity.Username
 	var b strings.Builder
+	emitSolusBase(&b, p, u, hash, keys, seedPort, pkgs)
+	emitSolusServices(&b, p)
+	return b.String()
+}
+
+// emitSolusBase writes the payload fetch + de-live pass and the
+// identity provisioning for the cloned Solus system.
+func emitSolusBase(b *strings.Builder, p *Profile, u, hash string, keys []string, seedPort int, pkgs []string) {
 	b.WriteString(`#!/bin/sh
 # Solus live rootfs -> installed system clone. Same contract as the
 # turnkey path: set -e + a self-constructed fail marker so a partial
@@ -357,8 +365,8 @@ cat > /mnt/dst/etc/fstab <<EOF
 UUID=$ROOTUUID / ext4 defaults 0 1
 EOF
 `)
-	fmt.Fprintf(&b, "echo %s > /mnt/dst/etc/hostname\n", p.Identity.Hostname)
-	fmt.Fprintf(&b, "grep -q %[1]s /mnt/dst/etc/hosts || echo '127.0.1.1 %[1]s' >> /mnt/dst/etc/hosts\n",
+	fmt.Fprintf(b, "echo %s > /mnt/dst/etc/hostname\n", p.Identity.Hostname)
+	fmt.Fprintf(b, "grep -q %[1]s /mnt/dst/etc/hosts || echo '127.0.1.1 %[1]s' >> /mnt/dst/etc/hosts\n",
 		p.Identity.Hostname)
 	b.WriteString(`cat /proc/sys/kernel/random/uuid > /mnt/dst/etc/machine-id 2>/dev/null || true
 rm -f /mnt/dst/etc/ssh/ssh_host_*
@@ -368,30 +376,35 @@ rm -f /mnt/dst/etc/ssh/ssh_host_*
 # script) so the chroot only needs eopkg. Host bridge = LAN speed.
 mkdir -p /mnt/dst/tmp/qp-pkgs
 `)
-	fmt.Fprintf(&b, "for p in %s; do curl -sf -o /mnt/dst/tmp/qp-pkgs/$p.eopkg http://10.0.2.2:%d/$p.eopkg || true; done\n",
+	fmt.Fprintf(b, "for p in %s; do curl -sf -o /mnt/dst/tmp/qp-pkgs/$p.eopkg http://10.0.2.2:%d/$p.eopkg || true; done\n",
 		strings.Join(pkgs, " "), seedPort)
 	b.WriteString(`chroot /mnt/dst /bin/bash -s <<'CHROOT'
 set -ex
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 TM="QP-SOLUS-"
 `)
-	fmt.Fprintf(&b, "QPUSER='%s'\n", u)
+	fmt.Fprintf(b, "QPUSER='%s'\n", u)
 	if u != "root" {
-		fmt.Fprintf(&b, "useradd -m -s /bin/bash %s 2>/dev/null || true\n", u)
+		fmt.Fprintf(b, "useradd -m -s /bin/bash %s 2>/dev/null || true\n", u)
 		// Desktop parity with the live user: sudo + hardware groups
 		// (observed gap — the clone left dev in only its own group).
-		fmt.Fprintf(&b, "for g in sudo wheel dialout audio video cdrom lpadmin fuse plugdev; do getent group $g >/dev/null && usermod -aG $g %s; done; true\n", u)
+		fmt.Fprintf(b, "for g in sudo wheel dialout audio video cdrom lpadmin fuse plugdev; do getent group $g >/dev/null && usermod -aG $g %s; done; true\n", u)
 	}
-	fmt.Fprintf(&b, "usermod -p '%s' %s\n", hash, u)
-	fmt.Fprintf(&b, "usermod -p '%s' root\n", hash)
-	fmt.Fprintf(&b, "mkdir -p /home/%s/.ssh /root/.ssh\n", u)
-	fmt.Fprintf(&b, "cat > /home/%s/.ssh/authorized_keys <<'KEYS'\n%s\nKEYS\n", u, strings.Join(keys, "\n"))
-	fmt.Fprintf(&b, "cat > /root/.ssh/authorized_keys <<'KEYS'\n%s\nKEYS\n", strings.Join(keys, "\n"))
-	fmt.Fprintf(&b, "chmod 700 /home/%s/.ssh /root/.ssh; chmod 600 /home/%s/.ssh/authorized_keys /root/.ssh/authorized_keys\n", u, u)
-	fmt.Fprintf(&b, "chown -R %s:%s /home/%s/.ssh; chown -R root:root /root/.ssh\n", u, u, u)
+	fmt.Fprintf(b, "usermod -p '%s' %s\n", hash, u)
+	fmt.Fprintf(b, "usermod -p '%s' root\n", hash)
+	fmt.Fprintf(b, "mkdir -p /home/%s/.ssh /root/.ssh\n", u)
+	fmt.Fprintf(b, "cat > /home/%s/.ssh/authorized_keys <<'KEYS'\n%s\nKEYS\n", u, strings.Join(keys, "\n"))
+	fmt.Fprintf(b, "cat > /root/.ssh/authorized_keys <<'KEYS'\n%s\nKEYS\n", strings.Join(keys, "\n"))
+	fmt.Fprintf(b, "chmod 700 /home/%s/.ssh /root/.ssh; chmod 600 /home/%s/.ssh/authorized_keys /root/.ssh/authorized_keys\n", u, u)
+	fmt.Fprintf(b, "chown -R %s:%s /home/%s/.ssh; chown -R root:root /root/.ssh\n", u, u, u)
 	if u != "root" {
-		fmt.Fprintf(&b, "mkdir -p /etc/sudoers.d; echo '%s ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/%s; chmod 440 /etc/sudoers.d/%s\n", u, u, u)
+		fmt.Fprintf(b, "mkdir -p /etc/sudoers.d; echo '%s ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/%s; chmod 440 /etc/sudoers.d/%s\n", u, u, u)
 	}
+}
+
+// emitSolusServices writes the sshd assert, the optional autologin
+// drop-in and the clr-boot-manager/grub tail.
+func emitSolusServices(b *strings.Builder, p *Profile) {
 	b.WriteString(`# sshd: the live payload ships only the openssh CLIENT — the
 # server is the separate openssh-server package (observed: cloned
 # system had no /usr/sbin/sshd and no sshd.service; :22 refused).
@@ -540,5 +553,4 @@ sync
 umount /mnt/dst/dev/pts /mnt/dst/dev /mnt/dst/proc /mnt/dst/sys /mnt/dst 2>/dev/null || true
 poweroff -f 2>/dev/null || echo o > /proc/sysrq-trigger
 `)
-	return b.String()
 }

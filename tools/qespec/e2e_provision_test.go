@@ -70,30 +70,53 @@ type provisionCase struct {
 	// just freshly provisioned. Costs one extra boot cycle; only
 	// meaningful on install-completing cases.
 	postReboot bool
+	// envFail lists envChecks ids the battery may legitimately fail
+	// on this guest — the check must still EXECUTE (complete battery
+	// is always required), but its verdict is an accepted gap, not a
+	// red. Use for documented image deficiencies only (e.g. cirros's
+	// TLS-less busybox wget); every entry belongs in notes too.
+	envFail []string
+	// envNA declares the guest has no POSIX command channel at all
+	// (e.g. RouterOS's menu shell): the battery is expected to be
+	// absent or zero-executed — channel failures are still recorded
+	// for audit, but their absence is the declared verdict, not a
+	// red. A battery that produced partial results stays suspect.
+	envNA bool
+	// secureBoot asks the profile for machine.secureboot — the
+	// installed guest must boot under OVMF with enrolled MS keys,
+	// which makes sb-state evidence a real pass, not a tolerance.
+	secureBoot bool
 	notes      string // documented risk, kept with the case
 }
 
-// e2eLevel classifies the deepest validation level a case can
-// evidence (E2E-001): L0 catalog metadata, L4 download+inspect, L5
-// boot/launch, L6 unattended install reaching ssh, L7 post-install
-// functional verification (verify+seal — covers installs, cloud-init
-// images and pre-imaged appliances alike: the delivered artifact is
-// what gets proven). interactive cases stop at launch → L5. The
-// level is derived, never declared, so it cannot drift from
-// wantSteps.
+// e2eLevel is the case's validation CEILING on the L0–L10 scale
+// (E2E-001, vocabulary in qelib/provstatus.go): the deepest level its
+// declared pipeline can evidence. L0 declared, L1 resolved, L2
+// acquirable, L3 plannable, L4 launchable (PID/QMP/console), L5
+// live/installer env reached, L6 install progress, L7 install
+// completed, L8 clean reboot from installed disk, L9 guest
+// operational (SSH/WinRM/QGA identity+function), L10 reproducible.
+// The level is derived, never declared, so it cannot drift from
+// wantSteps. Ceilings: visual ⇒ L4 (launch+boot-probe is the honest
+// max without an op channel), appliance self-completes ⇒ L5 (the
+// live env IS the product), live-clone install ⇒ ≥L8.
 func (c provisionCase) e2eLevel() string {
 	has := func(s string) bool { return slices.Contains(c.wantSteps, s) }
 	switch {
 	case c.interactive:
-		return "L5"
-	case has("verify") && has("seal"):
-		return "L7"
-	case has("wait-ssh"):
-		return "L6"
-	case has("launch") || has("await-install"):
-		return "L5"
-	default:
 		return "L4"
+	case has("verify") && has("seal"), has("wait-ssh"):
+		return "L9"
+	case has("launch-installed"):
+		return "L8"
+	case has("await-install"):
+		return "L7"
+	case c.selfCompletes:
+		return "L5"
+	case has("launch"):
+		return "L4"
+	default:
+		return "L3"
 	}
 }
 
@@ -101,16 +124,28 @@ var provisionMatrixBase = []provisionCase{
 	{
 		name: "ubuntu-server", os: "ubuntu-server", release: "24.04",
 		wantProvide: "ubuntu-autoinstall",
-		wantSteps:   []string{"acquire-image", "await-install", "wait-ssh", "verify", "seal"},
-		installMin:  60, sshMin: 30,
-		notes: "subiquity autoinstall via nocloud seed on extracted casper kernel",
+		wantSteps:   []string{"acquire-image", "await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  60, sshMin: 30, postReboot: true,
+		// Secure Boot on: shim/grub are MS-signed, so the installed
+		// guest proves real sb-state instead of tolerating it off.
+		secureBoot: true,
+		// All real passes now: secureboot on (sb-state), lvm layout,
+		// leftover scrub (cfg-leftover), post-DNS sync wait
+		// (clock-sync), upstream DNS repair (net-dns/net-https).
+		// net-dns6 can't pass on this host: the upstream resolver
+		// answers AAAA with NODATA (verified live) — an
+		// infrastructure gap, not a guest defect. lockups only fails
+		// on hard lockups or ≥3 stalls — transient host-load rcu
+		// stalls don't trip it.
+		envFail: []string{"net-dns6"},
+		notes:   "subiquity autoinstall via nocloud seed on extracted casper kernel",
 	},
 	{
 		name: "ubuntu-desktop", os: "ubuntu", release: "24.04",
 		wantProvide: "ubuntu-desktop-autoinstall",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
 		minRAM:      "6G", minDisk: "30G",
-		installMin: 90, sshMin: 30,
+		installMin: 90, sshMin: 30, postReboot: true,
 		notes: "flutter installer ends with a serial marker, not poweroff",
 	},
 	{
@@ -118,13 +153,19 @@ var provisionMatrixBase = []provisionCase{
 		wantProvide: "debian-preseed",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  60, sshMin: 30,
-		notes: "d-i preseed over slirp; netinst pulls packages from mirrors",
+		// Verified live (KVM, 13.7 evidence): the host upstream
+		// returns NODATA for AAAA (net-dns6 — infrastructure gap,
+		// verified). The rest of its 7-fail battery were probe bugs
+		// now fixed (sudo-less apt, non-root ldconfig, BSD-only
+		// service -e) plus guest DNS repair (net-dns/net-https).
+		envFail: []string{"net-dns6"},
+		notes:   "d-i preseed over slirp; netinst pulls packages from mirrors",
 	},
 	{
 		name: "debian-cloud", os: "debian-cloud", release: "latest", edition: "genericcloud",
 		wantProvide: "nocloud-image",
-		wantSteps:   []string{"acquire-image", "prepare", "launch", "wait-ssh", "verify", "seal"},
-		installMin:  30, sshMin: 20,
+		wantSteps:   []string{"acquire-image", "prepare", "launch", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  30, sshMin: 20, postReboot: true,
 		notes: "genericcloud qcow2 — no install boot, cloud-init only",
 	},
 	{
@@ -165,10 +206,17 @@ var provisionMatrixBase = []provisionCase{
 	{
 		name: "alpine", os: "alpine", release: "v3.22", edition: "virt",
 		wantProvide: "alpine-unattended",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  45, sshMin: 20,
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  45, sshMin: 20, postReboot: true,
 		minRAM: "1G", minDisk: "8G",
-		notes: "unattended answers via kernel params; needs mkinitfs ≥3.19",
+		// Verified live (KVM, v3.22 run 053148): busybox wget has no
+		// TLS stack (net-https — same gap as cirros), the virt
+		// install ships no configured resolver (net-dns), and no
+		// curl+ca-certificates land in the target (net-https real),
+		// ntpd is enabled (clock-sync), and resolv.conf carries the
+		// host upstream pinned immutable — all verified passes now.
+		envFail: []string{},
+		notes:   "unattended answers via kernel params; needs mkinitfs ≥3.19",
 	},
 	{
 		name: "alpine-cloud", os: "alpine-cloud", release: "latest",
@@ -187,15 +235,15 @@ var provisionMatrixBase = []provisionCase{
 	{
 		name: "opensuse", os: "opensuse", release: "15.6",
 		wantProvide: "opensuse-autoyast",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  120, sshMin: 30, minDisk: "30G",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  120, sshMin: 30, postReboot: true, minDisk: "30G",
 		notes: "autoyast= on cmdline; tumbleweed DVD is multi-GB",
 	},
 	{
 		name: "archlinux", os: "archlinux", release: "latest",
 		wantProvide: "arch-pacstrap",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  60, sshMin: 20,
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  60, sshMin: 20, postReboot: true,
 		notes: "serial-driven pacstrap — archiso root shell",
 	},
 	{
@@ -208,8 +256,8 @@ var provisionMatrixBase = []provisionCase{
 	{
 		name: "guix", os: "guix", release: "latest",
 		wantProvide: "guix-serial",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  120, sshMin: 30, minDisk: "24G",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  120, sshMin: 30, postReboot: true, minDisk: "24G",
 		notes: "grub.cfg-parsed store paths; serial getty layout unverified on real ISO",
 	},
 	{
@@ -222,43 +270,58 @@ var provisionMatrixBase = []provisionCase{
 	{
 		name: "openbsd", os: "openbsd", release: "latest",
 		wantProvide: "openbsd-autoinstall",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  60, sshMin: 20,
-		notes: "graphics=off drops kernel to com0; (A)utoinstall answer path",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  60, sshMin: 20, postReboot: true,
+		// Verified live (KVM, 8.0 evidence): crashes was a probe
+		// false-positive — OpenBSD's stock /var/crash/{minfree,
+		// bounds} are not dumps; the check now matches real
+		// artifacts only (vmcore, *.core, *.crash, bsd.N, core.txt)
+		// and the installed system's dmesg is verified clean.
+		// net-dns6: the ISP intercepts AAAA — even 8.8.8.8/1.1.1.1
+		// answer PTR but return empty AAAA (verified live), so no
+		// reachable resolver serves it; honest infra gap.
+		// Everything else is fixed for real: BSD-portable probes
+		// (net-ipaddr ifconfig, disk-detect mount/sysctl, fstab-uuid
+		// DUID spec, hosts-local POSIX classes), guest DNS repair +
+		// /etc/hosts (net-dns/net-selfname), and pm-install targets
+		// real packages (figlet/sl) — 'ed' is in the OpenBSD base
+		// system, not a package.
+		envFail: []string{"net-dns6"},
+		notes:   "graphics=off drops kernel to com0; (A)utoinstall answer path",
 	},
 	{
 		name: "netbsd", os: "netbsd", release: "latest",
 		wantProvide: "netbsd-sets",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  60, sshMin: 20, minRAM: "2G",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  60, sshMin: 20, postReboot: true, minRAM: "2G",
 		notes: "boot-com companion ISO; sysinst lettered menu nav is a risk",
 	},
 	{
-		name: "void", os: "void", release: "latest", edition: "glibc",
+		name: "void", os: "void", release: "latest", edition: "enterprise-glibc",
 		wantProvide: "void-xbps",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  60, sshMin: 20,
-		notes: "serial login root/voidlinux → xbps-install into /mnt",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  60, sshMin: 20, postReboot: true,
+		notes: "serial login root/voidlinux → xbps-install into /mnt; 20250401 ships enterprise-only",
 	},
 	{
 		name: "gentoo", os: "gentoo", release: "latest", edition: "minimal",
 		wantProvide: "gentoo-stage3",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  120, sshMin: 20, minDisk: "24G",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  120, sshMin: 20, postReboot: true, minDisk: "24G",
 		notes: "stage3+getbinpkg — kernel/initrd name guesses are a risk",
 	},
 	{
 		name: "flatcar", os: "flatcar", release: "latest",
 		wantProvide: "flatcar-ignition",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  60, sshMin: 20,
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  60, sshMin: 20, postReboot: true,
 		notes: "flatcar-install -i ignition.json over serial as core",
 	},
 	{
 		name: "fedora-coreos", os: "fedora-coreos", release: "latest",
 		wantProvide: "coreos-ignition",
-		wantSteps:   []string{"launch", "wait-ssh", "verify", "seal"},
-		installMin:  30, sshMin: 20,
+		wantSteps:   []string{"launch", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  30, sshMin: 20, postReboot: true,
 		notes: "qcow2 + fw_cfg ignition — no install boot at all",
 	},
 	{
@@ -285,8 +348,8 @@ var provisionMatrixBase = []provisionCase{
 	{
 		name: "mageia", os: "mageia", release: "10", edition: "DVD",
 		wantProvide: "mageia-autoinst",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30, minRAM: "2G",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  90, sshMin: 30, postReboot: true, minRAM: "2G",
 		notes: "drakx auto_inst.cfg.pl over slirp on the classic DVD; " +
 			"2G suffices — drakx is a perl/curses installer, no live desktop",
 	},
@@ -321,8 +384,8 @@ var provisionMatrixBase = []provisionCase{
 	{
 		name: "proxmox-ve", os: "proxmox-ve", release: "latest", needsFw: "efi",
 		wantProvide: "proxmox-autoinstall",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "32G",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  90, sshMin: 30, postReboot: true, minRAM: "4G", minDisk: "32G",
 		notes: "prepare-iso embeds answer.toml + auto-installer-mode.toml; webhook completion",
 	},
 	{
@@ -532,7 +595,16 @@ var provisionMatrixBase = []provisionCase{
 		wantProvide: "nocloud-image",
 		wantSteps:   []string{"wait-ssh", "verify", "seal"},
 		installMin:  15, sshMin: 10, minRAM: "512M", minDisk: "1G",
-		notes: "tiny (~20MB) — the cheapest full-pipeline e2e; cirros ssh user",
+		// Verified live (KVM, 0.6.3): net-https — busybox wget's
+		// help advertises --no-check-certificate but the build has
+		// no working TLS backend (spider fails on every URL); the
+		// image ships no usable TLS client — real gap, not fixable
+		// in provision. fstab-uuid — the image's fstab names the
+		// root /dev/vda1 raw; cirros carries neither blkid nor
+		// /dev/disk/by-uuid, so there is nothing to normalize to.
+		// net-dns itself is a real pass via the DNS repair.
+		envFail: []string{"net-https", "fstab-uuid"},
+		notes:   "tiny (~20MB) — the cheapest full-pipeline e2e; cirros ssh user",
 	},
 
 	// --- remaining d-i family ------------------------------------------
@@ -646,8 +718,8 @@ var provisionMatrixBase = []provisionCase{
 	{
 		name: "ultramarine", os: "ultramarine", release: "latest",
 		wantProvide: "ultramarine-live",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30, minDisk: "25G",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  90, sshMin: 30, postReboot: true, minDisk: "25G",
 		notes: "scrape prefers -anaconda ISOs; readymade variants skipped",
 	},
 
@@ -671,22 +743,22 @@ var provisionMatrixBase = []provisionCase{
 	{
 		name: "slackware", os: "slackware", release: "latest",
 		wantProvide: "slackware-live",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  120, sshMin: 20, minRAM: "2G",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  120, sshMin: 20, postReboot: true, minRAM: "2G",
 		notes: "serial root shell → installpkg all series; hugesmp.s kernel arg",
 	},
 	{
 		name: "artixlinux", os: "artixlinux", release: "latest", edition: "base-openrc",
 		wantProvide: "artix-basestrap",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  60, sshMin: 20,
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  60, sshMin: 20, postReboot: true,
 		notes: "basestrap over serial; ISO boot-file layout is the risk",
 	},
 	{
 		name: "photonos", os: "photonos", release: "5.0",
 		wantProvide: "photon-kickstart",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 20,
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  90, sshMin: 20, postReboot: true,
 		notes: "JSON ks= over seed HTTP; completes via /done webhook (installer reboots)",
 	},
 	{
@@ -699,8 +771,8 @@ var provisionMatrixBase = []provisionCase{
 	{
 		name: "calculate-linux", os: "calculate-linux", release: "latest",
 		wantProvide: "calculate-clinstall",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  120, sshMin: 20, minDisk: "25G",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  120, sshMin: 20, postReboot: true, minDisk: "25G",
 		notes: "cl-install -d/--disk documented non-interactive",
 	},
 
@@ -773,8 +845,8 @@ var provisionMatrixBase = []provisionCase{
 	{
 		name: "linuxlite", os: "linuxlite", release: "7.6",
 		wantProvide: "casper-clone",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30, minDisk: "20G",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  90, sshMin: 30, postReboot: true, minDisk: "20G",
 		notes: "Lite 7 ships Calamares on casper live media — ubiquity is gone; " +
 			"squashfs clone like lubuntu",
 	},
@@ -874,8 +946,8 @@ var provisionMatrixBase = []provisionCase{
 	{
 		name: "nobara", os: "nobara", release: "44", edition: "Official",
 		wantProvide: "live-clone",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30, minRAM: "6G", minDisk: "30G",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  90, sshMin: 30, postReboot: true, minRAM: "6G", minDisk: "30G",
 		notes: "gaming-fedora live image — anaconda never shipped; squashfs clone",
 	},
 	{
@@ -928,8 +1000,8 @@ var provisionMatrixBase = []provisionCase{
 	{
 		name: "parrotsec", os: "parrotsec", release: "7.4", edition: "security",
 		wantProvide: "parrot-live",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30, minDisk: "40G",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  90, sshMin: 30, postReboot: true, minDisk: "40G",
 		notes: "Calamares live ISO — squashfs-clone over serial (no unattended installer)",
 	},
 	{
@@ -972,8 +1044,8 @@ var provisionMatrixBase = []provisionCase{
 	{
 		name: "turnkeylinux", os: "turnkeylinux", release: "18.1", edition: "core",
 		wantProvide: "turnkey-clone",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  60, sshMin: 30,
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  60, sshMin: 30, postReboot: true,
 		notes: "di-live has no unattended mode — squashfs clone + grub-pc",
 	},
 	{
@@ -988,8 +1060,8 @@ var provisionMatrixBase = []provisionCase{
 	{
 		name: "hardenedbsd", os: "hardenedbsd", release: "14-stable",
 		wantProvide: "hardenedbsd-shell",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  60, sshMin: 30,
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  60, sshMin: 30, postReboot: true,
 		notes: "loader single-user → gpart/tar dist-set install",
 	},
 
@@ -997,8 +1069,8 @@ var provisionMatrixBase = []provisionCase{
 	{
 		name: "harvester", os: "harvester", release: "latest",
 		wantProvide: "harvester-configurl",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  60, sshMin: 30, minRAM: "5G", minDisk: "170G", minFreeGB: 80,
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  60, sshMin: 30, postReboot: true, minRAM: "5G", minDisk: "170G", minFreeGB: 80,
 		notes: "mode=install hypervisor-only (no VIP/cluster); " +
 			"persistent partition is hardcoded >=150Gi so the disk can't " +
 			"shrink below ~170G; installer writes tens of GB — gated on " +
@@ -1007,8 +1079,8 @@ var provisionMatrixBase = []provisionCase{
 	{
 		name: "kairos", os: "kairos", release: "latest",
 		wantProvide: "kairos-configurl",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  45, sshMin: 30,
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  45, sshMin: 30, postReboot: true,
 		notes: "config_url datasource → agent AutoInstall; hadron " +
 			"core ships sshd disabled — enabled by a boot stage",
 	},
@@ -1017,16 +1089,16 @@ var provisionMatrixBase = []provisionCase{
 	{
 		name: "vyos", os: "vyos", release: "latest",
 		wantProvide: "vyos-live",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  30, sshMin: 15,
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  30, sshMin: 15, postReboot: true,
 		notes: "install-image dialog driven over serial; prompt order " +
 			"varies between rolling builds",
 	},
 	{
 		name: "openwrt", os: "openwrt", release: "latest",
 		wantProvide: "openwrt-serial",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  20, sshMin: 15,
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
+		installMin:  20, sshMin: 15, postReboot: true,
 		notes: "raw image — x86 build enables ttyS0; first-boot script " +
 			"does uci/dropbear then powers off",
 	},
@@ -1035,6 +1107,10 @@ var provisionMatrixBase = []provisionCase{
 		wantProvide: "routeros-chr",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  20, sshMin: 15,
+		// RouterOS has no POSIX shell but its own CLI over ssh —
+		// family "routeros" runs a native battery (each check prints
+		// its own @@PROBE marker via :put), same evidence contract.
+		envNA: false,
 		notes: "first-login dialog (license/password) varies across " +
 			"RouterOS releases",
 	},
@@ -1141,11 +1217,15 @@ var provisionMatrixBase = []provisionCase{
 	},
 	{
 		name: "xcp-ng", os: "xcp-ng", release: "8.3",
-		wantProvide: "anaconda-kickstart",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  60, sshMin: 20, minDisk: "40G", minRAM: "8G",
-		notes: "Citrix hypervisor on CentOS base — anaconda with xs-host roles; " +
-			"heavy install, pinned release (no latest alias)",
+		wantProvide: "visual",
+		wantSteps:   []string{"launch"},
+		installMin:  10, interactive: true, minDisk: "40G", minRAM: "8G",
+		// VISTA-048: Xen multiboot2 installer — dom0 kernel+initramfs
+		// boot standalone but the TUI needs the Xen xc interface and
+		// the installed dom0 needs the hypervisor; no unattended
+		// provider exists under QEMU/KVM without nested virt.
+		notes: "Citrix hypervisor — Xen multiboot2; visual-only until a " +
+			"nested-virt-gated provider exists (pinned release, no latest alias)",
 	},
 	{
 		name: "openeuler-everything", os: "openeuler", release: "latest", edition: "everything",
@@ -1205,7 +1285,7 @@ var provisionMatrixBase = []provisionCase{
 		notes: "Plasma spin vs Budgie already covered — same clone mechanism",
 	},
 	{
-		name: "void-xfce", os: "void", release: "latest", edition: "xfce-glibc",
+		name: "void-xfce", os: "void", release: "20250202", edition: "xfce-glibc",
 		wantProvide: "void-xbps",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  60, sshMin: 20,
@@ -1436,50 +1516,32 @@ func TestProvisionPlanMatrix(t *testing.T) {
 func TestProvisionMatrixVariants(t *testing.T) {
 	bin := Bin(t, "quickget")
 	type cell struct{ rel, ed, arch string }
-	type variant struct {
-		Release   string `json:"release"`
-		Edition   string `json:"edition"`
-		Arch      string `json:"arch"`
-		Available bool   `json:"available"`
-		Reason    string `json:"reason"`
-	}
-	cache := map[string]map[cell]bool{}
 	variantsOf := func(t *testing.T, os_, rel string) map[cell]bool {
-		key := os_ + "/" + rel
-		if m, ok := cache[key]; ok {
-			return m
-		}
-		args := []string{"--variants", os_}
-		if rel != "" {
-			args = append(args, rel)
-		}
-		r := RunArgv(t, bin, nil, args...)
-		env := r.Envelope(t)
-		if ok, _ := env["success"].(bool); !ok {
-			t.Fatalf("quickget --variants %s: %s", os_, r.Stdout)
-		}
-		data, _ := env["data"].(map[string]any)
-		raw, _ := data["variants"].([]any)
+		rows := catalogVariants(t, bin, os_, rel)
 		m := map[cell]bool{}
-		for _, rv := range raw {
-			b, _ := json.Marshal(rv)
-			var v variant
-			if json.Unmarshal(b, &v) != nil {
-				continue
-			}
+		for _, v := range rows {
 			if v.Available {
 				m[cell{v.Release, v.Edition, v.Arch}] = true
 			}
 		}
-		cache[key] = m
 		return m
 	}
+	exceptions := loadExceptions(t)
 	for _, tc := range provisionMatrix {
 		tc := tc
 		t.Run("variant/"+tc.name, func(t *testing.T) {
 			arch := tc.arch
 			if arch == "" {
 				arch = "amd64"
+			}
+			// A case inside an excepted scope is the declared
+			// representative sample of that exception — its cell
+			// needn't be a literal catalog variant.
+			for _, e := range exceptions {
+				if e.matchCell(tc.os, canonRel(tc.release),
+					tc.edition, arch) {
+					return
+				}
 			}
 			m := variantsOf(t, tc.os, "")
 			// Scrape entries with no declared releases emit an empty
@@ -1735,6 +1797,9 @@ func writeProvisionProfile(t *testing.T, tc provisionCase) string {
 	if tc.needsFw == "efi" {
 		b.WriteString("boot = \"efi\"\n")
 	}
+	if tc.secureBoot {
+		b.WriteString("secureboot = true\n")
+	}
 	host := strings.ReplaceAll(tc.name, "_", "-")
 	user := tc.username
 	if user == "" {
@@ -1794,8 +1859,11 @@ func provisionE2EEnabled(t *testing.T) {
 		t.Skip("provision e2e inert — set QESPEC_PROVISION_E2E=1 on a KVM host")
 	}
 	// Writable check — /dev/kvm can exist but be root-only.
-	if !KVMUsable() {
-		t.Skip("/dev/kvm unusable — TCG installs are impractically slow")
+	// QESPEC_ALLOW_TCG=1 admits emulation for launch-ended lanes
+	// (visual boot-probe, first-boot images): boot under TCG costs
+	// minutes, not hours. Install lanes still time out honestly.
+	if !KVMUsable() && os.Getenv("QESPEC_ALLOW_TCG") != "1" {
+		t.Fatal("provision E2E explicitly requested but /dev/kvm is unusable; no installations were validated")
 	}
 	// WAN probe: downloads are multi-GB; fail fast instead of hanging.
 	// A single endpoint lies — EOL-mirror cases (mythbuntu, centos 8,
@@ -1804,7 +1872,7 @@ func provisionE2EEnabled(t *testing.T) {
 	// endpoint per mirror family the matrix actually uses; the gate
 	// opens when ANY responds and only closes when ALL fail.
 	if !wanReachable() {
-		t.Skip("no outbound network")
+		t.Fatal("provision E2E explicitly requested but no outbound network is available; no installations were validated")
 	}
 }
 
@@ -1900,6 +1968,13 @@ func TestProvisionRunE2E(t *testing.T) {
 	only := provisionOnly()
 	shardIdx, shardN := provisionShard()
 	caseIdx := -1
+	selected, executed := 0, 0
+	defer func() {
+		t.Logf("provision execution: selected=%d executed=%d skipped=%d", selected, executed, selected-executed)
+		if executed == 0 {
+			t.Error("no selected provision cases executed; campaign is not validated")
+		}
+	}()
 	for _, tc := range provisionMatrix {
 		tc := tc
 		// QESPEC_PROVISION_ONLY selects by case name OR provider
@@ -1913,7 +1988,13 @@ func TestProvisionRunE2E(t *testing.T) {
 		if shardN > 1 && caseIdx%shardN != shardIdx-1 {
 			continue
 		}
+		selected++
 		t.Run(tc.name, func(t *testing.T) {
+			defer func() {
+				if !t.Skipped() {
+					executed++
+				}
+			}()
 			work := provisionWorkDir(t)
 			// Host-capacity gate: a sparse guest disk only protects
 			// the host until the installer actually writes that much.
@@ -2008,6 +2089,7 @@ func TestProvisionRunE2E(t *testing.T) {
 				t.Fatalf("run ended on %v — tail: %s", last, stdoutTail(r.Stdout, 8))
 			}
 			assertPipelineShape(t, done, false, tc.postReboot)
+			assertEnvironmentEvidence(t, work, tc.envFail, tc.envNA)
 
 			// 6. the sealed snapshot must be visible to quickemu —
 			// the .conf sits beside its vm dir in the standard layout.
@@ -2186,9 +2268,6 @@ func isQemuComm(pid int) bool {
 // evidence and every retry is a blind coin flip.
 func preserveProvisionArtifacts(t *testing.T, work string) {
 	t.Helper()
-	if !t.Failed() {
-		return
-	}
 	base := os.Getenv("QESPEC_PROVISION_DIR")
 	if base == "" {
 		return
@@ -2196,7 +2275,11 @@ func preserveProvisionArtifacts(t *testing.T, work string) {
 	name := strings.ReplaceAll(t.Name(), "/", "-")
 	dest := filepath.Join(base, "artifacts",
 		fmt.Sprintf("%s-%s", name, time.Now().Format("20060102-150405")))
-	stashProvisionArtifacts(work, dest)
+	// N-001: the small evidence set (run-summary.json, boot-evidence,
+	// journals, state) is stashed on PASS too — the terminal record
+	// must survive the work dir cleanup or a passed case leaves no
+	// machine-readable trace. serial.log joins only on failure.
+	stashProvisionArtifacts(work, dest, t.Failed())
 	// Manifest ties the package to case, tool version, failing phase
 	// and content hashes — a bare directory of logs is not
 	// self-describing post-mortem evidence (QEM-038).
@@ -2214,17 +2297,22 @@ func preserveProvisionArtifacts(t *testing.T, work string) {
 // work-dir relative layout. Returns the number of files stashed.
 // Split from preserveProvisionArtifacts so the copy mechanics are
 // testable without a failing test context.
-func stashProvisionArtifacts(work, dest string) int {
+func stashProvisionArtifacts(work, dest string, includeLogs bool) int {
 	stashed := 0
 	_ = filepath.WalkDir(work, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return nil
 		}
 		base := filepath.Base(path)
-		// Diagnostic set: run journal + state + serial log, plus
-		// VM-level <vm>.events.jsonl journals (rotated by qelib).
-		if base != "serial.log" && base != "events.jsonl" &&
-			base != "state.json" && !strings.HasSuffix(base, ".events.jsonl") {
+		// Always-stashed evidence: terminal summary + boot evidence +
+		// journals + state. serial.log only on the failure package.
+		keep := base == "run-summary.json" || base == "boot-evidence.json" ||
+			base == "events.jsonl" || base == "state.json" ||
+			strings.HasSuffix(base, ".events.jsonl")
+		if !keep && includeLogs && base == "serial.log" {
+			keep = true
+		}
+		if !keep {
 			return nil
 		}
 		rel := strings.TrimPrefix(path, work+string(filepath.Separator))
@@ -2379,64 +2467,42 @@ func stdoutTail(out string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
-// provisionFamilyTotals is the reconciled case inventory (QEM-040):
-// every matrix case resolves to exactly one primary provider, and
-// these per-provider totals are the auditable sum — 2834 cases. The
-// evaluation's "~75" was a stale approximation; this table is the
-// canonical count. Adding or removing a case fails here until the
-// totals are consciously re-pinned.
-var provisionFamilyTotals = map[string]int{
-	"alpine-unattended":          8,
-	"anaconda-kickstart":         341,
-	"appliance-image":            104,
-	"arch-pacstrap":              2,
-	"artix-basestrap":            15,
-	"calculate-clinstall":        1,
-	"casper-clone":               123,
-	"coreos-ignition":            5,
-	"debian-preseed":             50,
-	"flatcar-ignition":           9,
-	"freebsd-shell":              26,
-	"gentoo-stage3":              3,
-	"guix-serial":                6,
-	"hardenedbsd-shell":          3,
-	"harvester-configurl":        2,
-	"kairos-configurl":           2,
-	"live-clone":                 512,
-	"macos-golden":               2,
-	"macos-recovery":             15,
-	"mageia-autoinst":            1,
-	"netbsd-sets":                11,
-	"nixos-serial":               14,
-	"nocloud-image":              87,
-	"openbsd-autoinstall":        59,
-	"opensuse-autoyast":          19,
-	"openwrt-serial":             79,
-	"parrot-live":                6,
-	"photon-kickstart":           5,
-	"proxmox-autoinstall":        18,
-	"routeros-chr":               1,
-	"slackware-live":             6,
-	"solus-clone":                24,
-	"turnkey-clone":              91,
-	"turnkey-live":               176,
-	"ubiquity-preseed":           119,
-	"ubuntu-autoinstall":         21,
-	"ubuntu-desktop-autoinstall": 91,
-	"ultramarine-live":           8,
-	"visual":                     733,
-	"void-xbps":                  24,
-	"vyos-live":                  6,
-	"windows-autounattend":       6,
+// familyTotalsSnapshot mirrors the generated inventory JSON
+// (tools/qespec/testdata/provision-family-totals.json) — the
+// reviewable artifact A-002 replaces hand-pinned totals with.
+type familyTotalsSnapshot struct {
+	Schema        string         `json:"schema"`
+	GeneratedAt   string         `json:"generatedAt"`
+	CatalogSHA256 string         `json:"catalogSHA256"`
+	EnumeratorSHA string         `json:"enumeratorSHA256"`
+	Cases         int            `json:"cases"`
+	Providers     map[string]int `json:"providers"`
+	Architectures map[string]int `json:"architectures"`
+	Interactive   int            `json:"interactive"`
+	SelfCompletes int            `json:"selfCompletes"`
 }
 
-// TestProvisionMatrixInventory pins the reconciled inventory: unique
-// case IDs, non-empty provider per case, and per-provider totals that
-// must sum to the pinned table — the mathematical check QEM-040 asks
-// for so sharding math never drifts from reality.
+// TestProvisionMatrixInventory verifies the matrix against the
+// generated snapshot (QEM-040 → A-002): unique case IDs, non-empty
+// provider per case, and provider/arch/flag totals that must equal
+// the snapshot's. An unexpected matrix change produces a diff here —
+// the fix is regenerating via gen-matrix-cases.py (the only writer),
+// never editing the JSON. catalogSHA256 pins the catalog revision
+// the snapshot was taken against.
 func TestProvisionMatrixInventory(t *testing.T) {
+	var snap familyTotalsSnapshot
+	b, err := os.ReadFile(filepath.Join(Root(),
+		"tools", "qespec", "testdata", "provision-family-totals.json"))
+	if err != nil {
+		t.Fatalf("snapshot read (regen gen-matrix-cases.py): %v", err)
+	}
+	if json.Unmarshal(b, &snap) != nil || snap.Schema == "" {
+		t.Fatalf("snapshot parse")
+	}
 	seen := map[string]bool{}
-	got := map[string]int{}
+	gotProv := map[string]int{}
+	gotArch := map[string]int{}
+	var gotInter, gotSelf int
 	for _, tc := range provisionMatrix {
 		if tc.name == "" {
 			t.Fatal("case with empty name")
@@ -2448,26 +2514,55 @@ func TestProvisionMatrixInventory(t *testing.T) {
 		if tc.wantProvide == "" {
 			t.Fatalf("%s: no primary provider", tc.name)
 		}
-		got[tc.wantProvide]++
-	}
-	var total, pinned int
-	for p, n := range got {
-		total += n
-		if provisionFamilyTotals[p] != n {
-			t.Errorf("provider %s: %d cases, inventory pins %d",
-				p, n, provisionFamilyTotals[p])
+		gotProv[tc.wantProvide]++
+		arch := tc.arch
+		if arch == "" {
+			arch = "amd64"
+		}
+		gotArch[arch]++
+		if tc.interactive {
+			gotInter++
+		}
+		if tc.selfCompletes {
+			gotSelf++
 		}
 	}
-	for p, n := range provisionFamilyTotals {
-		pinned += n
-		if got[p] == 0 {
-			t.Errorf("inventory pins %s×%d but no case uses it", p, n)
+	var diffs []string
+	diffMap := func(what string, want, got map[string]int) {
+		for k, w := range want {
+			if got[k] != w {
+				diffs = append(diffs,
+					fmt.Sprintf("%s %s: snapshot %d, matrix %d", what, k, w, got[k]))
+			}
+		}
+		for k, g := range got {
+			if _, ok := want[k]; !ok {
+				diffs = append(diffs,
+					fmt.Sprintf("%s %s: absent in snapshot, matrix %d", what, k, g))
+			}
 		}
 	}
-	if total != pinned {
-		t.Fatalf("matrix sums to %d cases, inventory pins %d", total, pinned)
+	diffMap("provider", snap.Providers, gotProv)
+	diffMap("arch", snap.Architectures, gotArch)
+	if snap.Cases != len(provisionMatrix) {
+		diffs = append(diffs,
+			fmt.Sprintf("cases: snapshot %d, matrix %d", snap.Cases, len(provisionMatrix)))
 	}
-	t.Logf("provision inventory: %d cases across %d providers", total, len(got))
+	if snap.Interactive != gotInter {
+		diffs = append(diffs,
+			fmt.Sprintf("interactive: snapshot %d, matrix %d", snap.Interactive, gotInter))
+	}
+	if snap.SelfCompletes != gotSelf {
+		diffs = append(diffs,
+			fmt.Sprintf("selfCompletes: snapshot %d, matrix %d", snap.SelfCompletes, gotSelf))
+	}
+	if len(diffs) > 0 {
+		t.Fatalf("inventory drift vs provision-family-totals.json "+
+			"(regen with prov-e2e/gen-matrix-cases.py):\n  %s",
+			strings.Join(diffs, "\n  "))
+	}
+	t.Logf("provision inventory: %d cases across %d providers (snapshot %s, catalog %s…)",
+		len(provisionMatrix), len(gotProv), snap.GeneratedAt, snap.CatalogSHA256[:12])
 }
 
 // TestProvisionMatrixCatalog guards the matrix against typos: every

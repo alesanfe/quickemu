@@ -25,19 +25,19 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// fakeTool installs an executable script named <name> next to the
-// test binary so qelib.FindTool picks it as the sibling.
+// fakeTool installs an executable script named <name> in a per-test
+// temp dir prepended to PATH so qelib.FindTool resolves it via
+// LookPath. Writing next to the test binary raced: parallel tests
+// overwrote each other's fake while it was executing (ETXTBSY) and
+// cleanup removed a sibling another test still needed.
 func fakeTool(t *testing.T, name, script string) {
 	t.Helper()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Skip("no test exe")
-	}
-	p := filepath.Join(filepath.Dir(exe), name)
+	dir := t.TempDir()
+	p := filepath.Join(dir, name)
 	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.Remove(p) })
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 func TestToolOutRun(t *testing.T) {
@@ -625,26 +625,28 @@ func TestProvisionSudoAbsent(t *testing.T) {
 // --- run() end-to-end ----------------------------------------------------
 
 // stagedWorkdir returns a workdir holding a reusable VM conf so
-// run()'s acquire takes the fast path.
+// run()'s acquire takes the fast path. The fixture mirrors a real
+// `quickget` download: cirros is a catalog OS (image_type=raw) whose
+// inferred provider is nocloud-image, and quickget lays it out as
+// <workdir>/<os>-<release>/{<os>-<release>.conf,…}.
 func stagedWorkdir(t *testing.T) (workdir, vmDir string) {
 	t.Helper()
 	workdir = t.TempDir()
-	vmDir = filepath.Join(workdir, "fakeos-1")
+	vmDir = filepath.Join(workdir, "cirros-0.6.2")
 	os.MkdirAll(vmDir, 0o755)
-	os.WriteFile(filepath.Join(workdir, "fakeos-1.conf"),
-		[]byte("guest_os=\"linux\"\ndisk_img=\"fakeos-1/disk.qcow2\"\n"), 0o600)
+	os.WriteFile(filepath.Join(workdir, "cirros-0.6.2.conf"),
+		[]byte("guest_os=\"linux\"\ndisk_img=\"cirros-0.6.2/cirros-0.6.2.raw\"\n"), 0o600)
 	return workdir, vmDir
 }
 
 func runProfile(t *testing.T, sshPort int, extra string) *Profile {
 	p, err := loadProfile(writeProfile(t, fmt.Sprintf(`
 [system]
-os = "fakeos"
-release = "1"
+os = "cirros"
+release = "0.6.2"
 [machine]
 ssh_port = %d
 [automation]
-provider = "nocloud-image"
 ssh_timeout_min = 1
 %s`, sshPort, extra)))
 	if err != nil {
@@ -663,7 +665,7 @@ func TestRunEndToEnd(t *testing.T) {
 		return "ok\n", 0
 	})
 	p := runProfile(t, srv.port(), "")
-	if rc := run(p, t.TempDir(), workdir, false); rc != 0 {
+	if rc := run(p, t.TempDir(), workdir, false, false); rc != 0 {
 		t.Fatalf("run rc=%d", rc)
 	}
 }
@@ -679,7 +681,7 @@ func TestRunCancelAtBoundary(t *testing.T) {
 	os.MkdirAll(ops, 0o755)
 	os.WriteFile(filepath.Join(ops, "op-fake-1.json"),
 		[]byte(`{"state":"cancelRequested"}`), 0o600)
-	if rc := run(p, t.TempDir(), workdir, true); rc != 1 {
+	if rc := run(p, t.TempDir(), workdir, true, false); rc != 1 {
 		t.Fatalf("cancelled run rc=%d", rc)
 	}
 }

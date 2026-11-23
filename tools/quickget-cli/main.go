@@ -23,6 +23,12 @@ var (
 	unattended        = false
 	disableUnattended = false
 	checkAllArc       = false
+	// Download-store toggles forwarded to quickget-vm get: --cache
+	// routes through the shared LRU dl cache, --offline serves cache
+	// hits only, --overlay sends qcow2s to the shared base cache.
+	cacheGet   = false
+	offlineGet = false
+	overlayGet = false
 )
 
 var _ = globDir // retained for future use
@@ -184,6 +190,12 @@ var boolFlags = map[string]*bool{
 	"-unattended":          &unattended,
 	"--disable-unattended": &disableUnattended,
 	"-disable-unattended":  &disableUnattended,
+	"--cache":              &cacheGet,
+	"-cache":               &cacheGet,
+	"--offline":            &offlineGet,
+	"-offline":             &offlineGet,
+	"--overlay":            &overlayGet,
+	"-overlay":             &overlayGet,
 }
 
 func parseArgs() (string, []string) {

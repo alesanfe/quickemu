@@ -223,9 +223,18 @@ func TestHostCheckTCPAndProc(t *testing.T) {
 	if rc != 1 || !strings.Contains(out, "unreachable") {
 		t.Fatalf("tcp closed = %q rc=%d", out, rc)
 	}
-	// proc: pidfile naming ourselves → alive.
+	// proc: a live non-qemu pid (ourselves) reads as reuse, not alive.
 	if err := os.WriteFile(filepath.Join(r.vmDir, r.vmName+".pid"),
 		[]byte(fmt.Sprint(os.Getpid())), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, rc, _ = r.hostCheck(VerifyCheck{Type: "proc"}, time.Second)
+	if rc != 1 || !strings.Contains(out, "reused") {
+		t.Fatalf("proc reused = %q rc=%d", out, rc)
+	}
+	// proc: a live qemu-cmdline pid → alive.
+	if err := os.WriteFile(filepath.Join(r.vmDir, r.vmName+".pid"),
+		[]byte(fmt.Sprint(spawnFakeQEMU(t))), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	out, rc, _ = r.hostCheck(VerifyCheck{Type: "proc"}, time.Second)

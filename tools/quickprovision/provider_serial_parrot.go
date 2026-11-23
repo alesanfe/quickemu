@@ -276,6 +276,8 @@ grub-install --target=x86_64-efi --efi-directory=/boot/efi \
 [ -f /boot/efi/EFI/BOOT/BOOTX64.EFI ] || { echo "__PARROT_INSTALL_FAIL__ nobootloader"; exit 1; }
 update-grub 2>&1 | tail -5 || grub-mkconfig -o /boot/grub/grub.cfg 2>&1 | tail -3 || true
 [ -s /boot/grub/grub.cfg ] || { echo "__PARROT_INSTALL_FAIL__ nogrubcfg"; exit 1; }
+# A cfg with no linux entry (memtest-only or stale) boots nowhere.
+grep -q 'vmlinuz' /boot/grub/grub.cfg || { echo "__PARROT_INSTALL_FAIL__ nolinuxentry"; exit 1; }
 # normal initramfs: the live wrapper disables itself off live media —
 # call the real initramfs-tools script underneath it.
 /usr/sbin/update-initramfs.orig.initramfs-tools -u -k all 2>&1 | tail -5 || true

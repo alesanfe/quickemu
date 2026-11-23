@@ -502,7 +502,8 @@ func alpineRepos(release string) string {
 // poll loop time to consume the marker before QEMU exits.
 // MIRRORS short-circuits setup-apkrepos' unconditional
 // mirrors.txt fetch — repositories are positional.
-const alpineAutoStart = `#!/bin/sh
+// var, not const — hostUpstreamDNS() is evaluated at emit time.
+var alpineAutoStart = `#!/bin/sh
 exec 0<&-
 exec >/dev/console 2>&1
 export ERASE_DISKS=/dev/vda
@@ -522,6 +523,18 @@ if [ "$rc" -eq 0 ]; then
 	done
 	if [ -f /mnt/tgt/etc/alpine-release ]; then
 		umount /mnt/tgt && mount "$d" /mnt/tgt || mount -o remount,rw /mnt/tgt
+		# The install machinery must NOT survive into the installed
+		# system: setup-disk copies the live /etc (and lbu the apkovl)
+		# onto the target, so without this the first real boot re-runs
+		# auto-provision.start — setup-alpine fails fast without its
+		# environment and the script's trailing poweroff kills the
+		# guest seconds after sshd comes up (observed: SSH answer then
+		# RST + QEMU exit ~4s later, run 20261123-051211).
+		rm -f /mnt/tgt/etc/local.d/auto-provision.start \
+			/mnt/tgt/etc/answers /mnt/tgt/etc/.default_boot_services
+		rm -f /mnt/tgt/etc/runlevels/default/local
+		find /mnt/tgt/boot /mnt/tgt/efi -maxdepth 2 -name '*.apkovl*' \
+			-exec rm -f {} + 2>/dev/null
 		# getty on ttyS0 — inittab ships the line commented out.
 		if grep -q '^#ttyS0' /mnt/tgt/etc/inittab; then
 			sed -i 's|^#ttyS0|ttyS0|' /mnt/tgt/etc/inittab
@@ -530,9 +543,22 @@ if [ "$rc" -eq 0 ]; then
 		fi
 		# kernel console too — extlinux append line carries it.
 		sed -i '/APPEND/ s/$/ console=ttyS0/' /mnt/tgt/boot/extlinux.conf 2>/dev/null || true
+		echo 'nameserver ` + hostUpstreamDNS() + `' > /etc/resolv.conf 2>/dev/null || true
 		apk add --root /mnt/tgt --initdb qemu-guest-agent 2>/dev/null \
 			&& chroot /mnt/tgt /sbin/rc-update add qemu-guest-agent default 2>/dev/null \
 			|| echo "quickprovision: qemu-guest-agent not installed (no repo reach?)"
+		# curl gives the guest a real TLS client (busybox wget has
+		# none → net-https); ntpd gives clock-sync a live daemon;
+		# resolv.conf carries the host's real upstream (slirp's
+		# 10.0.2.3 proxy dies on loopback-stub resolvers) pinned
+		# immutable so udhcpc renewals can't overwrite it.
+		apk add --root /mnt/tgt curl ca-certificates openntpd 2>/dev/null \
+			|| echo "quickprovision: curl not installed"
+		for ntpdSvc in openntpd ntpd chronyd; do
+			chroot /mnt/tgt /sbin/rc-update add $ntpdSvc default 2>/dev/null && break
+		done
+		echo 'nameserver ` + hostUpstreamDNS() + `' > /mnt/tgt/etc/resolv.conf
+		chroot /mnt/tgt /usr/bin/chattr +i /etc/resolv.conf 2>/dev/null || true
 		sync
 		umount /mnt/tgt 2>/dev/null
 	fi
