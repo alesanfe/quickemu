@@ -1020,8 +1020,8 @@ var svcChecks = []envCheck{
 
 // desktopChecks run only when the case's expected end state is a
 // graphical session (DE-named edition, desktop-only OS, and no
-// server/minimal/cloud marker). They are the concrete "arrancada
-// en el escritorio" evidence complementing the framebuffer dump.
+// server/minimal/cloud marker). They are the concrete "booted into
+// the desktop" evidence complementing the framebuffer dump.
 var desktopChecks = []envCheck{
 	{"dm-running", `systemctl is-active gdm gdm3 sddm lightdm lxdm nodm greetd ly emptty slim xdm 2>/dev/null | grep -q active || pgrep -f "gdm|sddm|lightdm|lxdm|greetd|nodm|entrance|emptty" >/dev/null 2>&1`},
 	{"session-up", `loginctl list-sessions --no-legend 2>/dev/null | grep -q . || who 2>/dev/null | grep -q . || last -1 2>/dev/null | grep -qi "still logged in"`},

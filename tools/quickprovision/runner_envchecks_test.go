@@ -437,7 +437,7 @@ func TestEnvPurposeBench(t *testing.T) {
 // group must plan the IDENTICAL check-id set — a probe that exists
 // for debian but not for another apt OS would validate the first
 // deeper than the second, which is exactly the asymmetry the user
-// requirement forbids. "mismo nivel" is literal here.
+// requirement forbids. "Same level" is literal here.
 func TestEnvPlanParity(t *testing.T) {
 	checkIDs := func(osName, edition string) map[string]bool {
 		r := &runCtx{p: &Profile{}}
@@ -674,7 +674,7 @@ func TestSerialEnvExecReadyShell(t *testing.T) {
 // section that is generic across OSes maps to concrete check ids,
 // and EVERY family/VM must carry the checks for its platform class.
 // Dropping a category's last check from the plan breaks the build —
-// "se valida hasta el mismo nivel" is enforced per matrix section.
+// "validated to the same level" is enforced per matrix section.
 func TestEnvMatrixCoverage(t *testing.T) {
 	checkIDs := func(osName string, cpus int, ram string, boot string) map[string]bool {
 		r := &runCtx{p: &Profile{}}

@@ -68,7 +68,7 @@ func TestProvisionMatrixLevels(t *testing.T) {
 	t.Logf("total cases: %d", len(provisionMatrix))
 
 	// Provider rollup: a provider's level is the MAX its cases
-	// reach — "nivel real a cada provider" (E2E-001). interactive
+	// reach — "real level per provider" (E2E-001). interactive
 	// providers cap at L5 by construction.
 	lvlRank := map[string]int{}
 	for i := 0; i <= 10; i++ {

@@ -582,7 +582,7 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM, deleteVM bool, pri
 		// Universal framebuffer evidence (user requirement: every run
 		// proves the guest reached a drawn UI): the last step during
 		// which the guest is alive dumps+analyses the screen into
-		// final-evidence.json — "arrancada en el escritorio" for
+		// final-evidence.json — "booted into the desktop" for
 		// desktops, console/greeter/login prompt honestly otherwise.
 		// "launch" is skipped: launchEnded runs already probe+screenshot
 		// in bootProbe, and install lanes keep going to later steps.

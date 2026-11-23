@@ -215,7 +215,7 @@ func anyLaterGuestUp(rest []string) bool {
 }
 
 // finalScreenEvidence emits the last-guest-alive screen capture: for
-// a graphical profile this is the "arrancada en el escritorio" proof;
+// a graphical profile this is the "booted into the desktop" proof;
 // console guests record what is honestly on screen (login prompt
 // counts as drawn).
 func (r *runCtx) finalScreenEvidence() {

@@ -134,7 +134,7 @@ func portsFree(port int) bool {
 }
 
 // orphanSweep drops net assignments whose owner pid is dead — the
-// "sockets huérfanos" case: the VM that owned listen= died. A live
+// "orphan sockets" case: the VM that owned listen= died. A live
 // foreign pid holding the registry/port keeps it (we reallocate); a
 // dead owner frees the port for re-use under the new boot.
 func (e *Env) orphanSweep(st *envState, logf func(string, ...any)) {

@@ -139,8 +139,8 @@ func TestModuleDependencyGraph(t *testing.T) {
 }
 
 // TestModuleGraphArtifact writes the resolved dependency graph as a CI
-// artifact so drift is diffable across commits (ARCH-001: "generar el
-// grafo como artefacto"). Runs under `go test -run GraphArtifact`.
+// artifact so drift is diffable across commits (ARCH-001: "generate
+// the graph as an artifact"). Runs under `go test -run GraphArtifact`.
 func TestModuleGraphArtifact(t *testing.T) {
 	if os.Getenv("QE_WRITE_GRAPH") == "" {
 		t.Skip("set QE_WRITE_GRAPH=1 to emit the graph artifact")
