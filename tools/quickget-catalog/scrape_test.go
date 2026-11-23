@@ -417,3 +417,22 @@ func TestGhStablePreferredOverPrerelease(t *testing.T) {
 		t.Fatalf("prerelease-fallback u=%q err=%v", u, err)
 	}
 }
+
+func TestSumProvenanceUpgrade(t *testing.T) {
+	// Resolver fetched its digest from a checksum doc → the recorded
+	// URL replaces the opaque resolver provenance.
+	recordSumSource("https://mirror.example.com/SHA256SUMS")
+	defer recordSumSource("")
+	if got := sumProvenance("abc", "resolver:x"); got != "https://mirror.example.com/SHA256SUMS" {
+		t.Fatalf("recorded source not used: %q", got)
+	}
+	// No digest → declared source stands.
+	if got := sumProvenance("", "resolver:x"); got != "resolver:x" {
+		t.Fatalf("empty sha rewrote source: %q", got)
+	}
+	// Nothing recorded → declared (map override / resolver) stands.
+	recordSumSource("")
+	if got := sumProvenance("abc", "declared:x"); got != "declared:x" {
+		t.Fatalf("map override lost: %q", got)
+	}
+}

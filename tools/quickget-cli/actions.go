@@ -53,6 +53,7 @@ func actListJSON() int {
 	}
 	var b strings.Builder
 	b.WriteString("[\n")
+	edVars := liveEditionVariants()
 	for i, r := range csvRows(cat, info) {
 		if i > 0 {
 			b.WriteString(",\n")
@@ -66,14 +67,34 @@ func actListJSON() int {
 			vb, _ := json.Marshal(r[j])
 			b.WriteString(string(kb) + ": " + string(vb))
 		}
+		// vom rows carry per-edition curator metadata: facet tags
+		// replace the cli-only/minimal wildcard (vomMachineTags is
+		// the complete set, same rule artifactTags applies), and the
+		// museum detail rides as a top-level "Detail" object.
+		rowArts := artifacts[r[1]]
+		var detail any
+		if r[1] == "vom" {
+			if ev, ok := edVars[r[3]]; ok {
+				if len(ev.Tags) > 0 {
+					rowArts = []any{map[string]any{
+						"release": r[2], "edition": r[3], "tags": ev.Tags,
+					}}
+				}
+				detail = ev.Detail
+			}
+		}
 		metadata, _ := json.Marshal(map[string]any{
 			"schemaVersion":       1,
-			"artifacts":           artifacts[r[1]],
+			"artifacts":           rowArts,
 			"systemArchitectures": architectures[r[1]],
 			"facts":               facts[r[1]],
 			"source":              "quickget catalog declarations; not release-specific test evidence",
 		})
 		b.WriteString(", \"Metadata\": " + string(metadata))
+		if detail != nil {
+			db, _ := json.Marshal(detail)
+			b.WriteString(", \"Detail\": " + string(db))
+		}
 		b.WriteString("}")
 	}
 	b.WriteString("\n]\n")

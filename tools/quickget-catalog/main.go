@@ -40,6 +40,11 @@ type Entry struct {
 	ISO     string `json:"iso,omitempty"`
 	HashURL string `json:"hash_url,omitempty"`
 	HashRE  string `json:"hash_re,omitempty"`
+	// Signature fields (HP-04 A+): sig_url/sig_key_url templates resolve
+	// like hash_url; sig_kind selects the verifier ("signify" today).
+	SigURL    string `json:"sig_url,omitempty"`
+	SigKind   string `json:"sig_kind,omitempty"`
+	SigKeyURL string `json:"sig_key_url,omitempty"`
 	// Scrape marks OSes whose URL must be re-resolved live — handled
 	// natively by scrape() (mirrors the Bash get_<os> logic 1:1).
 	Scrape bool `json:"scrape,omitempty"`
@@ -57,6 +62,10 @@ type Entry struct {
 	License      string `json:"license,omitempty"`       // redistributable|restricted|unknown
 	BootMode     string `json:"boot_mode,omitempty"`     // bios|uefi|both|custom
 	SupportLevel string `json:"support_level,omitempty"` // stable|community|experimental
+	// RelatedOS names catalog entries this OS is a fork, rename or
+	// direct descendant of (opnsense→pfsense, kolibrios→menuetos).
+	// Lineage only — "based on Debian" is too broad to be useful here.
+	RelatedOS []string `json:"related_os,omitempty"`
 
 	// Metadata carries the catalog metadata block; its "artifacts"
 	// list may pin a per-(release,edition) "iso" filename when
@@ -136,6 +145,8 @@ var catCmds = map[string]catCmd{
 	"check-artifact-json": cmdCheckArtifactJSON,
 	"info":                cmdInfo, "info-json": cmdInfoJSON, "trust": cmdTrust,
 	"meta": cmdMeta, "tags": cmdTags, "variants": cmdVariants,
+	"machine-info": cmdMachineInfo, "vom-common": cmdVomCommon,
+	"vom-info-ref": cmdVomInfoRef,
 }
 
 // Every subcommand except list indexes args[1] — missing operand
@@ -167,7 +178,7 @@ func relArgs(args []string) (release, edition, arch string) {
 func run() int {
 	args := os.Args[1:]
 	if len(args) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: quickget-catalog <list|releases|releases-all|editions|arch|url|check|info|info-json|trust|meta|tags> [os] [release] [edition] [arch]")
+		fmt.Fprintln(os.Stderr, "usage: quickget-catalog <list|releases|releases-all|editions|editions-all|arch|url|check|info|info-json|trust|meta|tags|machine-info|vom-common|vom-info-ref> [os|slug] [release] [edition] [arch]")
 		return 2
 	}
 	cat, err := loadCatalog(catalogPath())
@@ -386,6 +397,7 @@ type checkOutcome struct {
 	Level     string `json:"level,omitempty"`
 	Artifact  string `json:"artifact,omitempty"`
 	Integrity string `json:"integrity,omitempty"` // digest|none — typed, never inferred from ""
+	Detail    string `json:"detail,omitempty"`    // extra proof, e.g. boot files found in UDF
 }
 
 // probeCheck resolves the artifact URL for <os> <release> [edition]
@@ -523,8 +535,14 @@ func probeCheckArtifact(cat *Catalog, args []string) (checkOutcome, bool) {
 		// Bridge media (Windows, some BSDs) carries UDF alongside the
 		// ISO9660 stub — relabel when the real descriptor chain
 		// validates. Any failure keeps the iso9660 label.
-		if kind == "iso9660" && probeUDFMedia(out.URL) {
-			out.Artifact = "udf"
+		if kind == "iso9660" {
+			switch ev := probeUDFMedia(out.URL); {
+			case strings.HasPrefix(ev, "udf+boot:"):
+				out.Artifact = "udf"
+				out.Detail = strings.TrimPrefix(ev, "udf+boot:")
+			case ev == "udf":
+				out.Artifact = "udf"
+			}
 		}
 	}
 	return out, true
@@ -532,9 +550,11 @@ func probeCheckArtifact(cat *Catalog, args []string) (checkOutcome, bool) {
 
 // probeUDFMedia validates the UDF volume descriptor chain over HTTP
 // range fetches — the sector-256 anchor plus the declared main VDS
-// extent. Two requests at most; servers ignoring Range yield the
-// file head, which fails the anchor check and stays iso9660.
-func probeUDFMedia(rawurl string) bool {
+// extent, then the FSD→FE→FID tree walk for the EFI boot file
+// (HP-10: file-level proof, not just format labels). Returns the
+// boot-file evidence string when one is found, "udf" otherwise,
+// "" when the chain fails to validate.
+func probeUDFMedia(rawurl string) string {
 	read := func(off, n int64) ([]byte, error) {
 		b, err := fetchRange(rawurl, off, off+n-1)
 		if err != nil {
@@ -545,8 +565,17 @@ func probeUDFMedia(rawurl string) bool {
 		}
 		return b[:n], nil
 	}
-	_, err := qelib.ProbeUDF(read)
-	return err == nil
+	if _, err := qelib.ProbeUDF(read); err != nil {
+		return ""
+	}
+	for _, p := range []string{
+		"/efi/boot/bootx64.efi", "/efi/microsoft/boot/bootmgfw.efi",
+	} {
+		if _, err := qelib.UDFStatPath(read, p); err == nil {
+			return "udf+boot:" + p
+		}
+	}
+	return "udf"
 }
 
 func cmdCheckArtifact(cat *Catalog, args []string) int {
@@ -748,6 +777,9 @@ func trustOf(e *Entry, release, edition, arch string) string {
 	v, err := Variant(e, release, edition, arch)
 	if err != nil || !v.Available || v.URL == "" {
 		return "E"
+	}
+	if v.Integrity.Kind == IntegritySigned {
+		return "A+"
 	}
 	if v.Integrity.Kind == IntegrityNone {
 		return "D"

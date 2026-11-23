@@ -28,7 +28,9 @@ func cloudSum(u, base, sumsName string) string {
 		}
 	}
 	if sumsName != "" {
-		if b, err := fetchString(strings.TrimRight(base, "/") + "/" + sumsName); err == nil {
+		sumURL := strings.TrimRight(base, "/") + "/" + sumsName
+		if b, err := fetchString(sumURL); err == nil {
+			recordSumSource(sumURL)
 			return sumForISO(b, u[strings.LastIndex(u, "/")+1:])
 		}
 	}

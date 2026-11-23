@@ -442,7 +442,7 @@ func getWindows(osName, release, i18n, dir, arch string) int {
 	if fileName == "" {
 		fileName = "windows-" + release + ".iso"
 	}
-	rc := mkconf(osName, release, "", fileName, "virtio-win.iso", dir, arch, catalogTagsFor(osName, release, ""), "", cloudInitFlag)
+	rc := mkconf(osName, release, "", fileName, "virtio-win.iso", dir, arch, catalogTagsFor(osName, release, ""), vomFacts{}, cloudInitFlag)
 	if err != nil && rc == 0 {
 		// Bash parity: a blocked download still writes the conf for
 		// the manually-downloaded ISO, but exits nonzero so callers

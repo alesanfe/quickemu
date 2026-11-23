@@ -27,11 +27,18 @@ const (
 	// from so trust grading (same-origin A vs foreign B) is derived,
 	// not re-parsed.
 	IntegrityDigest
+	// IntegritySigned — the checksum document itself carries a
+	// detached signature that verified against the vendor's published
+	// key (signify/Ed25519 for OpenBSD). Grades A+.
+	IntegritySigned
 )
 
 func (k IntegrityKind) String() string {
 	if k == IntegrityDigest {
 		return "digest"
+	}
+	if k == IntegritySigned {
+		return "signature"
 	}
 	return "none"
 }
@@ -74,6 +81,11 @@ type resolution struct {
 // checksum-source URL). Every consumer — Variant, cmdURL, probeCheck,
 // trustOf — goes through this so resolution semantics cannot drift.
 func resolveOS(e *Entry, release, edition, arch string) (resolution, error) {
+	// Defaulting lives at the resolution boundary so callers that
+	// probe the effective cell (gate passed "edition required"
+	// upstream is unreachable here — an accepted "" means "first
+	// effective edition", the legacy unbound-%EDITION% semantics).
+	edition = effectiveEdition(e, release, edition)
 	if e.Scrape {
 		return scrape(e.OS, release, edition, arch)
 	}
@@ -86,22 +98,31 @@ type ArtifactVariant struct {
 	OS        string    `json:"os"`
 	Release   string    `json:"release"`
 	Edition   string    `json:"edition,omitempty"`
+	Name      string    `json:"name,omitempty"`       // display name when the edition has one (vom machines)
+	RelatedOS []string  `json:"related_os,omitempty"` // fork/rename/descendant lineage
 	Arch      string    `json:"arch"`
 	Available bool      `json:"available"`
 	Reason    string    `json:"reason,omitempty"` // why unavailable — actionable text
 	URL       string    `json:"url,omitempty"`
 	Integrity Integrity `json:"integrity"`
-	Tags      []string  `json:"tags,omitempty"` // closed-vocabulary ids (facets)
+	Tags      []string  `json:"tags,omitempty"`   // closed-vocabulary ids (facets)
+	Detail    any       `json:"detail,omitempty"` // per-edition museum/curator metadata (vom)
 }
 
 // editionsFor returns the effective edition list for a release —
 // release_editions overrides the entry-level Editions (Void's
-// enterprise editions exist only for 20250401+).
+// enterprise editions exist only for 20250401+). Scrape entries with
+// no declared editions fall back to embeddedEditions — edition sets
+// baked into the binary (vom's 395 machine slugs) so the gate stays
+// offline; live-scraped sets (blackarch) never belong here.
 func editionsFor(e *Entry, release string) []string {
 	if eds := e.ReleaseEditions[release]; len(eds) > 0 {
 		return eds
 	}
-	return e.Editions
+	if len(e.Editions) > 0 {
+		return e.Editions
+	}
+	return embeddedEditions(e.OS)
 }
 
 // editionValidFor reports whether edition is a member of the
@@ -186,7 +207,9 @@ func Variant(e *Entry, release, edition, arch string) (ArtifactVariant, error) {
 	// edition in cmdURL/probeCheck.
 	effRel := effectiveRelease(e, release)
 	edition = effectiveEdition(e, effRel, edition)
-	v := ArtifactVariant{OS: e.OS, Release: effRel, Edition: edition, Arch: arch}
+	v := ArtifactVariant{OS: e.OS, Release: effRel, Edition: edition,
+		Name: editionName(e, edition), RelatedOS: relatedOSFor(e, edition),
+		Arch: arch}
 	if ok, reason := VariantStatus(e, effRel, edition, arch); !ok {
 		v.Reason = reason
 		return v, nil
@@ -202,6 +225,35 @@ func Variant(e *Entry, release, edition, arch string) (ArtifactVariant, error) {
 	v.URL = r.URL
 	v.Integrity = r.Integrity
 	return v, nil
+}
+
+// editionName resolves an edition's display name — museum machines
+// carry the human-readable "Plan 9" alongside the slug "plan9-4e".
+// Returns "" when the edition has no display name (all static
+// editions today).
+func editionName(e *Entry, edition string) string {
+	if e.OS == "vom" {
+		if idx, err := vomIndex(); err == nil {
+			if m, ok := idx[edition]; ok {
+				return m.Name
+			}
+		}
+	}
+	return ""
+}
+
+// relatedOSFor resolves the lineage list for one cell — entry-level
+// declared related_os normally, per-machine derivation for vom.
+func relatedOSFor(e *Entry, edition string) []string {
+	if e.OS == "vom" {
+		if idx, err := vomIndex(); err == nil {
+			if m, ok := idx[edition]; ok {
+				return vomRelatedOS(edition, m)
+			}
+		}
+		return nil
+	}
+	return e.RelatedOS
 }
 
 func joinComma(s []string) string {
@@ -260,7 +312,11 @@ func cmdVariants(cat *Catalog, args []string) int {
 		for _, ed := range eds {
 			for _, arch := range arches {
 				v := ArtifactVariant{OS: e.OS, Release: rel,
-					Edition: ed, Arch: arch}
+					Edition: ed, Name: editionName(e, ed),
+					RelatedOS: relatedOSFor(e, ed), Arch: arch}
+				if e.OS == "vom" {
+					v.Detail = vomMachineDetail(ed)
+				}
 				ok, reason := VariantStatus(e, rel, ed, arch)
 				v.Available, v.Reason = ok, reason
 				if tags := artifactTags(e, rel, ed); len(tags) > 0 {

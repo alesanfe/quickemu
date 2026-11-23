@@ -54,6 +54,9 @@
       "type": "string",
       "description": "Regex selecting the checksum line inside hash_url content."
     },
+                  "sig_url": { "type": "string" },
+                  "sig_kind": { "enum": ["signify"] },
+                  "sig_key_url": { "type": "string" },
     "scrape": {
       "type": "boolean",
       "description": "Resolve releases/URL live via the family's scrape case instead of static fields."
@@ -61,6 +64,43 @@
     "qarch": {
       "type": "boolean",
       "description": "URL template uses QEMU arch names (x86_64/aarch64) rather than amd64/arm64."
+    },
+    "release_editions": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "description": "Per-release override of editions — keys absent use the entry-level editions list (kdeneon dev ships dev-only spins)."
+    },
+    "release_arches": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "description": "Per-release override of arch — releases absent use the entry-level arch list (ubuntu-server 20.04.6 never got an arm64 respin)."
+    },
+    "edition_arches": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "description": "Per-edition override of arch — editions absent use the entry-level arch list (fedora spins are amd64-only)."
+    },
+    "related_os": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Catalog entries this OS is a fork, rename or direct descendant of (opnsense→pfsense, kolibrios→menuetos). Lineage only — generic 'based on' relationships are not recorded here."
     },
     "status": {
       "type": "string",
@@ -124,6 +164,14 @@
       "type": "object",
       "description": "Structured per-artifact declarations emitted on --list-json Metadata.artifacts. Each entry is keyed by the release+edition row it describes; an empty string in either field acts as a wildcard (edition/OS-level rows for scrape-resolved OSes apply to every release). \"tags\" carries taxonomy ids the GUI validates against its own vocabulary (unknown ids are dropped).",
       "properties": {
+        "description": {
+          "type": "string",
+          "description": "Human-readable summary of the entry — emitted on --list-json Metadata.description."
+        },
+        "homepage": {
+          "type": "string",
+          "description": "Upstream homepage URL — emitted on --list-json Metadata.facts.homepage."
+        },
         "artifacts": {
           "type": "array",
           "items": {
@@ -139,6 +187,10 @@
               "edition": {
                 "type": "string"
               },
+              "iso": {
+                "type": "string",
+                "description": "Pinned ISO filename for this release+edition when upstream renamed the scheme (Solus 4.4/4.5 vs dated snapshots)."
+              },
               "tags": {
                 "type": "array",
                 "items": {
@@ -152,12 +204,15 @@
                     "desktop", "cli-only", "minimal", "lightweight",
                     "security", "rescue", "installer",
                     "offline-installer", "network-installer",
-                    "developer", "mobile",
+                    "developer", "mobile", "beta",
+                    "emulator-qemu", "emulator-86box", "emulator-pcem",
+                    "emulator-bochs", "emulator-pce", "emulator-mame",
+                    "emulator-other",
                     "english-only", "spanish", "russian",
                     "x86", "x86_64"
                   ]
                 },
-                "description": "taxonomy ids stamped into generated .conf as catalog_tags=; vocabulary: desktop env (kde-plasma xfce gnome mate cinnamon lxqt lxde budgie cosmic sway i3 hyprland openbox fluxbox trinity lumina pantheon deepin-desktop phosh sugar miracle-wm), category (desktop cli-only minimal lightweight security rescue installer offline-installer network-installer developer mobile), language/arch (english-only spanish russian x86 x86_64)"
+                "description": "taxonomy ids stamped into generated .conf as catalog_tags=; vocabulary: desktop env (kde-plasma xfce gnome mate cinnamon lxqt lxde budgie cosmic sway i3 hyprland openbox fluxbox trinity lumina pantheon deepin-desktop phosh sugar miracle-wm), category (desktop cli-only minimal lightweight security rescue installer offline-installer network-installer developer mobile beta), designated launcher (emulator-qemu emulator-86box emulator-pcem emulator-bochs emulator-pce emulator-mame emulator-other), language/arch (english-only spanish russian x86 x86_64)"
               },
               "format": {
                 "type": "string"

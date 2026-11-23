@@ -35,7 +35,7 @@ func customConf(vmPath, input, flag string) int {
 		return rc
 	}
 	fmt.Printf("Selecting OS: %s. If this is incorrect, please modify the config file to include the correct OS.\n\n", customOS)
-	return mkconf(customOS, "", "", input, fixedISO, vmPath, "", "", "")
+	return mkconf(customOS, "", "", input, fixedISO, vmPath, "", "", vomFacts{})
 }
 
 // stageCustomInput lands the image inside vmPath — fetched for URLs,
@@ -299,6 +299,8 @@ var normRules = map[string]normRule{
 		}
 		if name, ok := vomExtractDisk(filepath.Join(vmPath, iso), vmPath); ok {
 			os.Remove(filepath.Join(vmPath, iso))
+			vomFetchCommonImages(vmPath)
+			vomFetchScreenshots(vmPath, vomSlugFromImageDeb(iso))
 			return name
 		}
 		return iso

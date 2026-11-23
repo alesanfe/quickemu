@@ -235,7 +235,7 @@ func diskFormatFor(dir, imageFile string) string {
 	return format
 }
 
-func mkconf(osName, release, edition, imageFile, isoFile, dir, arch, catTags, vomAddr string, cloudInit ...bool) int {
+func mkconf(osName, release, edition, imageFile, isoFile, dir, arch, catTags string, vom vomFacts, cloudInit ...bool) int {
 	if dir == "" {
 		dir = osName + "-" + release
 		if edition != "" {
@@ -244,7 +244,7 @@ func mkconf(osName, release, edition, imageFile, isoFile, dir, arch, catTags, vo
 	}
 	// Values below land inside key="value" conf lines: a quote or
 	// newline would corrupt the file or inject extra settings.
-	for _, v := range []string{dir, osName, release, edition, imageFile, isoFile, arch, catTags, vomAddr} {
+	for _, v := range []string{dir, osName, release, edition, imageFile, isoFile, arch, catTags, vom.Addr} {
 		if strings.ContainsAny(v, "\"\n\r") {
 			fmt.Printf("invalid VM configuration value %q\n", v)
 			return 1
@@ -297,8 +297,21 @@ func mkconf(osName, release, edition, imageFile, isoFile, dir, arch, catTags, vo
 		// The museum's -info package can document the guest's
 		// original network address — keep it visible in the conf
 		// as provenance (curator metadata, not live configuration).
-		if vomAddr != "" {
-			b.WriteString("# museum guest address: " + vomAddr + "\n")
+		if vom.Addr != "" {
+			b.WriteString("# museum guest address: " + vom.Addr + "\n")
+		}
+		// …and the boot script names the device the museum boots
+		// first (qemu_hd/fd/cd) — emit it as boot_order= so machines
+		// shipping several media boot the curator's choice, not the
+		// firmware's default order. Non-QEMU scripts (86box/bochs/…)
+		// carry no mapping; fall back to the order extraction
+		// derived from the package's own emulator config (.vom-boot).
+		o := vom.bootOrder()
+		if o == "" {
+			o = vomBootOrderFile(dir)
+		}
+		if o != "" {
+			b.WriteString("boot_order=\"" + o + "\"\n")
 		}
 	}
 	// webOS OSE images may ship kernel/initrd payloads next to the

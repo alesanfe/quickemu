@@ -2,6 +2,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -60,6 +61,54 @@ var liveReleasesAll = func() map[string][]string {
 // editionKey joins os+release for the live editions map — \x1f can't
 // appear in either component.
 func editionKey(osName, release string) string { return osName + "\x1f" + release }
+
+// editionVariant is the per-edition slice of `quickget-catalog
+// variants <os>` a --list-json row needs: closed-vocabulary facet
+// tags plus curator detail (museum machines carry name/version/
+// release_date/provided_by/boot_script/…).
+type editionVariant struct {
+	Tags   []string
+	Detail map[string]any
+}
+
+// liveEditionVariants resolves per-edition variant metadata in one
+// `quickget-catalog variants vom` process — the embedded index makes
+// it local and fast. Keyed by edition slug; nil → csvRows/actListJSON
+// fall back to catalog-declared artifacts. Var seam: tests stub it.
+// Only vom declares per-edition curator metadata today; extend the OS
+// list here when another scrape family gains it.
+var liveEditionVariants = func() map[string]editionVariant {
+	out, err := qelib.ToolT("quickget-catalog", releasesAllTimeout, nil, "variants", "vom")
+	if err != nil {
+		return nil
+	}
+	var cells []struct {
+		Edition   string         `json:"edition"`
+		RelatedOS []string       `json:"related_os"`
+		Tags      []string       `json:"tags"`
+		Detail    map[string]any `json:"detail"`
+	}
+	if json.Unmarshal([]byte(out), &cells) != nil {
+		return nil
+	}
+	m := make(map[string]editionVariant, len(cells))
+	for _, c := range cells {
+		if c.Edition == "" {
+			continue
+		}
+		d := c.Detail
+		if d == nil && (len(c.Tags) > 0 || len(c.RelatedOS) > 0) {
+			d = map[string]any{}
+		}
+		if d != nil {
+			if len(c.RelatedOS) > 0 {
+				d["related_os"] = c.RelatedOS
+			}
+		}
+		m[c.Edition] = editionVariant{Tags: c.Tags, Detail: d}
+	}
+	return m
+}
 
 // liveEditionsAll resolves merged static+scraped edition lists per
 // (os, release) in one `quickget-catalog editions-all` process —

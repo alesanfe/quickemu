@@ -59,7 +59,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "plan9"
+                  ]
             },
             {
                   "os": "9legacy",
@@ -86,7 +89,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "plan9"
+                  ]
             },
             {
                   "os": "abora",
@@ -321,7 +327,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "centos"
+                  ]
             },
             {
                   "os": "alma-cloud",
@@ -649,7 +658,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "android"
+                  ]
             },
             {
                   "os": "anolis",
@@ -716,7 +728,10 @@
                         "7.7": [
                               "dvd"
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "centos"
+                  ]
             },
             {
                   "os": "antergos",
@@ -866,7 +881,10 @@
                               "core-sysv",
                               "full-sysv"
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "mxlinux"
+                  ]
             },
             {
                   "os": "aosc",
@@ -970,7 +988,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "archlinux"
+                  ]
             },
             {
                   "os": "archbang",
@@ -1000,7 +1021,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "archlinux"
+                  ]
             },
             {
                   "os": "archcraft",
@@ -1031,7 +1055,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "archlinux"
+                  ]
             },
             {
                   "os": "archlinux",
@@ -1091,7 +1118,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "archlinux"
+                  ]
             },
             {
                   "os": "archman",
@@ -1121,7 +1151,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "archlinux"
+                  ]
             },
             {
                   "os": "archstrike",
@@ -1149,7 +1182,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "archlinux"
+                  ]
             },
             {
                   "os": "armbian",
@@ -1227,7 +1263,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "debian"
+                  ]
             },
             {
                   "os": "artixlinux",
@@ -1370,7 +1409,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "archlinux"
+                  ]
             },
             {
                   "os": "asterinas",
@@ -1455,7 +1497,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "archlinux"
+                  ]
             },
             {
                   "os": "avlinux",
@@ -1548,7 +1593,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "backtrack",
@@ -1719,7 +1767,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "fedora"
+                  ]
             },
             {
                   "os": "bbqlinux",
@@ -1841,7 +1892,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "manjaro"
+                  ]
             },
             {
                   "os": "blackarch",
@@ -1878,7 +1932,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "archlinux"
+                  ]
             },
             {
                   "os": "blackbuntu",
@@ -1934,7 +1991,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "debian"
+                  ]
             },
             {
                   "os": "blendos",
@@ -1964,7 +2024,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "archlinux"
+                  ]
             },
             {
                   "os": "blissos",
@@ -1995,7 +2058,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "android-x86"
+                  ]
             },
             {
                   "os": "bodhi",
@@ -2093,7 +2159,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "debian"
+                  ]
             },
             {
                   "os": "bsdrp",
@@ -2121,7 +2190,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "freebsd"
+                  ]
             },
             {
                   "os": "bunsenlabs",
@@ -2153,7 +2225,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "crunchbang++"
+                  ]
             },
             {
                   "os": "cachyos",
@@ -2192,7 +2267,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "archlinux"
+                  ]
             },
             {
                   "os": "caelinux",
@@ -2280,7 +2358,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "gentoo"
+                  ]
             },
             {
                   "os": "canaima",
@@ -2327,7 +2408,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "debian"
+                  ]
             },
             {
                   "os": "centos",
@@ -2403,7 +2487,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "centos-stream"
+                  ]
             },
             {
                   "os": "centos-stream",
@@ -2460,7 +2547,11 @@
                               }
                         ]
                   },
-                  "qarch": true
+                  "qarch": true,
+                  "related_os": [
+                        "centos",
+                        "centos-stream-cloud"
+                  ]
             },
             {
                   "os": "centos-stream-cloud",
@@ -2492,7 +2583,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "centos-stream"
+                  ]
             },
             {
                   "os": "cervus",
@@ -2851,7 +2945,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "bunsenlabs"
+                  ]
             },
             {
                   "os": "crux",
@@ -3339,7 +3436,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "debian"
+                  ]
             },
             {
                   "os": "deepin",
@@ -3381,7 +3481,10 @@
                         "20.9": [
                               "amd64"
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "debian"
+                  ]
             },
             {
                   "os": "devuan",
@@ -3423,7 +3526,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "debian"
+                  ]
             },
             {
                   "os": "dietpi",
@@ -3466,7 +3572,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "debian"
+                  ]
             },
             {
                   "os": "dragonflybsd",
@@ -3520,7 +3629,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "freebsd"
+                  ]
             },
             {
                   "os": "dragonos",
@@ -3614,7 +3726,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "drbl",
@@ -3698,7 +3813,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "devuan"
+                  ]
             },
             {
                   "os": "easynas",
@@ -3725,7 +3843,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "opensuse"
+                  ]
             },
             {
                   "os": "easyos",
@@ -3795,7 +3916,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "educaandos",
@@ -3830,7 +3954,11 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "guadalinexedu",
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "elastix",
@@ -3857,7 +3985,11 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "issabel",
+                        "centos"
+                  ]
             },
             {
                   "os": "elementary",
@@ -3890,7 +4022,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "emmabuntus",
@@ -3981,7 +4116,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "archlinux"
+                  ]
             },
             {
                   "os": "endian",
@@ -4126,7 +4264,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "centos"
+                  ]
             },
             {
                   "os": "extix",
@@ -4183,7 +4324,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "archlinux"
+                  ]
             },
             {
                   "os": "eznixos",
@@ -4662,7 +4806,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "fedora"
+                  ]
             },
             {
                   "os": "feren-os",
@@ -4926,7 +5073,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "debian"
+                  ]
             },
             {
                   "os": "freedos",
@@ -4990,7 +5140,11 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "truenas-core",
+                        "xigmanas"
+                  ]
             },
             {
                   "os": "freepbx",
@@ -5019,7 +5173,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "centos"
+                  ]
             },
             {
                   "os": "fuduntu",
@@ -5085,7 +5242,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "gentoo"
+                  ]
             },
             {
                   "os": "furybsd",
@@ -5123,7 +5283,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "freebsd"
+                  ]
             },
             {
                   "os": "galliumos",
@@ -5269,7 +5432,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "garuda",
@@ -5372,7 +5538,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "archlinux"
+                  ]
             },
             {
                   "os": "geckolinux",
@@ -5459,7 +5628,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "opensuse"
+                  ]
             },
             {
                   "os": "gecos",
@@ -5637,7 +5809,10 @@
                         "18.10": [
                               "mate"
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "freebsd"
+                  ]
             },
             {
                   "os": "gnomeos",
@@ -5745,7 +5920,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "debian"
+                  ]
             },
             {
                   "os": "gobolinux",
@@ -5992,7 +6170,11 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "guadalinexedu",
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "guadalinexedu",
@@ -6105,7 +6287,11 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "guadalinex",
+                        "educaandos"
+                  ]
             },
             {
                   "os": "guix",
@@ -6259,7 +6445,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "linuxmint"
+                  ]
             },
             {
                   "os": "hannahmontana",
@@ -6267,14 +6456,13 @@
                         "26.1.1"
                   ],
                   "editions": [
-                        "lite",
-                        "classic"
+                        "lite"
                   ],
                   "arch": [
                         "amd64"
                   ],
                   "url": "https://sourceforge.net/projects/hannah-montana-linux-v26-lite/files/v%RELEASE%",
-                  "iso": "hannah_montana_linux_x86_basic_edition.iso",
+                  "iso": "hannah-montana-linux-${RELEASE//./-}-lite.iso",
                   "status": "archived",
                   "image_type": "iso",
                   "download_mode": "mirror",
@@ -6288,13 +6476,6 @@
                                     "edition": "lite",
                                     "tags": [
                                           "lightweight"
-                                    ]
-                              },
-                              {
-                                    "release": "26.1.1",
-                                    "edition": "classic",
-                                    "tags": [
-                                          "offline-installer"
                                     ]
                               }
                         ]
@@ -6359,7 +6540,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "freebsd"
+                  ]
             },
             {
                   "os": "harvester",
@@ -6416,7 +6600,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "plan9"
+                  ]
             },
             {
                   "os": "hefftorlinux",
@@ -6537,7 +6724,11 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "freebsd",
+                        "furybsd"
+                  ]
             },
             {
                   "os": "hirens",
@@ -6594,7 +6785,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "archlinux"
+                  ]
             },
             {
                   "os": "ipfire",
@@ -6677,7 +6871,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "elastix"
+                  ]
             },
             {
                   "os": "jatayuos",
@@ -6903,7 +7100,10 @@
                         "purple": [
                               "amd64"
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "debian"
+                  ]
             },
             {
                   "os": "kamarada",
@@ -6941,7 +7141,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "opensuse"
+                  ]
             },
             {
                   "os": "kaos",
@@ -7115,7 +7318,10 @@
                               "ko",
                               "mobile"
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "kicksecure",
@@ -7146,7 +7352,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "whonix"
+                  ]
             },
             {
                   "os": "kiro",
@@ -7208,7 +7417,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "debian"
+                  ]
             },
             {
                   "os": "kolibrios",
@@ -7259,7 +7471,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "menuetos"
+                  ]
             },
             {
                   "os": "koozali",
@@ -7299,7 +7514,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "centos"
+                  ]
             },
             {
                   "os": "kubuntu",
@@ -7343,7 +7561,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "kurumin",
@@ -7405,7 +7626,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "libreelec"
+                  ]
             },
             {
                   "os": "lateralus",
@@ -7519,7 +7743,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "lakka"
+                  ]
             },
             {
                   "os": "life",
@@ -7548,7 +7775,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "opensuse"
+                  ]
             },
             {
                   "os": "lineageos",
@@ -7586,7 +7816,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "android"
+                  ]
             },
             {
                   "os": "linkat",
@@ -7616,7 +7849,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "opensuse"
+                  ]
             },
             {
                   "os": "linuxfx",
@@ -7645,7 +7881,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "linuxlite",
@@ -7998,7 +8237,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "lliurex",
@@ -8032,7 +8274,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "lmde",
@@ -8088,7 +8333,11 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "debian",
+                        "linuxmint"
+                  ]
             },
             {
                   "os": "loc-os",
@@ -8160,6 +8409,11 @@
                                     ]
                               }
                         ]
+                  },
+                  "release_editions": {
+                        "24": [
+                              "current"
+                        ]
                   }
             },
             {
@@ -8203,7 +8457,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "lxle",
@@ -8259,7 +8516,12 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "pfsense",
+                        "opnsense",
+                        "t1n1wall"
+                  ]
             },
             {
                   "os": "mabox",
@@ -8287,7 +8549,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "manjaro"
+                  ]
             },
             {
                   "os": "maboxlinux",
@@ -8556,7 +8821,10 @@
                         "sway": [
                               "full"
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "archlinux"
+                  ]
             },
             {
                   "os": "matriux",
@@ -8617,7 +8885,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "memtest86plus",
@@ -8735,7 +9006,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "freebsd"
+                  ]
             },
             {
                   "os": "mikrotik-chr",
@@ -8883,6 +9157,16 @@
                                     ]
                               }
                         ]
+                  },
+                  "release_editions": {
+                        "queiles": [
+                              "64",
+                              "32"
+                        ],
+                        "artabros": [
+                              "minimal",
+                              "full"
+                        ]
                   }
             },
             {
@@ -8931,7 +9215,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "debian"
+                  ]
             },
             {
                   "os": "minix",
@@ -9000,7 +9287,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "debian"
+                  ]
             },
             {
                   "os": "mocaccinoos",
@@ -9062,7 +9352,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "gentoo"
+                  ]
             },
             {
                   "os": "mofolinux",
@@ -9121,7 +9414,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "moros",
@@ -9200,7 +9496,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "antix"
+                  ]
             },
             {
                   "os": "mythbuntu",
@@ -9228,7 +9527,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "nemesis",
@@ -9294,7 +9596,11 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "porteus",
+                        "artixlinux"
+                  ]
             },
             {
                   "os": "neptune",
@@ -9420,7 +9726,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "centos"
+                  ]
             },
             {
                   "os": "netrunner",
@@ -9615,7 +9924,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "fedora"
+                  ]
             },
             {
                   "os": "nodezero",
@@ -9682,7 +9994,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "freebsd"
+                  ]
             },
             {
                   "os": "nova",
@@ -9712,7 +10027,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "nst",
@@ -9774,7 +10092,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "archlinux"
+                  ]
             },
             {
                   "os": "nyarch",
@@ -9830,7 +10151,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "archlinux"
+                  ]
             },
             {
                   "os": "omarchy",
@@ -9860,7 +10184,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "archlinux"
+                  ]
             },
             {
                   "os": "omnios",
@@ -9888,7 +10215,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "openindiana"
+                  ]
             },
             {
                   "os": "openartist",
@@ -9955,9 +10285,12 @@
                         "amd64",
                         "arm64"
                   ],
-                  "url": "https://mirror.leaseweb.com/pub/OpenBSD/%RELEASE%/%ARCH%",
+                  "url": "https://ftp.openbsd.org/pub/OpenBSD/%RELEASE%/%ARCH%",
                   "iso": "install${RELEASE//\\./}.iso",
                   "hash_url": "${URL}/SHA256",
+                  "sig_url": "${URL}/SHA256.sig",
+                  "sig_kind": "signify",
+                  "sig_key_url": "https://ftp.openbsd.org/pub/OpenBSD/%RELEASE%/openbsd-${RELEASE//\\./}-base.pub",
                   "status": "active",
                   "image_type": "iso",
                   "download_mode": "mirror",
@@ -10069,7 +10402,11 @@
                               "boot",
                               "minimal"
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "tencentos",
+                        "centos"
+                  ]
             },
             {
                   "os": "openeuler",
@@ -10581,7 +10918,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "openmamba",
@@ -10710,7 +11050,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "debian"
+                  ]
             },
             {
                   "os": "opensuse",
@@ -10780,7 +11123,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "opensuse"
+                  ]
             },
             {
                   "os": "opensuse-cloud",
@@ -10813,7 +11159,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "opensuse"
+                  ]
             },
             {
                   "os": "opensuse-microos",
@@ -10843,7 +11192,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "opensuse"
+                  ]
             },
             {
                   "os": "opensuse-slowroll",
@@ -10871,7 +11223,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "opensuse"
+                  ]
             },
             {
                   "os": "openthos",
@@ -10898,7 +11253,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "android-x86"
+                  ]
             },
             {
                   "os": "openwrt",
@@ -11006,7 +11364,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "pfsense"
+                  ]
             },
             {
                   "os": "oraclelinux",
@@ -11073,7 +11434,10 @@
                                     "iso": "OracleLinux-R7-U9-Server-x86_64-dvd.iso"
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "centos"
+                  ]
             },
             {
                   "os": "os2warp",
@@ -11258,7 +11622,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "archlinux"
+                  ]
             },
             {
                   "os": "pardus",
@@ -11300,7 +11667,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "pisilinux"
+                  ]
             },
             {
                   "os": "parrotsec",
@@ -11466,7 +11836,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "gentoo"
+                  ]
             },
             {
                   "os": "peppermint",
@@ -11596,7 +11969,11 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "m0n0wall",
+                        "opnsense"
+                  ]
             },
             {
                   "os": "phoenix-os",
@@ -11625,7 +12002,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "android-x86"
+                  ]
             },
             {
                   "os": "photonos",
@@ -11744,7 +12124,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "pardus"
+                  ]
             },
             {
                   "os": "plan9",
@@ -11836,7 +12219,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "toaruos"
+                  ]
             },
             {
                   "os": "popos",
@@ -11883,7 +12269,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "porteus",
@@ -12102,7 +12491,10 @@
                               "openbox",
                               "xfce"
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "slax"
+                  ]
             },
             {
                   "os": "postmarketos",
@@ -12164,7 +12556,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "alpine"
+                  ]
             },
             {
                   "os": "predator-os",
@@ -12279,7 +12674,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "android-x86"
+                  ]
             },
             {
                   "os": "primtux",
@@ -12505,7 +12903,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "debian"
+                  ]
             },
             {
                   "os": "q4os",
@@ -12545,7 +12946,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "debian"
+                  ]
             },
             {
                   "os": "qubes",
@@ -12752,7 +13156,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "debian"
+                  ]
             },
             {
                   "os": "reactos",
@@ -12837,7 +13244,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "archlinux"
+                  ]
             },
             {
                   "os": "recreomatic",
@@ -12971,7 +13381,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "devuan"
+                  ]
             },
             {
                   "os": "regataos",
@@ -13020,7 +13433,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "opensuse"
+                  ]
             },
             {
                   "os": "remixos",
@@ -13058,7 +13474,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "android-x86"
+                  ]
             },
             {
                   "os": "rescatux",
@@ -13257,7 +13676,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "fedora"
+                  ]
             },
             {
                   "os": "robolinux",
@@ -13643,7 +14065,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "centos"
+                  ]
             },
             {
                   "os": "rocky-cloud",
@@ -13903,7 +14328,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "slackware"
+                  ]
             },
             {
                   "os": "sculpt-os",
@@ -14055,7 +14483,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "templeos"
+                  ]
             },
             {
                   "os": "siduction",
@@ -14158,7 +14589,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "slackware"
+                  ]
             },
             {
                   "os": "slackware",
@@ -14236,7 +14670,11 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "porteus",
+                        "slackware"
+                  ]
             },
             {
                   "os": "slint",
@@ -14268,7 +14706,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "slackware"
+                  ]
             },
             {
                   "os": "slitaz",
@@ -14326,7 +14767,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "openindiana"
+                  ]
             },
             {
                   "os": "smoothwall",
@@ -14811,7 +15255,10 @@
                               "minimalgui",
                               "xfce"
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "debian"
+                  ]
             },
             {
                   "os": "spirallinux",
@@ -14898,7 +15345,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "debian"
+                  ]
             },
             {
                   "os": "springdale",
@@ -14932,7 +15382,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "centos"
+                  ]
             },
             {
                   "os": "steamos",
@@ -15312,7 +15765,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "m0n0wall"
+                  ]
             },
             {
                   "os": "t2sde",
@@ -15385,7 +15841,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "debian"
+                  ]
             },
             {
                   "os": "taloslinux",
@@ -15493,7 +15952,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "opencloudos"
+                  ]
             },
             {
                   "os": "tinkeros",
@@ -15522,7 +15984,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "templeos"
+                  ]
             },
             {
                   "os": "tinycore",
@@ -15623,7 +16088,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ponyos"
+                  ]
             },
             {
                   "os": "tribblix",
@@ -15652,7 +16120,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "openindiana"
+                  ]
             },
             {
                   "os": "trisquel",
@@ -15715,7 +16186,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "truenas-core",
@@ -15744,7 +16218,12 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "freenas",
+                        "truenas-scale",
+                        "xigmanas"
+                  ]
             },
             {
                   "os": "truenas-scale",
@@ -15778,7 +16257,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "truenas-core"
+                  ]
             },
             {
                   "os": "tsurugi",
@@ -16285,7 +16767,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "ubuntu",
@@ -16397,7 +16882,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "ubuntu-budgie",
@@ -16440,7 +16928,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "ubuntu-core",
@@ -16474,7 +16965,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "ubuntu-mate",
@@ -16516,7 +17010,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "ubuntu-server",
@@ -16569,7 +17066,10 @@
                         "24.04.5.1": [
                               "amd64"
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "ubuntu-touch",
@@ -16597,7 +17097,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "ubuntu-unity",
@@ -16633,7 +17136,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "ubuntuce",
@@ -16661,7 +17167,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "ubuntucinnamon",
@@ -16699,7 +17208,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "ubuntudde",
@@ -16727,7 +17239,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "ubuntukylin",
@@ -16771,7 +17286,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "ubuntustudio",
@@ -16814,7 +17332,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "ubuntusway",
@@ -16844,7 +17365,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "ultimate-edition",
@@ -16906,7 +17430,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "fedora"
+                  ]
             },
             {
                   "os": "umbrelos",
@@ -16962,7 +17489,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "vanillaos",
@@ -17004,7 +17534,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "ventoy",
@@ -17069,7 +17602,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "opensuse"
+                  ]
             },
             {
                   "os": "vinix",
@@ -17135,7 +17671,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "void",
@@ -17216,6 +17755,10 @@
                         ]
                   },
                   "release_editions": {
+                        "20250401": [
+                              "enterprise-glibc",
+                              "enterprise-musl"
+                        ],
                         "20250202": [
                               "glibc",
                               "musl",
@@ -17427,7 +17970,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "kicksecure"
+                  ]
             },
             {
                   "os": "wifislax",
@@ -17460,7 +18006,11 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "slax",
+                        "slackware"
+                  ]
             },
             {
                   "os": "windows",
@@ -17547,7 +18097,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "xcp-ng",
@@ -17637,7 +18190,11 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "freenas",
+                        "truenas-core"
+                  ]
             },
             {
                   "os": "xubuntu",
@@ -17681,7 +18238,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "yunohost",
@@ -17709,7 +18269,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "debian"
+                  ]
             },
             {
                   "os": "zentyal",
@@ -17747,7 +18310,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "zenwalk",
@@ -17778,7 +18344,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "slackware"
+                  ]
             },
             {
                   "os": "zimaos",
@@ -17870,7 +18439,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "ubuntu"
+                  ]
             },
             {
                   "os": "vom",
@@ -17961,7 +18533,10 @@
                                     ]
                               }
                         ]
-                  }
+                  },
+                  "related_os": [
+                        "kolibrios"
+                  ]
             }
       ]
 }

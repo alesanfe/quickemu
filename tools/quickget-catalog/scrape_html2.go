@@ -513,7 +513,27 @@ var htmlNZResolvers = map[string]osResolver{
 				release, release),
 				`Mageia-`+regexp.QuoteMeta(release)+`-x86_64\.iso`)
 		}
-		body, err := fetchString("https://www.mageia.org/en/downloads/get/?q=Mageia-" + release + "-Live-" + edition + "-x86_64.iso")
+		// Mirrors host Live ISOs in per-edition subdirs
+		// (iso/<rel>/Mageia-<rel>-Live-<Edition>-x86_64/). Two-level
+		// index first — survives the mageia.org get-page breaking —
+		// then the page scrape as fallback.
+		live := fmt.Sprintf("Mageia-%s-Live-%s-x86_64", release, edition)
+		liveRe := regexp.QuoteMeta(live)
+		for _, mirror := range []string{
+			"https://mirrors.kernel.org/mageia",
+			"https://mirror.math.princeton.edu/pub/mageia",
+		} {
+			base := fmt.Sprintf("%s/iso/%s/", mirror, release)
+			sub, _, err := indexISO(base, liveRe+`/?`)
+			if err != nil {
+				continue
+			}
+			if u, sha, err := indexISOChain(
+				[]string{sub}, liveRe+`\.iso`, ".sha512"); err == nil {
+				return u, sha, nil
+			}
+		}
+		body, err := fetchString("https://www.mageia.org/en/downloads/get/?q=" + live + ".iso")
 		if err != nil {
 			return "", "", err
 		}

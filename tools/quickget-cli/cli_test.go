@@ -117,10 +117,52 @@ func TestCsvRowsLive(t *testing.T) {
 	if nonameName != "noname" {
 		t.Fatalf("blank name fallback %q", nonameName)
 	}
+	// Sorted by OS column.
 	for i := 1; i < len(rows); i++ {
 		if rows[i-1][1] > rows[i][1] {
 			t.Fatal("rows not sorted")
 		}
+	}
+}
+
+// TestCsvRowsLiveEditions: editions-all output expands scrape-resolved
+// editions into rows — a vom-style OS with no static editions must
+// emit one row per machine slug, while static-edition OSes keep their
+// declared list and missing map entries fall back to it.
+func TestCsvRowsLiveEditions(t *testing.T) {
+	dir := t.TempDir()
+	cat := `{"entries":[
+	  {"os":"vom","releases":["latest"],"editions":[],"arch":["amd64"]},
+	  {"os":"static","releases":["1"],"editions":["gnome","kde"],"arch":[]}]}`
+	info := `{"entries":{"vom":{"Name":"OS Museum"},"static":{"Name":"Static"}}}`
+	os.WriteFile(filepath.Join(dir, "catalog.json"), []byte(cat), 0o600)
+	os.WriteFile(filepath.Join(dir, "info.json"), []byte(info), 0o600)
+	t.Setenv("QUICKEMU_CATALOG_DIR", dir)
+
+	oldLive := liveEditionsAll
+	liveEditionsAll = func() map[string][]string {
+		return map[string][]string{
+			editionKey("vom", "latest"): {"386bsd-1.0", "gnuppix", "plan9-4e"},
+			// "static" absent → declared editions fallback
+		}
+	}
+	t.Cleanup(func() { liveEditionsAll = oldLive })
+
+	rows := csvRows(loadCatalog(), loadInfo())
+	var vomOpts, staticOpts []string
+	for _, r := range rows {
+		switch r[1] {
+		case "vom":
+			vomOpts = append(vomOpts, r[3])
+		case "static":
+			staticOpts = append(staticOpts, r[3])
+		}
+	}
+	if len(vomOpts) != 3 || vomOpts[0] != "386bsd-1.0" || vomOpts[2] != "plan9-4e" {
+		t.Fatalf("vom options %v", vomOpts)
+	}
+	if len(staticOpts) != 2 || staticOpts[0] != "gnome" {
+		t.Fatalf("static options %v", staticOpts)
 	}
 }
 
@@ -131,6 +173,9 @@ func TestTrust(t *testing.T) {
 	}{
 		{"A", "B", true}, {"B", "B", true}, {"C", "B", false},
 		{"A", "E", true}, {"E", "D", false}, {"D", "D", true},
+		// A+ (signature-verified) outranks A — must pass every gate.
+		{"A+", "A", true}, {"A+", "A+", true}, {"A+", "E", true},
+		{"A", "A+", false}, {"B", "A+", false},
 	} {
 		if trustOK(c.lvl, c.min) != c.ok {
 			t.Errorf("trustOK(%s,%s)", c.lvl, c.min)

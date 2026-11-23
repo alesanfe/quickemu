@@ -385,6 +385,11 @@ var bodyRulesMain = []bodyRule{
 		`"name":"LXLE-Focal-64.iso"`},
 	{[]string{"furybsd"}, "",
 		`"name":"FuryBSD-12.1-KDE" "name":"FuryBSD-12.1-XFCE" "name":"FuryBSD-12.1-XFCE.iso"`},
+	{[]string{"iso.artixlinux.org/iso/sha256sums"}, "",
+		shaX + `  artix-base-openrc-20261102-x86_64.iso
+` + shaY + `  artix-xfce-20261104-x86_64.iso
+` + shaX + `  artix-xfce-20261102-x86_64.iso
+`},
 }
 
 var bodyRulesTail = []bodyRule{

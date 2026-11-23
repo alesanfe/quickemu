@@ -113,6 +113,7 @@ var miscResolvers = map[string]osResolver{
 		u := "https://sourceforge.net/projects/peppermintos/files/isos/XFCE/" + iso
 		sha := ""
 		if b, err := fetchString(u + ".sha512"); err == nil {
+			recordSumSource(u + ".sha512")
 			sha = sumForISO(b, iso)
 		}
 		return u, sha, nil
@@ -134,6 +135,7 @@ var miscResolvers = map[string]osResolver{
 		}
 		sha := ""
 		if b, err := fetchString(hashFile); err == nil {
+			recordSumSource(hashFile)
 			if release == "1.2" {
 				sha = sumForISO(b, iso)
 			} else {
@@ -300,6 +302,7 @@ var miscResolvers = map[string]osResolver{
 		iso := u[strings.LastIndex(u, "/")+1:]
 		sha := ""
 		if b, err := fetchString(base + "/SHA256SUMS"); err == nil {
+			recordSumSource(base + "/SHA256SUMS")
 			sha = sumForISO(b, iso)
 		}
 		return u, sha, nil

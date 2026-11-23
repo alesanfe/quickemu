@@ -29,10 +29,14 @@ var (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Println("usage: quickget-vm <mkconf|fetch|get|customconf|chunkcheck|seed|overlay|checkbase|rebase|flatten|cache|macos-support> ...")
+		fmt.Println("usage: quickget-vm <mkconf|fetch|get|customconf|chunkcheck|seed|overlay|checkbase|rebase|flatten|cache|macos-support|vom-shots|vom-probe> ...")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
+	case "vom-shots":
+		os.Exit(runVomShots(os.Args[2:]))
+	case "vom-probe":
+		os.Exit(runVomProbe(os.Args[2:]))
 	case "seed":
 		os.Exit(seedSubcommand(os.Args[2:]))
 	case "overlay":
@@ -108,7 +112,7 @@ func runMkconf() {
 		os.Exit(2)
 	}
 	_ = filepath.Separator
-	os.Exit(mkconf(osName, release, edition, image, iso, dir, arch, catalogTagsFor(osName, release, edition), vomAddrFor(osName, edition), cloudInit))
+	os.Exit(mkconf(osName, release, edition, image, iso, dir, arch, catalogTagsFor(osName, release, edition), vomFactsFor(osName, edition), cloudInit))
 }
 
 // getOS: the quickget pipeline — resolve url+hash via the catalog
@@ -291,12 +295,13 @@ func getOS(osName, release, edition, dir, arch string) int {
 	// generated conf so the VM carries its classification. Best-effort:
 	// a lookup failure never blocks the download.
 	catTags := resolveArtifactTags(cat, osName, release, edition)
-	// Museum machines may document a guest address in their -info
-	// metadata (network_addresses) — stamped as a conf comment so the
-	// operator sees the curator-known IP alongside the generated file.
-	vomAddr := ""
+	// Museum machines may document a guest address and a boot script
+	// in their -info metadata — the address is stamped as a conf
+	// comment, the script maps onto boot_order= so the VM honours the
+	// curator's intended first-boot device.
+	vom := vomFacts{}
 	if osName == "vom" {
-		vomAddr = resolveVomAddress(cat, edition)
+		vom = resolveVomFacts(cat, edition)
 	}
 	if dir == "" {
 		dir = osName + "-" + release
@@ -350,7 +355,7 @@ func getOS(osName, release, edition, dir, arch string) int {
 	if rc != 0 {
 		return rc
 	}
-	if rc := mkconf(osName, release, edition, imageName, fixedISO, dir, arch, catTags, vomAddr, cloudInitFlag); rc != 0 {
+	if rc := mkconf(osName, release, edition, imageName, fixedISO, dir, arch, catTags, vom, cloudInitFlag); rc != 0 {
 		return rc
 	}
 	// --unattended: ubuntu-server subiquity seed (config.sh flow).
@@ -435,18 +440,42 @@ func catalogTagsFor(osName, release, edition string) string {
 	return resolveArtifactTags(cat, osName, release, edition)
 }
 
-// vomAddrFor resolves the museum-documented guest address for the
-// standalone mkconf path — same best-effort contract as
-// catalogTagsFor ("" when the tool is absent or lookup fails).
-func vomAddrFor(osName, edition string) string {
+// vomFacts bundles the museum -info fields quickget-vm consumes when
+// generating a vom conf: the documented guest address (conf comment)
+// and the curator's boot script (boot_order= mapping).
+type vomFacts struct {
+	Addr       string
+	BootScript string
+}
+
+// bootOrder maps the museum's QEMU boot scripts onto -boot order
+// letters (a=floppy, c=first hard disk, d=CD-ROM). qemu_generic and
+// the non-QEMU launchers (86box/pcem/…) carry no device intent we can
+// honour under QEMU — empty means "firmware default".
+func (f vomFacts) bootOrder() string {
+	switch f.BootScript {
+	case "qemu_fd":
+		return "a"
+	case "qemu_hd":
+		return "c"
+	case "qemu_cd":
+		return "d"
+	}
+	return ""
+}
+
+// vomFactsFor resolves museum metadata for the standalone mkconf path
+// — same best-effort contract as catalogTagsFor (zero value when the
+// tool is absent or lookup fails).
+func vomFactsFor(osName, edition string) vomFacts {
 	if osName != "vom" {
-		return ""
+		return vomFacts{}
 	}
 	cat, err := qelib.FindTool("quickget-catalog")
 	if err != nil {
-		return ""
+		return vomFacts{}
 	}
-	return resolveVomAddress(cat, edition)
+	return resolveVomFacts(cat, edition)
 }
 
 // resolveArtifactTags asks quickget-catalog for the taxonomy tag ids
@@ -468,25 +497,27 @@ func resolveArtifactTags(cat, osName, release, edition string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// resolveVomAddress asks quickget-catalog machine-info for the
-// museum-documented guest address (network_addresses from the
-// machine's -info package, e.g. "ip:172.16.0.9"). Best-effort like
-// tags — "" on any failure or when the machine documents none.
-func resolveVomAddress(cat, edition string) string {
+// resolveVomFacts asks quickget-catalog machine-info for the museum
+// metadata quickget-vm stamps into the conf: network_addresses (the
+// curator-documented guest address, e.g. "ip:172.16.0.9") and
+// boot_script (the museum's intended boot device). Best-effort like
+// tags — zero value on any failure.
+func resolveVomFacts(cat, edition string) vomFacts {
 	if edition == "" {
-		return ""
+		return vomFacts{}
 	}
 	out, err := execCommand(cat, "machine-info", edition).Output()
 	if err != nil {
-		return ""
+		return vomFacts{}
 	}
 	var rec struct {
 		NetworkAddresses string `json:"network_addresses"`
+		BootScript       string `json:"boot_script"`
 	}
 	if json.Unmarshal(out, &rec) != nil {
-		return ""
+		return vomFacts{}
 	}
-	return rec.NetworkAddresses
+	return vomFacts{Addr: rec.NetworkAddresses, BootScript: rec.BootScript}
 }
 
 // resolveSHA turns the catalog's checksum hint into the expected

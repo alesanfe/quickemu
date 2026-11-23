@@ -4,16 +4,79 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
-	"github.com/alesanfe/quickemu/tools/qelib"
+	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
+	"time"
+
+	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
 // fetchString GETs a URL and returns the body (bounded). Mirrors web_pipe.
 // A var so tests can serve fixture pages without network.
-var fetchString = func(u string) (string, error) { return qelib.FetchString(u, 4<<20) }
+var fetchString = func(u string) (string, error) { return fetchStringCached(u) }
+
+// fetchStringCached wraps FetchString with a two-tier cache: an
+// in-process memo plus an on-disk copy under
+// $XDG_CACHE_HOME/quickget-catalog/fetch/ keyed by url hash with a
+// short TTL. Mirror index pages and checksum manifests are the hot
+// path for sweeps (`check-json` re-probes every cell); caching them
+// absorbs single-mirror outages like the turnkeylinux.org timeouts
+// without changing freshness semantics beyond the TTL.
+var fetchStringCached = newFetchCache(5 * time.Minute)
+
+// fetchCacheTTL bounds how long a cached body stays authoritative.
+func newFetchCache(ttl time.Duration) func(string) (string, error) {
+	var mu sync.Mutex
+	memo := map[string]string{}
+	cacheDir := func() string {
+		return filepath.Join(qelib.XDGCache(), "quickget-catalog", "fetch")
+	}
+	key := func(u string) string {
+		sum := sha256.Sum256([]byte(u))
+		return filepath.Join(cacheDir(), hex.EncodeToString(sum[:16])+".body")
+	}
+	return func(u string) (string, error) {
+		mu.Lock()
+		if body, ok := memo[u]; ok {
+			mu.Unlock()
+			return body, nil
+		}
+		mu.Unlock()
+
+		if p := key(u); p != "" {
+			if st, err := os.Stat(p); err == nil &&
+				time.Since(st.ModTime()) < ttl {
+				if b, err := os.ReadFile(p); err == nil {
+					mu.Lock()
+					memo[u] = string(b)
+					mu.Unlock()
+					return string(b), nil
+				}
+			}
+		}
+
+		body, err := qelib.FetchString(u, 4<<20)
+		if err != nil {
+			return "", err
+		}
+		mu.Lock()
+		memo[u] = body
+		mu.Unlock()
+		if p := key(u); p != "" {
+			if err := os.MkdirAll(filepath.Dir(p), 0700); err == nil {
+				_ = os.WriteFile(p, []byte(body), 0600)
+			}
+		}
+		return body, nil
+	}
+}
 
 // finalURL resolves the last redirect target (web_redirect parity).
 var finalURL = qelib.FinalURL
@@ -207,6 +270,7 @@ func resolveEntry(e *Entry, release, edition, arch string) resolution {
 	}
 	hash := ""
 	hashSrc := ""
+	signed := false
 	if e.HashURL != "" {
 		// %ISO% expands to the resolved ISO filename; ${URL}/${BASE} to
 		// the resolved base (hash_url templates dumped with raw vars).
@@ -219,6 +283,7 @@ func resolveEntry(e *Entry, release, edition, arch string) resolution {
 			} else {
 				hash = findHash(body, iso)
 			}
+			signed = verifyChecksumSignature(e, body, base, iso, release, edition, sub)
 		}
 	}
 	full := base
@@ -227,7 +292,30 @@ func resolveEntry(e *Entry, release, edition, arch string) resolution {
 	} else if iso != "" {
 		full = base + iso
 	}
-	return resolution{URL: full, Integrity: integrityOf(hash, hashSrc)}
+	res := resolution{URL: full, Integrity: integrityOf(hash, hashSrc)}
+	if signed && res.Integrity.Kind == IntegrityDigest {
+		res.Integrity.Kind = IntegritySigned
+	}
+	return res
+}
+
+// verifyChecksumSignature proves the checksum document itself: when
+// the entry declares sig_url + sig_kind + sig_key_url (OpenBSD's
+// signify scheme), fetch both, verify the signature over the sums
+// body — a tampered or spoofed checksum doc no longer counts as
+// authentic evidence. Failures degrade to plain digest, never upgrade.
+func verifyChecksumSignature(e *Entry, body, base, iso, release, edition string, sub func(string) string) bool {
+	if e.SigURL == "" || e.SigKeyURL == "" || e.SigKind != "signify" {
+		return false
+	}
+	sigURL := expandVars(sub(e.SigURL), base, iso, release, edition)
+	keyURL := expandVars(sub(e.SigKeyURL), base, iso, release, edition)
+	sig, err1 := fetchString(sigURL)
+	key, err2 := fetchString(keyURL)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	return qelib.VerifySignify([]byte(body), []byte(sig), []byte(key)) == nil
 }
 
 // canonicalEdition maps a user-supplied edition to the catalog's
@@ -290,6 +378,9 @@ var tagTokenRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
 //	  pantheon deepin-desktop phosh sugar miracle-wm
 //	category: desktop cli-only minimal lightweight security rescue
 //	  installer offline-installer network-installer developer mobile
+//	  beta (non-stable release — alpha/beta/pre-alpha/rc upstream)
+//	designated launcher (museum machines): emulator-qemu emulator-86box
+//	  emulator-pcem emulator-bochs emulator-pce emulator-mame emulator-other
 //	language: english-only spanish russian
 //	arch (transitional — real availability lives on arch/release_arches/
 //	  edition_arches; these remain until quickgui filters by the
@@ -308,7 +399,11 @@ var knownArtifactTags = map[string]bool{
 	"lightweight": true, "security": true, "rescue": true,
 	"installer": true, "offline-installer": true,
 	"network-installer": true, "developer": true, "mobile": true,
-	"english-only": true, "spanish": true, "russian": true,
+	"beta":          true,
+	"emulator-qemu": true, "emulator-86box": true, "emulator-pcem": true,
+	"emulator-bochs": true, "emulator-pce": true, "emulator-mame": true,
+	"emulator-other": true,
+	"english-only":   true, "spanish": true, "russian": true,
 	"x86": true, "x86_64": true,
 }
 
@@ -328,6 +423,13 @@ var knownArtifactTags = map[string]bool{
 // (bazzite deck-*, peppermint devuan-*) stay exact-only so an
 // ambiguous query cannot union contradictory tags.
 func artifactTags(e *Entry, release, edition string) []string {
+	if e.OS == "vom" {
+		// Per-machine tags derived from the embedded -info metadata
+		// when present; otherwise the declared wildcard row applies.
+		if tags := vomMachineTags(edition); len(tags) > 0 {
+			return tags
+		}
+	}
 	arts, _ := e.Metadata["artifacts"].([]any)
 	if tags := artifactRows(arts, release, edition, ""); len(tags) > 0 || edition == "" {
 		return tags

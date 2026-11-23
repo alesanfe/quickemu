@@ -43,6 +43,22 @@ func TestScrapeArtixlinux(t *testing.T) {
 	if err != nil || sha != artixSHAOpenbox {
 		t.Fatalf("openbox: %q %q %v", u, sha, err)
 	}
+	// Per-edition cadence: "base" only ships 20240101 — a release pin
+	// (or the global latest alias) naming 20240102 must fall back to
+	// the newest date that actually exists for that edition instead
+	// of 404ing on a file upstream never built.
+	r3, err := scrape("artixlinux", "20240102", "base", "amd64")
+	u = r3.URL
+	sha = r3.Integrity.Digest
+	if err != nil {
+		t.Fatalf("base fallback: %v", err)
+	}
+	if !strings.HasSuffix(u, "artix-base-20240101-x86_64.iso") {
+		t.Fatalf("base fallback url %q", u)
+	}
+	if sha != artixSHAOld {
+		t.Fatalf("base fallback sha %q want %q", sha, artixSHAOld)
+	}
 }
 
 func TestReleasesArtix(t *testing.T) {

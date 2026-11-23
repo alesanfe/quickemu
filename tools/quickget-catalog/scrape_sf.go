@@ -535,6 +535,7 @@ var sfResolvers = map[string]osResolver{
 		}
 		sha := ""
 		if b, err := fetchString("https://sourceforge.net/projects/nemesis-linux/files/ISO/sha256sums.txt/download"); err == nil {
+			recordSumSource("https://sourceforge.net/projects/nemesis-linux/files/ISO/sha256sums.txt/download")
 			sha = sumForISO(b, u[strings.LastIndex(strings.TrimSuffix(u, "/download"), "/")+1:])
 		}
 		return u, sha, nil

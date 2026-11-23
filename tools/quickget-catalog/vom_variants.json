@@ -1,0 +1,2288 @@
+{
+"386bsd": {
+"name": "386BSD",
+"path": "386bsd",
+"is_os": true,
+"introduced": "1992",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli, gui"
+},
+"aireos": {
+"name": "Airemix AireOS",
+"path": "aireos",
+"is_os": true,
+"introduced": "2004>",
+"discontinued": "2006<?",
+"countries": "jp",
+"basic_architectures": "monolithic/resident_monitor",
+"ui_types": "cli"
+},
+"aix_ps2_370": {
+"basic_architectures": "monolithic/typical",
+"developers": "ibm",
+"discontinued": "1995",
+"introduced": "1989?",
+"is_os": true,
+"name": "AIX PS/2 and 370",
+"path": "aix_ps2_370",
+"ui_types": "cli, gui"
+},
+"aros": {
+"basic_architectures": "microkernel/atypical",
+"introduced": "1995",
+"is_os": true,
+"name": "AROS",
+"path": "aros",
+"ui_types": "cli, gui/desktop"
+},
+"aros/aros_max": {
+"introduced": "2004<",
+"is_os": true,
+"name": "AROS-Max",
+"parent": "aros",
+"path": "aros/aros_max"
+},
+"aros/aros_one": {
+"introduced": "2010>?",
+"is_os": true,
+"name": "AROS One",
+"parent": "aros",
+"path": "aros/aros_one"
+},
+"arx": {
+"name": "ARX",
+"path": "arx",
+"is_os": true,
+"introduced": "1996?",
+"discontinued": "2009<",
+"developers": "seoul_natl_univ",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli"
+},
+"atheos": {
+"basic_architectures": "monolithic/typical",
+"discontinued": "2001?",
+"introduced": "1995>",
+"is_os": true,
+"name": "AtheOS",
+"path": "atheos",
+"ui_types": "gui/desktop, cli"
+},
+"atheos/syllable": {
+"introduced": "2002",
+"is_os": true,
+"name": "Syllable",
+"parent": "atheos",
+"path": "atheos/syllable"
+},
+"atrax": {
+"name": "Atrax",
+"path": "atrax",
+"is_os": true,
+"introduced": "2003<?",
+"discontinued": "2003>?",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli"
+},
+"b-right": {
+"basic_architectures": "microkernel",
+"developers": "pmc",
+"introduced": "1996?",
+"is_os": true,
+"name": "B-right",
+"other_names": "3B",
+"path": "b-right",
+"ui_types": "cli, gui/desktop"
+},
+"b-right/b-right_v": {
+"developers": "pmc, panasonic",
+"introduced": "1998",
+"is_os": true,
+"name": "B-right/V",
+"parent": "b-right",
+"path": "b-right/b-right_v"
+},
+"barbux": {
+"name": "Barbux",
+"path": "barbux",
+"is_os": true,
+"introduced": "2004<",
+"discontinued": "2004>",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli"
+},
+"beos": {
+"basic_architectures": "monolithic/typical",
+"developers": "be",
+"discontinued": "2000",
+"introduced": "1994",
+"is_os": true,
+"name": "BeOS",
+"path": "beos",
+"ui_types": "gui/desktop, cli"
+},
+"beos/zeta": {
+"developers": "be, yellowtab, magnussoft",
+"discontinued": "2007",
+"introduced": "2004",
+"is_os": true,
+"name": "Zeta",
+"parent": "beos",
+"path": "beos/zeta"
+},
+"blinkos": {
+"name": "BlinkOS",
+"path": "blinkos",
+"is_os": true,
+"introduced": "2004<",
+"discontinued": "2004>",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli"
+},
+"bluebottle": {
+"name": "Bluebottle (AOS)",
+"path": "bluebottle",
+"is_os": true,
+"introduced": "2002",
+"developers": "eth",
+"basic_architectures": "language_based",
+"ui_types": "gui"
+},
+"blueillusionos": {
+"name": "BlueIllusion OS",
+"path": "blueillusionos",
+"is_os": true,
+"introduced": "2004<",
+"discontinued": "2004>",
+"basic_architectures": "microkernel",
+"ui_types": "cli, gui"
+},
+"borealis_os": {
+"name": "Borealis",
+"path": "borealis_os",
+"is_os": true,
+"introduced": "2005<",
+"discontinued": "2005>",
+"basic_architectures": "monolithic",
+"ui_types": "tui"
+},
+"bow": {
+"name": "BOW (BSD on Windows)",
+"path": "bow",
+"is_os": true,
+"introduced": "1990>",
+"discontinued": "1999<",
+"countries": "jp",
+"basic_architectures": "monolithic",
+"ui_types": "cli"
+},
+"bs_os": {
+"name": "Boot Sector OS",
+"path": "bs_os",
+"is_os": true,
+"introduced": "2000>",
+"discontinued": "2009<",
+"basic_architectures": "monolithic/resident_monitor",
+"ui_types": "cli"
+},
+"bsd_os": {
+"basic_architectures": "monolithic/typical",
+"developers": "bsdi",
+"discontinued": "2003",
+"introduced": "1992",
+"is_os": true,
+"name": "BSD/OS",
+"path": "bsd_os",
+"ui_types": "cli, gui"
+},
+"btron286": {
+"basic_architectures": "monolithic/atypical",
+"developers": "panasonic, pmc",
+"discontinued": "1996",
+"introduced": "1984?",
+"is_os": true,
+"name": "BTRON286",
+"path": "btron286",
+"ui_types": "gui/desktop"
+},
+"btron286/1b": {
+"developers": "panasonic, pmc",
+"discontinued": "1996",
+"introduced": "1991",
+"is_os": true,
+"name": "1B",
+"parent": "btron286",
+"path": "btron286/1b"
+},
+"bugos": {
+"name": "BugOS",
+"path": "bugos",
+"is_os": true,
+"introduced": "2006<?",
+"discontinued": "2006>?",
+"basic_architectures": "language_based",
+"ui_types": "cli"
+},
+"choices": {
+"basic_architectures": "monolithic/atypical",
+"developers": "uiuc",
+"discontinued": "2007",
+"introduced": "1987",
+"is_os": true,
+"name": "Choices",
+"path": "choices",
+"ui_types": "cli"
+},
+"clicker32": {
+"name": "Clicker32",
+"path": "clicker32",
+"is_os": true,
+"introduced": "2006<",
+"discontinued": "2006>",
+"basic_architectures": "microkernel",
+"ui_types": "tui"
+},
+"cnix": {
+"name": "Cnix",
+"path": "cnix",
+"is_os": true,
+"introduced": "2000>?",
+"discontinued": "2009<?",
+"countries": "cn",
+"basic_architectures": "monolithic",
+"ui_types": "cli"
+},
+"coherent": {
+"name": "Coherent",
+"path": "coherent",
+"is_os": true,
+"introduced": "1980",
+"discontinued": "1994",
+"developers": "mwc",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli, gui"
+},
+"contos": {
+"name": "ContOS",
+"path": "contos",
+"is_os": true,
+"introduced": "2002<",
+"discontinued": "2002>",
+"basic_architectures": "microkernel",
+"ui_types": "cli"
+},
+"cpm86": {
+"basic_architectures": "monolithic/resident_monitor",
+"developers": "dri",
+"discontinued": "1989<?",
+"introduced": "1981",
+"is_os": true,
+"name": "CP/M-86",
+"path": "cpm86",
+"ui_types": "cli"
+},
+"cpm86/dri_pc": {
+"developers": "dri",
+"discontinued": "1986?",
+"introduced": "1981?",
+"is_os": true,
+"name": "CP/M-86 for PC",
+"parent": "cpm86",
+"path": "cpm86/dri_pc"
+},
+"cpm86/pcpm86": {
+"developers": "dri",
+"discontinued": "1986>",
+"introduced": "1983?",
+"is_os": true,
+"name": "Personal CP/M-86",
+"parent": "cpm86",
+"path": "cpm86/pcpm86"
+},
+"cpm86/pcpm86/dri_pc": {
+"developers": "dri",
+"discontinued": "1986>",
+"introduced": "1983?",
+"is_os": true,
+"name": "Personal CP/M-86 for PC",
+"parent": "cpm86/pcpm86",
+"path": "cpm86/pcpm86/dri_pc"
+},
+"ctos": {
+"basic_architectures": "microkernel",
+"developers": "convergent, unisys",
+"discontinued": "1997>",
+"introduced": "1980",
+"is_os": true,
+"name": "CTOS",
+"path": "ctos",
+"ui_types": "cli, tui"
+},
+"darwin": {
+"basic_architectures": "monolithic",
+"developers": "apple",
+"introduced": "1999",
+"is_os": true,
+"name": "Darwin",
+"path": "darwin",
+"ui_types": "cli, gui"
+},
+"darwin/opendarwin": {
+"discontinued": "2004",
+"introduced": "2002",
+"is_os": true,
+"name": "OpenDarwin",
+"parent": "darwin",
+"path": "darwin/opendarwin"
+},
+"dcp": {
+"name": "DCP",
+"path": "dcp",
+"is_os": true,
+"introduced": "1988<",
+"discontinued": "1989>",
+"developers": "robotron",
+"basic_architectures": "monolithic/resident_monitor",
+"ui_types": "cli"
+},
+"debian_gnu_kfreebsd": {
+"basic_architectures": "monolithic/typical",
+"discontinued": "2023",
+"introduced": "2000>",
+"is_os": true,
+"name": "Debian GNU/kFreeBSD",
+"path": "debian_gnu_kfreebsd",
+"ui_types": "cli, gui"
+},
+"dex": {
+"name": "DEX",
+"path": "dex",
+"is_os": true,
+"introduced": "2004<",
+"discontinued": "2004>",
+"basic_architectures": "monolithic",
+"ui_types": "cli"
+},
+"dex4u": {
+"name": "Dex4u",
+"path": "dex4u",
+"is_os": true,
+"introduced": "2005<",
+"discontinued": "2005>",
+"basic_architectures": "monolithic/resident_monitor",
+"ui_types": "cli"
+},
+"dgux": {
+"name": "DG/UX",
+"path": "dgux",
+"is_os": true,
+"introduced": "1988?",
+"discontinued": "2001",
+"developers": "dg",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli, gui"
+},
+"dos": {
+"basic_architectures": "monolithic/resident_monitor",
+"developers": "microsoft, ibm",
+"discontinued": "2003",
+"introduced": "1980",
+"is_os": true,
+"name": "MS/86/PC-DOS",
+"path": "dos",
+"ui_types": "cli"
+},
+"dos/ms-dos": {
+"developers": "microsoft",
+"discontinued": "2003",
+"introduced": "1981",
+"is_os": true,
+"name": "MS-DOS",
+"parent": "dos",
+"path": "dos/ms-dos"
+},
+"dos/ms-dos/compaq": {
+"developers": "microsoft, compaq",
+"discontinued": "1995<",
+"introduced": "1982",
+"is_os": true,
+"name": "Compaq MS-DOS",
+"parent": "dos/ms-dos",
+"path": "dos/ms-dos/compaq"
+},
+"dos/ms-dos/ms_pc": {
+"developers": "microsoft",
+"discontinued": "1994",
+"introduced": "1981>",
+"is_os": true,
+"name": "MS-DOS (PC reference version)",
+"parent": "dos/ms-dos",
+"path": "dos/ms-dos/ms_pc"
+},
+"dos/ms-dos/toshiba": {
+"developers": "microsoft, toshiba",
+"discontinued": "1994<?",
+"introduced": "1981>",
+"is_os": true,
+"name": "Toshiba MS-DOS",
+"parent": "dos/ms-dos",
+"path": "dos/ms-dos/toshiba"
+},
+"dos/pc-dos": {
+"developers": "microsoft, ibm",
+"discontinued": "1998",
+"introduced": "1981",
+"is_os": true,
+"name": "PC-DOS",
+"parent": "dos",
+"path": "dos/pc-dos"
+},
+"dr-dos": {
+"basic_architectures": "monolithic/resident_monitor, monolithic/atypical",
+"developers": "dri, novell",
+"discontinued": "2011",
+"introduced": "1988",
+"is_os": true,
+"name": "DR-DOS",
+"path": "dr-dos",
+"ui_types": "cli"
+},
+"dragonflybsd": {
+"name": "DragonFly BSD",
+"path": "dragonflybsd",
+"is_os": true,
+"introduced": "2004",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli, gui"
+},
+"drex": {
+"name": "dr'ex",
+"path": "drex",
+"is_os": true,
+"introduced": "2004<",
+"discontinued": "2004>",
+"basic_architectures": "microkernel/atypical/exokernel",
+"ui_types": "cli"
+},
+"drops": {
+"basic_architectures": "microkernel",
+"developers": "tud",
+"discontinued": "2006",
+"introduced": "2004<",
+"is_os": true,
+"name": "DROPS",
+"path": "drops",
+"ui_types": "gui, cli"
+},
+"drops/tudos": {
+"developers": "tud",
+"discontinued": "2006",
+"introduced": "2006",
+"is_os": true,
+"name": "TUD:OS",
+"parent": "drops",
+"path": "drops/tudos"
+},
+"dst": {
+"name": "Desert Spring-Time",
+"path": "dst",
+"is_os": true,
+"introduced": "2005<",
+"discontinued": "2005>",
+"basic_architectures": "monolithic/megalithic",
+"ui_types": "cli, gui"
+},
+"eclipseos": {
+"name": "Eclipse OS",
+"path": "eclipseos",
+"is_os": true,
+"introduced": "2004<",
+"discontinued": "2004>",
+"basic_architectures": "monolithic/megalithic",
+"ui_types": "cli"
+},
+"ecos": {
+"basic_architectures": "monolithic/megalithic/unikernel",
+"discontinued": "2017",
+"introduced": "1998",
+"is_os": true,
+"name": "eCos",
+"path": "ecos"
+},
+"elks": {
+"name": "ELKS",
+"path": "elks",
+"is_os": true,
+"introduced": "1999",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli"
+},
+"eoslx": {
+"name": "E/OS LX",
+"path": "eoslx",
+"is_os": true,
+"introduced": "2003?",
+"discontinued": "2005>",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli, gui/desktop"
+},
+"eota": {
+"name": "EOTA",
+"path": "eota",
+"is_os": true,
+"introduced": "2000>?",
+"countries": "jp",
+"basic_architectures": "microkernel",
+"ui_types": "cli"
+},
+"es": {
+"name": "Nintendo ES",
+"path": "es",
+"is_os": true,
+"introduced": "2008<",
+"discontinued": "2008>",
+"developers": "nintendo",
+"basic_architectures": "monolithic",
+"ui_types": "cli"
+},
+"escape": {
+"name": "Escape",
+"path": "escape",
+"is_os": true,
+"introduced": "2010<",
+"discontinued": "2010>",
+"basic_architectures": "microkernel",
+"ui_types": "cli, gui"
+},
+"exclaim": {
+"name": "Exclaim",
+"path": "exclaim",
+"is_os": true,
+"introduced": "2008<",
+"discontinued": "2008>",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli"
+},
+"fiwix": {
+"name": "Fiwix",
+"path": "fiwix",
+"is_os": true,
+"introduced": "2000>?",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli"
+},
+"flexos": {
+"basic_architectures": "monolithic",
+"developers": "dri",
+"discontinued": "2020",
+"introduced": "1985",
+"is_os": true,
+"name": "FlexOS",
+"path": "flexos",
+"ui_types": "cli, gui/desktop"
+},
+"flexos/s5-dos_mt": {
+"developers": "dri, siemens",
+"discontinued": "2000>",
+"introduced": "1985>",
+"is_os": true,
+"name": "S5-DOS/MT",
+"parent": "flexos",
+"path": "flexos/s5-dos_mt"
+},
+"fmios": {
+"name": "FMI/OS",
+"path": "fmios",
+"is_os": true,
+"introduced": "2005<",
+"discontinued": "2011<",
+"basic_architectures": "microkernel",
+"ui_types": "cli"
+},
+"forthos": {
+"name": "ForthOS",
+"path": "forthos",
+"is_os": true,
+"introduced": "2012<",
+"discontinued": "2012>",
+"basic_architectures": "monolithic/interpreter",
+"ui_types": "cli"
+},
+"freebsd": {
+"basic_architectures": "monolithic/typical",
+"introduced": "1993",
+"is_os": true,
+"name": "FreeBSD",
+"path": "freebsd",
+"ui_types": "cli, gui"
+},
+"freebsd/pc-bsd": {
+"discontinued": "2018",
+"introduced": "2005",
+"is_os": true,
+"name": "PC-BSD (FreeBSD)",
+"parent": "freebsd",
+"path": "freebsd/pc-bsd"
+},
+"freedos": {
+"name": "FreeDOS",
+"path": "freedos",
+"is_os": true,
+"introduced": "1994",
+"basic_architectures": "monolithic/resident_monitor",
+"ui_types": "cli"
+},
+"freedos32": {
+"name": "FreeDOS 32",
+"path": "freedos32",
+"is_os": true,
+"introduced": "2000>",
+"discontinued": "2021>",
+"basic_architectures": "monolithic",
+"ui_types": "cli"
+},
+"freenos": {
+"name": "FreeNOS",
+"path": "freenos",
+"is_os": true,
+"introduced": "2009<",
+"discontinued": "2009>",
+"basic_architectures": "microkernel",
+"ui_types": "cli"
+},
+"freevms": {
+"name": "FreeVMS",
+"path": "freevms",
+"is_os": true,
+"introduced": "2000>",
+"basic_architectures": "monolithic",
+"ui_types": "cli"
+},
+"fsd-amoeba": {
+"name": "FSD-Amoeba",
+"path": "fsd-amoeba",
+"is_os": true,
+"introduced": "2002",
+"discontinued": "2002",
+"basic_architectures": "microkernel",
+"ui_types": "cli, gui"
+},
+"genode": {
+"basic_architectures": "microkernel",
+"developers": "genode_labs",
+"introduced": "2008",
+"is_os": true,
+"name": "Genode",
+"path": "genode",
+"ui_types": "cli, gui"
+},
+"genode/sculpt": {
+"developers": "genode_labs",
+"introduced": "2018",
+"is_os": true,
+"name": "Genode (Sculpt)",
+"parent": "genode",
+"path": "genode/sculpt"
+},
+"geoworks": {
+"basic_architectures": "monolithic",
+"developers": "berkeley_softworks, breadbox",
+"introduced": "1990",
+"is_os": true,
+"name": "GeoWorks/Ensemble",
+"path": "geoworks",
+"ui_types": "gui/desktop"
+},
+"geoworks/pen_geos": {
+"developers": "berkeley_softworks",
+"introduced": "1992",
+"is_os": true,
+"name": "PEN/GEOS",
+"parent": "geoworks",
+"path": "geoworks/pen_geos"
+},
+"gnu_hurd": {
+"basic_architectures": "microkernel",
+"introduced": "1990",
+"is_os": true,
+"name": "GNU/Hurd",
+"path": "gnu_hurd",
+"ui_types": "cli, gui"
+},
+"gnu_hurd/debian": {
+"introduced": "1998",
+"is_os": true,
+"name": "Debian GNU/Hurd",
+"parent": "gnu_hurd",
+"path": "gnu_hurd/debian"
+},
+"gnu_hurd_l4": {
+"basic_architectures": "microkernel",
+"discontinued": "2005>",
+"introduced": "2005<",
+"is_os": true,
+"name": "Hurd/L4",
+"path": "gnu_hurd_l4",
+"ui_types": "cli"
+},
+"grid-os": {
+"name": "GRiD-OS",
+"path": "grid-os",
+"is_os": true,
+"introduced": "1982",
+"discontinued": "2000<",
+"developers": "grid",
+"basic_architectures": "monolithic",
+"ui_types": "gui, cli"
+},
+"haiku": {
+"basic_architectures": "monolithic/typical",
+"introduced": "2002",
+"is_os": true,
+"name": "Haiku",
+"path": "haiku",
+"ui_types": "gui/desktop, cli"
+},
+"hamsteros": {
+"name": "HamsterOS",
+"path": "hamsteros",
+"is_os": true,
+"introduced": "2003<",
+"discontinued": "2003>",
+"basic_architectures": "monolithic/megalithic",
+"ui_types": "cli"
+},
+"hanaos": {
+"basic_architectures": "monolithic",
+"countries": "cn",
+"discontinued": "2017>",
+"introduced": "2017<",
+"is_os": true,
+"name": "HanaOS",
+"path": "hanaos",
+"ui_types": "gui, cli"
+},
+"hanoios": {
+"name": "HanoiOS",
+"path": "hanoios",
+"is_os": true,
+"introduced": "1998?",
+"discontinued": "1998?",
+"basic_architectures": "monolithic/megalithic",
+"ui_types": "cli"
+},
+"hariboteos": {
+"name": "HariboteOS",
+"path": "hariboteos",
+"is_os": true,
+"introduced": "2006<",
+"discontinued": "2006>",
+"countries": "cn",
+"basic_architectures": "monolithic",
+"ui_types": "cli, gui"
+},
+"helenos": {
+"name": "HelenOS",
+"path": "helenos",
+"is_os": true,
+"introduced": "2006",
+"basic_architectures": "microkernel",
+"ui_types": "cli, gui"
+},
+"hop": {
+"name": "hOp/House",
+"path": "hop",
+"is_os": true,
+"introduced": "2004<",
+"discontinued": "2004>",
+"basic_architectures": "monolithic",
+"ui_types": "cli, gui"
+},
+"idris": {
+"basic_architectures": "monolithic/typical",
+"developers": "whitesmiths",
+"discontinued": "1988?",
+"introduced": "1979",
+"is_os": true,
+"name": "Idris",
+"path": "idris",
+"ui_types": "cli"
+},
+"jarios": {
+"name": "JariOS",
+"path": "jarios",
+"is_os": true,
+"introduced": "2009<",
+"discontinued": "2009>",
+"basic_architectures": "microkernel",
+"ui_types": "cli"
+},
+"jnode": {
+"name": "JNode",
+"path": "jnode",
+"is_os": true,
+"introduced": "2003",
+"discontinued": "2016",
+"basic_architectures": "language_based",
+"ui_types": "cli, gui"
+},
+"jtmos": {
+"name": "JTMOS",
+"path": "jtmos",
+"is_os": true,
+"introduced": "2003<",
+"discontinued": "2003>",
+"basic_architectures": "monolithic",
+"ui_types": "cli"
+},
+"jx": {
+"basic_architectures": "language_based",
+"developers": "university_of_erlangen",
+"discontinued": "2007",
+"introduced": "2002<",
+"is_os": true,
+"name": "JX",
+"path": "jx",
+"ui_types": "gui"
+},
+"kid_os": {
+"name": "Kid Operating System",
+"path": "kid_os",
+"is_os": true,
+"introduced": "2003<",
+"discontinued": "2005",
+"countries": "fr",
+"basic_architectures": "monolithic",
+"ui_types": "cli"
+},
+"kolibrios": {
+"name": "KolibriOS",
+"path": "kolibrios",
+"is_os": true,
+"introduced": "2004",
+"basic_architectures": "monolithic",
+"ui_types": "gui/desktop, cli"
+},
+"l3": {
+"basic_architectures": "microkernel",
+"developers": "gmd, accomodat",
+"discontinued": "1994>",
+"introduced": "1989<",
+"is_os": true,
+"name": "L3",
+"path": "l3",
+"ui_types": "cli, tui"
+},
+"l4_pistachio_demo": {
+"name": "L4/Pistachio demo (pingpong)",
+"path": "l4_pistachio_demo",
+"is_os": true,
+"introduced": "2004<",
+"discontinued": "2004>",
+"basic_architectures": "microkernel",
+"ui_types": "tui"
+},
+"l4minix-e": {
+"name": "L4Minix-E",
+"path": "l4minix-e",
+"is_os": true,
+"introduced": "2001<",
+"discontinued": "2004>",
+"developers": "nii, vu",
+"basic_architectures": "microkernel",
+"ui_types": "cli"
+},
+"l4minix-s": {
+"name": "L4Minix-S",
+"path": "l4minix-s",
+"is_os": true,
+"introduced": "2001>",
+"discontinued": "2004",
+"developers": "nii, vu",
+"basic_architectures": "microkernel",
+"ui_types": "cli"
+},
+"linux": {
+"basic_architectures": "monolithic/typical",
+"introduced": "1991",
+"is_os": true,
+"name": "Standard Linux",
+"path": "linux",
+"ui_types": "cli, gui"
+},
+"linux/a-linux": {
+"discontinued": "2002?",
+"introduced": "2002",
+"is_os": true,
+"name": "a-linux",
+"parent": "linux",
+"path": "linux/a-linux",
+"ui_types": "cli"
+},
+"linux/boot_root": {
+"discontinued": "1992>?",
+"introduced": "1991",
+"is_os": true,
+"name": "Linux (boot/root)",
+"parent": "linux",
+"path": "linux/boot_root",
+"ui_types": "cli"
+},
+"linux/caldera_openlinux": {
+"developers": "caldera",
+"discontinued": "2002",
+"introduced": "1997",
+"is_os": true,
+"name": "Caldera OpenLinux",
+"parent": "linux",
+"path": "linux/caldera_openlinux",
+"ui_types": "cli, gui/desktop"
+},
+"linux/debian": {
+"introduced": "1994",
+"is_os": true,
+"name": "Debian GNU/Linux",
+"parent": "linux",
+"path": "linux/debian",
+"ui_types": "cli, gui"
+},
+"linux/debian/deadcd": {
+"discontinued": "2004>",
+"introduced": "2004<",
+"is_os": true,
+"name": "DeadCD",
+"parent": "linux/debian",
+"path": "linux/debian/deadcd"
+},
+"linux/debian/xenophilia": {
+"discontinued": "2005>",
+"introduced": "2005",
+"is_os": true,
+"name": "Xenophilia GNU/Linux",
+"parent": "linux/debian",
+"path": "linux/debian/xenophilia"
+},
+"linux/dlx": {
+"discontinued": "1996>",
+"introduced": "1995?",
+"is_os": true,
+"name": "DLX Linux",
+"parent": "linux",
+"path": "linux/dlx",
+"ui_types": "cli"
+},
+"linux/lindows": {
+"developers": "linspire",
+"introduced": "2001",
+"is_os": true,
+"name": "LindowsOS/Linspire",
+"parent": "linux",
+"path": "linux/lindows",
+"ui_types": "cli, gui/desktop"
+},
+"linux/mandrake": {
+"developers": "mandrake",
+"discontinued": "2011",
+"introduced": "1998",
+"is_os": true,
+"name": "MandrakeLinux",
+"parent": "linux",
+"path": "linux/mandrake",
+"ui_types": "cli, gui/desktop"
+},
+"linux/maxos": {
+"developers": "alta_terra",
+"discontinued": "2000?",
+"introduced": "2000",
+"is_os": true,
+"name": "MaxOS Linux",
+"parent": "linux",
+"path": "linux/maxos",
+"ui_types": "cli, gui/desktop"
+},
+"linux/mcc_interim": {
+"discontinued": "1996",
+"introduced": "1992",
+"is_os": true,
+"name": "MCC Interim Linux",
+"parent": "linux",
+"path": "linux/mcc_interim",
+"ui_types": "cli"
+},
+"linux/mulinux": {
+"countries": "it",
+"discontinued": "2004",
+"introduced": "2002<",
+"is_os": true,
+"name": "muLinux",
+"parent": "linux",
+"path": "linux/mulinux",
+"ui_types": "cli, gui"
+},
+"linux/mungkie": {
+"discontinued": "2003>",
+"introduced": "2003<",
+"is_os": true,
+"name": "Mungkie Linux",
+"parent": "linux",
+"path": "linux/mungkie",
+"ui_types": "cli, gui"
+},
+"linux/pragma": {
+"discontinued": "1998>",
+"introduced": "1998<",
+"is_os": true,
+"name": "Pragma Linux",
+"parent": "linux",
+"path": "linux/pragma",
+"ui_types": "cli"
+},
+"linux/red_hat": {
+"developers": "red_hat",
+"introduced": "1995",
+"is_os": true,
+"name": "Red Hat Linux",
+"parent": "linux",
+"path": "linux/red_hat",
+"ui_types": "cli, gui"
+},
+"linux/red_hat/qemu_x86_demo": {
+"discontinued": "2003>",
+"introduced": "2003",
+"is_os": true,
+"name": "QEMU x86 Linux demo",
+"parent": "linux/red_hat",
+"path": "linux/red_hat/qemu_x86_demo"
+},
+"linux/slackware": {
+"introduced": "1993",
+"is_os": true,
+"name": "Slackware",
+"parent": "linux",
+"path": "linux/slackware",
+"ui_types": "cli, gui"
+},
+"linux/sls": {
+"discontinued": "1993>",
+"introduced": "1992",
+"is_os": true,
+"name": "Softlanding Linux System",
+"parent": "linux",
+"path": "linux/sls",
+"ui_types": "cli, gui"
+},
+"linux/tamu": {
+"developers": "tamu",
+"discontinued": "1995>",
+"introduced": "1995<",
+"is_os": true,
+"name": "TAMU Linux",
+"parent": "linux",
+"path": "linux/tamu",
+"ui_types": "cli, gui"
+},
+"linux/tomsrtbt": {
+"discontinued": "2002",
+"introduced": "2002<",
+"is_os": true,
+"name": "TomsRtBt",
+"parent": "linux",
+"path": "linux/tomsrtbt",
+"ui_types": "cli"
+},
+"linux/ubuntu": {
+"developers": "canonical",
+"introduced": "2004",
+"is_os": true,
+"name": "Ubuntu",
+"parent": "linux",
+"path": "linux/ubuntu",
+"ui_types": "cli, gui/desktop"
+},
+"linux/xwoaf": {
+"discontinued": "2005>",
+"introduced": "2004<",
+"is_os": true,
+"name": "xwoaf",
+"parent": "linux",
+"path": "linux/xwoaf",
+"ui_types": "cli, gui"
+},
+"linux/yggdrasil": {
+"developers": "yggdrasil",
+"discontinued": "1995>",
+"introduced": "1992",
+"is_os": true,
+"name": "Yggdrasil Linux/GNU/X",
+"parent": "linux",
+"path": "linux/yggdrasil",
+"ui_types": "cli, gui"
+},
+"linux_0.0_replica": {
+"basic_architectures": "monolithic/megalithic",
+"discontinued": "2004",
+"introduced": "2004",
+"is_os": true,
+"name": "Linux 0.0 replica",
+"path": "linux_0.0_replica"
+},
+"lp49": {
+"name": "LP49",
+"path": "lp49",
+"is_os": true,
+"introduced": "2006>",
+"discontinued": "2010<",
+"developers": "nii, lucent",
+"basic_architectures": "monolithic/hybrid/uniform_extensible",
+"ui_types": "cli"
+},
+"lseos": {
+"name": "LSE/OS",
+"path": "lseos",
+"is_os": true,
+"introduced": "2004<",
+"discontinued": "2006",
+"developers": "lse",
+"basic_architectures": "microkernel",
+"ui_types": "cli"
+},
+"lynxos": {
+"name": "LynxOS",
+"path": "lynxos",
+"is_os": true,
+"introduced": "1988?",
+"developers": "lynx",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli, gui"
+},
+"mach386": {
+"name": "Mach386",
+"path": "mach386",
+"is_os": true,
+"introduced": "1992<",
+"discontinued": "1996<",
+"developers": "mtxinu",
+"basic_architectures": "monolithic/typical, microkernel/single_server",
+"ui_types": "cli, gui"
+},
+"managarm": {
+"name": "Managarm",
+"path": "managarm",
+"is_os": true,
+"introduced": "2016",
+"basic_architectures": "microkernel",
+"ui_types": "cli, gui/desktop"
+},
+"menuetos": {
+"name": "MenuetOS",
+"path": "menuetos",
+"is_os": true,
+"introduced": "2000",
+"basic_architectures": "monolithic/typical",
+"ui_types": "gui/desktop, cli"
+},
+"menuetos64": {
+"name": "MenuetOS 64",
+"path": "menuetos64",
+"is_os": true,
+"introduced": "2005<",
+"basic_architectures": "monolithic",
+"ui_types": "gui/desktop, cli"
+},
+"microport_sysv_at": {
+"basic_architectures": "monolithic/typical",
+"developers": "microport",
+"discontinued": "1987>",
+"introduced": "1987<",
+"is_os": true,
+"name": "Microport System V/AT",
+"path": "microport_sysv_at",
+"ui_types": "cli"
+},
+"mikeos": {
+"name": "MikeOS",
+"path": "mikeos",
+"is_os": true,
+"introduced": "2007?",
+"basic_architectures": "monolithic",
+"ui_types": "tui"
+},
+"minirighi": {
+"name": "Minirighi",
+"path": "minirighi",
+"is_os": true,
+"introduced": "2003<",
+"discontinued": "2008",
+"countries": "it",
+"basic_architectures": "monolithic",
+"ui_types": "cli"
+},
+"minix": {
+"name": "Minix",
+"path": "minix",
+"is_os": true,
+"introduced": "1987",
+"discontinued": "2017",
+"developers": "vu",
+"basic_architectures": "microkernel",
+"ui_types": "cli, gui"
+},
+"minix-vmd": {
+"name": "Minix-VMD",
+"path": "minix-vmd",
+"is_os": true,
+"introduced": "1996<",
+"discontinued": "1996>",
+"basic_architectures": "microkernel",
+"ui_types": "cli, gui"
+},
+"mintia": {
+"basic_architectures": "monolithic",
+"developers": "hyenasky",
+"introduced": "2020",
+"is_os": true,
+"name": "MINTIA",
+"path": "mintia",
+"ui_types": "cli"
+},
+"mir": {
+"name": "MIR",
+"path": "mir",
+"is_os": true,
+"introduced": "2004<",
+"discontinued": "2004>",
+"basic_architectures": "monolithic",
+"ui_types": "cli"
+},
+"mnos": {
+"basic_architectures": "microkernel",
+"developers": "miray",
+"discontinued": "2006>",
+"introduced": "2003<",
+"is_os": true,
+"name": "μnOS",
+"path": "mnos",
+"ui_types": "cli, gui"
+},
+"mobius": {
+"name": "The Möbius",
+"path": "mobius",
+"is_os": true,
+"introduced": "2004<",
+"discontinued": "2004>",
+"basic_architectures": "monolithic",
+"ui_types": "cli"
+},
+"modulos": {
+"name": "ModulOS",
+"path": "modulos",
+"is_os": true,
+"introduced": "2003<",
+"discontinued": "2003>",
+"basic_architectures": "monolithic/atypical",
+"ui_types": "cli"
+},
+"mona": {
+"name": "Mona",
+"path": "mona",
+"is_os": true,
+"introduced": "2003",
+"discontinued": "2011",
+"basic_architectures": "microkernel",
+"ui_types": "cli, gui"
+},
+"mort": {
+"name": "Mort",
+"path": "mort",
+"is_os": true,
+"introduced": "2006<",
+"discontinued": "2006>",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli"
+},
+"mosx": {
+"name": "Micro OS X",
+"path": "mosx",
+"is_os": true,
+"introduced": "2004<",
+"discontinued": "2004>",
+"basic_architectures": "monolithic/resident_monitor",
+"ui_types": "cli, gui/desktop"
+},
+"mt-ms-dos": {
+"basic_architectures": "monolithic/typical",
+"developers": "microsoft",
+"discontinued": "1988<",
+"introduced": "1986",
+"is_os": true,
+"name": "Multitasking MS-DOS",
+"path": "mt-ms-dos",
+"ui_types": "cli"
+},
+"mt-ms-dos/goupil": {
+"developers": "microsoft, goupil",
+"discontinued": "1988<",
+"introduced": "1986>",
+"is_os": true,
+"name": "Multitasking MS-DOS (Goupil OEM)",
+"parent": "mt-ms-dos",
+"path": "mt-ms-dos/goupil"
+},
+"mt-ms-dos/ms_pc": {
+"developers": "microsoft",
+"discontinued": "1988<",
+"introduced": "1986>",
+"is_os": true,
+"name": "Multitasking MS-DOS (reference PC port)",
+"parent": "mt-ms-dos",
+"path": "mt-ms-dos/ms_pc"
+},
+"netbsd": {
+"name": "NetBSD",
+"path": "netbsd",
+"is_os": true,
+"introduced": "1993",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli, gui"
+},
+"netware": {
+"name": "NetWare",
+"path": "netware",
+"is_os": true,
+"introduced": "1983",
+"discontinued": "2009",
+"developers": "novell",
+"basic_architectures": "monolithic/megalithic",
+"ui_types": "cli, gui"
+},
+"newos": {
+"name": "NewOS",
+"path": "newos",
+"is_os": true,
+"introduced": "2001",
+"discontinued": "2005>",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli"
+},
+"nextstep": {
+"basic_architectures": "monolithic/typical",
+"developers": "next, apple",
+"discontinued": "2000",
+"introduced": "1988",
+"is_os": true,
+"name": "NeXTStep/OPENSTEP/Rhapsody",
+"path": "nextstep",
+"ui_types": "cli, gui/desktop"
+},
+"noname": {
+"name": "NoName",
+"path": "noname",
+"is_os": true,
+"introduced": "2003<",
+"discontinued": "2003>",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli"
+},
+"nwsos": {
+"name": "NWSOS",
+"path": "nwsos",
+"is_os": true,
+"introduced": "2004<",
+"discontinued": "2004>",
+"countries": "jp",
+"basic_architectures": "monolithic/atypical",
+"ui_types": "cli, gui"
+},
+"oberon": {
+"name": "Oberon System",
+"path": "oberon",
+"is_os": true,
+"introduced": "1987",
+"discontinued": "2000?",
+"developers": "eth",
+"basic_architectures": "language_based",
+"ui_types": "gui"
+},
+"oblivion": {
+"name": "Oblivion",
+"path": "oblivion",
+"is_os": true,
+"introduced": "2002?",
+"discontinued": "2003",
+"basic_architectures": "microkernel",
+"ui_types": "cli"
+},
+"openblt": {
+"name": "OpenBLT",
+"path": "openblt",
+"is_os": true,
+"introduced": "2000",
+"discontinued": "2000>",
+"basic_architectures": "microkernel",
+"ui_types": "cli"
+},
+"openbsd": {
+"name": "OpenBSD",
+"path": "openbsd",
+"is_os": true,
+"introduced": "1996",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli, gui"
+},
+"orangepekoe": {
+"name": "OrangePekoe",
+"path": "orangepekoe",
+"is_os": true,
+"introduced": "2004<",
+"discontinued": "2004>",
+"countries": "jp",
+"basic_architectures": "monolithic/resident_monitor",
+"ui_types": "cli"
+},
+"os2": {
+"basic_architectures": "monolithic/typical",
+"developers": "microsoft, ibm",
+"introduced": "1987",
+"is_os": true,
+"name": "OS/2",
+"path": "os2",
+"ui_types": "cli, gui/desktop"
+},
+"os2/citrix_multiuser": {
+"developers": "citrix, microsoft, ibm",
+"discontinued": "1992",
+"introduced": "1991",
+"is_os": true,
+"name": "Citrix Multiuser",
+"parent": "os2",
+"path": "os2/citrix_multiuser"
+},
+"os2/ecomstation": {
+"developers": "ibm, serenity_systems",
+"discontinued": "2011",
+"introduced": "2001",
+"is_os": true,
+"name": "eComStation",
+"parent": "os2",
+"path": "os2/ecomstation"
+},
+"os2/ibm": {
+"developers": "ibm, microsoft",
+"discontinued": "2001",
+"introduced": "1987",
+"is_os": true,
+"name": "IBM OS/2",
+"parent": "os2",
+"path": "os2/ibm"
+},
+"os2/ms": {
+"developers": "microsoft, ibm",
+"discontinued": "1990",
+"introduced": "1987",
+"is_os": true,
+"name": "Microsoft OS/2",
+"parent": "os2",
+"path": "os2/ms"
+},
+"os9000": {
+"basic_architectures": "monolithic",
+"developers": "microware",
+"introduced": "1985>",
+"is_os": true,
+"name": "OS-9/x86 (a.k.a. OS-9000/x86)",
+"path": "os9000",
+"ui_types": "cli, gui/desktop"
+},
+"osask": {
+"name": "OSASK",
+"path": "osask",
+"is_os": true,
+"introduced": "2001>",
+"discontinued": "2005",
+"countries": "jp",
+"basic_architectures": "monolithic",
+"ui_types": "gui, cli"
+},
+"osso": {
+"name": "OSSO",
+"path": "osso",
+"is_os": true,
+"introduced": "2000>",
+"discontinued": "2009>",
+"basic_architectures": "microkernel",
+"ui_types": "cli"
+},
+"ozone": {
+"name": "OZONE (a.k.a. O3ONE)",
+"path": "ozone",
+"is_os": true,
+"introduced": "2000>",
+"discontinued": "2004",
+"countries": "us",
+"basic_architectures": "monolithic/atypical",
+"ui_types": "cli"
+},
+"pc-mos": {
+"name": "PC-MOS",
+"path": "pc-mos",
+"is_os": true,
+"introduced": "1987",
+"developers": "the_software_link",
+"basic_architectures": "monolithic",
+"ui_types": "cli"
+},
+"pcix": {
+"name": "PC/IX",
+"path": "pcix",
+"is_os": true,
+"introduced": "1984",
+"discontinued": "1984>",
+"developers": "interactive, ibm",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli"
+},
+"pcvms": {
+"name": "PCVMS",
+"path": "pcvms",
+"is_os": true,
+"introduced": "1985<",
+"developers": "wendin",
+"basic_architectures": "monolithic",
+"ui_types": "cli"
+},
+"pedigree": {
+"name": "Pedigree",
+"path": "pedigree",
+"is_os": true,
+"introduced": "2009?",
+"discontinued": "2009>",
+"basic_architectures": "monolithic",
+"ui_types": "cli"
+},
+"phoenixrtos": {
+"name": "Phoenix RTOS",
+"path": "phoenixrtos",
+"is_os": true,
+"introduced": "2002<",
+"discontinued": "2002>",
+"countries": "pl",
+"basic_architectures": "microkernel",
+"ui_types": "cli"
+},
+"pick_os": {
+"basic_architectures": "monolithic",
+"developers": "pick_systems",
+"discontinued": "?",
+"introduced": "1973",
+"is_os": true,
+"name": "Pick System",
+"path": "pick_os",
+"ui_types": "cli"
+},
+"pilot": {
+"basic_architectures": "monolithic, language_based",
+"developers": "xerox",
+"discontinued": "1996?",
+"introduced": "1981>?",
+"is_os": true,
+"name": "Pilot",
+"path": "pilot",
+"ui_types": "cli, gui/desktop"
+},
+"pilot/viewpoint": {
+"developers": "xerox",
+"discontinued": "1996",
+"introduced": "1981",
+"is_os": true,
+"name": "Pilot (ViewPoint)",
+"parent": "pilot",
+"path": "pilot/viewpoint"
+},
+"pk": {
+"name": "PK",
+"path": "pk",
+"is_os": true,
+"introduced": "1999<",
+"discontinued": "1999>",
+"basic_architectures": "monolithic/megalithic",
+"ui_types": "cli"
+},
+"plan9": {
+"basic_architectures": "monolithic/hybrid/uniform_extensible",
+"developers": "lucent",
+"introduced": "1992",
+"is_os": true,
+"name": "Plan 9",
+"path": "plan9",
+"ui_types": "cli, gui/terminal_multiplexer"
+},
+"plan9/9front": {
+"introduced": "2012",
+"is_os": true,
+"name": "9front",
+"parent": "plan9",
+"path": "plan9/9front"
+},
+"planb": {
+"name": "Plan B",
+"path": "planb",
+"is_os": true,
+"introduced": "2005<",
+"basic_architectures": "monolithic/hybrid/uniform_extensible",
+"ui_types": "cli, gui"
+},
+"prex": {
+"name": "Prex",
+"path": "prex",
+"is_os": true,
+"introduced": "2005",
+"discontinued": "2009",
+"basic_architectures": "microkernel",
+"ui_types": "cli"
+},
+"prologue": {
+"basic_architectures": "monolithic",
+"developers": "bull",
+"discontinued": "2007<",
+"introduced": "1973>",
+"is_os": true,
+"name": "Prologue",
+"path": "prologue",
+"ui_types": "cli"
+},
+"proolix": {
+"name": "Proolix",
+"path": "proolix",
+"is_os": true,
+"introduced": "1998<",
+"countries": "ua",
+"basic_architectures": "monolithic",
+"ui_types": "cli"
+},
+"pts-dos": {
+"name": "PTS-DOS",
+"path": "pts-dos",
+"is_os": true,
+"introduced": "1993",
+"discontinued": "2004>",
+"developers": "phystechsoft",
+"basic_architectures": "monolithic/resident_monitor",
+"ui_types": "cli"
+},
+"qnx_4": {
+"basic_architectures": "microkernel",
+"developers": "qnx",
+"discontinued": "2008<",
+"introduced": "1990",
+"is_os": true,
+"name": "QNX 4",
+"path": "qnx_4",
+"ui_types": "cli, gui/desktop"
+},
+"qnx_classic": {
+"basic_architectures": "microkernel",
+"developers": "qnx",
+"discontinued": "1995<?",
+"introduced": "1981",
+"is_os": true,
+"name": "QNX Classic (0.x-3.x)",
+"path": "qnx_classic",
+"ui_types": "cli, gui/desktop"
+},
+"qnx_neutrino": {
+"name": "QNX Neutrino",
+"path": "qnx_neutrino",
+"is_os": true,
+"introduced": "1996",
+"developers": "qnx",
+"basic_architectures": "microkernel",
+"ui_types": "cli, gui/desktop"
+},
+"rdos": {
+"name": "RDOS (PC)",
+"path": "rdos",
+"is_os": true,
+"introduced": "2000<",
+"countries": "se",
+"basic_architectures": "monolithic",
+"ui_types": "cli"
+},
+"reactos": {
+"name": "ReactOS",
+"path": "reactos",
+"is_os": true,
+"introduced": "1998",
+"basic_architectures": "monolithic/hybrid/multi_personality",
+"ui_types": "gui/desktop, cli"
+},
+"redox": {
+"name": "Redox",
+"path": "redox",
+"is_os": true,
+"introduced": "2016",
+"basic_architectures": "microkernel/atypical",
+"ui_types": "cli, gui"
+},
+"research_unix": {
+"basic_architectures": "monolithic/typical",
+"developers": "att",
+"discontinued": "1989",
+"introduced": "1969",
+"is_os": true,
+"name": "Research Unix",
+"path": "research_unix",
+"ui_types": "cli"
+},
+"research_unix/v7x86": {
+"introduced": "2006",
+"is_os": true,
+"name": "V7/x86",
+"parent": "research_unix",
+"path": "research_unix/v7x86"
+},
+"retro_unix": {
+"basic_architectures": "monolithic/typical",
+"introduced": "2016<",
+"is_os": true,
+"name": "Retro UNIX",
+"path": "retro_unix",
+"ui_types": "cli"
+},
+"rmox": {
+"name": "RMoX",
+"path": "rmox",
+"is_os": true,
+"introduced": "2003",
+"discontinued": "2009>",
+"developers": "university_of_kent",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli, gui"
+},
+"roadrunner": {
+"name": "Roadrunner",
+"path": "roadrunner",
+"is_os": true,
+"introduced": "1989>",
+"discontinued": "2003",
+"developers": "cornfed",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli"
+},
+"rtems": {
+"basic_architectures": "monolithic/megalithic/unikernel",
+"developers": "oar",
+"introduced": "1993>",
+"is_os": true,
+"name": "RTEMS",
+"path": "rtems"
+},
+"rxdos": {
+"name": "RxDOS",
+"path": "rxdos",
+"is_os": true,
+"introduced": "1990",
+"discontinued": "1998>",
+"basic_architectures": "monolithic/resident_monitor",
+"ui_types": "cli"
+},
+"sanos": {
+"name": "Sanos",
+"path": "sanos",
+"is_os": true,
+"introduced": "2003",
+"countries": "dk",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli"
+},
+"serenityos": {
+"name": "SerenityOS",
+"path": "serenityos",
+"is_os": true,
+"introduced": "2018",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli, gui/desktop"
+},
+"sinix-z": {
+"basic_architectures": "monolithic/typical",
+"developers": "sni",
+"discontinued": "1999<?",
+"introduced": "1989>?",
+"is_os": true,
+"name": "SINIX-Z",
+"path": "sinix-z",
+"ui_types": "cli, gui/desktop"
+},
+"skyos": {
+"name": "SkyOS",
+"path": "skyos",
+"is_os": true,
+"introduced": "2001<",
+"discontinued": "2008",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli, gui/desktop"
+},
+"solar_os": {
+"name": "Solar OS",
+"path": "solar_os",
+"is_os": true,
+"introduced": "2006<",
+"discontinued": "2006>",
+"basic_architectures": "monolithic",
+"ui_types": "gui"
+},
+"solaris": {
+"basic_architectures": "monolithic/typical",
+"introduced": "1992",
+"is_os": true,
+"name": "Solaris",
+"path": "solaris",
+"ui_types": "cli, gui/desktop"
+},
+"solaris/belenix": {
+"discontinued": "2008",
+"introduced": "2005",
+"is_os": true,
+"name": "BeleniX",
+"parent": "solaris",
+"path": "solaris/belenix"
+},
+"solaris/schillix": {
+"discontinued": "2012?",
+"introduced": "2005",
+"is_os": true,
+"name": "SchilliX",
+"parent": "solaris",
+"path": "solaris/schillix"
+},
+"solaris/sun": {
+"developers": "sun",
+"introduced": "1992",
+"is_os": true,
+"name": "Sun Solaris",
+"parent": "solaris",
+"path": "solaris/sun"
+},
+"sora": {
+"name": "SORA",
+"path": "sora",
+"is_os": true,
+"introduced": "2004<",
+"discontinued": "2004>",
+"countries": "jp",
+"basic_architectures": "monolithic/atypical",
+"ui_types": "cli"
+},
+"spoon": {
+"name": "Spoon",
+"path": "spoon",
+"is_os": true,
+"introduced": "2004<",
+"discontinued": "2006>",
+"countries": "za",
+"basic_architectures": "microkernel",
+"ui_types": "cli, gui"
+},
+"squeaknos": {
+"name": "SqueakNOS",
+"path": "squeaknos",
+"is_os": true,
+"introduced": "2001<",
+"discontinued": "2011",
+"basic_architectures": "language_based",
+"ui_types": "gui"
+},
+"sysv386": {
+"basic_architectures": "monolithic/typical",
+"developers": "att",
+"discontinued": "2019",
+"introduced": "1985>?",
+"is_os": true,
+"name": "System V/386",
+"path": "sysv386",
+"ui_types": "cli, gui"
+},
+"sysv386/att": {
+"developers": "att",
+"discontinued": "1993<",
+"introduced": "1985>?",
+"is_os": true,
+"name": "AT&T System V/386",
+"parent": "sysv386",
+"path": "sysv386/att"
+},
+"sysv386/dell": {
+"developers": "att, dell",
+"discontinued": "1993",
+"introduced": "1990<",
+"is_os": true,
+"name": "Dell System V/386",
+"parent": "sysv386",
+"path": "sysv386/dell"
+},
+"sysv386/esix": {
+"developers": "everex, att",
+"discontinued": "1989>",
+"introduced": "1987>",
+"is_os": true,
+"name": "ESIX System V/386",
+"parent": "sysv386",
+"path": "sysv386/esix"
+},
+"sysv386/intel": {
+"developers": "intel",
+"discontinued": "1995<?",
+"introduced": "1990<?",
+"is_os": true,
+"name": "Intel System V/386",
+"parent": "sysv386",
+"path": "sysv386/intel"
+},
+"sysv386/interactive": {
+"developers": "interactive, att",
+"discontinued": "1995<?",
+"introduced": "1985>",
+"is_os": true,
+"name": "Interactive System V/386",
+"parent": "sysv386",
+"path": "sysv386/interactive"
+},
+"sysv386/microport": {
+"developers": "microport, att",
+"discontinued": "1990>",
+"introduced": "1985>",
+"is_os": true,
+"name": "Microport System V/386",
+"parent": "sysv386",
+"path": "sysv386/microport"
+},
+"sysv386/unixware": {
+"developers": "att, novell",
+"discontinued": "2019",
+"introduced": "1992<",
+"is_os": true,
+"name": "UnixWare",
+"parent": "sysv386",
+"path": "sysv386/unixware"
+},
+"sysv386/wyse": {
+"developers": "wyse, att",
+"discontinued": "1991>",
+"introduced": "1991<",
+"is_os": true,
+"name": "Wyse System V/386",
+"parent": "sysv386",
+"path": "sysv386/wyse"
+},
+"tabos": {
+"name": "Tabos",
+"path": "tabos",
+"is_os": true,
+"introduced": "2004<",
+"discontinued": "2004>",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli"
+},
+"templeos": {
+"basic_architectures": "monolithic/atypical, language_based",
+"developers": "terry_davis",
+"discontinued": "2017",
+"introduced": "2004",
+"is_os": true,
+"name": "TempleOS",
+"path": "templeos",
+"ui_types": "cli, gui"
+},
+"thix": {
+"name": "Thix",
+"path": "thix",
+"is_os": true,
+"introduced": "1994<",
+"discontinued": "2005>",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli"
+},
+"toaruos": {
+"name": "ToAruOS",
+"path": "toaruos",
+"is_os": true,
+"introduced": "2010",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli, gui/desktop"
+},
+"triangleos": {
+"name": "TriangleOS",
+"path": "triangleos",
+"is_os": true,
+"introduced": "2001",
+"discontinued": "2003",
+"developers": "wim_cools",
+"basic_architectures": "monolithic",
+"ui_types": "cli, gui"
+},
+"tropix": {
+"name": "TROPIX",
+"path": "tropix",
+"is_os": true,
+"introduced": "1996<",
+"discontinued": "2008>",
+"developers": "ufrj",
+"basic_architectures": "monolithic",
+"ui_types": "cli, gui"
+},
+"tsx32": {
+"name": "TSX-32",
+"path": "tsx32",
+"is_os": true,
+"introduced": "1989",
+"discontinued": "2002?",
+"developers": "sandh",
+"basic_architectures": "monolithic",
+"ui_types": "cli"
+},
+"unite": {
+"name": "Unite",
+"path": "unite",
+"is_os": true,
+"introduced": "1985>",
+"discontinued": "1994?",
+"developers": "jacques_mattheij"
+},
+"unixlite": {
+"name": "UnixLite",
+"path": "unixlite",
+"is_os": true,
+"introduced": "2006",
+"discontinued": "2006",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli"
+},
+"uuu": {
+"name": "Unununium",
+"path": "uuu",
+"is_os": true,
+"introduced": "2001",
+"discontinued": "2008>",
+"basic_architectures": "microkernel/atypical",
+"ui_types": "cli"
+},
+"uxrt": {
+"basic_architectures": "microkernel",
+"developers": "andrew_warkentin",
+"introduced": "2026",
+"is_os": true,
+"name": "UX/RT",
+"path": "uxrt",
+"ui_types": "cli, gui/desktop"
+},
+"uxrt/demo": {
+"is_os": true,
+"name": "UX/RT alpha demo",
+"parent": "uxrt",
+"path": "uxrt/demo",
+"ui_types": "cli"
+},
+"vanadium_os": {
+"basic_architectures": "monolithic/typical",
+"introduced": "2012<",
+"is_os": true,
+"name": "Vanadium OS (a.k.a. newsys)",
+"path": "vanadium_os",
+"ui_types": "cli, gui/desktop"
+},
+"venix86": {
+"name": "VENIX/86",
+"path": "venix86",
+"is_os": true,
+"introduced": "1983",
+"discontinued": "1985>?",
+"developers": "venturcom",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli"
+},
+"visi_on": {
+"name": "Visi On",
+"path": "visi_on",
+"is_os": true,
+"introduced": "1983",
+"discontinued": "1984?",
+"developers": "visicorp",
+"basic_architectures": "monolithic",
+"ui_types": "gui/desktop"
+},
+"visopsys": {
+"name": "Visopsys",
+"path": "visopsys",
+"is_os": true,
+"introduced": "2001",
+"basic_architectures": "monolithic",
+"ui_types": "gui/desktop, cli"
+},
+"vsta": {
+"name": "VSTa",
+"path": "vsta",
+"is_os": true,
+"introduced": "1998<",
+"discontinued": "2004",
+"basic_architectures": "microkernel",
+"ui_types": "cli, gui/terminal_multiplexer"
+},
+"whitix": {
+"name": "Whitix",
+"path": "whitix",
+"is_os": true,
+"introduced": "2004<",
+"discontinued": "2009>",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli, gui"
+},
+"windows_ce": {
+"name": "Windows CE",
+"path": "windows_ce",
+"is_os": true,
+"introduced": "1996",
+"discontinued": "2023",
+"developers": "microsoft",
+"basic_architectures": "monolithic",
+"ui_types": "gui/mobile, gui/desktop, cli"
+},
+"windows_classic": {
+"basic_architectures": "monolithic",
+"developers": "microsoft",
+"discontinued": "2001",
+"introduced": "1985",
+"is_os": true,
+"name": "Classic DOS-based Windows",
+"path": "windows_classic",
+"ui_types": "gui/desktop"
+},
+"windows_classic/9x": {
+"developers": "microsoft",
+"discontinued": "2003",
+"introduced": "1995",
+"is_os": true,
+"name": "Windows 9x",
+"parent": "windows_classic",
+"path": "windows_classic/9x"
+},
+"windows_nt": {
+"basic_architectures": "monolithic/hybrid/multi_personality",
+"developers": "microsoft",
+"introduced": "1993",
+"is_os": true,
+"name": "NT-based Windows",
+"path": "windows_nt",
+"ui_types": "gui/desktop, cli"
+},
+"windows_nt/winframe": {
+"developers": "microsoft, citrix",
+"discontinued": "2002",
+"introduced": "1995",
+"is_os": true,
+"name": "WinFrame",
+"parent": "windows_nt",
+"path": "windows_nt/winframe"
+},
+"xenix": {
+"basic_architectures": "monolithic/typical",
+"developers": "microsoft, sco",
+"discontinued": "2018",
+"introduced": "1980",
+"is_os": true,
+"name": "Xenix",
+"path": "xenix",
+"ui_types": "cli"
+},
+"xenix/sco_sysv_r3.2": {
+"developers": "sco",
+"discontinued": "2018",
+"introduced": "1989",
+"is_os": true,
+"name": "SCO UNIX System V R3.2",
+"parent": "xenix",
+"path": "xenix/sco_sysv_r3.2",
+"ui_types": "cli, gui/desktop"
+},
+"xenix/sco_sysv_r5": {
+"developers": "sco",
+"discontinued": "2017",
+"introduced": "2005",
+"is_os": true,
+"name": "OpenServer SVR5",
+"parent": "xenix",
+"path": "xenix/sco_sysv_r5",
+"ui_types": "cli, gui/desktop"
+},
+"xenix/sysiii": {
+"developers": "microsoft",
+"discontinued": "1987>",
+"introduced": "1983",
+"is_os": true,
+"name": "Xenix System III",
+"parent": "xenix",
+"path": "xenix/sysiii"
+},
+"xenix/sysiii/ibm": {
+"developers": "microsoft, ibm",
+"discontinued": "1984~",
+"introduced": "1984",
+"is_os": true,
+"name": "IBM PC Xenix System III",
+"parent": "xenix/sysiii",
+"path": "xenix/sysiii/ibm"
+},
+"xenix/sysv": {
+"developers": "microsoft, sco",
+"discontinued": "1991",
+"introduced": "1985",
+"is_os": true,
+"name": "Xenix System V",
+"parent": "xenix",
+"path": "xenix/sysv"
+},
+"xenix/sysv/ibm": {
+"developers": "microsoft, ibm",
+"discontinued": "1985~",
+"introduced": "1985",
+"is_os": true,
+"name": "IBM PC Xenix System V",
+"parent": "xenix/sysv",
+"path": "xenix/sysv/ibm"
+},
+"xenix/sysv/sco": {
+"developers": "sco, microsoft",
+"discontinued": "1991<?",
+"introduced": "1985~",
+"is_os": true,
+"name": "SCO XENIX System V",
+"parent": "xenix/sysv",
+"path": "xenix/sysv/sco"
+},
+"xv6": {
+"name": "xv6",
+"path": "xv6",
+"is_os": true,
+"introduced": "2006<",
+"developers": "mit",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli"
+},
+"yaosp": {
+"name": "YAOSP",
+"path": "yaosp",
+"is_os": true,
+"introduced": "2008<",
+"discontinued": "2010>",
+"basic_architectures": "monolithic",
+"ui_types": "cli, gui/desktop"
+},
+"yoctix": {
+"name": "Yoctix",
+"path": "yoctix",
+"is_os": true,
+"introduced": "2001",
+"discontinued": "2002",
+"developers": "anders_gavare",
+"basic_architectures": "monolithic/typical",
+"ui_types": "cli"
+}
+}

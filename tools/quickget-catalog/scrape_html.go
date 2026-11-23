@@ -16,21 +16,37 @@ import (
 // bodies are the original scrapeHTMLAM switch cases, verbatim.
 var htmlAMResolvers = map[string]osResolver{
 	"artixlinux": func(release, edition, arch string) (string, string, error) {
-		// get_artixlinux: sha256sums file, grep for the ISO name
+		// get_artixlinux: sha256sums file, grep for the ISO name.
+		// Artix rebuilds each edition on its own cadence, so the
+		// global "latest" date often names a file that was never
+		// built for this edition (20261104 exists for community-*
+		// but not base-*). When the exact pin misses, resolve the
+		// newest date that actually ships this edition — a pinned
+		// date that does not exist was already a guaranteed 404.
 		u := "https://iso.artixlinux.org/iso"
-		iso := fmt.Sprintf("artix-%s-%s-x86_64.iso", edition, release)
 		body, err := fetchString(u + "/sha256sums")
 		if err != nil {
 			return "", "", err
 		}
-		sha := findLine(body, `([a-f0-9]{64})`, 1)
+		want := fmt.Sprintf("artix-%s-%s-x86_64.iso", edition, release)
+		edRe := regexp.MustCompile(`artix-` + regexp.QuoteMeta(edition) +
+			`-(\d{8})-x86_64\.iso`)
+		bestDate, bestSHA := "", ""
 		for _, line := range strings.Split(body, "\n") {
-			if strings.Contains(line, iso) {
-				sha = findLine(line, `([a-f0-9]{64})`, 1)
-				break
+			if strings.Contains(line, want) {
+				return u + "/" + want,
+					findLine(line, `([a-f0-9]{64})`, 1), nil
+			}
+			if m := edRe.FindStringSubmatch(line); m != nil && m[1] > bestDate {
+				bestDate = m[1]
+				bestSHA = findLine(line, `([a-f0-9]{64})`, 1)
 			}
 		}
-		return u + "/" + iso, sha, nil
+		if bestDate != "" {
+			iso := fmt.Sprintf("artix-%s-%s-x86_64.iso", edition, bestDate)
+			return u + "/" + iso, bestSHA, nil
+		}
+		return "", "", fmt.Errorf("no artix-%s ISO in sha256sums", edition)
 	},
 	"cachyos": func(release, edition, arch string) (string, string, error) {
 		// get_cachyos: the download page embeds JSON with ws= mirror

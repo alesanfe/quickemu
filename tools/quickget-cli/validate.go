@@ -264,17 +264,37 @@ func prettyName(osName string) string {
 func trustDefault(env string) string {
 	v := strings.ToUpper(env)
 	switch v {
-	case "A", "B", "C", "D", "E":
+	case "A+", "A", "B", "C", "D", "E":
 		return v
 	}
 	return "D"
+}
+
+// trustRank orders grades best→worst. A+ (signature-verified
+// checksum document) outranks A and cannot be expressed by a plain
+// lexicographic compare ("A+" > "A" as strings), so rank explicitly.
+func trustRank(level string) int {
+	switch level {
+	case "A+":
+		return 0
+	case "A":
+		return 1
+	case "B":
+		return 2
+	case "C":
+		return 3
+	case "D":
+		return 4
+	default: // E and anything unexpected fail closed
+		return 5
+	}
 }
 
 func trustOK(level, min string) bool {
 	if min == "" {
 		return true
 	}
-	return level <= min // A<B<C<D<E lexicographically
+	return trustRank(level) <= trustRank(min)
 }
 
 // warnTrust emits the trust_warn stderr notice for unverifiable

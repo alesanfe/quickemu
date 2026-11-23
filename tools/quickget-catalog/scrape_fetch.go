@@ -12,6 +12,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // ghRelease mirrors the fields resolvers need from a GitHub release:
@@ -143,6 +144,7 @@ func ghISOsums(repo, isoRe, sumRe string) (string, string, error) {
 	if err != nil {
 		return iso, "", nil
 	}
+	recordSumSource(sums)
 	return iso, sumForISO(b, iso[strings.LastIndex(iso, "/")+1:]), nil
 }
 
@@ -294,7 +296,9 @@ func indexISOsums(base, isoRe, sumsName string) (string, string, error) {
 		return "", "", err
 	}
 	sha := ""
-	if b, err := fetchString(strings.TrimRight(base, "/") + "/" + sumsName); err == nil {
+	sumURL := strings.TrimRight(base, "/") + "/" + sumsName
+	if b, err := fetchString(sumURL); err == nil {
+		recordSumSource(sumURL)
 		sha = sumForISO(b, u[strings.LastIndex(u, "/")+1:])
 	}
 	return u, sha, nil
@@ -306,11 +310,33 @@ var hexRe = regexp.MustCompile(`^[a-fA-F0-9]{32}$|^[a-fA-F0-9]{40}$|^[a-fA-F0-9]
 // Lines naming the payload ("<hex>  <file>" / BSD "SHA256 (<file>) =
 // <hex>") win over a bare first-hex scan — PGP-signed .hash files
 // (TurnKey) embed the signer key fingerprint before the real sums.
+// sumSource records the checksum document URL fetched during the
+// current resolution — the trust grader can then score the digest's
+// origin instead of stopping at resolver-opaque C. Scrapes run
+// sequentially; the mutex is belt-and-braces for parallel probes.
+var sumSource struct {
+	mu  sync.Mutex
+	url string
+}
+
+func recordSumSource(u string) {
+	sumSource.mu.Lock()
+	sumSource.url = u
+	sumSource.mu.Unlock()
+}
+
+func sumSourceURL() string {
+	sumSource.mu.Lock()
+	defer sumSource.mu.Unlock()
+	return sumSource.url
+}
+
 func sumAt(u string) string {
 	body, err := fetchString(u)
 	if err != nil {
 		return ""
 	}
+	recordSumSource(u)
 	base := strings.TrimSuffix(path.Base(u), path.Ext(u))
 	for _, l := range strings.Split(body, "\n") {
 		if base == "" || !strings.Contains(l, base) {

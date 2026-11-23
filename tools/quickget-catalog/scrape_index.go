@@ -277,6 +277,7 @@ var indexAMResolvers = map[string]osResolver{
 		sha := ""
 		if m := regexp.MustCompile(`grml-[a-z]+-([0-9.]+)-`).FindStringSubmatch(u); m != nil {
 			if b, err := fetchString("https://mirror.us.leaseweb.net/grml/SHA256SUMS-" + m[1]); err == nil {
+				recordSumSource("https://mirror.us.leaseweb.net/grml/SHA256SUMS-" + m[1])
 				sha = sumForISO(b, u[strings.LastIndex(u, "/")+1:])
 			}
 		}
@@ -420,6 +421,7 @@ var indexAMResolvers = map[string]osResolver{
 		}
 		sha := ""
 		if b, err := fetchString("https://download.graphiteos.org/SHA256SUMS"); err == nil {
+			recordSumSource("https://download.graphiteos.org/SHA256SUMS")
 			sha = sumForISO(b, u[strings.LastIndex(u, "/")+1:])
 		}
 		return u, sha, nil
@@ -442,6 +444,7 @@ var indexAMResolvers = map[string]osResolver{
 		name := u[strings.LastIndex(u, "/")+1:]
 		sha := ""
 		if b, err := fetchString(base + strings.TrimSuffix(name, ".img.xz") + ".sha256sums"); err == nil {
+			recordSumSource(base + strings.TrimSuffix(name, ".img.xz") + ".sha256sums")
 			sha = sumForISO(b, name)
 		}
 		return u, sha, nil
@@ -466,6 +469,7 @@ var indexAMResolvers = map[string]osResolver{
 		}
 		sha := ""
 		if b, err := fetchString(base + "CHECKSUM.SHA256-BastilleBSD-" + dir + "-RELEASE-amd64"); err == nil {
+			recordSumSource(base + "CHECKSUM.SHA256-BastilleBSD-" + dir + "-RELEASE-amd64")
 			name := u[strings.LastIndex(u, "/")+1:]
 			sha = sumForISO(b, strings.TrimSuffix(name, ".xz"))
 		}

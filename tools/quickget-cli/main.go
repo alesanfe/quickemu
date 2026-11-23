@@ -71,7 +71,7 @@ Arguments:
 --create-config:
   --disable-unattended                        : Force quickget not to set up an unattended installation
 -------------------------- For testing & development ---------------------------
-   --minimum-trust  <A-E>                     : Require minimum download source trust (default: D)
+   --minimum-trust  <A+/A-E>                  : Require minimum download source trust (default: D)
    --url            [os] [release] [edition]  : Show image URL(s)
    --check          [os] [release] [edition]  : Check image URL(s)
    --check-json     [os] [release] [edition]  : Check image URL(s), v1 JSON envelope
@@ -153,6 +153,12 @@ var opFlags = map[string]string{
 	"chunkcheck":            "chunkcheck",
 	"macos-support":         "macos-support",
 	"macos_support":         "macos-support",
+	"vom-shots":             "vom-shots",
+	"vom_shots":             "vom-shots",
+	"vom-capture":           "vom-capture",
+	"vom_capture":           "vom-capture",
+	"vom-probe":             "vom-probe",
+	"vom_probe":             "vom-probe",
 }
 
 // listActions maps --list* flags to their terminal actions.
@@ -225,9 +231,9 @@ func parseArgs() (string, []string) {
 			case "--minimum-trust", "-minimum-trust":
 				minTrust = strings.ToUpper(next())
 				switch minTrust {
-				case "A", "B", "C", "D", "E":
+				case "A+", "A", "B", "C", "D", "E":
 				default:
-					fmt.Fprintln(os.Stderr, "ERROR! invalid trust level '"+minTrust+"' (A-E)")
+					fmt.Fprintln(os.Stderr, "ERROR! invalid trust level '"+minTrust+"' (A+/A-E)")
 					os.Exit(1)
 				}
 			case "--check-all-arch", "-check-all-arch":
@@ -258,7 +264,8 @@ func parseArgs() (string, []string) {
 func osGateExempt(op string) bool {
 	switch op {
 	case "config", "homepage", "chunkcheck", "macos-support", "checkjson",
-		"checkartifactjson", "variants":
+		"checkartifactjson", "variants", "vom-shots", "vom-capture",
+		"vom-probe":
 		return true
 	}
 	return false
@@ -323,6 +330,35 @@ func dispatchOp(op, osName, release, edition string, pos []string) int {
 			os.Exit(1)
 		}
 		rc = runPassthru("quickget-vm", append([]string{"chunkcheck"}, pos...)...)
+	case "vom-shots":
+		// Museum deb-bundled screenshots: fetch the machine's -info
+		// deb and extract INFO*/screenshots to a cache dir. Passes the
+		// slug (+ optional outdir) straight through to quickget-vm.
+		if len(pos) == 0 {
+			fmt.Fprintln(os.Stdout, "ERROR! vom-shots needs a <slug>.")
+			os.Exit(1)
+		}
+		rc = runPassthru("quickget-vm", append([]string{"vom-shots"}, pos...)...)
+	case "vom-capture":
+		// Self-generated screenshots: boot the downloaded machine
+		// headless under QEMU and screendump frames at the given wait
+		// points (comma-separated seconds, default 45). Maps to
+		// `vom-shots --capture <slug> [waits]` on quickget-vm.
+		if len(pos) == 0 {
+			fmt.Fprintln(os.Stdout, "ERROR! vom-capture needs a <slug>.")
+			os.Exit(1)
+		}
+		rc = runPassthru("quickget-vm", append([]string{"vom-shots", "--capture"}, pos...)...)
+	case "vom-probe":
+		// Headless boot test: classify how far a downloaded museum
+		// machine gets under QEMU (os-booted/bios-only/shutdown/…).
+		// Positional slug goes straight through; --all/--wait/--report
+		// live on `quickget-vm vom-probe` directly.
+		if len(pos) == 0 {
+			fmt.Fprintln(os.Stdout, "ERROR! vom-probe needs a <slug> (or use quickget-vm vom-probe --all).")
+			os.Exit(1)
+		}
+		rc = runPassthru("quickget-vm", append([]string{"vom-probe"}, pos...)...)
 	case "macos-support":
 		// Live provider×release support matrix (Apple recovery links +
 		// ghcr golden manifests). An optional positional narrows to one

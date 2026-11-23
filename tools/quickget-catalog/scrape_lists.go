@@ -67,6 +67,20 @@ func scrapeEditions(osName, release string) []string {
 	return nil
 }
 
+// embeddedEditions returns edition sets that live inside the binary —
+// no network, safe for the offline VariantStatus gate. Live-scraped
+// edition lists (blackarch's mirror fetch) must NOT be added here:
+// the gate promises resolution without network access.
+func embeddedEditions(osName string) []string {
+	switch osName {
+	case "vom":
+		// The museum machine index is a go:embed snapshot — the 395
+		// machine slugs are editions the gate can validate offline.
+		return vomSlugs()
+	}
+	return nil
+}
+
 func releasesPureOS() []string {
 	// releases_pureos: the download page links storage.puri.sm ISOs
 	// named pureos-<rel>-<edition>-live-<yyyymmdd>_amd64.iso — the
