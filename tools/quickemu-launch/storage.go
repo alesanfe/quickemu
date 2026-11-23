@@ -529,20 +529,40 @@ func createDisk(c Conf, p, dfmt, size, pre string) error {
 	if err := exec.CommandContext(cctx, qi, argv...).Run(); err != nil {
 		return fmt.Errorf("ERROR! Failed to create %s using %s format.", p, dfmt)
 	}
-	if c.get("iso", "") == "" && c.get("img", "") == "" {
-		return fmt.Errorf("ERROR! You haven't specified a .iso or .img image to boot from.")
+	if !hasBootMedia(c) {
+		return fmt.Errorf("ERROR! You haven't specified a .iso, .img or floppy image to boot from.")
 	}
 	if len(secret) > 0 {
 		fmt.Printf("             LUKS encrypted — key file %s (0600; losing it loses the disk).\n", luksKeyPath(p))
 	}
-	fmt.Printf("             Just created, booting from %s%s\n",
-		c.get("iso", ""), c.get("img", ""))
+	fmt.Printf("             Just created, booting from %s\n", bootMediaLabel(c))
 	return nil // DISK_USED=no — installer media stays attached.
 }
 
 // luksKeyPath: STO-05 convention — the passphrase sidecar for a LUKS
 // image is <image>.key next to it.
 func luksKeyPath(p string) string { return p + ".key" }
+
+// hasBootMedia reports whether the conf attaches removable boot media
+// — installer ISO, recovery img or floppy. A floppy-only guest (e.g.
+// Virtual OS Museum machines whose payload is a single floppy image)
+// still has a boot device even though no iso=/img= is set.
+func hasBootMedia(c Conf) bool {
+	return c.get("iso", "") != "" || c.get("img", "") != "" ||
+		c.get("floppy", "") != ""
+}
+
+// bootMediaLabel names the boot media for the "booting from" echo —
+// iso wins, then the recovery img, then the floppy.
+func bootMediaLabel(c Conf) string {
+	if d := c.get("iso", ""); d != "" {
+		return d
+	}
+	if d := c.get("img", ""); d != "" {
+		return d
+	}
+	return c.get("floppy", "")
+}
 
 // ensureLuksKey creates <disk>.key (0600) holding 32 random bytes as
 // hex. An existing file is kept so a retried create does not rekey.
@@ -649,10 +669,9 @@ func checkDiskLock(p string, c Conf, pre string) (done bool, err error) {
 		}
 	}
 	if !used {
-		fmt.Printf("             Looks unused, booting from %s%s\n",
-			c.get("iso", ""), c.get("img", ""))
-		if c.get("iso", "") == "" && c.get("img", "") == "" {
-			return true, fmt.Errorf("ERROR! You haven't specified a .iso or .img image to boot from.")
+		fmt.Printf("             Looks unused, booting from %s\n", bootMediaLabel(c))
+		if !hasBootMedia(c) {
+			return true, fmt.Errorf("ERROR! You haven't specified a .iso, .img or floppy image to boot from.")
 		}
 		return true, nil // unused: installer media stays attached.
 	}

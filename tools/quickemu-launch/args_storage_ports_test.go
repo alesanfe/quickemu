@@ -98,6 +98,18 @@ func TestBootChannelPassthruArgs(t *testing.T) {
 			t.Fatalf("%s: %v", tc.os, a)
 		}
 	}
+	// Generic boot_order= key: the explicit curator order wins over the
+	// per-OS cases (freedos would otherwise get order=dc).
+	ba := bootMediaArgs(Conf{"iso": "i.iso", "guest_os": "freedos", "boot_order": "a"}, dir)
+	if !has(ba, "order=a") || has(ba, "order=dc") {
+		t.Fatalf("boot_order override %v", ba)
+	}
+	// Values outside QEMU's [abcdn] letter set are rejected, not passed
+	// through to -boot.
+	ba = bootMediaArgs(Conf{"boot_order": "d;echo pwned"}, dir)
+	if has(ba, "-boot") {
+		t.Fatalf("invalid boot_order emitted %v", ba)
+	}
 	// windows + unattended.iso present → extra drive.
 	os.WriteFile(filepath.Join(dir, "unattended.iso"), []byte("x"), 0o600)
 	a := bootMediaArgs(Conf{"iso": "i", "guest_os": "windows"}, dir)
@@ -463,6 +475,34 @@ func TestBootMediaSpecialCases(t *testing.T) {
 	// floppy carries format=raw.
 	if b := bootMediaArgs(Conf{"floppy": "f.img"}, dir); !has(b, "format=raw") {
 		t.Fatalf("floppy: %v", b)
+	}
+}
+
+// hasBootMedia/bootMediaLabel: the unused-disk gate must accept any
+// removable boot device — floppy-only guests (Virtual OS Museum
+// machines whose payload is a single floppy image) have no iso=/img=
+// yet still boot.
+func TestHasBootMedia(t *testing.T) {
+	cases := []struct {
+		name string
+		conf Conf
+		want bool
+		lbl  string
+	}{
+		{"empty", Conf{}, false, ""},
+		{"iso", Conf{"iso": "i.iso"}, true, "i.iso"},
+		{"img", Conf{"img": "r.img"}, true, "r.img"},
+		{"floppy only", Conf{"floppy": "f.img"}, true, "f.img"},
+		{"floppy + iso", Conf{"floppy": "f.img", "iso": "i.iso"}, true, "i.iso"},
+		{"floppy + img", Conf{"floppy": "f.img", "img": "r.img"}, true, "r.img"},
+	}
+	for _, tc := range cases {
+		if got := hasBootMedia(tc.conf); got != tc.want {
+			t.Fatalf("%s: hasBootMedia=%v want %v", tc.name, got, tc.want)
+		}
+		if got := bootMediaLabel(tc.conf); got != tc.lbl {
+			t.Fatalf("%s: bootMediaLabel=%q want %q", tc.name, got, tc.lbl)
+		}
 	}
 }
 

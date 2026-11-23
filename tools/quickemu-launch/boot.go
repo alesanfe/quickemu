@@ -89,8 +89,17 @@ func passthruArgs(c Conf) []string {
 
 // bootOrderArgs: per-guest boot-order/media emit — freedos gets
 // order=dc, kolibrios index=2 (phantom-iso workaround), reactos an
-// IDE cdrom, windows a probed unattended.iso.
+// IDE cdrom, windows a probed unattended.iso. The generic
+// boot_order= conf key overrides all of them: it carries the
+// curator-intended first-boot device (vom museum machines map their
+// Boot-Script qemu_hd/qemu_fd/qemu_cd onto it at mkconf time).
 func bootOrderArgs(a []string, c Conf, dir, iso, osn string) []string {
+	if o := c.get("boot_order", ""); o != "" {
+		if validBootOrder(o) {
+			return append(a, "-boot", "order="+o)
+		}
+		fmt.Printf(" - WARNING! Ignoring invalid boot_order=%q (want [abcdn]+)\n", o)
+	}
 	switch {
 	case iso != "" && osn == "freedos":
 		return append(a, "-boot", "order=dc")
@@ -125,6 +134,23 @@ func bootOrderArgs(a []string, c Conf, dir, iso, osn string) []string {
 		}
 	}
 	return a
+}
+
+// validBootOrder accepts only QEMU's documented -boot order letters
+// (a/b floppy, c first hard disk, d CD-ROM, n network) so a hand-edited
+// conf cannot smuggle extra -boot arguments through the value.
+func validBootOrder(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		switch r {
+		case 'a', 'b', 'c', 'd', 'n':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // existingFile returns path when it names a real file — conf keys that
