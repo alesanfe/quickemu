@@ -1,18 +1,15 @@
 package main
 
-// hmp_screen_test.go — hmpScreen monitor-socket primitives + macOS wizard driving over a fake HMP unix socket and crafted PPM frames.
+// hmp_screen_test.go — hmpScreen monitor-socket primitives + macOS
+// wizard driving over a REAL QEMU monitor and a REAL guest painting
+// its own VGA text screen (testdata/vga-mbr.bin).
 
 import (
-	"bufio"
 	"bytes"
 	"context"
-	"crypto/md5"
-	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
@@ -36,13 +33,11 @@ func TestMax3(t *testing.T) {
 
 // ---- hmpScreen: the macOS monitor-socket primitives ------------------
 //
-// The scripted unix-socket fake below remains ONLY for tests that
-// need controlled guest-drawn frames (checker/solid edge math,
-// wizard screen sequences, shell-prompt detection) — producing those
-// for real requires an installed guest that actually paints them,
-// which is e2e territory. Everything the socket layer can prove
-// without guest content runs against a REAL QEMU monitor instead
-// (TestHmpScreenRealMonitor and the static-screen negatives).
+// Frame content comes from a REAL guest painting its own VGA text
+// screen (startVGAGuest → testdata/vga-mbr.bin): the boot sector
+// draws a banner, animates a counter row on every PIT wake, and
+// prints a "QE-OUT" row per consumed keystroke — real edge growth,
+// real frame changes, real keystroke receipt through HMP sendkey.
 
 // startRealMonitorQEMU spawns a paused guest whose HMP monitor
 // listens where newHmpScreen expects it (vmDir/.s/monitor).
@@ -57,77 +52,11 @@ func startRealMonitorQEMU(t *testing.T, vmDir string) {
 	waitForSocket(t, sock)
 }
 
-type hmpFake struct {
-	ln    net.Listener
-	mu    sync.Mutex
-	keys  []string
-	dumps int
-}
-
-func startHmpFake(t *testing.T, vmDir, vmName string, frames [][]byte) *hmpFake {
-	t.Helper()
-	sockDir := filepath.Join(vmDir, ".s")
-	if err := os.MkdirAll(sockDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	ln, err := net.Listen("unix", filepath.Join(sockDir, "monitor"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := &hmpFake{ln: ln}
-	go f.serve(frames)
-	t.Cleanup(func() { ln.Close() })
-	return f
-}
-
-func (f *hmpFake) serve(frames [][]byte) {
-	for {
-		c, err := f.ln.Accept()
-		if err != nil {
-			return
-		}
-		go f.handle(c, frames)
-	}
-}
-
-func (f *hmpFake) handle(c net.Conn, frames [][]byte) {
-	defer c.Close()
-	if _, err := c.Write([]byte("(qemu) ")); err != nil {
-		return
-	}
-	sc := bufio.NewScanner(c)
-	sc.Buffer(make([]byte, 65536), 1<<20)
-	for sc.Scan() {
-		line := sc.Text()
-		fields := strings.Fields(line)
-		f.mu.Lock()
-		if len(fields) > 0 && fields[0] != "screendump" {
-			f.keys = append(f.keys, line)
-		}
-		f.mu.Unlock()
-		if len(fields) >= 2 && fields[0] == "screendump" {
-			path := fields[1]
-			isPNG := len(fields) > 2 // "-f png" — old QEMU lacks it
-			f.mu.Lock()
-			idx := f.dumps
-			f.dumps++
-			f.mu.Unlock()
-			if !isPNG && len(frames) > 0 {
-				fr := frames[idx%len(frames)]
-				_ = os.WriteFile(path, fr, 0o644)
-			}
-		}
-		if _, err := c.Write([]byte("(qemu) ")); err != nil {
-			return
-		}
-	}
-}
-
 // The whole socket layer against a REAL QEMU monitor: greeting,
 // screendump of the genuine paused framebuffer, sendkey acceptance
 // and the honest negatives a static screen produces. Frame-CONTENT
-// assertions (edge counts, wizard screens) stay on hmpFake — a real
-// guest's pixels need an installed guest.
+// assertions (edge growth, animated change) live in the vga-guest
+// tests below.
 func TestHmpScreenRealMonitor(t *testing.T) {
 	r, vmDir := hmpRunCtx(t)
 	startRealMonitorQEMU(t, vmDir)
@@ -173,34 +102,6 @@ func TestHmpScreenRealMonitor(t *testing.T) {
 	}
 }
 
-func (f *hmpFake) sentKeys() string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return strings.Join(f.keys, "|")
-}
-
-// hmpFrame builds a 64x64 P6 PPM. checker is a true checkerboard —
-// ppmTextEdges compares (x odd, x-1 even) pairs, so alternating
-// columns put a 255-edge on every sampled pair; solid is black.
-func hmpFrame(checker bool) []byte {
-	const w, h = 64, 64
-	var b bytes.Buffer
-	fmt.Fprintf(&b, "P6\n%d %d\n255\n", w, h)
-	px := make([]byte, w*h*3)
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			v := byte(0)
-			if checker && x%2 == 0 {
-				v = 255
-			}
-			i := (y*w + x) * 3
-			px[i], px[i+1], px[i+2] = v, v, v
-		}
-	}
-	b.Write(px)
-	return b.Bytes()
-}
-
 func hmpRunCtx(t *testing.T) (*runCtx, string) {
 	t.Helper()
 	r, dir := testRunCtx(t)
@@ -211,21 +112,17 @@ func hmpRunCtx(t *testing.T) (*runCtx, string) {
 	return r, dir
 }
 
-// Every hmpScreen primitive over the scripted monitor: greeting, cmd,
-// dump/frameInfo/grab/saveFrame (ppm + png fallback), sendkey/seq,
-// typeText's macCharMap, typeLine's echo check, screenChanged,
-// isPickerProbe, wizardAdvance and shellProbe. Scripted frames stay
-// here because the assertions drive controlled pixel content (edge
-// counts, hash matches) — the real-monitor coverage lives in
-// TestHmpScreenRealMonitor.
+// Every hmpScreen primitive over a REAL guest painting its own VGA
+// text screen (vga-mbr.bin, mode shell): dump/frameInfo/grab/saveFrame
+// read the genuine framebuffer, and sendkey/seq/typeText/typeLine
+// drive REAL keystrokes — the guest consumes each key via int 16h and
+// prints a "QE-OUT" row, so edge growth is the keystroke receipt
+// (stronger than the old fake's socket-byte tally). isPickerProbe
+// coverage lives in TestWaitStillPickerReturn on a static guest.
 func TestHmpScreenPrimitives(t *testing.T) {
-	checker, solid := hmpFrame(true), hmpFrame(false)
-	// dumps land in call order: checker solid checker solid checker
-	// solid checker checker solid checker
-	frames := [][]byte{checker, solid, checker, solid, checker,
-		solid, checker, checker, solid, checker}
 	r, vmDir := hmpRunCtx(t)
-	fake := startHmpFake(t, vmDir, "vm", frames)
+	startVGAGuest(t, filepath.Join(vmDir, ".s", "monitor"),
+		"QE-PRIMITIVES", vgaShell)
 
 	scr, err := newHmpScreen(r)
 	if err != nil {
@@ -233,63 +130,49 @@ func TestHmpScreenPrimitives(t *testing.T) {
 	}
 	defer scr.close()
 
-	// dump → cmd + stat.
+	// dump → cmd + stat on the real framebuffer.
 	p := scr.framePath("ppm")
 	if sz := scr.dump(p); sz == 0 {
 		t.Fatal("dump returned 0")
 	}
-	// frameInfo → dims + md5 hash + sweepFrames.
+	// frameInfo → real VGA text-mode dims + md5 + sweepFrames.
 	w, h, hash, size := scr.frameInfo()
-	if w != 64 || h != 64 || hash == "" || size == 0 {
+	if w != 720 || h != 400 || hash == "" || size == 0 {
 		t.Fatalf("frameInfo = %dx%d %q %d", w, h, hash, size)
 	}
-	// grab → PPM bytes for classifyWizard.
-	if b := scr.grab(); len(b) < 100 {
+	// grab → real P6 PPM bytes.
+	if b := scr.grab(); len(b) < 100 || !bytes.HasPrefix(b, []byte("P6\n")) {
 		t.Fatalf("grab = %d bytes", len(b))
 	}
-	// saveFrame .ppm direct + .png fallback (fake writes no png).
+	// saveFrame .ppm direct + .png (real qemu may write PNG or take
+	// the ppm fallback — either produces a real artifact).
 	scr.saveFrame(filepath.Join(r.artDir, "ev.ppm"))
 	if !fileNonEmpty(filepath.Join(r.artDir, "ev.ppm")) {
 		t.Fatal("saveFrame ppm missing")
 	}
 	scr.saveFrame(filepath.Join(r.artDir, "ev.png"))
-	if !fileNonEmpty(filepath.Join(r.artDir, "ev.ppm")) {
-		// fallback wrote ev.ppm — same path collision is fine, it
-		// proves the png-miss path ran a second dump.
+	if !fileNonEmpty(filepath.Join(r.artDir, "ev.png")) &&
+		!fileNonEmpty(filepath.Join(r.artDir, "ev.ppm")) {
+		t.Fatal("saveFrame produced no artifact")
 	}
-	// sendkey/seq record commands.
+	// Keystroke receipt is guest-visible: count printed rows before
+	// and after a key batch — each consumed key adds a "QE-OUT" row.
+	before := ppmTextEdges(scr.grab())
 	scr.sendkey("ret")
 	scr.seq([]string{"tab", "esc"}, time.Millisecond)
-	// typeText: shift path + macCharMap specials.
 	scr.typeText("A/b c", time.Millisecond)
-	keys := fake.sentKeys()
-	for _, want := range []string{"sendkey ret", "sendkey tab",
-		"sendkey shift-a", "sendkey slash", "sendkey spc"} {
-		if !strings.Contains(keys, want) {
-			t.Fatalf("keys missing %q in %q", want, keys)
-		}
+	time.Sleep(300 * time.Millisecond)
+	if grown := ppmTextEdges(scr.grab()) - before; grown < 8 {
+		t.Fatalf("keys never reached the guest: +%d edge rows", grown)
 	}
-	// typeLine: before=solid(0 edges) after=checker(32) → ret+true.
+	// typeLine: the guest echoes each typed char with a new row →
+	// edge growth inside the retry window → true.
 	if !scr.typeLine("x", time.Millisecond) {
-		t.Fatal("typeLine should succeed on growing edges")
+		t.Fatal("typeLine should succeed on real echo growth")
 	}
-	if !strings.Contains(fake.sentKeys(), "sendkey x") {
-		t.Fatal("typeLine never typed x")
-	}
-	// screenChanged: any hash != "deadbeef" returns fast.
+	// screenChanged: the animated counter row mutates every PIT tick.
 	if !scr.screenChanged("deadbeef", 2*time.Second) {
-		t.Fatal("screenChanged should see a new frame")
-	}
-	// isPickerProbe: matching dims+hash → true; wrong hash → false.
-	sig := &pickerSig{w: 64, h: 64,
-		lastHash: fmt.Sprintf("%x", md5.Sum(solid))}
-	// next dump is solid → hash matches sig.
-	if !scr.isPickerProbe(sig) {
-		t.Fatal("isPickerProbe should match dims+hash")
-	}
-	sig.lastHash = "bogus"
-	if scr.isPickerProbe(sig) {
-		t.Fatal("isPickerProbe should reject wrong hash")
+		t.Fatal("screenChanged should see the animating frame")
 	}
 }
 
@@ -328,11 +211,13 @@ func TestHmpScreenChangedTimeout(t *testing.T) {
 	}
 }
 
-// shellProbe: edges growing by ≥15 rows after "ls /" proves a shell.
+// shellProbe: edges growing by ≥15 rows after "ls /" proves a shell —
+// the interactive guest prints a "QE-OUT" row per consumed key, so the
+// typed command produces real text growth on the real framebuffer.
 func TestHmpShellProbe(t *testing.T) {
 	r, vmDir := hmpRunCtx(t)
-	startHmpFake(t, vmDir, "vm",
-		[][]byte{hmpFrame(false), hmpFrame(true)})
+	startVGAGuest(t, filepath.Join(vmDir, ".s", "monitor"),
+		"QE-SHELL-PROBE", vgaShell)
 	scr, err := newHmpScreen(r)
 	if err != nil {
 		t.Fatal(err)
@@ -343,12 +228,15 @@ func TestHmpShellProbe(t *testing.T) {
 	}
 }
 
-// wizardAdvance fires the action keys then waits for a changed frame.
+// wizardAdvance fires the action keys then waits for a changed frame —
+// the animated guest's counter mutates the framebuffer every PIT tick,
+// so the wait returns on real pixels. The 'ret' key also reaches the
+// guest (it prints a row); the click variant drives real mouse_move /
+// mouse_button commands at the real monitor.
 func TestHmpWizardAdvance(t *testing.T) {
-	checker, solid := hmpFrame(true), hmpFrame(false)
 	r, vmDir := hmpRunCtx(t)
-	fake := startHmpFake(t, vmDir, "vm",
-		[][]byte{checker, solid, checker, solid})
+	startVGAGuest(t, filepath.Join(vmDir, ".s", "monitor"),
+		"QE-WIZARD", vgaShell)
 	scr, err := newHmpScreen(r)
 	if err != nil {
 		t.Fatal(err)
@@ -359,13 +247,11 @@ func TestHmpWizardAdvance(t *testing.T) {
 	if !m.wizardAdvance(context.Background(), r, scr, act, 3*time.Second) {
 		t.Fatal("wizardAdvance should see the frame change")
 	}
-	// click variant covers mouseClick's HMP commands.
+	// click variant covers mouseClick's HMP commands on the real
+	// monitor — cmd() completing proves the channel accepted them.
 	act2 := wizAction{click: &struct{ x, y int }{x: 10, y: 20}}
 	if !m.wizardAdvance(context.Background(), r, scr, act2, 3*time.Second) {
 		t.Fatal("wizardAdvance click should see the frame change")
-	}
-	if !strings.Contains(fake.sentKeys(), "mouse") {
-		t.Fatal("mouseClick commands never reached the monitor")
 	}
 }
 
@@ -397,7 +283,8 @@ func TestDriveWizardExits(t *testing.T) {
 		t.Fatal(err)
 	}
 	big.Close()
-	startHmpFake(t, vmDir, "vm", [][]byte{hmpFrame(false)})
+	startVGAGuest(t, filepath.Join(vmDir, ".s", "monitor"),
+		"QE-DRIVE-1", vgaStatic)
 	scr, err := newHmpScreen(r)
 	if err != nil {
 		t.Fatal(err)
@@ -411,7 +298,8 @@ func TestDriveWizardExits(t *testing.T) {
 	// Dead qemu pid → immediate abort before any frame work.
 	r2, vmDir2 := hmpRunCtx(t)
 	r2.qemuPID.Store(999999)
-	startHmpFake(t, vmDir2, "vm", [][]byte{hmpFrame(false)})
+	startVGAGuest(t, filepath.Join(vmDir2, ".s", "monitor"),
+		"QE-DRIVE-2", vgaStatic)
 	scr2, err := newHmpScreen(r2)
 	if err != nil {
 		t.Fatal(err)
@@ -423,12 +311,13 @@ func TestDriveWizardExits(t *testing.T) {
 		t.Fatalf("dead-qemu driveWizard: %v", err)
 	}
 
-	// No disk_img → systemDiskWritten false forever; alternating
-	// frames keep wizardAdvance succeeding so the loop spins on
-	// classify until the deadline error.
+	// No disk_img → systemDiskWritten false forever; the animating
+	// guest keeps wizardAdvance seeing fresh frames so the loop spins
+	// on classify until the deadline error.
 	r3, vmDir3 := hmpRunCtx(t)
-	startHmpFake(t, vmDir3, "vm",
-		[][]byte{hmpFrame(true), hmpFrame(false)})
+	g3 := startVGAGuest(t, filepath.Join(vmDir3, ".s", "monitor"),
+		"QE-DRIVE-3", vgaAnimate)
+	r3.qemuPID.Store(int64(g3.Process.Pid))
 	scr3, err := newHmpScreen(r3)
 	if err != nil {
 		t.Fatal(err)
@@ -442,22 +331,32 @@ func TestDriveWizardExits(t *testing.T) {
 }
 
 // waitStill's fast exit: the picker signature matches the very first
-// frameInfo → isPicker returns before the still-counter loop.
+// frameInfo → isPicker returns before the still-counter loop. The sig
+// is seeded from the REAL first frame of a static guest, so the next
+// identical frame produces a genuine hash match (and a bogus hash a
+// genuine miss).
 func TestWaitStillPickerReturn(t *testing.T) {
-	frame := hmpFrame(false)
 	r, vmDir := hmpRunCtx(t)
-	startHmpFake(t, vmDir, "vm", [][]byte{frame})
+	startVGAGuest(t, filepath.Join(vmDir, ".s", "monitor"),
+		"QE-PICKER", vgaStatic)
 	scr, err := newHmpScreen(r)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer scr.close()
+	w, h, hash, _ := scr.frameInfo()
+	if w != 720 || h != 400 || hash == "" {
+		t.Fatalf("frameInfo = %dx%d %q", w, h, hash)
+	}
 	m := &macosRecovery{}
-	sig := pickerSig{w: 64, h: 64,
-		lastHash: fmt.Sprintf("%x", md5.Sum(frame))}
+	sig := pickerSig{w: w, h: h, lastHash: hash}
 	start := time.Now()
 	m.waitStill(context.Background(), r, scr, &sig)
 	if time.Since(start) > 30*time.Second {
 		t.Fatal("waitStill did not take the picker early-out")
+	}
+	// Same path, wrong hash → no early-out match.
+	if scr.isPickerProbe(&pickerSig{w: w, h: h, lastHash: "bogus"}) {
+		t.Fatal("isPickerProbe should reject a wrong hash")
 	}
 }

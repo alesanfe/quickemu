@@ -10,8 +10,6 @@ package main
 // qemu-system-x86_64 is absent, matching the qemu-img convention.
 //
 // What stays scripted, and why it cannot be real on the host:
-//   - guest-drawn frames (hmpFake): edge counts, wizard screens and
-//     shell prompts need a guest actually painting them — e2e tier.
 //   - guest shell/sshd handlers: real SSH transport already; the
 //     command responses need a booted guest — e2e tier.
 //   - fakeQMP guest-ping: this QEMU build compiles guest-* out
@@ -30,7 +28,9 @@ import (
 	"bufio"
 	"fmt"
 	"net"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -126,6 +126,67 @@ func spawnMonitorQEMU(t *testing.T, sockPath string) *exec.Cmd {
 	t.Helper()
 	return spawnPausedQEMU(t, "-vga", "std",
 		"-monitor", "unix:"+sockPath+",server,nowait")
+}
+
+// startVGAGuest boots a REAL guest that paints its own screen:
+// testdata/vga-mbr.bin is a 512-byte boot sector (source vga-mbr.s,
+// regenerated with `as --32` + `ld --oformat=binary`) that clears VGA
+// text memory, prints a banner, then idles on hlt — near-zero host
+// CPU even under TCG. The mode byte patched at image offset 380 picks
+// the behavior: 0 static, 1 animate (hex counter on the last row,
+// redrawn on every PIT wake), 2 shell (animate + one "QE-OUT line NN"
+// row per consumed keystroke). Keystrokes arrive through the REAL
+// monitor's sendkey → PS/2 → BIOS → int 16h path, and screendumps
+// capture the genuine VGA framebuffer — no canned frames.
+const (
+	vgaStatic  = 0
+	vgaAnimate = 1
+	vgaShell   = 2
+)
+
+func startVGAGuest(t *testing.T, sockPath, banner string, mode byte) *exec.Cmd {
+	t.Helper()
+	qemu, err := exec.LookPath("qemu-system-x86_64")
+	if err != nil {
+		t.Skip("qemu-system-x86_64 not installed")
+	}
+	img, err := os.ReadFile("testdata/vga-mbr.bin")
+	if err != nil {
+		t.Fatalf("vga-mbr.bin: %v", err)
+	}
+	if len(img) != 512 {
+		t.Fatalf("vga-mbr.bin is %d bytes, want 512", len(img))
+	}
+	img[380] = mode
+	b := []byte(banner)
+	if len(b) > 60 {
+		b = b[:60]
+	}
+	for i := 448; i < 510; i++ {
+		img[i] = 0
+	}
+	copy(img[448:], b)
+	if err := os.MkdirAll(filepath.Dir(sockPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	disk := sockPath + ".img"
+	if err := os.WriteFile(disk, img, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(qemu,
+		"-accel", "tcg", "-m", "64",
+		"-display", "none", "-nodefaults", "-no-user-config",
+		"-nic", "none", "-vga", "std",
+		"-monitor", "unix:"+sockPath+",server,nowait",
+		"-drive", "file="+disk+",format=raw")
+	if err := cmd.Start(); err != nil {
+		t.Skipf("qemu-system start: %v", err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	waitForSocket(t, sockPath)
+	// Give the guest a few PIT ticks to reach the draw loop.
+	time.Sleep(300 * time.Millisecond)
+	return cmd
 }
 
 // realQEMUProc is spawnPausedQEMU gated to linux for tests whose
