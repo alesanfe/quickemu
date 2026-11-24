@@ -220,7 +220,13 @@ func extractBootfiles(isoPath, dirPrefix, outDir string, want []string) (got map
 	got = map[string]string{}
 	for _, w := range want {
 		cs := cands[strings.ToLower(w)]
-		if len(cs) == 0 {
+		// A non-empty prefix is a requirement, not just a ranking
+		// hint: Fedora-family media keep vmlinuz/initrd.img under
+		// /images/pxeboot, and without the in-match gate they
+		// satisfy debianlive's {"live", ...} set — the live boot
+		// then gets live-boot args instead of dracut's
+		// root=live:CDLABEL= and strands in an emergency shell.
+		if len(cs) == 0 || (dirPrefix != "" && !cs[0].inMatch) {
 			return got, fmt.Errorf("%s not found under %s/ in %s", w, dirPrefix, isoPath)
 		}
 		got[w] = cs[0].dst

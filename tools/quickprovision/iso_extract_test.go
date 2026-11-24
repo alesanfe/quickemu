@@ -58,6 +58,33 @@ func TestExtractBootfilesParentRanking(t *testing.T) {
 	}
 }
 
+// A non-empty dirPrefix is a requirement, not merely a preference:
+// Fedora-family live media (nobara) keep the boot pair under
+// /images/pxeboot — they must NOT satisfy debianlive's {"live",...}
+// set, else the boot gets live-boot args instead of dracut's
+// root=live:CDLABEL= and drops to an emergency shell.
+func TestExtractBootfilesPrefixRequired(t *testing.T) {
+	iso := isoFixture(t, "NOBARA", map[string]string{
+		"/images/pxeboot/vmlinuz":    "K",
+		"/images/pxeboot/initrd.img": "I",
+		"/LiveOS/squashfs.img":       "S",
+	})
+	out := t.TempDir()
+	if _, err := extractBootfiles(iso, "live", out,
+		[]string{"vmlinuz", "initrd.img"}); err == nil {
+		t.Fatal("pxeboot pair must not satisfy dirPrefix=live")
+	}
+	// The empty prefix still finds the same pair anywhere.
+	got, err := extractBootfiles(iso, "", t.TempDir(),
+		[]string{"vmlinuz", "initrd.img"})
+	if err != nil {
+		t.Fatalf("empty prefix should find the pair anywhere: %v", err)
+	}
+	if got["vmlinuz"] == "" || got["initrd.img"] == "" {
+		t.Fatalf("empty-prefix extraction incomplete: %v", got)
+	}
+}
+
 // Same basename under TWO dirs that both match the prefix: the
 // winner is deterministic (last in ISO walk order wins among
 // in-match candidates) — pin it so a refactor can't silently flip
