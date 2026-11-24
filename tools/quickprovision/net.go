@@ -166,7 +166,20 @@ func fetchFile(url, dest string) error {
 			}
 		}
 	}
-	resp, err := http.Get(url)
+	var resp *http.Response
+	var err error
+	// One flaky hop shouldn't seal a run — the boot-com.iso fetch sits
+	// behind the same CDN the catalog ISO survived, and a single torn
+	// body used to be a permanent prepare failure.
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			time.Sleep(time.Duration(attempt) * 2 * time.Second)
+		}
+		resp, err = http.Get(url)
+		if err == nil {
+			break
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -181,8 +194,15 @@ func fetchFile(url, dest string) error {
 		return err
 	}
 	part := pf.Name()
-	_, err = io.Copy(pf, resp.Body)
+	n, err := io.Copy(pf, resp.Body)
 	cerr := pf.Close()
+	// A torn body with no Content-Length (chunked) ends io.Copy with
+	// io.EOF — the partial file would be renamed as if complete and
+	// blow up later with "unexpected EOF" (netbsd's boot-com.iso hit
+	// exactly that on a flaky link).
+	if err == nil && resp.ContentLength >= 0 && n != resp.ContentLength {
+		err = fmt.Errorf("GET %s: short read %d/%d bytes", url, n, resp.ContentLength)
+	}
 	if err != nil {
 		os.Remove(part)
 		return err
