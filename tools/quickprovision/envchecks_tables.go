@@ -304,9 +304,10 @@ var universalChecks = []envCheck{
 			// Only non-empty vendor install trees prove an agent —
 			// `ls d1 d2` prints a "d1:" header even when the dir is
 			// empty (kali's stray /opt tree → false "agent missing");
-			// find -mindepth 1 asks for real content.
+			// find -mindepth 1 asks for real content. The hit path goes
+			// to stderr so a false positive names the culprit dir.
 			`{ ! find /opt/microsoft /opt/CrowdStrike /usr/local/ossec /var/ossec ` +
-			`-mindepth 1 -maxdepth 1 2>/dev/null | grep -qc .; }`},
+			`-mindepth 1 -maxdepth 1 2>/dev/null | tee /dev/stderr | grep -qc .; }`},
 	// §7 observability: a monitoring agent that exists must be
 	// running (MetricsExtension — node_exporter, telegraf, beats…).
 	{"mon-agent",
