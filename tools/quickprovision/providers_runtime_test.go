@@ -943,6 +943,7 @@ func TestRouterosDriveInstall(t *testing.T) {
 func TestVyosDriveInstall(t *testing.T) {
 	r, c2, ctx := newSerialRun(t, "vyos login:")
 	r.kp = &keypair{pub: "ssh-ed25519 TESTKEY"}
+	r.p.Identity.Username = "tester"
 	errCh := make(chan error, 1)
 	go func() { errCh <- (&vyosLive{}).driveInstall(ctx, r) }()
 
@@ -966,6 +967,12 @@ func TestVyosDriveInstall(t *testing.T) {
 		"set system login user vyos authentication public-keys qp type ssh-ed25519\n")
 	exchange("vyos@vyos#",
 		"set system login user vyos authentication public-keys qp key TESTKEY\n")
+	// Profile user rides the same config into the image.
+	exchange("vyos@vyos#",
+		"set system login user tester authentication public-keys qp type ssh-ed25519\n")
+	exchange("vyos@vyos#",
+		"set system login user tester authentication public-keys qp key TESTKEY\n")
+	exchange("vyos@vyos#", "set system login user tester level admin\n")
 	exchange("vyos@vyos#", "commit\n")
 	exchange("vyos@vyos#", "save\n")
 	exchange("vyos@vyos#", "discard\n")

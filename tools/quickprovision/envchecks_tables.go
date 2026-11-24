@@ -30,8 +30,10 @@ var universalChecks = []envCheck{
 	{"crashes", `out=$(sudo -n dmesg 2>/dev/null || dmesg 2>/dev/null); [ -n "$out" ] || { [ ! -d /var/crash ] || ! ls /var/crash 2>/dev/null | grep -qE 'vmcore|\.core$|\.crash$|^bsd\.[0-9]|^core\.txt|^crash\.[0-9]'; } && { [ ! -d /var/lib/systemd/coredump ] || [ -z "$(ls -A /var/lib/systemd/coredump 2>/dev/null)" ]; } && exit 77; ! printf '%s\n' "$out" | grep -qiE "segfault|general protection fault" && { [ ! -d /var/crash ] || ! ls /var/crash 2>/dev/null | grep -qE 'vmcore|\.core$|\.crash$|^bsd\.[0-9]|^core\.txt|^crash\.[0-9]'; } && { [ ! -d /var/lib/systemd/coredump ] || [ -z "$(ls -A /var/lib/systemd/coredump 2>/dev/null)" ]; }`},
 	// Auxiliary devices a guest legitimately never binds are exempt:
 	// 0x0004 virtio-rng (kernels rely on RDRAND/RDSEED), 0x0005
-	// balloon, 0x0009 the host share. Net/blk/scsi/console must bind.
-	{"virtio-bound", `if [ -d /sys/bus/virtio/devices ]; then u=$(for d in /sys/bus/virtio/devices/*/; do dev=$(cat "${d}device" 2>/dev/null); case "$dev" in 0x0004|0x0005|0x0009) continue;; esac; [ -e "${d}driver" ] || echo "$(basename "$d") device=$dev"; done); tot=$(ls -d /sys/bus/virtio/devices/*/ 2>/dev/null | wc -l); [ "$tot" -gt 0 ] && { [ -z "$u" ] || { printf '%s\n' "$u"; exit 1; }; }; elif command -v pciconf >/dev/null 2>&1; then pciconf -lv 2>/dev/null | grep -qi virtio; else exit 77; fi`},
+	// balloon, 0x0009 the host share, 0x0010 virtio-gpu — headless and
+	// minimal guests legitimately ship no driver for the aux devices.
+	// Net/blk/scsi/console must bind.
+	{"virtio-bound", `if [ -d /sys/bus/virtio/devices ]; then u=$(for d in /sys/bus/virtio/devices/*/; do dev=$(cat "${d}device" 2>/dev/null); case "$dev" in 0x0004|0x0005|0x0009|0x0010) continue;; esac; [ -e "${d}driver" ] || echo "$(basename "$d") device=$dev"; done); tot=$(ls -d /sys/bus/virtio/devices/*/ 2>/dev/null | wc -l); [ "$tot" -gt 0 ] && { [ -z "$u" ] || { printf '%s\n' "$u"; exit 1; }; }; elif command -v pciconf >/dev/null 2>&1; then pciconf -lv 2>/dev/null | grep -qi virtio; else exit 77; fi`},
 	{"ga-running", `pgrep -f "qemu-ga|qemu-guest-agent" >/dev/null 2>&1 || systemctl is-active qemu-guest-agent 2>/dev/null | grep -q active || exit 77`},
 	{"sshd-enabled", `systemctl is-enabled sshd 2>/dev/null | grep -qE "enabled|static" || systemctl is-enabled ssh 2>/dev/null | grep -qE "enabled|static" || rc-update show default 2>/dev/null | grep -q sshd || ls /etc/rc[2345S].d/S*ssh* 2>/dev/null | grep -q . || rcctl ls on 2>/dev/null | grep -q sshd || sysrc -n sshd_enable 2>/dev/null | grep -qi yes || exit 77`},
 	// §3 storage: a block device exists and root is writable — the
@@ -304,12 +306,12 @@ var universalChecks = []envCheck{
 			// empty (kali's stray /opt tree → false "agent missing");
 			// find -mindepth 1 asks for real content.
 			`{ ! find /opt/microsoft /opt/CrowdStrike /usr/local/ossec /var/ossec ` +
-				`-mindepth 1 -maxdepth 1 2>/dev/null | grep -qc .; }`},
+			`-mindepth 1 -maxdepth 1 2>/dev/null | grep -qc .; }`},
 	// §7 observability: a monitoring agent that exists must be
 	// running (MetricsExtension — node_exporter, telegraf, beats…).
 	{"mon-agent",
 		`pgrep -xE 'node_exporter|telegraf|collectd|zabbix_agentd|zabbix_agent2|fluentd|fluent-bit|filebeat|metricbeat|otelcol|alloy|prometheus' >/dev/null 2>&1 || ` +
-			`{ ! systemctl cat node_exporter telegraf collectd zabbix-agent fluentd fluent-bit filebeat metricbeat otelcol alloy 2>/dev/null | grep -qc .; }`},
+			`{ ! systemctl cat node_exporter telegraf collectd zabbix-agent fluentd fluent-bit filebeat metricbeat otelcol alloy >/dev/null 2>&1; }`},
 	// §6 PTP when deployed (LISA verify_timesync_ptp): ptp4l/phc2sys
 	// alive — hardware-timestamped time sync is per-deployment.
 	{"time-ptp",
@@ -371,7 +373,7 @@ var universalChecks = []envCheck{
 			// BSD mount prints no rw token (it is the default) —
 			// a mounted root without "read-only" is writable.
 			`{ mount 2>/dev/null | grep -E ' on / ' | grep -q . && ` +
-				`! mount 2>/dev/null | grep -E ' on / ' | grep -q 'read-only'; } || ` +
+			`! mount 2>/dev/null | grep -E ' on / ' | grep -q 'read-only'; } || ` +
 			`{ touch /.qe-rw-test 2>/dev/null && rm -f /.qe-rw-test; }`},
 	// §3 fundamental device nodes: null/zero/urandom must be char
 	// devices — a file in their place breaks everything subtly.
@@ -422,8 +424,8 @@ var universalChecks = []envCheck{
 			// dbus-activated polkitd sits idle until called — its
 			// activation file IS the proof the mechanism works.
 			`ls /usr/share/dbus-1/system-services/org.freedesktop.PolicyKit1.service ` +
-				`/run/current-system/sw/share/dbus-1/system-services/org.freedesktop.PolicyKit1.service ` +
-				`/etc/dbus-1/system.d/org.freedesktop.PolicyKit1.conf 2>/dev/null | grep -qc . || ` +
+			`/run/current-system/sw/share/dbus-1/system-services/org.freedesktop.PolicyKit1.service ` +
+			`/etc/dbus-1/system.d/org.freedesktop.PolicyKit1.conf 2>/dev/null | grep -qc . || ` +
 			`{ ! ls /usr/lib/polkit* /usr/libexec/polkit* /etc/polkit-1 /var/lib/polkit-1 2>/dev/null | grep -qc .; }`},
 	// §3 getty running — the serial/console login path (and our own
 	// serial channel) exists. Binary present but no process → real

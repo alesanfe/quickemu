@@ -85,7 +85,17 @@ func (y *vyosLive) postInstallFiles() []string { return nil }
 func (y *vyosLive) dropConfKeys() []string {
 	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}
 }
-func (y *vyosLive) sshUser(p *Profile) string { return "vyos" } // live login owns the keys
+
+// sshUser: the profile user is created in the live config below (the
+// installer copies it into the image), so SSH lands on it — not on
+// the stock vyos account — and the env user-* checks see the profile
+// identity they assert.
+func (y *vyosLive) sshUser(p *Profile) string {
+	if p.Identity.Username != "" {
+		return p.Identity.Username
+	}
+	return "vyos"
+}
 
 func (y *vyosLive) prepare(r *runCtx) error {
 	iso := confGet(r.confPath, "iso")
@@ -119,6 +129,10 @@ func (y *vyosLive) driveInstall(ctx context.Context, r *runCtx) error {
 	if host == "" {
 		host = "vyos"
 	}
+	u := r.p.Identity.Username
+	if u == "" {
+		u = "vyos"
+	}
 	steps := []dialogStep{
 		{pattern: `vyos login:|login:`, reply: "vyos\n", timeout: 15 * time.Minute},
 		{pattern: `Password:`, reply: "vyos\n"},
@@ -136,6 +150,19 @@ func (y *vyosLive) driveInstall(ctx context.Context, r *runCtx) error {
 		// The `key` node takes just the base64 blob — passing the full
 		// "type blob comment" pubkey string fails validation on 1.5+.
 		{pattern: `vyos@vyos#`, reply: "set system login user vyos authentication public-keys qp key " + pubKeyBlob(r.kp.pub) + "\n"},
+	}
+	// Profile user as a real login account (admin level → sudo
+	// group) — the installer copies the whole live config into the
+	// image, so the provisioned system carries the identity the
+	// profile asked for. Skipped when it already IS the vyos login.
+	if u != "vyos" {
+		steps = append(steps,
+			dialogStep{pattern: `vyos@vyos#`, reply: "set system login user " + u + " authentication public-keys qp type ssh-ed25519\n"},
+			dialogStep{pattern: `vyos@vyos#`, reply: "set system login user " + u + " authentication public-keys qp key " + pubKeyBlob(r.kp.pub) + "\n"},
+			dialogStep{pattern: `vyos@vyos#`, reply: "set system login user " + u + " level admin\n"},
+		)
+	}
+	steps = append(steps, []dialogStep{
 		{pattern: `vyos@vyos#`, reply: "commit\n"},
 		{pattern: `vyos@vyos#`, reply: "save\n", timeout: 3 * time.Minute},
 		// discard clears any staged-but-uncommittable changes so the
@@ -148,7 +175,7 @@ func (y *vyosLive) driveInstall(ctx context.Context, r *runCtx) error {
 		// the '~$' tail or a stuck configure block is never caught.
 		{pattern: `~\$`, reply: "install image\n"},
 		{pattern: `Would you like to continue`, reply: "y\n"},
-	}
+	}...)
 	timeout := time.Duration(r.p.Automation.InstallTimeoutMin) * time.Minute
 	log := filepath.Join(r.artDir, "serial.log")
 	if b, err := os.ReadFile(log); err == nil &&
