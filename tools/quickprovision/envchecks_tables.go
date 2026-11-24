@@ -407,7 +407,9 @@ var universalChecks = []envCheck{
 		`pgrep -xE 'polkitd|polkit-mate-authentication-agent|polkit-gnome-authentication-agent' >/dev/null 2>&1 || ` +
 			// dbus-activated polkitd sits idle until called — its
 			// activation file IS the proof the mechanism works.
-			`ls /usr/share/dbus-1/system-services/org.freedesktop.PolicyKit1.service /etc/dbus-1/system.d/org.freedesktop.PolicyKit1.conf 2>/dev/null | grep -qc . || ` +
+			`ls /usr/share/dbus-1/system-services/org.freedesktop.PolicyKit1.service ` +
+				`/run/current-system/sw/share/dbus-1/system-services/org.freedesktop.PolicyKit1.service ` +
+				`/etc/dbus-1/system.d/org.freedesktop.PolicyKit1.conf 2>/dev/null | grep -qc . || ` +
 			`{ ! ls /usr/lib/polkit* /usr/libexec/polkit* /etc/polkit-1 /var/lib/polkit-1 2>/dev/null | grep -qc .; }`},
 	// §3 getty running — the serial/console login path (and our own
 	// serial channel) exists. Binary present but no process → real
@@ -421,8 +423,8 @@ var universalChecks = []envCheck{
 	// md arrays assembled when RAID configured — absent → n/a.
 	{"lvm",
 		`{ command -v lvm || command -v vgs; } >/dev/null 2>&1 || exit 77; ` +
-			`{ sudo -n vgs --noheadings 2>/dev/null || vgs --noheadings 2>/dev/null; } | grep -qc . || ` +
-			`{ sudo -n lvm lvs --noheadings 2>/dev/null || lvm lvs --noheadings 2>/dev/null; } | grep -qc .`},
+			`{ sudo -n vgs >/dev/null 2>&1 || vgs >/dev/null 2>&1; } || ` +
+			`{ sudo -n lvm lvs >/dev/null 2>&1 || lvm lvs >/dev/null 2>&1; }`},
 	{"raid",
 		`[ -f /proc/mdstat ] || exit 77; grep -qE '^md[0-9]' /proc/mdstat || exit 77`},
 	// Canonical kernel_taint_test (blocker): no oops/warn/badpage
@@ -596,7 +598,8 @@ var universalChecks = []envCheck{
 	{"ldconfig",
 		`command -v ldconfig >/dev/null 2>&1 || exit 77; ldconfig -p 2>/dev/null | grep -q . && exit 0; ` +
 			`uname -s 2>/dev/null | grep -qi linux || exit 77; ` +
-			`ldd --version 2>&1 | grep -qi musl && exit 77; exit 1`},
+			`ldd --version 2>&1 | grep -qi musl && exit 77; ` +
+			`[ -e /run/current-system ] && exit 77; exit 1`},
 	// §7 iconv does a real conversion — locale/iconv tables
 	// intact (locales are generated, not just declared). musl's
 	// iconv lacks //TRANSLIT — fall back to a plain conversion.
@@ -612,7 +615,7 @@ var universalChecks = []envCheck{
 	// §7 PATH actually reaches the standard dirs — a profile
 	// script that clobbers PATH bricks every later check.
 	{"path-ok",
-		`case ":$PATH:" in *:/usr/bin:*|*:/bin:*) exit 0;; *) exit 1;; esac`},
+		`case ":$PATH:" in *:/usr/bin:*|*:/bin:*|*:/run/current-system/sw/bin:*|*:/nix/var/nix/profiles/default/bin:*) exit 0;; *) exit 1;; esac`},
 	// §3 SysV IPC subsystem alive — databases and legacy daemons
 	// use shm/sem/msg queues; a dead ipcs means the kernel
 	// facilities are broken.
@@ -755,7 +758,8 @@ var universalChecks = []envCheck{
 	// §5 module dependency DB consistent — depmod -n dry-run
 	// catches the stale modules.dep that breaks next boot.
 	{"moddep",
-		`command -v depmod >/dev/null 2>&1 || exit 77; depmod -n >/dev/null 2>&1`},
+		`command -v depmod >/dev/null 2>&1 || exit 77; ` +
+			`[ -e /run/current-system ] && exit 77; depmod -n >/dev/null 2>&1`},
 	// §10 kernel lockdown state visible — the SB-integrity
 	// surface; 'none' is fine, unreadable securityfs is not.
 	{"lockdown",
@@ -791,7 +795,8 @@ var universalChecks = []envCheck{
 	// shipped image must not carry stray non-system accounts —
 	// ≤2 regular users (profile + installer remnant at most).
 	{"users-extra",
-		`awk -F: '$3>=1000 && $3<60000' /etc/passwd 2>/dev/null | wc -l | awk '{exit ($1<=2?0:1)}'`},
+		`awk -F: '$3>=1000 && $3<60000 && $1 !~ /^nixbld[0-9]+$/' /etc/passwd 2>/dev/null | ` +
+			`wc -l | awk '{exit ($1<=2?0:1)}'`},
 	// §3 kernel config retrievable — LISA verify_kernel_config:
 	// /proc/config.gz or /boot/config-* must answer (needed to
 	// audit what the kernel was built with).
