@@ -28,7 +28,7 @@ var universalChecks = []envCheck{
 	{"fs-errors", `o=$(sudo -n dmesg 2>/dev/null || dmesg 2>/dev/null); [ -n "$o" ] || exit 77; ! printf '%s\n' "$o" | grep -qiE "I/O error|EXT4-fs error|xfs.*(corrupt|error)|btrfs.*(error|csum failed)|buffer I/O error|critical medium error"`},
 	{"oom-kills", `o=$(sudo -n dmesg 2>/dev/null || dmesg 2>/dev/null); [ -n "$o" ] || exit 77; ! printf '%s\n' "$o" | grep -qiE "oom-kill|invoked oom-killer|out of memory.*killed"`},
 	{"crashes", `out=$(sudo -n dmesg 2>/dev/null || dmesg 2>/dev/null); [ -n "$out" ] || { [ ! -d /var/crash ] || ! ls /var/crash 2>/dev/null | grep -qE 'vmcore|\.core$|\.crash$|^bsd\.[0-9]|^core\.txt|^crash\.[0-9]'; } && { [ ! -d /var/lib/systemd/coredump ] || [ -z "$(ls -A /var/lib/systemd/coredump 2>/dev/null)" ]; } && exit 77; ! printf '%s\n' "$out" | grep -qiE "segfault|general protection fault" && { [ ! -d /var/crash ] || ! ls /var/crash 2>/dev/null | grep -qE 'vmcore|\.core$|\.crash$|^bsd\.[0-9]|^core\.txt|^crash\.[0-9]'; } && { [ ! -d /var/lib/systemd/coredump ] || [ -z "$(ls -A /var/lib/systemd/coredump 2>/dev/null)" ]; }`},
-	{"virtio-bound", `if [ -d /sys/bus/virtio/devices ]; then u=$(for d in /sys/bus/virtio/devices/*/; do [ -e "${d}driver" ] || echo "$(basename "$d") device=$(cat "${d}device" 2>/dev/null)"; done); tot=$(ls -d /sys/bus/virtio/devices/*/ 2>/dev/null | wc -l); [ "$tot" -gt 0 ] && { [ -z "$u" ] || { printf '%s\n' "$u"; exit 1; }; }; elif command -v pciconf >/dev/null 2>&1; then pciconf -lv 2>/dev/null | grep -qi virtio; else exit 77; fi`},
+	{"virtio-bound", `if [ -d /sys/bus/virtio/devices ]; then u=$(for d in /sys/bus/virtio/devices/*/; do [ -e "${d}driver" ] || [ "$(cat "${d}device" 2>/dev/null)" = "0x0009" ] || echo "$(basename "$d") device=$(cat "${d}device" 2>/dev/null)"; done); tot=$(ls -d /sys/bus/virtio/devices/*/ 2>/dev/null | wc -l); [ "$tot" -gt 0 ] && { [ -z "$u" ] || { printf '%s\n' "$u"; exit 1; }; }; elif command -v pciconf >/dev/null 2>&1; then pciconf -lv 2>/dev/null | grep -qi virtio; else exit 77; fi`},
 	{"ga-running", `pgrep -f "qemu-ga|qemu-guest-agent" >/dev/null 2>&1 || systemctl is-active qemu-guest-agent 2>/dev/null | grep -q active || exit 77`},
 	{"sshd-enabled", `systemctl is-enabled sshd 2>/dev/null | grep -qE "enabled|static" || systemctl is-enabled ssh 2>/dev/null | grep -qE "enabled|static" || rc-update show default 2>/dev/null | grep -q sshd || ls /etc/rc[2345S].d/S*ssh* 2>/dev/null | grep -q . || rcctl ls on 2>/dev/null | grep -q sshd || sysrc -n sshd_enable 2>/dev/null | grep -qi yes || exit 77`},
 	// §3 storage: a block device exists and root is writable — the
@@ -109,6 +109,7 @@ var universalChecks = []envCheck{
 	{"power-freeze",
 		`command -v rtcwake >/dev/null 2>&1 || exit 77; ` +
 			`rtcwake --help 2>&1 | grep -qw -- '-n' || exit 77; ` +
+			`[ -f /sys/class/rtc/rtc0/wakealarm ] || exit 77; ` +
 			`grep -qwE 'freeze|mem' /sys/power/state 2>/dev/null || exit 77; ` +
 			`{ [ -w /sys/power/state ] || { command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; }; } || exit 77; ` +
 			`s=; [ -w /sys/power/state ] || s="sudo -n"; ` +
