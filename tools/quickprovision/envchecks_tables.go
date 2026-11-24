@@ -296,11 +296,12 @@ var universalChecks = []envCheck{
 	// Defender-for-Linux, ClamAV, falcon, sentinel, sophos…
 	{"edr-agent",
 		`pgrep -xE 'wdavdaemon|clamd|clamonacc|falcon-sensor|sophosssp|csagent|SentinelAgent|wazuh-agent|ossec-agentd' >/dev/null 2>&1 || ` +
-			// Only vendor install trees prove an agent — package DATA
-			// dirs (/var/lib/clamav, /opt/freshclam) exist wherever the
-			// packages land and don't imply a daemon should run
-			// (kali ships clamav metadata → false "agent not running").
-			`{ ! ls /opt/microsoft /opt/CrowdStrike /usr/local/ossec /var/ossec 2>/dev/null | grep -qc .; }`},
+			// Only non-empty vendor install trees prove an agent —
+			// `ls d1 d2` prints a "d1:" header even when the dir is
+			// empty (kali's stray /opt tree → false "agent missing");
+			// find -mindepth 1 asks for real content.
+			`{ ! find /opt/microsoft /opt/CrowdStrike /usr/local/ossec /var/ossec ` +
+				`-mindepth 1 -maxdepth 1 2>/dev/null | grep -qc .; }`},
 	// §7 observability: a monitoring agent that exists must be
 	// running (MetricsExtension — node_exporter, telegraf, beats…).
 	{"mon-agent",
@@ -795,8 +796,8 @@ var universalChecks = []envCheck{
 			`grep -qw apparmor /sys/kernel/security/lsm 2>/dev/null || exit 77; ` +
 			`{ [ "$(id -u)" = 0 ] || { command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; }; } || exit 77; ` +
 			`s=; [ "$(id -u)" = 0 ] || s="sudo -n"; ` +
-			`{ $s aa-status 2>/dev/null || $s apparmor_status 2>/dev/null; } | ` +
-			`grep -q 'profiles are in\|profiles.*enforce'`},
+			`{ $s aa-status 2>&1 || $s apparmor_status 2>&1; } | ` +
+			`grep -q 'profiles are in\|profiles.*enforce\|apparmor module is loaded'`},
 	// §7 sssd resolves domains when the host joined one —
 	// domain membership must answer, not just be installed.
 	{"sssd",
