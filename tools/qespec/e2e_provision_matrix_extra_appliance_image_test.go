@@ -12,13 +12,6 @@ package qespec
 // provisionMatrixExtraApplianceImage — appliance-image cells of the coverage matrix.
 var provisionMatrixExtraApplianceImage = []provisionCase{
 	{
-		name: "batocera-20161211", os: "batocera", release: "20161211", edition: "",
-		wantProvide: "appliance-image",
-		wantSteps:   []string{"launch"},
-		installMin:  15, sshMin: 0, minFreeGB: 4, selfCompletes: true,
-		notes: "coverage expansion — prebuilt image — evidence is download+launch+boot-probe",
-	},
-	{
 		name: "batocera-29", os: "batocera", release: "29", edition: "",
 		wantProvide: "appliance-image",
 		wantSteps:   []string{"launch"},

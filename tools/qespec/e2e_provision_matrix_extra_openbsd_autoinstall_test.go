@@ -408,18 +408,13 @@ var provisionMatrixExtraOpenbsdAutoinstall = []provisionCase{
 		wantProvide: "openbsd-autoinstall",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  60, sshMin: 20,
-		// net-dns6 can't pass on this host: the upstream resolver
-		// answers AAAA with NODATA (verified live on the main
-		// openbsd case) — an infrastructure gap, not a guest defect.
-		envFail: []string{"net-dns6"},
-		notes:   "coverage expansion — openbsd autoinstall variant",
+		notes: "coverage expansion — openbsd autoinstall variant",
 	},
 	{
 		name: "openbsd-8-0-arm64", os: "openbsd", release: "8.0", edition: "", arch: "arm64",
 		wantProvide: "openbsd-autoinstall",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  60, sshMin: 20,
-		envFail: []string{"net-dns6"},
-		notes:   "coverage expansion — openbsd autoinstall variant",
+		notes: "coverage expansion — openbsd autoinstall variant",
 	},
 }
