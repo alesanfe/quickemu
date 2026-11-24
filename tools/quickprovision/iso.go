@@ -237,9 +237,13 @@ func extractBootfiles(isoPath, dirPrefix, outDir string, want []string) (got map
 // extractLivePair handles archiso respins whose kernel/initrd carry a
 // flavour suffix the exact-name want sets cannot spell —
 // vmlinuz-linux-zen / initramfs-linux-t2.img (omarchy, ultimate
-// edition, athenaos all ship single-flavour pairs). A directory
-// holding exactly one vmlinuz*linux* file and one initramfs*linux*
-// file is an unambiguous pair; zero or several qualifying dirs fail
+// edition, athenaos all ship single-flavour pairs). Kernel and initrd
+// are matched BY flavour: vmlinuz-linux-<f> pairs with
+// initramfs-linux-<f>.img, so a dir shipping several flavours
+// (cachyos carries -cachyos and -cachyos-lts side by side) yields one
+// deterministic pick — the smallest flavour name — while an initrd
+// without a same-flavoured kernel (arch's -fallback) stays out.
+// Exactly one qualifying dir may remain; zero or several fail
 // honestly so the caller can fall through to visual.
 func extractLivePair(isoPath, outDir string) (got map[string]string, err error) {
 	defer isoPanicGuard(isoPath, &err)
@@ -259,9 +263,28 @@ func extractLivePair(isoPath, outDir string) (got map[string]string, err error) 
 	type slot struct {
 		file *iso9660.File
 		name string
-		n    int
 	}
-	type pair struct{ k, i slot }
+	// liveFlavour splits "vmlinuz-linux-cachyos" → ("cachyos", true):
+	// the flavour is whatever trails "linux" (dashes trimmed); "" is
+	// the stock kernel name. initramfs-linux-fallback pairs by the
+	// same rule and correctly finds no vmlinuz-linux-fallback. Runs on
+	// the raw lower-cased name — dirNorm's dash/dot stripping would
+	// erase the flavour boundary.
+	liveFlavour := func(name, prefix string) (string, bool) {
+		if !strings.HasPrefix(name, prefix) {
+			return "", false
+		}
+		rest := strings.TrimPrefix(name[len(prefix):], "-")
+		rest = strings.TrimSuffix(rest, ".img")
+		if !strings.HasPrefix(rest, "linux") {
+			return "", false
+		}
+		return strings.TrimPrefix(rest[len("linux"):], "-"), true
+	}
+	type pair struct {
+		kernels map[string]slot
+		initrds map[string]slot
+	}
 	dirs := map[string]*pair{}
 	budget := &isoBudget{}
 	var walk func(dir *iso9660.File, path string, depth int) error
@@ -288,27 +311,20 @@ func extractLivePair(isoPath, outDir string) (got map[string]string, err error) 
 			if _, ok := isoEntryName(name); !ok {
 				continue
 			}
-			nn := dirNorm(name)
-			isK := strings.HasPrefix(nn, "vmlinuz") && strings.Contains(nn, "linux")
-			isI := strings.HasPrefix(nn, "initramfs") && strings.Contains(nn, "linux")
+			flav, isK := liveFlavour(name, "vmlinuz")
+			flavI, isI := liveFlavour(name, "initramfs")
 			if !isK && !isI {
 				continue
 			}
 			p := dirs[path]
 			if p == nil {
-				p = &pair{}
+				p = &pair{kernels: map[string]slot{}, initrds: map[string]slot{}}
 				dirs[path] = p
 			}
 			if isK {
-				p.k.n++
-				if p.k.n == 1 {
-					p.k.file, p.k.name = k, name
-				}
+				p.kernels[flav] = slot{k, name}
 			} else {
-				p.i.n++
-				if p.i.n == 1 {
-					p.i.file, p.i.name = k, name
-				}
+				p.initrds[flavI] = slot{k, name}
 			}
 		}
 		return nil
@@ -316,25 +332,34 @@ func extractLivePair(isoPath, outDir string) (got map[string]string, err error) 
 	if err := walk(root, "", 0); err != nil {
 		return nil, err
 	}
-	var pick *pair
+	var pickK, pickI slot
 	pickDir := ""
 	for d, p := range dirs {
-		if p.k.n != 1 || p.i.n != 1 {
-			continue // ambiguous or incomplete dir
+		// Complete flavours = kernel and initrd share the suffix.
+		var flavs []string
+		for fl := range p.kernels {
+			if _, ok := p.initrds[fl]; ok {
+				flavs = append(flavs, fl)
+			}
 		}
-		if pick != nil {
+		if len(flavs) == 0 {
+			continue
+		}
+		if pickDir != "" {
 			return nil, fmt.Errorf("multiple live kernel pairs under %s (e.g. %s and %s)", isoPath, pickDir, d)
 		}
-		pick, pickDir = p, d
+		sort.Strings(flavs)
+		fl := flavs[0]
+		pickK, pickI, pickDir = p.kernels[fl], p.initrds[fl], d
 	}
-	if pick == nil {
-		return nil, fmt.Errorf("no single vmlinuz*linux*/initramfs*linux* pair in %s", isoPath)
+	if pickDir == "" {
+		return nil, fmt.Errorf("no vmlinuz*linux*/initramfs*linux* pair in %s", isoPath)
 	}
 	got = map[string]string{}
 	for _, s := range []struct {
 		canon string
 		slot  slot
-	}{{"vmlinuz-linux", pick.k}, {"initramfs-linux.img", pick.i}} {
+	}{{"vmlinuz-linux", pickK}, {"initramfs-linux.img", pickI}} {
 		dst := filepath.Join(outDir, s.slot.name)
 		w, err := os.Create(dst)
 		if err != nil {

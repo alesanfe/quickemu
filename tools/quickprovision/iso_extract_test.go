@@ -190,6 +190,48 @@ func TestExtractLivePairFlavoured(t *testing.T) {
 	}
 }
 
+// CachyOS ships two complete flavours in one dir (-cachyos and
+// -cachyos-lts) — pairs are matched by flavour and the smallest name
+// wins, deterministically. Real KVM: prepare died on "vmlinuz not
+// found under /" treating the dir as ambiguous.
+func TestExtractLivePairMultiFlavour(t *testing.T) {
+	iso := isoFixture(t, "ARCH", map[string]string{
+		"/arch/boot/x86_64/vmlinuz-linux-cachyos":           "K",
+		"/arch/boot/x86_64/initramfs-linux-cachyos.img":     "I",
+		"/arch/boot/x86_64/vmlinuz-linux-cachyos-lts":       "KL",
+		"/arch/boot/x86_64/initramfs-linux-cachyos-lts.img": "IL",
+	})
+	got, err := extractLivePair(iso, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for canon, want := range map[string]string{
+		"vmlinuz-linux": "K", "initramfs-linux.img": "I"} {
+		b, err := os.ReadFile(got[canon])
+		if err != nil || string(b) != want {
+			t.Fatalf("%s → %q/%v", canon, b, err)
+		}
+	}
+}
+
+// Stock arch media carries initramfs-linux-fallback.img next to the
+// real pair — an initrd whose flavour has no kernel must not turn
+// the dir ambiguous.
+func TestExtractLivePairOrphanFallback(t *testing.T) {
+	iso := isoFixture(t, "ARCH", map[string]string{
+		"/arch/boot/x86_64/vmlinuz-linux":                "K",
+		"/arch/boot/x86_64/initramfs-linux.img":          "I",
+		"/arch/boot/x86_64/initramfs-linux-fallback.img": "F",
+	})
+	got, err := extractLivePair(iso, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(got["initramfs-linux.img"]); string(b) != "I" {
+		t.Fatalf("orphan fallback initrd must not shadow the real pair: %q", b)
+	}
+}
+
 // Two dirs each holding a valid pair → the pick would be a guess;
 // fail honestly so the OS stays on the visual path.
 func TestExtractLivePairAmbiguous(t *testing.T) {
