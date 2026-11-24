@@ -286,6 +286,27 @@ func TestFetchRejectsHTMLISOPayload(t *testing.T) {
 	}
 }
 
+// TestFetchRejectsShiftedISOPayload: a download carrying a garbage
+// prefix can put CD001 at a later descriptor sector while sector 16
+// holds junk — real KVM: mxlinux prepare died on `volume descriptor
+// "/sche" != "CD001"`. The provisioner reads the PVD at exactly
+// sector 16, so the gate must reject a descriptor that only appears
+// further out — not accept it as "an ISO somewhere".
+func TestFetchRejectsShiftedISOPayload(t *testing.T) {
+	payload := make([]byte, 48*2048)
+	copy(payload[16*2048:], "XXXXX/sche")    // garbage where the PVD must sit
+	copy(payload[17*2048:], "\x01CD001\x01") // a real descriptor one sector late
+	srv := httptest.NewServer(rangeHandler(payload, 0))
+	defer srv.Close()
+	dest := filepath.Join(t.TempDir(), "img.iso")
+	if rc := fetch(srv.URL+"/img.iso", dest, ""); rc != 1 {
+		t.Fatalf("shifted CD001 must fail the .iso download, rc=%d", rc)
+	}
+	if _, err := os.Stat(dest); !os.IsNotExist(err) {
+		t.Fatal("rejected payload must never be renamed to .iso")
+	}
+}
+
 // TestFetchAcceptsISO9660Payload: the same gate must let a real
 // descriptor area through — CD001 at a volume-descriptor sector.
 func TestFetchAcceptsISO9660Payload(t *testing.T) {

@@ -306,9 +306,12 @@ func fetchVerify(part, wantSHA string) int {
 // an HTML interstitial/stub page used to be renamed to .iso and only
 // blew up later inside the provisioner's ISO parser (real KVM: bodhi
 // prepare died on `volume descriptor " clas" != "CD001"` — fragments
-// of an HTML page). Any CD001 volume descriptor in the descriptor
-// area proves a real ISO9660 image; anything else fails the attempt
-// so the retry loop gets another mirror.
+// of an HTML page; mxlinux died on "/sche" with a CD001 further out,
+// a download carrying a garbage prefix before the real image). The
+// primary volume descriptor MUST sit at sector 16 (ECMA-119) — the
+// provisioner reads exactly that sector — so accept nothing less;
+// anything else fails the attempt so the retry loop gets another
+// mirror.
 func verifyISO9660(part string) int {
 	if !strings.HasSuffix(part, ".iso.part") {
 		return 0
@@ -319,24 +322,18 @@ func verifyISO9660(part string) int {
 		return 1
 	}
 	defer f.Close()
-	// Volume descriptors live in sectors 16..~40; one ReadAt covers
-	// the whole area on any real image.
-	buf := make([]byte, 40*2048)
+	buf := make([]byte, 2048)
 	n, err := f.ReadAt(buf, 16*2048)
 	if err != nil && n == 0 {
 		os.Remove(part)
 		fmt.Printf("ERROR! %s too small to be an ISO image\n", part)
 		return 1
 	}
-	for off := 0; off+6 <= n; off += 2048 {
-		if buf[off] <= 3 || buf[off] == 255 {
-			if string(buf[off+1:off+6]) == "CD001" {
-				return 0
-			}
-		}
+	if n >= 6 && buf[0] == 1 && string(buf[1:6]) == "CD001" {
+		return 0
 	}
 	os.Remove(part)
-	fmt.Printf("ERROR!\n%s is not an ISO 9660 image (no CD001 volume descriptor) — likely an HTML error page.\n", part)
+	fmt.Printf("ERROR!\n%s is not an ISO 9660 image (no primary volume descriptor at sector 16) — likely an HTML error page or a truncated/prefixed download.\n", part)
 	return 1
 }
 
