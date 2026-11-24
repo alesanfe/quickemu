@@ -294,7 +294,11 @@ var universalChecks = []envCheck{
 	// Defender-for-Linux, ClamAV, falcon, sentinel, sophos…
 	{"edr-agent",
 		`pgrep -xE 'wdavdaemon|clamd|clamonacc|falcon-sensor|sophosssp|csagent|SentinelAgent|wazuh-agent|ossec-agentd' >/dev/null 2>&1 || ` +
-			`{ ! ls /opt/microsoft /opt/CrowdStrike /opt/freshclam /var/lib/clamav /usr/local/ossec 2>/dev/null | grep -qc .; }`},
+			// Only vendor install trees prove an agent — package DATA
+			// dirs (/var/lib/clamav, /opt/freshclam) exist wherever the
+			// packages land and don't imply a daemon should run
+			// (kali ships clamav metadata → false "agent not running").
+			`{ ! ls /opt/microsoft /opt/CrowdStrike /usr/local/ossec /var/ossec 2>/dev/null | grep -qc .; }`},
 	// §7 observability: a monitoring agent that exists must be
 	// running (MetricsExtension — node_exporter, telegraf, beats…).
 	{"mon-agent",
@@ -771,6 +775,9 @@ var universalChecks = []envCheck{
 	// a broken parser leaves enforce-mode shells unloaded.
 	{"apparmor",
 		`command -v aa-status >/dev/null 2>&1 || apparmor_status --version >/dev/null 2>&1 || exit 77; ` +
+			// Only meaningful when apparmor is the active LSM — a distro
+			// that never loads the module has nothing to assert.
+			`grep -qw apparmor /sys/kernel/security/lsm 2>/dev/null || exit 77; ` +
 			`{ [ "$(id -u)" = 0 ] || { command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; }; } || exit 77; ` +
 			`s=; [ "$(id -u)" = 0 ] || s="sudo -n"; ` +
 			`{ $s aa-status 2>/dev/null || $s apparmor_status 2>/dev/null; } | ` +
@@ -863,7 +870,10 @@ var universalChecks = []envCheck{
 	// temps the thermal zones expose.
 	{"sensors",
 		`command -v sensors >/dev/null 2>&1 || exit 77; ` +
-			`sensors 2>/dev/null | grep -qiE 'temp|fan|volt|°C'`},
+			// Virtual hardware exposes no hwmon — an empty report is
+			// honest n/a, not a broken sensor stack.
+			`s=$(sensors 2>/dev/null); [ -n "$s" ] || exit 77; ` +
+			`printf '%s\n' "$s" | grep -qiE 'temp|fan|volt|°C'`},
 	// §3 tuned profile applied — RHEL-world perf profile; 'None'
 	// or dead tuned means the tuning daemon never engaged.
 	{"tuned",
