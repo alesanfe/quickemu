@@ -479,12 +479,15 @@ pw -R /mnt groupmod wheel -m ` + user + `
 chroot /mnt chown -R ` + user + ` /home/` + user + `/.ssh
 # Bootstrap the real pkgng — the offline pkgbase repo only ships
 # FreeBSD-pkg-bootstrap (the shim), so every pm-* probe would hit the
-# interactive "not yet installed" prompt. Bootstrapping the LIVE env
-# (real /dev, net already up) and installing with -r /mnt avoids a
-# chroot that lacks devfs.
+# interactive "not yet installed" prompt. pkg -r /mnt chroots into
+# the target, which has no devfs — openssl/pkg die silently. Mount
+# devfs and chroot instead (resolv.conf gives the chroot working DNS;
+# errors stay visible in the serial log on purpose).
 cp /etc/resolv.conf /mnt/etc/resolv.conf
-env ASSUME_ALWAYS_YES=yes pkg bootstrap -f 2>/dev/null || true
-env ASSUME_ALWAYS_YES=yes pkg -r /mnt install -y pkg sudo qemu-guest-agent 2>/dev/null || true
+mkdir -p /mnt/dev
+mount -t devfs devfs /mnt/dev
+chroot /mnt env ASSUME_ALWAYS_YES=yes pkg bootstrap -f
+chroot /mnt env ASSUME_ALWAYS_YES=yes pkg install -y sudo qemu-guest-agent
 mkdir -p /mnt/usr/local/etc/sudoers.d
 echo '` + user + ` ALL=(ALL) NOPASSWD: ALL' > /mnt/usr/local/etc/sudoers.d/` + user + `
 chmod 440 /mnt/usr/local/etc/sudoers.d/` + user + `
