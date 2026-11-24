@@ -642,13 +642,17 @@ func (u *ubiquityPreseed) prepare(r *runCtx) error {
 	// noshell keeps casper from dropping to a busybox prompt instead
 	// of running the installer. preseed/url= is the d-i spelling the
 	// installer debconf actually fetches; url= alone only feeds
-	// casper's live-session preseed, not the installer's.
+	// casper's live-session preseed, not the installer's. url= goes
+	// FIRST: zorin's casper picks the first *url=* cmdline match and
+	// preseed/url= sat earlier — it then fetched the literal token
+	// ("wget: not an http or ftp url: preseed/url=http://…") and the
+	// preseed never loaded, leaving the install stock (no sshd).
 	edits["boot_args"] = fmt.Sprintf(
 		"boot=casper automatic-ubiquity only-ubiquity noprompt noshell "+
 			"auto=true priority=critical "+
 			"console=ttyS0 hostname=%s "+
-			"preseed/url=http://10.0.2.2:%d/preseed.cfg "+
-			"url=http://10.0.2.2:%d/preseed.cfg",
+			"url=http://10.0.2.2:%d/preseed.cfg "+
+			"preseed/url=http://10.0.2.2:%d/preseed.cfg",
 		r.p.Identity.Hostname, port, port)
 	return confSet(r.confPath, edits)
 }
