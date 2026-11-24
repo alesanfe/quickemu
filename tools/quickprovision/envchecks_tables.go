@@ -886,7 +886,11 @@ var universalChecks = []envCheck{
 	// oracle).
 	{"virt-what",
 		`command -v virt-what >/dev/null 2>&1 || exit 77; ` +
-			`virt-what 2>/dev/null | grep -qiE 'kvm|qemu|xen|vmware|hyperv|bhyve'`},
+			// DMI probes need root — an unprivileged run can report
+			// nothing on a healthy KVM guest (oraclelinux).
+			`v=$(virt-what 2>/dev/null); ` +
+			`[ -n "$v" ] || v=$(sudo -n virt-what 2>/dev/null); ` +
+			`printf '%s\n' "$v" | grep -qiE 'kvm|qemu|xen|vmware|hyperv|bhyve'`},
 	// §3 hwmon sensor readings — lm-sensors reads the ACPI/hwmon
 	// temps the thermal zones expose.
 	{"sensors",
