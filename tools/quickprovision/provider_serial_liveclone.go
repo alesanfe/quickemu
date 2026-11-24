@@ -499,6 +499,11 @@ export DISK
 chroot /mnt/dst /bin/sh -s <<'CHROOT'
 set -ex
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+# cp -L above can copy an EMPTY resolv.conf (live-boot/NM symlink
+# targets exist only in the live /run) — guarantee a resolver for
+# the in-chroot package-manager fallbacks regardless.
+[ -s /etc/resolv.conf ] || { rm -f /etc/resolv.conf &&
+  printf 'nameserver 10.0.2.3\nnameserver 1.1.1.1\n' > /etc/resolv.conf; }
 `)
 	fmt.Fprintf(b, "QPUSER='%s'\n", u)
 }

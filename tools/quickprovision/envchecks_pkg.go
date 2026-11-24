@@ -197,7 +197,12 @@ func pmTryScript(osName, purpose string) string {
 			b.WriteString(" \\\n             ")
 		}
 	}
-	b.WriteString("; do\n  sh -c \"$try\" >/dev/null 2>&1 && break\ndone")
+	b.WriteString("; do\n" +
+		"  # stderr lands in /tmp so a total failure shows WHY — a\n" +
+		"  silent 'not found' vs 'cannot resolve' are different bugs.\n" +
+		"  sh -c \"$try\" >/dev/null 2>/tmp/qp-pm.err && break ||\n" +
+		"    tail -2 /tmp/qp-pm.err 2>/dev/null >&2\n" +
+		"done")
 	return b.String()
 }
 
