@@ -2372,14 +2372,12 @@ func preserveProvisionArtifacts(t *testing.T, work string) {
 	// The delete-vm cleanup preserves evidence before nuking the vm
 	// dir, so a seal dir for this case may already exist — merge into
 	// it instead of leaving a second package holding only the
-	// pre-move stub. Gate on the dir being newer than the work dir
-	// or a stale seal from a previous run would swallow this one's.
-	var workTime time.Time
-	if ws, err := os.Stat(work); err == nil {
-		workTime = ws.ModTime()
-	}
+	// pre-move stub. Directory mtimes cannot decide this (delete-vm
+	// bumps the work dir's own mtime past the fresh seal's), so the
+	// gate is content: a state.json inside the seal naming THIS work
+	// dir means the seal belongs to this run.
 	if prev, _ := filepath.Glob(filepath.Join(base, "artifacts", name+"-*")); len(prev) > 0 {
-		if info, err := os.Stat(prev[len(prev)-1]); err == nil && info.ModTime().After(workTime) {
+		if sealIsForWork(prev[len(prev)-1], work) {
 			dest = prev[len(prev)-1]
 		}
 	}
@@ -2398,6 +2396,26 @@ func preserveProvisionArtifacts(t *testing.T, work string) {
 		}
 	}
 	writeArtifactManifest(dest, name, ver)
+}
+
+// sealIsForWork reports whether a preserved artifact dir holds this
+// run's state.json — i.e. it was sealed by this run's delete-vm
+// cleanup rather than left over from an earlier suite.
+func sealIsForWork(sealDir, work string) bool {
+	states, _ := filepath.Glob(filepath.Join(sealDir, "*", ".quickprovision", "*", "state.json"))
+	for _, s := range states {
+		b, err := os.ReadFile(s)
+		if err != nil {
+			continue
+		}
+		var st struct {
+			Workdir string `json:"workdir"`
+		}
+		if json.Unmarshal(b, &st) == nil && st.Workdir == work {
+			return true
+		}
+	}
+	return false
 }
 
 // stashProvisionArtifacts copies the small diagnostic files of a run —
