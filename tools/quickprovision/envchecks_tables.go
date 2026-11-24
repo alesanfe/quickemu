@@ -28,7 +28,10 @@ var universalChecks = []envCheck{
 	{"fs-errors", `o=$(sudo -n dmesg 2>/dev/null || dmesg 2>/dev/null); [ -n "$o" ] || exit 77; ! printf '%s\n' "$o" | grep -qiE "I/O error|EXT4-fs error|xfs.*(corrupt|error)|btrfs.*(error|csum failed)|buffer I/O error|critical medium error"`},
 	{"oom-kills", `o=$(sudo -n dmesg 2>/dev/null || dmesg 2>/dev/null); [ -n "$o" ] || exit 77; ! printf '%s\n' "$o" | grep -qiE "oom-kill|invoked oom-killer|out of memory.*killed"`},
 	{"crashes", `out=$(sudo -n dmesg 2>/dev/null || dmesg 2>/dev/null); [ -n "$out" ] || { [ ! -d /var/crash ] || ! ls /var/crash 2>/dev/null | grep -qE 'vmcore|\.core$|\.crash$|^bsd\.[0-9]|^core\.txt|^crash\.[0-9]'; } && { [ ! -d /var/lib/systemd/coredump ] || [ -z "$(ls -A /var/lib/systemd/coredump 2>/dev/null)" ]; } && exit 77; ! printf '%s\n' "$out" | grep -qiE "segfault|general protection fault" && { [ ! -d /var/crash ] || ! ls /var/crash 2>/dev/null | grep -qE 'vmcore|\.core$|\.crash$|^bsd\.[0-9]|^core\.txt|^crash\.[0-9]'; } && { [ ! -d /var/lib/systemd/coredump ] || [ -z "$(ls -A /var/lib/systemd/coredump 2>/dev/null)" ]; }`},
-	{"virtio-bound", `if [ -d /sys/bus/virtio/devices ]; then u=$(for d in /sys/bus/virtio/devices/*/; do [ -e "${d}driver" ] || [ "$(cat "${d}device" 2>/dev/null)" = "0x0009" ] || echo "$(basename "$d") device=$(cat "${d}device" 2>/dev/null)"; done); tot=$(ls -d /sys/bus/virtio/devices/*/ 2>/dev/null | wc -l); [ "$tot" -gt 0 ] && { [ -z "$u" ] || { printf '%s\n' "$u"; exit 1; }; }; elif command -v pciconf >/dev/null 2>&1; then pciconf -lv 2>/dev/null | grep -qi virtio; else exit 77; fi`},
+	// Auxiliary devices a guest legitimately never binds are exempt:
+	// 0x0004 virtio-rng (kernels rely on RDRAND/RDSEED), 0x0005
+	// balloon, 0x0009 the host share. Net/blk/scsi/console must bind.
+	{"virtio-bound", `if [ -d /sys/bus/virtio/devices ]; then u=$(for d in /sys/bus/virtio/devices/*/; do dev=$(cat "${d}device" 2>/dev/null); case "$dev" in 0x0004|0x0005|0x0009) continue;; esac; [ -e "${d}driver" ] || echo "$(basename "$d") device=$dev"; done); tot=$(ls -d /sys/bus/virtio/devices/*/ 2>/dev/null | wc -l); [ "$tot" -gt 0 ] && { [ -z "$u" ] || { printf '%s\n' "$u"; exit 1; }; }; elif command -v pciconf >/dev/null 2>&1; then pciconf -lv 2>/dev/null | grep -qi virtio; else exit 77; fi`},
 	{"ga-running", `pgrep -f "qemu-ga|qemu-guest-agent" >/dev/null 2>&1 || systemctl is-active qemu-guest-agent 2>/dev/null | grep -q active || exit 77`},
 	{"sshd-enabled", `systemctl is-enabled sshd 2>/dev/null | grep -qE "enabled|static" || systemctl is-enabled ssh 2>/dev/null | grep -qE "enabled|static" || rc-update show default 2>/dev/null | grep -q sshd || ls /etc/rc[2345S].d/S*ssh* 2>/dev/null | grep -q . || rcctl ls on 2>/dev/null | grep -q sshd || sysrc -n sshd_enable 2>/dev/null | grep -qi yes || exit 77`},
 	// §3 storage: a block device exists and root is writable — the
@@ -1058,7 +1061,10 @@ var svcChecks = []envCheck{
 	{"svc-runit", `ls -d /var/service/* >/dev/null 2>&1 || exit 77; ! sv status /var/service/* 2>/dev/null | grep -qE "^(fail|down):"`},
 	{"svc-s6", `command -v s6-svscanctl >/dev/null 2>&1 || pgrep -x s6-svscan >/dev/null 2>&1 || exit 77`},
 	{"svc-dinit", `command -v dinitctl >/dev/null 2>&1 || exit 77; dinitctl list 2>/dev/null | grep -q "\[+\]"`},
-	{"svc-sysvinit", `ls -d /etc/rc[0-9S].d >/dev/null 2>&1 || exit 77; ls /etc/rc[235].d/S* 2>/dev/null | grep -q .`},
+	// PID1 must actually be sysvinit — systemd guests keep empty
+	// /etc/rc[0-9S].d skeletons for systemd-sysv-generator compat, so
+	// dir presence alone false-positives on AL2023 & co.
+	{"svc-sysvinit", `[ "$(cat /proc/1/comm 2>/dev/null)" = "init" ] || exit 77; ls -d /etc/rc[0-9S].d >/dev/null 2>&1 || exit 77; ls /etc/rc[235].d/S* 2>/dev/null | grep -q .`},
 	{"svc-bsdrc", `uname -s 2>/dev/null | grep -qiE 'bsd|dragonfly' || exit 77; service -e 2>/dev/null | grep -qc . || rcctl ls on 2>/dev/null | grep -qc .`},
 	{"svc-openbsd", `command -v rcctl >/dev/null 2>&1 || exit 77; [ -z "$(rcctl ls failed 2>/dev/null)" ]`},
 	{"svc-smf", `command -v svcs >/dev/null 2>&1 || exit 77; [ -z "$(svcs -xv 2>/dev/null)" ]`},
