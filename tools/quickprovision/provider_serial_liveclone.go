@@ -158,6 +158,12 @@ func liveBootSpec(fam string, miso bool, label, host, basedir string) liveBoot {
 						" root=miso:LABEL=" + label
 				} else {
 					args += " misobasedir=" + bd + " misodevice=/dev/sr0"
+					if label != "" {
+						// Vendor miso cfg names the volume by label —
+						// passing both keeps the search hooked if the
+						// hook prefers one over the other.
+						args += " misolabel=" + label
+					}
 				}
 			}
 		}
