@@ -500,7 +500,9 @@ func renderAutoyast(p *Profile, hash string, keys []string) string {
   <timezone><timezone>` + tz + `</timezone><hwclock>UTC</hwclock></timezone>
   <networking>
     <keep_install_network config:type="boolean">true</keep_install_network>
-    <hostname>` + host + `</hostname>
+    <dns>
+      <hostname>` + host + `</hostname>
+    </dns>
   </networking>
   <partitioning config:type="list">
     <drive>

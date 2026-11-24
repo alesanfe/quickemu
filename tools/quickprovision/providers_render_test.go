@@ -668,6 +668,8 @@ func TestRenderAutoyast(t *testing.T) {
 		"Europe/Madrid",
 		"NOPASSWD:ALL",
 		"/dev/vda",
+		"<dns>", // hostname must nest inside dns per the YaST rng schema
+		"<hostname>suse1</hostname>",
 	} {
 		if !strings.Contains(xml, want) {
 			t.Fatalf("autoyast missing %q:\n%s", want, xml)
