@@ -285,6 +285,16 @@ var liveCloneLogin = map[string]string{
 	"grml":     "root\n",
 	"altlinux": "root\n",
 	"amogos":   "root\nroot\n",
+	// EndeavourOS's live env sits at a ttyS0 getty: the passwordless
+	// liveuser logs straight in, then sudo -i roots the shell.
+	"endeavouros": "liveuser\n",
+}
+
+// liveCloneElevate lists media whose live login lands UNPRIVILEGED —
+// the entry is typed once the user shell prompt appears (passwordless
+// sudo on the live media) before the fetch line can run as root.
+var liveCloneElevate = map[string]string{
+	"endeavouros": "sudo -i\n",
 }
 
 // driveInstall waits for the root shell and hands install.sh to the
@@ -295,7 +305,7 @@ func (p *liveClone) driveInstall(ctx context.Context, r *runCtx) error {
 	if login == "" {
 		login = "root\n"
 	}
-	return driveSerialScript(ctx, r, serialPrompt{
+	sp := serialPrompt{
 		loginHint:  `login:`,
 		loginReply: login,
 		prompt:     `sh-[0-9.]+# |(^|\n)# |root.{0,60}@.{0,60}#|]# `,
@@ -306,7 +316,15 @@ func (p *liveClone) driveInstall(ctx context.Context, r *runCtx) error {
 			"echo nameserver 10.0.2.3 > /etc/resolv.conf",
 		doneMarker: `__LIVECLONE_DONE__`,
 		failMarker: `__LIVECLONE_FAIL__`,
-	})
+	}
+	if el := liveCloneElevate[r.p.System.OS]; el != "" {
+		// The user shell's [user@host ~]$ must count as a prompt or
+		// the post-login wait times out before elevate can run.
+		sp.elevate = el
+		sp.prompt += `|\]\$ `
+		sp.rootPrompt = `root.{0,60}@.{0,60}#|]# |(^|\n)# `
+	}
+	return driveSerialScript(ctx, r, sp)
 }
 
 // renderLiveCloneInstall emits the install script run inside the live
