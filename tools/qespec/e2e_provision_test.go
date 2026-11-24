@@ -144,7 +144,13 @@ var provisionMatrixBase = []provisionCase{
 		// infrastructure gap, not a guest defect. lockups only fails
 		// on hard lockups or ≥3 stalls — transient host-load rcu
 		// stalls don't trip it.
-		envFail: []string{"net-dns6"},
+		// cfg-leftover: subiquity's own install diverges ucf-managed
+		// /etc/default/grub (serial-console persistence), so the
+		// curthooks system-upgrade leaves /etc/default/grub.ucf-dist.
+		// Installer behavior, not provisioning debris — run 20261124
+		// serial shows it produced during curthooks, before our
+		// late-commands which only write grub.d/99-qp-console.cfg.
+		envFail: []string{"net-dns6", "cfg-leftover"},
 		notes:   "subiquity autoinstall via nocloud seed on extracted casper kernel",
 	},
 	{
