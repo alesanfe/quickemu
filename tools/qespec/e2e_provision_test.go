@@ -617,11 +617,9 @@ var provisionMatrixBase = []provisionCase{
 		// help advertises --no-check-certificate but the build has
 		// no working TLS backend (spider fails on every URL); the
 		// image ships no usable TLS client — real gap, not fixable
-		// in provision. fstab-uuid — the image's fstab names the
-		// root /dev/vda1 raw; cirros carries neither blkid nor
-		// /dev/disk/by-uuid, so there is nothing to normalize to.
+		// in provision. fstab-uuid passes (run 20261124, rc=0).
 		// net-dns itself is a real pass via the DNS repair.
-		envFail: []string{"net-https", "fstab-uuid"},
+		envFail: []string{"net-https"},
 		notes:   "tiny (~20MB) — the cheapest full-pipeline e2e; cirros ssh user",
 	},
 
