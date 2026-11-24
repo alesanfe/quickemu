@@ -303,10 +303,24 @@ func routerosChecks(p *Profile) []envCheck {
 // check (the CLI is one-command-per-exec), output concatenated for
 // parseProbeOut. A dead session still returns the markers already
 // collected: partial evidence is kept, never padded.
+//
+// RouterOS's sshd intermittently accepts an exec session yet returns
+// empty output (run 20261124: @@PROBE:entropy vanished while its
+// neighbours landed). The marker is the contract — a session that
+// closed without it delivered no verdict — so each probe retries
+// until its own marker appears before being declared missing.
 func routerosBattery(c *ssh.Client, checks []envCheck) (string, error) {
 	var b strings.Builder
 	for _, ck := range checks {
-		out, _, err := sshExecDeadline(c, ck.sh, 45*time.Second)
+		mark := "@@PROBE:" + ck.id + ":"
+		var out string
+		var err error
+		for attempt := 0; attempt < 3; attempt++ {
+			out, _, err = sshExecDeadline(c, ck.sh, 45*time.Second)
+			if err == nil && strings.Contains(out, mark) {
+				break
+			}
+		}
 		b.WriteString(out)
 		if err != nil {
 			return b.String(), err
