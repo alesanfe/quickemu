@@ -254,6 +254,11 @@ func renderUbuntuAutoinstall(p *Profile, hash, keysYAML string) string {
 	// behind on the next package upgrade (cfg-leftover).
 	sb.WriteString("    - 'mkdir -p /target/etc/default/grub.d && printf \"GRUB_CMDLINE_LINUX_DEFAULT=\\\"$GRUB_CMDLINE_LINUX_DEFAULT console=ttyS0\\\"\\n\" > /target/etc/default/grub.d/99-qp-console.cfg'\n")
 	sb.WriteString("    - 'curtin in-target -- update-grub'\n")
+	// Subiquity's curthooks system-upgrade diverges the ucf-managed
+	// /etc/default/grub (serial console persistence) and leaves
+	// .ucf-dist debris — remove packaging leftovers so the sealed
+	// system ships clean (cfg-leftover).
+	sb.WriteString("    - 'find /target/etc -maxdepth 3 \\( -name \"*.dpkg-dist\" -o -name \"*.ucf-dist\" -o -name \"*.dpkg-new\" -o -name \"*.rpmnew\" -o -name \"*.rpmsave\" -o -name \"*.pacnew\" -o -name \"*.pacsave\" \\) -delete'\n")
 	sb.WriteString("  shutdown: poweroff\n")
 	return sb.String()
 }

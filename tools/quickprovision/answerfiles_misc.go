@@ -119,6 +119,9 @@ func renderDesktopAutoinstall(p *Profile, hash, keysYAML string) string {
 	// ucf-managed and editing it leaves grub.ucf-dist on upgrade.
 	sb.WriteString("      - 'mkdir -p /etc/default/grub.d && printf \"GRUB_CMDLINE_LINUX_DEFAULT=\\\"$GRUB_CMDLINE_LINUX_DEFAULT console=ttyS0\\\"\\n\" > /etc/default/grub.d/99-qp-console.cfg'\n")
 	sb.WriteString("      - update-grub\n")
+	// Same ucf-dist cleanup as the server late-commands — subiquity's
+	// upgrade debris must not ship on the sealed system.
+	sb.WriteString("      - 'find /etc -maxdepth 3 \\( -name \"*.dpkg-dist\" -o -name \"*.ucf-dist\" -o -name \"*.dpkg-new\" -o -name \"*.rpmnew\" -o -name \"*.rpmsave\" -o -name \"*.pacnew\" -o -name \"*.pacsave\" \\) -delete'\n")
 	return sb.String()
 }
 
@@ -431,7 +434,20 @@ func renderRouterosConfig(p *Profile) string {
 		"/ip service set ssh disabled=no\n" +
 		":do { /ip dhcp-client add disabled=no interface=ether1 } on-error={}\n" +
 		":do { /system ntp client set enabled=yes } on-error={}\n" +
-		"/system identity set name=\"" + p.Identity.Hostname + "\"\n"
+		"/system identity set name=\"" + p.Identity.Hostname + "\"\n" +
+		// Stock CHR ships an empty filter ruleset — a router with
+		// zero firewall state is a real platform gap (fw-active).
+		// Provision a minimal non-locking input baseline: accepted
+		// established/related, dropped invalid, icmp allowed — no
+		// default drop, so ssh can never be locked out by import.
+		":do { /ip firewall filter add chain=input action=accept " +
+		"connection-state=established,related,untracked " +
+		"comment=\"qp-provisioned baseline\" } on-error={}\n" +
+		":do { /ip firewall filter add chain=input action=drop " +
+		"connection-state=invalid comment=\"qp-provisioned baseline\" " +
+		"} on-error={}\n" +
+		":do { /ip firewall filter add chain=input action=accept " +
+		"protocol=icmp comment=\"qp-provisioned baseline\" } on-error={}\n"
 }
 
 // --- Alpine setup-alpine (apkovl overlay) ------------------------------
