@@ -211,10 +211,26 @@ func (m *macosRecovery) bootToTerminal(ctx context.Context, r *runCtx,
 	if !macosModernRecoveryNav(r.p.System.Release) {
 		return m.bootToTerminalLegacy(ctx, r, scr, deadline)
 	}
+	// A missed nav sequence lands inside the recovery window instead of
+	// the menubar — its ret then opens the highlighted utility (Restore
+	// from Time Machine is the default focus), which ALSO changes the
+	// watched screen region, so regionChanged alone cannot tell a real
+	// Terminal from a stray utility window. Verified live on Sonoma:
+	// the fixed nav opened Time Machine System Restore and the typed
+	// install command went into a dead-end wizard. Every "opened" must
+	// answer the shell probe; wrong windows get cmd-w + esc before the
+	// retry. The second/third attempts use menu type-ahead ('t' jumps
+	// to Terminal — the only T item in Utilities), which tolerates
+	// item-order drift better than the fixed down-count.
+	navs := [][]string{
+		terminalNav,
+		{"ctrl-f2", "right", "right", "right", "right", "down", "t", "ret"},
+		{"ctrl-f2", "right", "right", "right", "right", "down", "t", "ret"},
+	}
 	baseline := scr.grab()
 	for attempt := 0; attempt < 3; attempt++ {
 		wait := time.Duration([]int{10, 30, 60}[attempt]) * time.Second
-		scr.seq(terminalNav, macKeyDelay)
+		scr.seq(navs[attempt], macKeyDelay)
 		if len(baseline) == 0 {
 			time.Sleep(wait)
 			return nil
@@ -230,7 +246,15 @@ func (m *macosRecovery) bootToTerminal(ctx context.Context, r *runCtx,
 			}
 		}
 		if opened {
-			return nil
+			if scr.shellProbe() {
+				return nil
+			}
+			r.e.progress("await-install",
+				"macOS: window opened but no shell — closing stray utility")
+			scr.seq([]string{"meta_l-w", "esc"}, macKeyDelay)
+			time.Sleep(2 * time.Second)
+			baseline = scr.grab()
+			continue
 		}
 		if attempt < 2 {
 			r.e.progress("await-install",
