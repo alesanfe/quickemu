@@ -770,11 +770,14 @@ func TestVerifyPresetSmokeCertify(t *testing.T) {
 	}
 }
 
-// rebootGuestCmd picks per-platform incantations — POSIX gets the
-// detached nohup wrapper, windows/macOS their own.
+// rebootGuestCmd picks per-platform incantations — POSIX runs the
+// reboot synchronously (a detached helper dies with the dropbear
+// session group; the banner drop is the real proof anyway),
+// windows/macOS their own.
 func TestRebootGuestCmd(t *testing.T) {
-	if g := rebootGuestCmd("linux"); !strings.Contains(g, "nohup") ||
-		!strings.Contains(g, "systemctl reboot") {
+	if g := rebootGuestCmd("linux"); strings.Contains(g, "nohup") ||
+		!strings.Contains(g, "systemctl reboot") ||
+		!strings.HasSuffix(g, "|| reboot") {
 		t.Fatalf("linux reboot: %s", g)
 	}
 	if g := rebootGuestCmd("windows"); !strings.Contains(g, "shutdown /r") {

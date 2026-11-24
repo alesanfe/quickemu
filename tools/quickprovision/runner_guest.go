@@ -330,9 +330,12 @@ func rebootGuestCmd(plat string) string {
 	case "macos":
 		return `sudo -n shutdown -r now 2>/dev/null || shutdown -r now`
 	default:
-		// POSIX/BSD: systemd → sysv-style shutdown → bare reboot,
-		// detached so sshd can die mid-exec without hanging the step.
-		return `nohup sh -c 'sleep 2; { sudo -n systemctl reboot 2>/dev/null || sudo -n shutdown -r now 2>/dev/null || sudo -n reboot 2>/dev/null || reboot; }' >/dev/null 2>&1 &`
+		// POSIX/BSD: systemd → sysv-style shutdown → bare reboot.
+		// Synchronous on purpose: the nohup-detached form died with
+		// the session's process group on dropbear (openwrt never
+		// rebooted), and the exec result is ignored anyway — the
+		// banner drop IS the proof. sshd dying mid-exec is fine.
+		return `sudo -n systemctl reboot 2>/dev/null || sudo -n shutdown -r now 2>/dev/null || sudo -n reboot 2>/dev/null || reboot`
 	}
 }
 
