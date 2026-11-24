@@ -309,6 +309,30 @@ func kickstartMirrorRepos(p *Profile, isoBase string) []mirrorRepo {
 	return nil
 }
 
+// qubesFedoraBase maps a Qubes release to the Fedora Everything repo
+// its dom0 is built on — the Qubes media repo carries no
+// openssh-server/qemu-guest-agent so kickstart needs the matching
+// fedora repo for the provision toolset. Unknown releases return "".
+func qubesFedoraBase(release string) string {
+	fc := map[string]string{
+		"4.3": "41",
+		"4.2": "37",
+		"4.1": "32",
+		"4.0": "25",
+	}[isoMajor(release)]
+	if fc == "" {
+		// "latest" tracks the newest line — treat unknowns as fc41.
+		if release == "latest" || release == "" {
+			fc = "41"
+		}
+	}
+	if fc == "" {
+		return ""
+	}
+	return "https://download.fedoraproject.org/pub/fedora/linux/releases/" +
+		fc + "/Everything/x86_64/os/"
+}
+
 // isoVersion extracts the first X.Y version token from an installer
 // ISO basename ("Rocky-10.1-x86_64-minimal.iso" → "10.1",
 // "TencentOS-Server-4.4-20260625.4-x86_64-minimal.iso" → "4.4").
@@ -409,7 +433,20 @@ func renderKickstartISO(p *Profile, hash string, keys []string, isoBase string) 
 			fmt.Fprintf(&sb, "url --url=%s\n", u)
 		}
 	}
-	sb.WriteString("zerombr\nclearpart --all --initlabel\nautopart --type=plain\n")
+	switch p.System.OS {
+	case "qubes":
+		// Qubes' anaconda fork refuses --type=plain — its documented
+		// kickstart partition type is thinp (dom0's thin-pool layout).
+		sb.WriteString("zerombr\nclearpart --all --initlabel\nautopart --type=thinp\n")
+		// The Qubes media repo lacks openssh-server/qemu-guest-agent —
+		// dom0 is fedora-based, so its matching Everything repo fills
+		// the gap (anaconda fetched ks.cfg over http; net stays up).
+		if u := qubesFedoraBase(p.System.Release); u != "" {
+			fmt.Fprintf(&sb, "repo --name=fedora-everything --baseurl=%s\n", u)
+		}
+	default:
+		sb.WriteString("zerombr\nclearpart --all --initlabel\nautopart --type=plain\n")
+	}
 	sb.WriteString("bootloader --location=mbr\n")
 	sb.WriteString("rootpw --lock\n")
 	fmt.Fprintf(&sb, "user --name=%s --password=%s --iscrypted --groups=wheel\n", user, hash)
@@ -437,6 +474,10 @@ func renderKickstartISO(p *Profile, hash string, keys []string, isoBase string) 
 			"systemd\nbash\ncoreutils\nfilesystem\nxfsprogs\nsetup\n" +
 			"NetworkManager\nopenssh-server\nsudo\ncurl\n" +
 			"grub2-tools\ngrub2-tools-extra\ngrub2-efi-x64\n%end\n")
+	} else if p.System.OS == "qubes" {
+		// No @core comps group on Qubes media; the named set resolves
+		// against the fedora-everything repo declared above.
+		sb.WriteString("%packages\nopenssh-server\nsudo\nqemu-guest-agent\ncurl\n%end\n")
 	} else {
 		sb.WriteString("%packages\n@core\nopenssh-server\nsudo\nqemu-guest-agent\ncurl\n%end\n")
 	}
