@@ -2347,9 +2347,14 @@ func qemuPidsForWork(work string) []int {
 	return pids
 }
 
-// isQemuComm reports whether pid's /proc comm names a qemu-system
-// process (comm truncates to 15 chars — prefix match).
+// isQemuComm reports whether pid is a qemu-system process. The
+// launcher passes `-name <vm>,process=<vm>` so comm is the VM name,
+// not qemu-system-* — /proc/pid/exe (the real binary) is the
+// authoritative check; comm is the fallback when exe can't be read.
 func isQemuComm(pid int) bool {
+	if exe, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid)); err == nil {
+		return strings.HasPrefix(filepath.Base(exe), "qemu-system-")
+	}
 	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid))
 	if err != nil {
 		return false
