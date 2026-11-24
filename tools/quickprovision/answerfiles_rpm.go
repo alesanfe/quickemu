@@ -544,7 +544,13 @@ func renderAutoyast(p *Profile, hash string, keys []string) string {
     <mode>
       <confirm config:type="boolean">false</confirm>
       <final_halt config:type="boolean">true</final_halt>
-      <second_stage config:type="boolean">true</second_stage>
+      <!-- second_stage reboots into the installed system for the
+           remaining config — but this VM boots the loader kernel
+           directly (-kernel/-initrd), so ANY reboot re-enters the
+           installer and loops the whole profile. Disabling it keeps
+           all setup in stage 1; final_halt then powers off, which is
+           the run's completion contract. -->
+      <second_stage config:type="boolean">false</second_stage>
     </mode>
   </general>
   <keyboard><keymap>` + kbd + `</keymap></keyboard>
