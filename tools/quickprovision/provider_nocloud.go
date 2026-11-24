@@ -248,8 +248,11 @@ func renderUbuntuAutoinstall(p *Profile, hash, keysYAML string) string {
 	fmt.Fprintf(&sb, "    - 'echo \"%s ALL=(ALL) NOPASSWD:ALL\" > /target/etc/sudoers.d/%s'\n", user, user)
 	fmt.Fprintf(&sb, "    - 'chmod 440 /target/etc/sudoers.d/%s'\n", user)
 	// Serial console survives into the installed system — otherwise the
-	// second boot goes silent on -display none.
-	sb.WriteString("    - 'sed -i \"s/^GRUB_CMDLINE_LINUX_DEFAULT=\\\"/&console=ttyS0 /\" /target/etc/default/grub'\n")
+	// second boot goes silent on -display none. Deliver it through a
+	// grub.d drop-in, not a sed on /etc/default/grub: that file is
+	// ucf-managed, so editing it leaves /etc/default/grub.ucf-dist
+	// behind on the next package upgrade (cfg-leftover).
+	sb.WriteString("    - 'mkdir -p /target/etc/default/grub.d && printf \"GRUB_CMDLINE_LINUX_DEFAULT=\\\"$GRUB_CMDLINE_LINUX_DEFAULT console=ttyS0\\\"\\n\" > /target/etc/default/grub.d/99-qp-console.cfg'\n")
 	sb.WriteString("    - 'curtin in-target -- update-grub'\n")
 	sb.WriteString("  shutdown: poweroff\n")
 	return sb.String()

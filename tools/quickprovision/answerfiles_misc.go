@@ -115,7 +115,9 @@ func renderDesktopAutoinstall(p *Profile, hash, keysYAML string) string {
 	sb.WriteString("  user-data:\n")
 	sb.WriteString("    packages:\n      - qemu-guest-agent\n")
 	sb.WriteString("    runcmd:\n")
-	sb.WriteString("      - sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT=\"/&console=ttyS0 /' /etc/default/grub\n")
+	// grub.d drop-in, not a sed on /etc/default/grub — that conffile is
+	// ucf-managed and editing it leaves grub.ucf-dist on upgrade.
+	sb.WriteString("      - 'mkdir -p /etc/default/grub.d && printf \"GRUB_CMDLINE_LINUX_DEFAULT=\\\"$GRUB_CMDLINE_LINUX_DEFAULT console=ttyS0\\\"\\n\" > /etc/default/grub.d/99-qp-console.cfg'\n")
 	sb.WriteString("      - update-grub\n")
 	return sb.String()
 }
