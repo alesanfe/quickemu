@@ -513,7 +513,11 @@ func isoLiveBasedir(isoPath string) (basedir string, err error) {
 				continue
 			}
 			nn := dirNorm(name)
-			if strings.Contains(nn, "airootfs") && strings.HasSuffix(nn, "sfs") && top != "" {
+			// Any squashfs in a top-level dir marks the live basedir:
+			// airootfs.sfs for archiso, rootfs/desktopfs/gnomefs.sfs
+			// for the miso forks (manjaro, garuda). dirNorm strips the
+			// dot — match the bare "sfs" tail.
+			if strings.HasSuffix(nn, "sfs") && top != "" {
 				found = top
 				return nil
 			}

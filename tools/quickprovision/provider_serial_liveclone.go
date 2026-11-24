@@ -69,6 +69,11 @@ var liveBootCands = []struct {
 		// initramfs-*; the ucode images are optional early cpios.
 		{"sysresccd/boot/x86_64", "vmlinuz", "sysresccd.img"},
 		{"boot", "vmlinuz-linux", "initramfs-linux.img"},
+		// Garuda's miso fork names the pair after the arch:
+		// /boot/vmlinuz-x86_64 + initramfs-x86_64.img (ISO9660
+		// mangles the hyphens to underscores — both spellings).
+		{"boot", "vmlinuz-x86_64", "initramfs-x86_64.img"},
+		{"boot", "vmlinuz_x86_64", "initramfs_x86_64.img"},
 	}},
 	{"debianlive", [][]string{
 		{"live", "vmlinuz", "initrd.img"},
@@ -139,7 +144,21 @@ func liveBootSpec(fam string, miso bool, label, host, basedir string) liveBoot {
 				args += " archisobasedir=" + basedir
 			}
 			if miso {
-				args += " misobasedir=manjaro misodevice=/dev/sr0"
+				bd := basedir
+				if bd == "" || bd == "arch" {
+					// Stock /arch/ layout is archiso — miso media
+					// always carry their own basedir; manjaro is
+					// the historical default when detection failed.
+					bd = "manjaro"
+				}
+				if bd == "garuda" && label != "" {
+					// The vendor grub line uses root=miso:LABEL=
+					// (garuda KERNELS.CFG), not misodevice=.
+					args += " misobasedir=" + bd +
+						" root=miso:LABEL=" + label
+				} else {
+					args += " misobasedir=" + bd + " misodevice=/dev/sr0"
+				}
 			}
 		}
 		return liveBoot{args: args, merged: true}
@@ -223,7 +242,7 @@ func (p *liveClone) prepare(r *runCtx) error {
 	r.e.progress("prepare",
 		fmt.Sprintf("install script at http://10.0.2.2:%d/install.sh", port))
 	label, _ := isoLabel(iso)
-	miso, _ := isoHasTopDir(iso, "miso", "manjaro")
+	miso, _ := isoHasTopDir(iso, "miso", "manjaro", "garuda")
 	basedir, _ := isoLiveBasedir(iso)
 	spec := liveBootSpec(fam, miso, label, r.p.Identity.Hostname, basedir)
 	r.e.progress("prepare", fmt.Sprintf("live family %s (merged=%v)", fam, spec.merged))

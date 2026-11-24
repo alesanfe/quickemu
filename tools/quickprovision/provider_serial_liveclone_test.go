@@ -99,6 +99,13 @@ func TestLiveCloneBootSpec(t *testing.T) {
 		!strings.Contains(s.args, "misobasedir=manjaro") {
 		t.Fatalf("miso spec %+v", s)
 	}
+	// Garuda's miso fork: detected basedir + the vendor's own
+	// root=miso:LABEL= line (KERNELS.CFG) — not misodevice.
+	if s := liveBootSpec("archiso", true, "GARUDA_XFCE_TEMERAIRE", "h", "garuda"); !s.merged ||
+		!strings.Contains(s.args, "misobasedir=garuda") ||
+		!strings.Contains(s.args, "root=miso:LABEL=GARUDA_XFCE_TEMERAIRE") {
+		t.Fatalf("garuda miso spec %+v", s)
+	}
 	// Respin basedirs must reach the cmdline or the initramfs looks
 	// for /arch/ and strands us in a shell.
 	if s := liveBootSpec("archiso", false, "", "h", "sysresccd"); !strings.Contains(s.args, "archisobasedir=sysresccd") {
