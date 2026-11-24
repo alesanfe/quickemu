@@ -435,9 +435,20 @@ func renderKickstartISO(p *Profile, hash string, keys []string, isoBase string) 
 	}
 	switch p.System.OS {
 	case "qubes":
-		// Qubes' anaconda fork refuses --type=plain — its documented
-		// kickstart partition type is thinp (dom0's thin-pool layout).
-		sb.WriteString("zerombr\nclearpart --all --initlabel\nautopart --type=thinp\n")
+		// Qubes' anaconda fork refuses --type=plain and autopart
+		// --type=thinp inherits LUKS with no passphrase path on
+		// cmdline (serial prompt that never answers). Emit their
+		// documented explicit thin-pool layout instead — no
+		// --encrypted flags anywhere.
+		sb.WriteString("zerombr\nclearpart --all --initlabel\n" +
+			"part /boot/efi --fstype=efi --size=260\n" +
+			"part /boot --size=1024\n" +
+			"part pv.01 --size=1 --grow\n" +
+			"volgroup qubes_dom0 pv.01 --reserved-percent=20\n" +
+			"logvol swap --vgname=qubes_dom0 --size=4096 --name=swap\n" +
+			"logvol none --vgname=qubes_dom0 --size=20480 --thinpool --name=root-pool\n" +
+			"logvol / --vgname=qubes_dom0 --size=10240 --thin --poolname=root-pool --name=root\n" +
+			"logvol /home --vgname=qubes_dom0 --size=4096 --thin --poolname=root-pool --name=home\n")
 		// The Qubes media repo lacks openssh-server/qemu-guest-agent —
 		// dom0 is fedora-based, so its matching Everything repo fills
 		// the gap (anaconda fetched ks.cfg over http; net stays up).
