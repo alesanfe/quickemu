@@ -339,6 +339,9 @@ var universalChecks = []envCheck{
 	{"power-s3",
 		`command -v rtcwake >/dev/null 2>&1 || exit 77; ` +
 			`rtcwake --help 2>&1 | grep -qw -- '-n' || exit 77; ` +
+			// QEMU's rtc has no wakealarm line — rtcwake fails on the
+			// missing device even though /sys/power/state lists mem.
+			`[ -f /sys/class/rtc/rtc0/wakealarm ] || exit 77; ` +
 			`grep -qw mem /sys/power/state 2>/dev/null || exit 77; ` +
 			`{ [ -w /sys/power/state ] || { command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; }; } || exit 77; ` +
 			`s=; [ -w /sys/power/state ] || s="sudo -n"; ` +
@@ -393,6 +396,7 @@ var universalChecks = []envCheck{
 	// can't validate without it; this pins the failure source.
 	{"ca-certs",
 		`ls /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt ` +
+			`/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem /etc/ssl/certs ` +
 			`/etc/ssl/cert.pem /etc/openssl/certs /usr/local/share/certs 2>/dev/null | grep -qc . || ` +
 			`security find-certificate -a 2>/dev/null | grep -qc .`},
 	// §7 PAM stack configured — every login/su/sudo path goes
