@@ -72,8 +72,11 @@ func (p *casperClone) prepare(r *runCtx) error {
 // script in tty-safe base64 chunks, run it, sysrq-poweroff on done.
 func (p *casperClone) driveInstall(ctx context.Context, r *runCtx) error {
 	timeout := time.Duration(r.p.Automation.InstallTimeoutMin) * time.Minute
+	// Same guard as parrotLive: a bare "/bin/sh" alternative matches
+	// the kernel cmdline echo (init=/bin/sh) seconds into boot and the
+	// script would be typed before any shell exists.
 	if err := r.waitSerialPattern(ctx,
-		`can't access tty|/bin/sh|# `, 15*time.Minute); err != nil {
+		`can't access tty|(^|\n)# `, 15*time.Minute); err != nil {
 		return err
 	}
 	time.Sleep(2 * time.Second)

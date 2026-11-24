@@ -273,7 +273,7 @@ func (p *liveClone) driveInstall(ctx context.Context, r *runCtx) error {
 	return driveSerialScript(ctx, r, serialPrompt{
 		loginHint:  `login:`,
 		loginReply: login,
-		prompt:     `sh-[0-9.]+# |# |root.{0,60}@.{0,60}#|]# `,
+		prompt:     `sh-[0-9.]+# |(^|\n)# |root.{0,60}@.{0,60}#|]# `,
 		pre: "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; " +
 			"for q in eth0 ens3 enp0s3 enp1s0; do ip link set $q up 2>/dev/null && break; done; " +
 			"ip addr add 10.0.2.15/24 dev $q 2>/dev/null; " +

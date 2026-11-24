@@ -104,7 +104,7 @@ func (k *knoppixClone) driveInstall(ctx context.Context, r *runCtx) error {
 	return driveSerialScript(ctx, r, serialPrompt{
 		loginHint:  `login:`,
 		loginReply: "knoppix\n",
-		prompt:     `sh-[0-9.]+# |# |root.{0,60}@.{0,60}#`,
+		prompt:     `sh-[0-9.]+# |(^|\n)# |root.{0,60}@.{0,60}#`,
 		// init=/bin/bash skips knoppix's network setup entirely —
 		// slirp is a fixed 10.0.2.0/24 so a static lease is enough;
 		// no DHCP client needed. The NIC name is whatever the kernel

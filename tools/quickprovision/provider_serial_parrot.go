@@ -72,8 +72,13 @@ func (p *parrotLive) prepare(r *runCtx) error {
 // truncated), runs it and powers the guest off on the done marker.
 func (p *parrotLive) driveInstall(ctx context.Context, r *runCtx) error {
 	timeout := time.Duration(r.p.Automation.InstallTimeoutMin) * time.Minute
+	// The prompt wait must not match the kernel's own cmdline echo —
+	// `init=/bin/sh` in the "Command line:" banner contains "/bin/sh",
+	// which fired the wait 3s into boot and typed install.sh into a
+	// kernel with no shell yet. "can't access tty" is the busybox
+	// PID-1 banner; the bare "# " prompt is anchored to line start.
 	if err := r.waitSerialPattern(ctx,
-		`can't access tty|/bin/sh|# `, 15*time.Minute); err != nil {
+		`can't access tty|(^|\n)# `, 15*time.Minute); err != nil {
 		return err
 	}
 	time.Sleep(2 * time.Second)

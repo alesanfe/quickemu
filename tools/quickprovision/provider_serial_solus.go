@@ -148,7 +148,7 @@ func (s *solusClone) driveInstall(ctx context.Context, r *runCtx) error {
 	return driveSerialScript(ctx, r, serialPrompt{
 		loginHint:  `\[rootfs ~\]#|emergency|login:`,
 		loginReply: "exit\n",
-		prompt:     `sh-[0-9.]+# |# `,
+		prompt:     `sh-[0-9.]+# |(^|\n)# `,
 		pre: "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; " +
 			"for q in eth0 ens3 enp0s3 enp1s0; do ip link set $q up 2>/dev/null && break; done; " +
 			"ip addr add 10.0.2.15/24 dev $q 2>/dev/null; " +
