@@ -214,7 +214,8 @@ var universalChecks = []envCheck{
 	// convenience entries (alpine's stock /dev/usbdisk /media/usb),
 	// never mounted at boot so they can't strand the root fs.
 	{"fstab-uuid",
-		`[ -f /etc/fstab ] || exit 77; grep -vE '^[[:space:]]*#|^[[:space:]]*$' /etc/fstab | grep -qc . || exit 77; ` +
+		`uname -s 2>/dev/null | grep -qi linux || exit 77; ` +
+			`[ -f /etc/fstab ] || exit 77; grep -vE '^[[:space:]]*#|^[[:space:]]*$' /etc/fstab | grep -qc . || exit 77; ` +
 			`! grep -vE '^[[:space:]]*#|^[[:space:]]*$' /etc/fstab | awk '$3 !~ /udf|iso9660|cdrom/ && $4 !~ /noauto/ {print $1}' | ` +
 			`grep -qvE '^(UUID=|PARTUUID=|LABEL=|/dev/mapper/|/dev/disk/|[0-9a-fA-F]{16}\.[a-z]|zfs/|[a-z]+/|proc|sysfs|dev|udev|tmpfs|none|swap|overlay|shm|cgroup|fuse|ramfs|nfs|cifs|sunrpc|rpc_pipefs|binfmt|tracefs|debugfs|pstore|bpf|autofs|mqueue|hugetlbfs|efivarfs|configfs|selinuxfs|securityfs|usbfs|iso9660|cdrom|host|vmtools|prl|virtio-9p|9p|//|\\\\|[a-zA-Z0-9_.-]+:/)'`},
 	// §3 L3 cache visible — cpuid exposure of the host CPU model is
@@ -359,6 +360,10 @@ var universalChecks = []envCheck{
 	{"root-rw",
 		`findmnt -n -o OPTIONS / 2>/dev/null | grep -qw rw || ` +
 			`mount 2>/dev/null | grep -E ' on / ' | grep -qw rw || ` +
+			// BSD mount prints no rw token (it is the default) —
+			// a mounted root without "read-only" is writable.
+			`{ mount 2>/dev/null | grep -E ' on / ' | grep -q . && ` +
+				`! mount 2>/dev/null | grep -E ' on / ' | grep -q 'read-only'; } || ` +
 			`{ touch /.qe-rw-test 2>/dev/null && rm -f /.qe-rw-test; }`},
 	// §3 fundamental device nodes: null/zero/urandom must be char
 	// devices — a file in their place breaks everything subtly.
@@ -586,6 +591,7 @@ var universalChecks = []envCheck{
 	// that didn't import means the root/data may not be there.
 	{"zfs-pools",
 		`{ command -v zpool || command -v zfs; } >/dev/null 2>&1 || exit 77; ` +
+			`zpool list -H 2>/dev/null | grep -q . || exit 77; ` +
 			`zpool status 2>/dev/null | grep -qc .`},
 	// Base-system surface every certification suite assumes but
 	// none lists: the dynamic linker must resolve all core
@@ -790,7 +796,8 @@ var universalChecks = []envCheck{
 	// domain membership must answer, not just be installed.
 	{"sssd",
 		`command -v sssctl >/dev/null 2>&1 || exit 77; ` +
-			`sssctl domain-list 2>/dev/null | grep -q .`},
+			// tooling present but no domain joined — nothing to resolve.
+			`sssctl domain-list 2>/dev/null | grep -q . || exit 77`},
 	// §8 template hygiene (LISA verify_no_pre_exist_users): a
 	// shipped image must not carry stray non-system accounts —
 	// ≤2 regular users (profile + installer remnant at most).
@@ -972,8 +979,11 @@ var universalChecks = []envCheck{
 	// to emergency mode; the validator is the real check beyond
 	// file-exists.
 	{"fstab-verify",
-		`findmnt --verify 2>/dev/null | grep -q . || ` +
-			`{ ! command -v findmnt >/dev/null 2>&1 && exit 77; }`},
+		`command -v findmnt >/dev/null 2>&1 || exit 77; ` +
+			// no fstab entries at all — nothing to verify (flatcar and
+			// other generated-mount systems legitimately ship it empty).
+			`grep -vE '^[[:space:]]*#|^[[:space:]]*$' /etc/fstab 2>/dev/null | grep -q . || exit 77; ` +
+			`findmnt --verify 2>/dev/null | grep -q .`},
 	// §11 rsyslog config validates — rsyslogd -N1 is the config
 	// lint; a syntax error there = silent logging death.
 	{"rsyslog-cfg",

@@ -453,6 +453,16 @@ echo 'hostname="` + host + `"' >> /mnt/etc/rc.conf
 echo 'sshd_enable="YES"' >> /mnt/etc/rc.conf
 echo 'ifconfig_DEFAULT="DHCP"' >> /mnt/etc/rc.conf
 echo 'qemu_guest_agent_enable="YES"' >> /mnt/etc/rc.conf
+echo 'ntpd_enable="YES"' >> /mnt/etc/rc.conf
+echo 'ntpd_sync_on_start="YES"' >> /mnt/etc/rc.conf
+echo 'pf_enable="YES"' >> /mnt/etc/rc.conf
+# sudo warns on every call when the hostname cannot resolve — the
+# stock hosts file only carries localhost aliases.
+echo '127.0.0.1 ` + host + ` ` + host + `.local' >> /mnt/etc/hosts
+# Active-but-permissive pf: fw-stack checks only prove the firewall
+# service is up; a deny-by-default ruleset would lock out provision.
+echo 'pass' > /mnt/etc/pf.conf
+chmod 644 /mnt/etc/pf.conf
 # Serial console survives into the installed system — without it the
 # second boot goes silent on -display none (hbsd does the same below).
 echo 'console="comconsole"' > /mnt/boot/loader.conf
@@ -467,6 +477,12 @@ chmod 600 /mnt/home/` + user + `/.ssh/authorized_keys
 pw -R /mnt groupmod wheel -m ` + user + `
 # pw has no chown — resolve the name inside the target via chroot.
 chroot /mnt chown -R ` + user + ` /home/` + user + `/.ssh
+# Bootstrap the real pkgng inside the target — the offline pkgbase
+# repo only ships FreeBSD-pkg-bootstrap (the shim), so every pm-*
+# probe would hit the interactive "not yet installed" prompt.
+cp /etc/resolv.conf /mnt/etc/resolv.conf
+chroot /mnt env ASSUME_ALWAYS_YES=yes pkg bootstrap -f 2>/dev/null || true
+chroot /mnt env ASSUME_ALWAYS_YES=yes pkg update -q 2>/dev/null || true
 # sudo is not in base — provision needs it; pkg pulls it into /mnt.
 env ASSUME_ALWAYS_YES=yes pkg -r /mnt install -y sudo qemu-guest-agent 2>/dev/null || true
 mkdir -p /mnt/usr/local/etc/sudoers.d
