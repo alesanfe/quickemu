@@ -28,7 +28,7 @@ var universalChecks = []envCheck{
 	{"fs-errors", `o=$(sudo -n dmesg 2>/dev/null || dmesg 2>/dev/null); [ -n "$o" ] || exit 77; ! printf '%s\n' "$o" | grep -qiE "I/O error|EXT4-fs error|xfs.*(corrupt|error)|btrfs.*(error|csum failed)|buffer I/O error|critical medium error"`},
 	{"oom-kills", `o=$(sudo -n dmesg 2>/dev/null || dmesg 2>/dev/null); [ -n "$o" ] || exit 77; ! printf '%s\n' "$o" | grep -qiE "oom-kill|invoked oom-killer|out of memory.*killed"`},
 	{"crashes", `out=$(sudo -n dmesg 2>/dev/null || dmesg 2>/dev/null); [ -n "$out" ] || { [ ! -d /var/crash ] || ! ls /var/crash 2>/dev/null | grep -qE 'vmcore|\.core$|\.crash$|^bsd\.[0-9]|^core\.txt|^crash\.[0-9]'; } && { [ ! -d /var/lib/systemd/coredump ] || [ -z "$(ls -A /var/lib/systemd/coredump 2>/dev/null)" ]; } && exit 77; ! printf '%s\n' "$out" | grep -qiE "segfault|general protection fault" && { [ ! -d /var/crash ] || ! ls /var/crash 2>/dev/null | grep -qE 'vmcore|\.core$|\.crash$|^bsd\.[0-9]|^core\.txt|^crash\.[0-9]'; } && { [ ! -d /var/lib/systemd/coredump ] || [ -z "$(ls -A /var/lib/systemd/coredump 2>/dev/null)" ]; }`},
-	{"virtio-bound", `if [ -d /sys/bus/virtio/devices ]; then ok=0; tot=0; for d in /sys/bus/virtio/devices/*/; do tot=$((tot+1)); [ -e "${d}driver" ] && ok=$((ok+1)); done; [ "$tot" -gt 0 ] && [ "$ok" -ge "$tot" ]; elif command -v pciconf >/dev/null 2>&1; then pciconf -lv 2>/dev/null | grep -qi virtio; else exit 77; fi`},
+	{"virtio-bound", `if [ -d /sys/bus/virtio/devices ]; then u=$(for d in /sys/bus/virtio/devices/*/; do [ -e "${d}driver" ] || echo "$(basename "$d") device=$(cat "${d}device" 2>/dev/null)"; done); tot=$(ls -d /sys/bus/virtio/devices/*/ 2>/dev/null | wc -l); [ "$tot" -gt 0 ] && { [ -z "$u" ] || { printf '%s\n' "$u"; exit 1; }; }; elif command -v pciconf >/dev/null 2>&1; then pciconf -lv 2>/dev/null | grep -qi virtio; else exit 77; fi`},
 	{"ga-running", `pgrep -f "qemu-ga|qemu-guest-agent" >/dev/null 2>&1 || systemctl is-active qemu-guest-agent 2>/dev/null | grep -q active || exit 77`},
 	{"sshd-enabled", `systemctl is-enabled sshd 2>/dev/null | grep -qE "enabled|static" || systemctl is-enabled ssh 2>/dev/null | grep -qE "enabled|static" || rc-update show default 2>/dev/null | grep -q sshd || ls /etc/rc[2345S].d/S*ssh* 2>/dev/null | grep -q . || rcctl ls on 2>/dev/null | grep -q sshd || sysrc -n sshd_enable 2>/dev/null | grep -qi yes || exit 77`},
 	// §3 storage: a block device exists and root is writable — the
@@ -150,8 +150,7 @@ var universalChecks = []envCheck{
 			`ntpd -q -n 2>/dev/null || exit 77`},
 	// §2 Secure Boot state from userland (LISA secure_boot): mokutil
 	// reports SB enabled — complements the dmesg fw-secure probe.
-	{"sb-state",
-		`command -v mokutil >/dev/null 2>&1 || exit 77; mokutil --sb-state 2>/dev/null | grep -qi 'SecureBoot enabled'`},
+
 	// §3 storage capabilities: discard advertised (fstrim-able) and
 	// nvme/virtio device classes — capability detection, 77 = absent.
 	{"disk-discard",
@@ -639,7 +638,7 @@ var universalChecks = []envCheck{
 	// ships — auditctl -s talks to the kernel, not a file.
 	{"auditd",
 		`command -v auditctl >/dev/null 2>&1 || exit 77; ` +
-			`auditctl -s 2>/dev/null | grep -qi 'enabled'`},
+			`{ sudo -n auditctl -s 2>/dev/null || auditctl -s 2>/dev/null; } | grep -qi 'enabled'`},
 	// §3 I/O scheduler registered — a guest with no scheduler
 	// on its boot disk has broken block-layer enumeration.
 	{"io-sched",
@@ -765,7 +764,8 @@ var universalChecks = []envCheck{
 	// §10 swtpm end-to-end — tpm-dev sees the node; this queries
 	// the TPM2 capabilities through the actual protocol.
 	{"tpm2-cap",
-		`command -v tpm2_getcap >/dev/null 2>&1 || exit 77; ` +
+		`[ -e /dev/tpm0 ] || [ -e /dev/tpmrm0 ] || exit 77; ` +
+			`command -v tpm2_getcap >/dev/null 2>&1 || exit 77; ` +
 			`tpm2_getcap properties-fixed 2>/dev/null | grep -qi 'TPM2_PT\|TPMA'`},
 	// §10 AppArmor profiles loaded — selinux-mode's counterpart;
 	// a broken parser leaves enforce-mode shells unloaded.
@@ -814,7 +814,8 @@ var universalChecks = []envCheck{
 	// are actually manipulated on the family.
 	{"grubby",
 		`command -v grubby >/dev/null 2>&1 || exit 77; ` +
-			`grubby --info=ALL 2>/dev/null | grep -q 'kernel\|args'`},
+			`{ sudo -n grubby --info=ALL 2>/dev/null || grubby --info=ALL 2>/dev/null; } | ` +
+			`grep -q 'kernel\|args'`},
 	// §7 locale DB actually generated — `locale` checks the env;
 	// this proves locale-gen ran (a bare C/POSIX list = broken
 	// localization everywhere).
@@ -967,7 +968,8 @@ var universalChecks = []envCheck{
 	// hangs boot at the password prompt.
 	{"crypttab",
 		`[ ! -f /etc/crypttab ] || ` +
-			`awk 'NF && !/^#/ {if(NF<2) bad=1} END{exit bad?1:0}' /etc/crypttab`},
+			`{ sudo -n cat /etc/crypttab 2>/dev/null || cat /etc/crypttab 2>/dev/null; } | ` +
+			`awk 'NF && !/^#/ {if(NF<2) bad=1} END{exit bad?1:0}'`},
 	// §10 firewall config parses — firewalld --check-config or
 	// nft -cf validate the rules files themselves.
 	{"fw-cfg-ok",

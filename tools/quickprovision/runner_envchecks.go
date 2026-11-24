@@ -80,6 +80,15 @@ func (r *runCtx) envPlanFor() ([]envCheck, string) {
 					`od -An -j4 -N1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | grep -q ' 1'`})
 		}
 	}
+	// sb-state only when the profile asked for Secure Boot — a VM
+	// launched without it reporting "disabled" is the expected
+	// state, not a defect (rockylinux minimal ships mokutil and was
+	// failing this check on a non-SB launch).
+	if r.p.Machine.SecureBoot {
+		checks = append(checks, envCheck{"sb-state",
+			`command -v mokutil >/dev/null 2>&1 || exit 77; ` +
+				`mokutil --sb-state 2>/dev/null | grep -qi 'SecureBoot enabled'`})
+	}
 	if pk, ok := pkgCheckCmds[fam]; ok {
 		checks = append(checks, envCheck{"pkg-" + fam, pk[0]})
 		checks = append(checks, envCheck{"repos-" + fam, pk[1]})
