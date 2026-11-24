@@ -477,14 +477,14 @@ chmod 600 /mnt/home/` + user + `/.ssh/authorized_keys
 pw -R /mnt groupmod wheel -m ` + user + `
 # pw has no chown — resolve the name inside the target via chroot.
 chroot /mnt chown -R ` + user + ` /home/` + user + `/.ssh
-# Bootstrap the real pkgng inside the target — the offline pkgbase
-# repo only ships FreeBSD-pkg-bootstrap (the shim), so every pm-*
-# probe would hit the interactive "not yet installed" prompt.
+# Bootstrap the real pkgng — the offline pkgbase repo only ships
+# FreeBSD-pkg-bootstrap (the shim), so every pm-* probe would hit the
+# interactive "not yet installed" prompt. Bootstrapping the LIVE env
+# (real /dev, net already up) and installing with -r /mnt avoids a
+# chroot that lacks devfs.
 cp /etc/resolv.conf /mnt/etc/resolv.conf
-chroot /mnt env ASSUME_ALWAYS_YES=yes pkg bootstrap -f 2>/dev/null || true
-chroot /mnt env ASSUME_ALWAYS_YES=yes pkg update -q 2>/dev/null || true
-# sudo is not in base — provision needs it; pkg pulls it into /mnt.
-env ASSUME_ALWAYS_YES=yes pkg -r /mnt install -y sudo qemu-guest-agent 2>/dev/null || true
+env ASSUME_ALWAYS_YES=yes pkg bootstrap -f 2>/dev/null || true
+env ASSUME_ALWAYS_YES=yes pkg -r /mnt install -y pkg sudo qemu-guest-agent 2>/dev/null || true
 mkdir -p /mnt/usr/local/etc/sudoers.d
 echo '` + user + ` ALL=(ALL) NOPASSWD: ALL' > /mnt/usr/local/etc/sudoers.d/` + user + `
 chmod 440 /mnt/usr/local/etc/sudoers.d/` + user + `
