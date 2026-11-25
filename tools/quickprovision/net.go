@@ -31,6 +31,16 @@ var seedPublicFiles = map[string]bool{
 	"ks.cfg": true, "ks.json": true, "preseed.cfg": true, "qp.pub": true,
 	"setup.apkovl": true, "user-data": true, "meta-data": true,
 	"vendor-data": true, "network-config": true,
+	// macOS recovery: qpinst.sh rides the seed ISO but the payload
+	// pieces (InstallAssistant era + InstallESD era + the plist the
+	// watcher stages) are HTTP-only — every fetch 404'd behind the
+	// allowlist and startosinstall died with "an Internet connection
+	// is required" on the recovery stub app.
+	"macsetup.sh": true, "qpinst.sh": true,
+	"InstallAssistant.pkg": true,
+	"InstallESDDmg.pkg": true, "InstallESDDmg.chunklist": true,
+	"InstallESD.dmg": true, "InstallESD.chunklist": true,
+	"InstallInfo.plist": true,
 	// solus-clone: the openssh-server dep closure is staged in the
 	// seed dir and installed locally inside the chroot — guest eopkg
 	// fetches under TCG proved 30-45min slow. Closure names vary by
