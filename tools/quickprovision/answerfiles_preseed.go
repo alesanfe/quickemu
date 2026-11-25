@@ -216,6 +216,33 @@ func renderUbiquityPreseed(p *Profile, hash string, keys []string) string {
 		// lookup_directive abort → late_command loops forever).
 		k.WriteString(`"` + strings.TrimSpace(key) + `" `)
 	}
+	// The post-install payload ships under BOTH hooks: ubiquity's
+	// success_command runs in the live env against /target, while
+	// d-i's preseed/late_command runs in-target via finish-install.
+	// Mint 22's ubiquity completed the whole install without ever
+	// firing success_command (no markers, no sshd) — the second hook
+	// is an independent path to the same payload. $T is the target
+	// prefix (/target live-side, empty in-target); $CHROOT follows it.
+	post := func(T string) string {
+		return "T=" + T + "; CHROOT=; [ -n \"$T\" ] && CHROOT=\"chroot $T\"; " +
+			"L(){ echo \"$1\" | tee /dev/console /dev/ttyS0 >> $T/var/log/qp-success.log 2>/dev/null; }; L QP-SUCCESS-BEGIN; " +
+			"rm -f $T/etc/resolv.conf; echo nameserver " + hostUpstreamDNS() + " > $T/etc/resolv.conf; " +
+			"mkdir -p $T/etc/systemd/resolved.conf.d $T/etc/dhcp; " +
+			"printf '[Resolve]\\nDNS=" + hostUpstreamDNS() + "\\n' > $T/etc/systemd/resolved.conf.d/qp-dns.conf 2>/dev/null; " +
+			"printf 'supersede domain-name-servers \"" + hostUpstreamDNS() + "\";\\n' > $T/etc/dhcp/dhclient.conf 2>/dev/null; " +
+			"sed -i '/cdrom:/d' $T/etc/apt/sources.list $T/etc/apt/sources.list.d/*.list 2>/dev/null; " +
+			"mkdir -p $T/etc/sudoers.d $T/home/" + user + "/.ssh $T/etc/systemd/system/multi-user.target.wants; " +
+			"echo \"" + user + " ALL=(ALL) NOPASSWD:ALL\" > $T/etc/sudoers.d/" + user + " && chmod 440 $T/etc/sudoers.d/" + user + " && " +
+			"printf \"%s\\n\" " + k.String() + "> $T/home/" + user + "/.ssh/authorized_keys && chmod 700 $T/home/" + user + "/.ssh && " +
+			"chmod 600 $T/home/" + user + "/.ssh/authorized_keys && chown -R 1000:1000 $T/home/" + user + "/.ssh; " +
+			"$CHROOT sh -c 'for i in 1 2 3 4 5 6 7 8 9 10 11 12; do apt-get update -qq && break; sleep 5; done; DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server qemu-guest-agent sudo' >> $T/var/log/qp-success.log 2>&1; " +
+			"{ echo '[Unit]'; echo 'Description=quickprovision SSH bootstrap'; echo 'After=network-online.target'; echo 'Wants=network-online.target'; " +
+			"echo '[Service]'; echo 'Type=oneshot'; echo 'ExecStart=/bin/sh -c \"for i in $(seq 60); do apt-get update -qq && break; sleep 5; done; DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server qemu-guest-agent; systemctl enable --now ssh.service || systemctl enable --now sshd.service || true\"'; " +
+			"echo '[Install]'; echo 'WantedBy=multi-user.target'; } > $T/etc/systemd/system/qp-sshd.service; " +
+			"ln -sf /etc/systemd/system/qp-sshd.service $T/etc/systemd/system/multi-user.target.wants/qp-sshd.service; " +
+			"$CHROOT sh -c 'systemctl enable ssh.service sshd.service qemu-guest-agent.service 2>/dev/null; systemctl enable serial-getty@ttyS0.service 2>/dev/null || true' >> $T/var/log/qp-success.log 2>&1; " +
+			"sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT=\"/&console=ttyS0 /' $T/etc/default/grub 2>/dev/null; $CHROOT update-grub 2>/dev/null || true; L QP-UNIT-INSTALLED"
+	}
 	return `d-i debian-installer/locale string ` + lang + `
 d-i keyboard-configuration/xkb-keymap select ` + kbd + `
 d-i keyboard-configuration/layoutcode string ` + kbd + `
@@ -245,6 +272,7 @@ d-i finish-install/reboot_in_progress note
 ubiquity ubiquity/poweroff boolean true
 ubiquity ubiquity/reboot boolean false
 ubiquity ubiquity/summary string {}
-ubiquity ubiquity/success_command string { L(){ echo "$1" | tee /dev/console /dev/ttyS0 >> /target/var/log/qp-success.log 2>/dev/null; }; L QP-SUCCESS-BEGIN; rm -f /target/etc/resolv.conf; echo nameserver " + hostUpstreamDNS() + " > /target/etc/resolv.conf; mkdir -p /target/etc/systemd/resolved.conf.d /target/etc/dhcp; printf '[Resolve]\\nDNS=" + hostUpstreamDNS() + "\\n' > /target/etc/systemd/resolved.conf.d/qp-dns.conf 2>/dev/null; printf 'supersede domain-name-servers " + hostUpstreamDNS() + ";\\n' > /target/etc/dhcp/dhclient.conf 2>/dev/null; sed -i '/cdrom:/d' /target/etc/apt/sources.list /target/etc/apt/sources.list.d/*.list 2>/dev/null; mkdir -p /target/etc/sudoers.d /target/home/` + user + `/.ssh /target/etc/systemd/system/multi-user.target.wants; echo "` + user + ` ALL=(ALL) NOPASSWD:ALL" > /target/etc/sudoers.d/` + user + ` && chmod 440 /target/etc/sudoers.d/` + user + ` && printf "%s\n" ` + k.String() + `> /target/home/` + user + `/.ssh/authorized_keys && chmod 700 /target/home/` + user + `/.ssh && chmod 600 /target/home/` + user + `/.ssh/authorized_keys && chown -R 1000:1000 /target/home/` + user + `/.ssh; cp /etc/resolv.conf /target/etc/resolv.conf 2>/dev/null; chroot /target sh -c 'for i in 1 2 3 4 5 6 7 8 9 10 11 12; do apt-get update -qq && break; sleep 5; done; DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server qemu-guest-agent sudo' >> /target/var/log/qp-success.log 2>&1; { echo '[Unit]'; echo 'Description=quickprovision SSH bootstrap'; echo 'After=network-online.target'; echo 'Wants=network-online.target'; echo '[Service]'; echo 'Type=oneshot'; echo 'ExecStart=/bin/sh -c "for i in $(seq 60); do apt-get update -qq && break; sleep 5; done; DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server qemu-guest-agent; systemctl enable --now ssh.service || systemctl enable --now sshd.service || true"'; echo '[Install]'; echo 'WantedBy=multi-user.target'; } > /target/etc/systemd/system/qp-sshd.service; ln -sf /etc/systemd/system/qp-sshd.service /target/etc/systemd/system/multi-user.target.wants/qp-sshd.service; chroot /target sh -c 'systemctl enable ssh.service sshd.service qemu-guest-agent.service 2>/dev/null; systemctl enable serial-getty@ttyS0.service 2>/dev/null || true' >> /target/var/log/qp-success.log 2>&1; sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT="/&console=ttyS0 /' /target/etc/default/grub 2>/dev/null; chroot /target update-grub 2>/dev/null || true; L QP-UNIT-INSTALLED; } > /dev/console 2>&1; echo QP-SUCCESS-END > /dev/console; echo QP-SUCCESS-END > /dev/ttyS0
+ubiquity ubiquity/success_command string { ` + post("/target") + `; } > /dev/console 2>&1; echo QP-SUCCESS-END > /dev/console; echo QP-SUCCESS-END > /dev/ttyS0
+d-i preseed/late_command string ` + post("") + `; echo QP-LATE-END > /dev/ttyS0 2>/dev/null || true
 `
 }
