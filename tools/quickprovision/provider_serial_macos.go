@@ -81,6 +81,16 @@ func (m *macosRecovery) prepare(r *runCtx) error {
 	// echoed nothing, only rets landed). A ~30-char
 	// "bash /Volumes/*/qpinst.sh" fetches the real command from the
 	// seed ISO instead.
+	// The seed server must come up BEFORE qpinst.sh is rendered —
+	// the script bakes r.artPort into its 10.0.2.2 fetch URLs, and a
+	// zero port used to curl straight into the void (guest logged
+	// "curl http://10.0.2.2:0/InstallAssistant.pkg" verbatim).
+	port, srv, err := startSeedHTTPServer(r.artDir)
+	if err != nil {
+		return err
+	}
+	r.seedSrv = srv
+	r.artPort = port
 	instPath := filepath.Join(r.artDir, "qpinst.sh")
 	if err := os.WriteFile(instPath,
 		[]byte(m.renderInstallScript(r)), 0o755); err != nil {
@@ -113,12 +123,6 @@ func (m *macosRecovery) prepare(r *runCtx) error {
 			staged++
 		}
 	}
-	port, srv, err := startSeedHTTPServer(r.artDir)
-	if err != nil {
-		return err
-	}
-	r.seedSrv = srv
-	r.artPort = port
 	r.e.progress("prepare", fmt.Sprintf(
 		"macsetup.sh on seed ISO + http://10.0.2.2:%d/macsetup.sh (%d payload files)",
 		port, staged))
@@ -714,7 +718,7 @@ func macExpandInstallCommand(sizeGB string, port int) string {
 			`[ -z "$a" ] && a=$(ls -d "/Install macOS "*.app | head -1); `+
 			`echo "QSCMD app=$a"; `+
 			`"$a/Contents/Resources/startosinstall" --agreetolicense `+
-			`--applicationpath "$a" --volume /Volumes/MACOS --nointeraction`,
+			`--volume /Volumes/MACOS --nointeraction`,
 		sizeGB, port)
 }
 
