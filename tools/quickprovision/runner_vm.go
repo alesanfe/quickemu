@@ -147,11 +147,24 @@ func (r *runCtx) acquire(ctx context.Context) error {
 	if macPayload {
 		env = []string{"QE_MACOS_PAYLOAD=1"}
 	}
-	err := toolRunEnv(ctx, r.workdir, "quickget", env, func(line string) {
-		if strings.Contains(line, "%") || strings.Contains(line, "Downloading") {
-			r.e.progress("acquire-image", line)
+	// Flaky mirrors stall mid-body (stall-watchdog cuts at 60s, and a
+	// run of bad connections still ends in exit 1) — the staged .part
+	// survives in the VM dir, so a whole-step retry RESUMES rather
+	// than restarting the download.
+	var err error
+	for attempt := 1; ; attempt++ {
+		err = toolRunEnv(ctx, r.workdir, "quickget", env, func(line string) {
+			if strings.Contains(line, "%") || strings.Contains(line, "Downloading") {
+				r.e.progress("acquire-image", line)
+			}
+		}, args...)
+		if err == nil || attempt == 3 {
+			break
 		}
-	}, args...)
+		r.e.progress("acquire-image",
+			fmt.Sprintf("quickget attempt %d failed (%v) — retrying, .part resumes", attempt, err))
+		time.Sleep(5 * time.Second)
+	}
 	if err != nil {
 		return fmt.Errorf("quickget: %w", err)
 	}
