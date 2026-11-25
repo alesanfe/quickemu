@@ -308,9 +308,15 @@ done
 # device nodes, so a shell redirect inside the chroot turns /dev/null
 # into a REGULAR file that shadows the device on the installed system
 # (live failure: every guest 2>/dev/null aborted "cannot create
-# /dev/null: permission denied" at verify time).
-(cd /targetroot/dev && sh MAKEDEV std) 2>/dev/null || \
-  { [ -c /targetroot/dev/null ] || { rm -f /targetroot/dev/null; mknod /targetroot/dev/null c 2 2; chmod 666 /targetroot/dev/null; }; }
+# /dev/null: permission denied" at verify time). Must be all, not
+# std: std lacks the parent-disk raw nodes getfsspecname() scans to
+# resolve the fstab NAME=ROOT wedge — without them fsck_root aborts
+# the boot to single-user (live failure on 11.0). mkdir first: if the
+# sets tar never created ./dev the cd fails and only the null
+# fallback ran — observed in the wild as a boot with zero disk nodes.
+mkdir -p /targetroot/dev
+(cd /targetroot/dev && sh MAKEDEV all) 2>&1 | tail -3
+[ -c /targetroot/dev/null ] || { rm -f /targetroot/dev/null; mknod /targetroot/dev/null c 2 2; chmod 666 /targetroot/dev/null; }
 mkdir -p /targetroot/etc
 {
   echo 'rc_configured=YES'
