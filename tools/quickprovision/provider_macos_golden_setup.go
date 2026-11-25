@@ -159,6 +159,12 @@ fi
 /bin/launchctl kickstart -k system/com.openssh.sshd 2>/dev/null || \
   /usr/sbin/systemsetup -f -setremotelogin off && /usr/sbin/systemsetup -f -setremotelogin on || true
 
+# --- power management -----------------------------------------------------
+# A sleeping VM dies to every guest channel at once — ssh exec deadlines
+# and the guest-exec socket both go silent (observed on tahoe env-checks).
+/usr/bin/pmset -a sleep 0 displaysleep 0 powernap 0 2>/dev/null || true
+/usr/sbin/systemsetup -setsleep Never 2>/dev/null || true
+
 # --- network time --------------------------------------------------------
 # A golden image may carry NTP off; a provisioned machine must keep time.
 /usr/sbin/systemsetup -setnetworktimeserver time.apple.com 2>/dev/null || true

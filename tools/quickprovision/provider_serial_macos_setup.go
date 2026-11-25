@@ -242,6 +242,9 @@ cat > "$DATA/private/var/root/qp-hostname.sh" <<'EOS'
 /usr/sbin/scutil --set Hostname {{HOST}}
 /usr/sbin/scutil --set LocalHostName {{HOST}}
 /usr/sbin/scutil --set ComputerName {{HOST}}
+# A sleeping VM dies to every guest channel (ssh + QGA) — Energy Saver
+# defaults would kill the env-check battery mid-run.
+/usr/bin/pmset -a sleep 0 displaysleep 0 powernap 0 2>/dev/null || true
 rm -f /Library/LaunchDaemons/com.quickprovision.hostname.plist \
       /private/var/root/qp-hostname.sh
 EOS
