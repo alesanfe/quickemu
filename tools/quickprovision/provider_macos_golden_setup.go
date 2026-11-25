@@ -159,5 +159,19 @@ fi
 /bin/launchctl kickstart -k system/com.openssh.sshd 2>/dev/null || \
   /usr/sbin/systemsetup -f -setremotelogin off && /usr/sbin/systemsetup -f -setremotelogin on || true
 
+# --- network time --------------------------------------------------------
+# A golden image may carry NTP off; a provisioned machine must keep time.
+/usr/sbin/systemsetup -setnetworktimeserver time.apple.com 2>/dev/null || true
+/usr/sbin/systemsetup -setusingnetworktime on 2>/dev/null || true
+
+# --- DNS back to DHCP ------------------------------------------------------
+# Golden images can carry a static resolver from their build network —
+# unreachable under slirp, which breaks name resolution even though a
+# nameserver is configured. "Empty" restores DHCP-supplied DNS per service.
+/usr/sbin/networksetup -listallnetworkservices 2>/dev/null | tail -n +2 | sed 's/^\* //' |
+while IFS= read -r svc; do
+  [ -n "$svc" ] && /usr/sbin/networksetup -setdnsservers "$svc" Empty 2>/dev/null || true
+done
+
 echo "__GOLDEN_SETUP_DONE__ user=$USER host=$HOST"
 `

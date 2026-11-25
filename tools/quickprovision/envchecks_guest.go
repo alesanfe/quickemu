@@ -160,13 +160,13 @@ func macosChecks(cpus, ramMB int) []envCheck {
 		{"mac-dns", `scutil --dns 2>/dev/null | grep -q nameserver`},
 		{"mac-https", `curl -fsI --max-time 10 https://example.com >/dev/null 2>&1`},
 		{"mac-launchd", `[ "$(launchctl list 2>/dev/null | wc -l)" -gt 30 ]`},
-		{"mac-failed", `launchctl list 2>/dev/null | awk "NR>1 && \\$2 != \\"-\\" && \\$2 != 0 {c++} END {exit (c>0)}"`},
+		{"mac-failed", `launchctl list 2>/dev/null | awk 'NR>1 && $2 != "-" && $2 != 0 {c++} END {exit (c>0)}'`},
 		{"mac-disk", `df -h / 2>/dev/null | grep -q /`},
 		{"mac-updates", `softwareupdate -l >/dev/null 2>&1`},
 		// systemsetup prints "Network Time: On/Off" — matching
 		// 'yes' never passes; a bare 'on' would match the label
 		// itself in "...: Off" via "Network" (Netw-o-rk).
-		{"mac-ntp", `systemsetup -getusingnetworktime 2>/dev/null | grep -qiE 'network time:[[:space:]]*on\b'`},
+		{"mac-ntp", `sudo -n /usr/sbin/systemsetup -getusingnetworktime 2>&1 | grep -qiE 'network time:[[:space:]]*on\b'`},
 		// §10 macOS security baseline: SIP is the platform's MAC —
 		// disabled on a provisioned image is a real find.
 		{"mac-sip", `csrutil status 2>/dev/null | grep -qi enabled`},
@@ -198,7 +198,7 @@ func macosChecks(cpus, ramMB int) []envCheck {
 			`mount | grep -q ' / '`},
 		// §7 remote-login setting readable — the SSH-channel
 		// capability on darwin (off = n/a, not fail).
-		{"mac-ssh", `systemsetup -getremotelogin 2>/dev/null | grep -qi 'remote login'`},
+		{"mac-ssh", `sudo -n /usr/sbin/systemsetup -getremotelogin 2>&1 | grep -qi 'remote login'`},
 	}
 	if cpus > 0 {
 		ch = append(ch, envCheck{"mac-cpu",
