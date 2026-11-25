@@ -104,8 +104,9 @@ func renderAll(p *Profile, hash string, keys []string) map[string]string {
 		"turnkey-clone":  renderTurnkeyCloneInstall(p, hash, keys),
 		"solus-clone": renderSolusCloneInstall(p, hash, keys, 40123,
 			[]string{"openssh-server", "openssh"}),
-		"turnkey-live":               "", // base64 blob — decoded in the test body
-		"ubiquity-preseed":           renderUbiquityPreseed(p, hash, keys),
+		"turnkey-live": "", // base64 blob — decoded in the test body
+		"ubiquity-preseed": renderUbiquityPreseed(p, hash, keys, 44817) +
+			renderUbiquityPlant(p, keys),
 		"ultramarine-live":           renderUltramarineInstall(p, hash, keys, 8080),
 		"ubuntu-autoinstall":         renderUbuntuAutoinstall(p, hash, keysYAML),
 		"ubuntu-desktop-autoinstall": renderDesktopAutoinstall(p, hash, keysYAML),

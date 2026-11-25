@@ -192,7 +192,7 @@ d-i preseed/late_command string in-target sh -c 'echo "` + host + `" > /etc/host
 // d-i-shaped preseed but without mirror keys (the squashfs is the
 // payload) and with the ubiquity/* questions that keep the wizard
 // from stopping. `ubiquity/poweroff true` ends in shutdown.
-func renderUbiquityPreseed(p *Profile, hash string, keys []string) string {
+func renderUbiquityPreseed(p *Profile, hash string, keys []string, artPort int) string {
 	user := p.Identity.Username
 	host := p.Identity.Hostname
 	tz := p.Locale.Timezone
@@ -207,42 +207,8 @@ func renderUbiquityPreseed(p *Profile, hash string, keys []string) string {
 	if kbd == "" {
 		kbd = "us"
 	}
-	var k strings.Builder
-	for _, key := range keys {
-		// printf '%s\n' args — one authorized_keys line per key.
-		// A space-joined echo would collapse them into a single
-		// (broken) line, and an embedded newline in a key element
-		// corrupts the preseed directive stream itself (debconf
-		// lookup_directive abort → late_command loops forever).
-		k.WriteString(`"` + strings.TrimSpace(key) + `" `)
-	}
-	// The post-install payload ships under BOTH hooks: ubiquity's
-	// success_command runs in the live env against /target, while
-	// d-i's preseed/late_command runs in-target via finish-install.
-	// Mint 22's ubiquity completed the whole install without ever
-	// firing success_command (no markers, no sshd) — the second hook
-	// is an independent path to the same payload. $T is the target
-	// prefix (/target live-side, empty in-target); $CHROOT follows it.
-	post := func(T string) string {
-		return "T=" + T + "; CHROOT=; [ -n \"$T\" ] && CHROOT=\"chroot $T\"; " +
-			"L(){ echo \"$1\" | tee /dev/console /dev/ttyS0 >> $T/var/log/qp-success.log 2>/dev/null; }; L QP-SUCCESS-BEGIN; " +
-			"rm -f $T/etc/resolv.conf; echo nameserver " + hostUpstreamDNS() + " > $T/etc/resolv.conf; " +
-			"mkdir -p $T/etc/systemd/resolved.conf.d $T/etc/dhcp; " +
-			"printf '[Resolve]\\nDNS=" + hostUpstreamDNS() + "\\n' > $T/etc/systemd/resolved.conf.d/qp-dns.conf 2>/dev/null; " +
-			"printf 'supersede domain-name-servers \"" + hostUpstreamDNS() + "\";\\n' > $T/etc/dhcp/dhclient.conf 2>/dev/null; " +
-			"sed -i '/cdrom:/d' $T/etc/apt/sources.list $T/etc/apt/sources.list.d/*.list 2>/dev/null; " +
-			"mkdir -p $T/etc/sudoers.d $T/home/" + user + "/.ssh $T/etc/systemd/system/multi-user.target.wants; " +
-			"echo \"" + user + " ALL=(ALL) NOPASSWD:ALL\" > $T/etc/sudoers.d/" + user + " && chmod 440 $T/etc/sudoers.d/" + user + " && " +
-			"printf \"%s\\n\" " + k.String() + "> $T/home/" + user + "/.ssh/authorized_keys && chmod 700 $T/home/" + user + "/.ssh && " +
-			"chmod 600 $T/home/" + user + "/.ssh/authorized_keys && chown -R 1000:1000 $T/home/" + user + "/.ssh; " +
-			"$CHROOT sh -c 'for i in 1 2 3 4 5 6 7 8 9 10 11 12; do apt-get update -qq && break; sleep 5; done; DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server qemu-guest-agent sudo' >> $T/var/log/qp-success.log 2>&1; " +
-			"{ echo '[Unit]'; echo 'Description=quickprovision SSH bootstrap'; echo 'After=network-online.target'; echo 'Wants=network-online.target'; " +
-			"echo '[Service]'; echo 'Type=oneshot'; echo 'ExecStart=/bin/sh -c \"for i in $(seq 60); do apt-get update -qq && break; sleep 5; done; DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server qemu-guest-agent; systemctl enable --now ssh.service || systemctl enable --now sshd.service || true\"'; " +
-			"echo '[Install]'; echo 'WantedBy=multi-user.target'; } > $T/etc/systemd/system/qp-sshd.service; " +
-			"ln -sf /etc/systemd/system/qp-sshd.service $T/etc/systemd/system/multi-user.target.wants/qp-sshd.service; " +
-			"$CHROOT sh -c 'systemctl enable ssh.service sshd.service qemu-guest-agent.service 2>/dev/null; systemctl enable serial-getty@ttyS0.service 2>/dev/null || true' >> $T/var/log/qp-success.log 2>&1; " +
-			"sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT=\"/&console=ttyS0 /' $T/etc/default/grub 2>/dev/null; $CHROOT update-grub 2>/dev/null || true; L QP-UNIT-INSTALLED"
-	}
+	_ = keys // keys ride qp-plant.sh now — the preseed's only hook
+	// is early_command (see renderUbiquityPlant).
 	return `d-i debian-installer/locale string ` + lang + `
 d-i keyboard-configuration/xkb-keymap select ` + kbd + `
 d-i keyboard-configuration/layoutcode string ` + kbd + `
@@ -272,7 +238,76 @@ d-i finish-install/reboot_in_progress note
 ubiquity ubiquity/poweroff boolean true
 ubiquity ubiquity/reboot boolean false
 ubiquity ubiquity/summary string {}
-ubiquity ubiquity/success_command string { ` + post("/target") + `; } > /dev/console 2>&1; echo QP-SUCCESS-END > /dev/console; echo QP-SUCCESS-END > /dev/ttyS0
-d-i preseed/late_command string ` + post("") + `; echo QP-LATE-END > /dev/ttyS0 2>/dev/null || true
+d-i preseed/early_command string chroot /root sh -c 'wget -q -O /usr/local/bin/qp-plant.sh http://10.0.2.2:` + itoa(artPort) + `/qp-plant.sh && chmod +x /usr/local/bin/qp-plant.sh; printf "%s\n" "[Unit]" "Description=quickprovision target plant" "[Service]" "Type=simple" "ExecStart=/usr/local/bin/qp-plant.sh" "[Install]" "WantedBy=multi-user.target" > /etc/systemd/system/qp-plant.service; mkdir -p /etc/systemd/system/multi-user.target.wants; ln -sf /etc/systemd/system/qp-plant.service /etc/systemd/system/multi-user.target.wants/qp-plant.service; echo QP-EARLY-OK > /dev/ttyS0'
+`
+}
+
+// renderUbiquityPlant is served to the live session and run as a
+// oneshot service: it waits for ubiquity's /target to appear, then
+// plants a qp-setup.service + script that does ALL provisioning at
+// the installed system's first boot (apt sshd/qga, enable units,
+// sudoers, keys, serial console). Casper's 24preseed runs
+// preseed/early_command verbatim, and early_command's chroot plants
+// this service — the only hook channel mint's ubiquity honors
+// (verified: success_command/late_command never fired on mint 22,
+// install completed stock with no sshd).
+func renderUbiquityPlant(p *Profile, keys []string) string {
+	user := p.Identity.Username
+	host := p.Identity.Hostname
+	var k strings.Builder
+	for _, key := range keys {
+		k.WriteString(strings.TrimSpace(key) + "\\n")
+	}
+	return `#!/bin/sh
+# Live-env watcher: plant qp-setup into /target as soon as ubiquity
+# creates it, long before plugininstall unmounts it.
+echo QP-PLANT-START > /dev/ttyS0 2>/dev/null
+for i in $(seq 1 900); do
+  [ -d /target/etc/systemd ] && break
+  sleep 2
+done
+T=/target
+if ! mountpoint -q $T || [ ! -d $T/etc ]; then echo QP-PLANT-NOTARGET > /dev/ttyS0 2>/dev/null; exit 1; fi
+mkdir -p $T/etc/systemd/system $T/etc/systemd/system/multi-user.target.wants $T/usr/local/sbin
+cat > $T/etc/systemd/system/qp-setup.service <<'UNIT'
+[Unit]
+Description=quickprovision guest setup
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /usr/local/sbin/qp-setup.sh
+RemainAfterExit=no
+[Install]
+WantedBy=multi-user.target
+UNIT
+ln -sf /etc/systemd/system/qp-setup.service $T/etc/systemd/system/multi-user.target.wants/qp-setup.service
+cat > $T/usr/local/sbin/qp-setup.sh <<'EOS'
+#!/bin/sh
+exec >>/var/log/qp-setup.log 2>&1
+echo QP-SETUP-BEGIN | tee /dev/ttyS0
+rm -f /etc/resolv.conf; echo nameserver ` + hostUpstreamDNS() + ` > /etc/resolv.conf
+mkdir -p /etc/systemd/resolved.conf.d /etc/dhcp
+printf '[Resolve]\nDNS=` + hostUpstreamDNS() + `\n' > /etc/systemd/resolved.conf.d/qp-dns.conf 2>/dev/null
+printf 'supersede domain-name-servers "` + hostUpstreamDNS() + `";\n' > /etc/dhcp/dhclient.conf 2>/dev/null
+sed -i '/cdrom:/d' /etc/apt/sources.list /etc/apt/sources.list.d/*.list 2>/dev/null
+for i in $(seq 60); do apt-get update -qq && break; sleep 5; done
+DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server qemu-guest-agent sudo
+systemctl enable --now ssh.service || systemctl enable --now sshd.service || true
+systemctl enable serial-getty@ttyS0.service 2>/dev/null || true
+mkdir -p /etc/sudoers.d /home/` + user + `/.ssh
+echo "` + user + ` ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/` + user + `
+chmod 440 /etc/sudoers.d/` + user + `
+printf '` + k.String() + `' > /home/` + user + `/.ssh/authorized_keys
+chmod 700 /home/` + user + `/.ssh
+chmod 600 /home/` + user + `/.ssh/authorized_keys
+chown -R ` + user + `:` + user + ` /home/` + user + `/.ssh
+grep -q " ` + host + `" /etc/hosts 2>/dev/null || echo "127.0.1.1 ` + host + `" >> /etc/hosts
+sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT="/&console=ttyS0 /' /etc/default/grub 2>/dev/null
+update-grub 2>/dev/null || true
+echo QP-SETUP-END | tee /dev/ttyS0
+EOS
+chmod +x $T/usr/local/sbin/qp-setup.sh
+echo QP-PLANTED > /dev/ttyS0 2>/dev/null
 `
 }

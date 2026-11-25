@@ -1137,7 +1137,7 @@ func TestRenderUbiquityPreseed(t *testing.T) {
 	p.Locale.Lang = "gl_ES.UTF-8"
 	p.Locale.Keyboard = "es"
 	p.Locale.Timezone = "Europe/Madrid"
-	ps := renderUbiquityPreseed(&p, "HASH", []string{"ssh-ed25519 AAAA"})
+	ps := renderUbiquityPreseed(&p, "HASH", []string{"ssh-ed25519 AAAA"}, 44817)
 	for _, want := range []string{
 		"ubiquity language/language string gl_ES",
 		"ubiquity localechooser/shortlist select gl_ES.UTF-8",
@@ -1146,12 +1146,23 @@ func TestRenderUbiquityPreseed(t *testing.T) {
 		"d-i passwd/username string dev",
 		"d-i passwd/user-password-crypted password HASH",
 		"ubiquity ubiquity/poweroff boolean true",
-		"ssh-ed25519 AAAA",
-		"qp-sshd.service",
-		"QP-SUCCESS-END",
+		"d-i preseed/early_command string ",
+		"http://10.0.2.2:44817/qp-plant.sh",
 	} {
 		if !strings.Contains(ps, want) {
 			t.Fatalf("ubiquity preseed missing %q", want)
+		}
+	}
+	plant := renderUbiquityPlant(&p, []string{"ssh-ed25519 AAAA"})
+	for _, want := range []string{
+		"ssh-ed25519 AAAA",
+		"qp-setup.service",
+		"openssh-server",
+		"QP-PLANTED",
+		"/target/etc/systemd",
+	} {
+		if !strings.Contains(plant, want) {
+			t.Fatalf("ubiquity plant script missing %q", want)
 		}
 	}
 }
@@ -1159,7 +1170,7 @@ func TestRenderUbiquityPreseed(t *testing.T) {
 func TestRenderUbiquityPreseedDefaults(t *testing.T) {
 	var p Profile
 	p.Identity.Username = "dev"
-	ps := renderUbiquityPreseed(&p, "H", nil)
+	ps := renderUbiquityPreseed(&p, "H", nil, 44817)
 	for _, want := range []string{
 		"d-i debian-installer/locale string en_US.UTF-8",
 		"d-i keyboard-configuration/xkb-keymap select us",

@@ -629,16 +629,20 @@ func (u *ubiquityPreseed) prepare(r *runCtx) error {
 		return fmt.Errorf("password hash: %w", err)
 	}
 	keys := append(r.kp.pubLines(), r.p.Identity.SSHAuthorizedKeys...)
-	if err := os.WriteFile(filepath.Join(r.artDir, "preseed.cfg"),
-		[]byte(renderUbiquityPreseed(r.p, hash, keys)), 0o644); err != nil {
-		return err
-	}
 	port, srv, err := startSeedHTTPServer(r.artDir)
 	if err != nil {
 		return err
 	}
 	r.seedSrv = srv
 	r.artPort = port
+	if err := os.WriteFile(filepath.Join(r.artDir, "preseed.cfg"),
+		[]byte(renderUbiquityPreseed(r.p, hash, keys, port)), 0o644); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(r.artDir, "qp-plant.sh"),
+		[]byte(renderUbiquityPlant(r.p, keys)), 0o755); err != nil {
+		return err
+	}
 	r.e.progress("prepare",
 		fmt.Sprintf("preseed at http://10.0.2.2:%d/preseed.cfg", port))
 	edits := commonConfEdits(r)

@@ -29,6 +29,7 @@ var seedPublicFiles = map[string]bool{
 	"ignition.json": true, "install.conf": true, "install.sh": true,
 	"install.toml": true, "inst.rsc": true, "keys.pub": true,
 	"ks.cfg": true, "ks.json": true, "preseed.cfg": true, "qp.pub": true,
+	"qp-plant.sh":  true,
 	"setup.apkovl": true, "user-data": true, "meta-data": true,
 	"vendor-data": true, "network-config": true,
 	// macOS recovery: qpinst.sh rides the seed ISO but the payload
@@ -38,7 +39,7 @@ var seedPublicFiles = map[string]bool{
 	// is required" on the recovery stub app.
 	"macsetup.sh": true, "qpinst.sh": true,
 	"InstallAssistant.pkg": true,
-	"InstallESDDmg.pkg": true, "InstallESDDmg.chunklist": true,
+	"InstallESDDmg.pkg":    true, "InstallESDDmg.chunklist": true,
 	"InstallESD.dmg": true, "InstallESD.chunklist": true,
 	"InstallInfo.plist": true,
 	// solus-clone: the openssh-server dep closure is staged in the
