@@ -158,12 +158,19 @@ func cachedFetch(url, wantSHA string, offline bool) (string, error) {
 	defer unlock()
 	if m := cacheRead(meta); m != nil {
 		if st, err := os.Stat(data); err == nil && st.Size() == m.Size {
-			if offline {
+			// A hashless .iso stored before the PVD gate existed (or
+			// poisoned by a mirror 200-HTML page) must not ride the
+			// size-match hit out — evict and refetch instead.
+			if wantSHA == "" && isoURL(url) && !isoPVDat16(data) {
+				os.Remove(data)
+				os.Remove(meta)
+			} else if offline {
 				m.LastUsed = time.Now().Unix()
 				cacheWrite(meta, m)
 				return data, nil
+			} else {
+				return cacheRevalidate(url, data, meta, m, wantSHA)
 			}
-			return cacheRevalidate(url, data, meta, m, wantSHA)
 		}
 	}
 	if offline {
@@ -227,6 +234,9 @@ func cacheStore(url, data, meta string, m *cacheMeta, resp *http.Response, wantS
 			return "", fmt.Errorf("%s failed checksum verification", url)
 		}
 		sum = wantSHA
+	} else if isoURL(url) && !isoPVDat16(part) {
+		os.Remove(part)
+		return "", fmt.Errorf("%s is not an ISO 9660 image (no primary volume descriptor at sector 16)", url)
 	}
 	if err := os.Rename(part, data); err != nil {
 		return "", err
@@ -253,6 +263,10 @@ func cacheDownload(url, data, meta, key string, m *cacheMeta, wantSHA string) (s
 	part := data + ".part"
 	if fetchOnce(url, part, wantSHA) != 0 {
 		return "", fmt.Errorf("download failed: %s", url)
+	}
+	if wantSHA == "" && isoURL(url) && !isoPVDat16(part) {
+		os.Remove(part)
+		return "", fmt.Errorf("%s is not an ISO 9660 image (no primary volume descriptor at sector 16)", url)
 	}
 	if err := os.Rename(part, data); err != nil {
 		return "", err

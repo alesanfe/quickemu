@@ -316,25 +316,39 @@ func verifyISO9660(part string) int {
 	if !strings.HasSuffix(part, ".iso.part") {
 		return 0
 	}
-	f, err := os.Open(part)
-	if err != nil {
-		fmt.Println(err)
-		return 1
-	}
-	defer f.Close()
-	buf := make([]byte, 2048)
-	n, err := f.ReadAt(buf, 16*2048)
-	if err != nil && n == 0 {
-		os.Remove(part)
-		fmt.Printf("ERROR! %s too small to be an ISO image\n", part)
-		return 1
-	}
-	if n >= 6 && buf[0] == 1 && string(buf[1:6]) == "CD001" {
+	if isoPVDat16(part) {
 		return 0
 	}
 	os.Remove(part)
 	fmt.Printf("ERROR!\n%s is not an ISO 9660 image (no primary volume descriptor at sector 16) — likely an HTML error page or a truncated/prefixed download.\n", part)
 	return 1
+}
+
+// isoPVDat16 reports whether path holds an ISO 9660 primary volume
+// descriptor at sector 16 — the same check verifyISO9660 applies to
+// staging files, exposed so the dl cache can gate stored bodies whose
+// hash-free URLs never got checked on the way in (a poisoned cache
+// entry otherwise survives forever: size-match hits and 304
+// revalidations keep reusing it — mxlinux/antix reran into
+// "volume descriptor ... != CD001" every pass).
+func isoPVDat16(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	buf := make([]byte, 6)
+	n, err := f.ReadAt(buf, 16*2048)
+	return err == nil && n >= 6 && buf[0] == 1 && string(buf[1:6]) == "CD001"
+}
+
+// isoURL reports whether the URL path spells an .iso payload — the
+// gate that decides whether a sha-less download needs the PVD check.
+func isoURL(u string) bool {
+	if p, err := neturl.Parse(u); err == nil {
+		return strings.HasSuffix(strings.ToLower(p.Path), ".iso")
+	}
+	return false
 }
 
 // hashFor resolves the digest string to (bare-hex, hasher): explicit
