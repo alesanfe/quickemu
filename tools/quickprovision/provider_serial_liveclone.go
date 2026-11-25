@@ -488,7 +488,13 @@ if ! ls /mnt/dst/boot/vmlinuz* /mnt/dst/boot/kernel* /mnt/dst/boot/bzimage* \
     K=$(find "$d" -maxdepth 4 -name 'vmlinuz*' -o -name 'kernel*' -o -name 'bzimage*' 2>/dev/null | head -1)
     I=$(find "$d" -maxdepth 4 -name 'initrd*' -o -name 'initramfs*' -o -name 'initrfs*' 2>/dev/null | head -1)
     if [ -n "$K" ] && [ -n "$I" ]; then
-      cp "$K" /mnt/dst/boot/vmlinuz-live && cp "$I" /mnt/dst/boot/initrd-live && break
+      # Keep the vendor basename — mkinitcpio presets reference
+      # /boot/vmlinuz-<pkgbase> by name (cachyos ships linux-cachyos
+      # and linux-cachyos-lts presets); a renamed vmlinuz-live leaves
+      # every preset pointing at a file that does not exist, and the
+      # ISO's archiso initrd would boot-hunt the medium anyway.
+      cp "$K" "/mnt/dst/boot/$(basename "$K")" && \
+        cp "$I" "/mnt/dst/boot/$(basename "$I")" && break
     fi
   done
 fi
@@ -733,6 +739,16 @@ for t in "update-initramfs -u -k all" "dracut --regenerate-all --force" "mkinitc
   command -v "${t%% *}" >/dev/null 2>&1 || continue
   $t >>"$IRLOG" 2>&1 && { IR_OK=1; break; }
 done
+# mkinitcpio -P fails wholesale when ANY preset lacks its kernel file
+# (cachyos ships linux/linux-cachyos/linux-cachyos-lts presets but the
+# airootfs carries one kernel) — regenerate per present kernel instead.
+if [ -z "$IR_OK" ] && command -v mkinitcpio >/dev/null 2>&1; then
+  for k in /boot/vmlinuz-*; do
+    [ -f "$k" ] || continue
+    mkinitcpio -k "$k" -g "/boot/initramfs-${k##*/vmlinuz-}.img" \
+      >>"$IRLOG" 2>&1 && IR_OK=1 && break
+  done
+fi
 tail -8 "$IRLOG" 2>/dev/null || true
 `)
 	fmt.Fprintf(b, "[ -n \"$IR_OK\" ] || [ \"%s\" = modular ] || \\\n  { echo \"${TM}FAIL__ noinitramfs\"; exit 1; }\n", fam)

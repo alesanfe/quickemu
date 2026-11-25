@@ -2440,12 +2440,14 @@ func stashProvisionArtifacts(work, dest string, includeLogs bool) int {
 		// Always-stashed evidence: terminal summary + boot evidence +
 		// journals + state + the guest-evidence the env-acceptance
 		// verdict reads (without it a failed check id is the only
-		// post-mortem trace). serial.log only on the failure package.
+		// post-mortem trace). serial.log + launch.log join only on the
+		// failure package — a dead-on-start qemu's real stderr lives
+		// in the launcher transcript, not the serial.
 		keep := base == "run-summary.json" || base == "boot-evidence.json" ||
 			base == "guest-evidence.json" ||
 			base == "events.jsonl" || base == "state.json" ||
 			strings.HasSuffix(base, ".events.jsonl")
-		if !keep && includeLogs && base == "serial.log" {
+		if !keep && includeLogs && (base == "serial.log" || base == "launch.log") {
 			keep = true
 		}
 		if !keep {
