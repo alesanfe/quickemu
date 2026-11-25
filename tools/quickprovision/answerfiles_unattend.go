@@ -439,10 +439,16 @@ func winUserDataKey(osName, release string) string {
 // the host keys the MSI does not create. QEMU user-net gives the guest
 // outbound HTTPS for the download.
 func winOpenSSHCommand(osName, release string) string {
+	// FirstLogon races the network: the virtio NIC comes up but
+	// slirp DHCP/DNS may still be converging when the command fires —
+	// observed live as IWR throwing instantly and msiexec then
+	// installing nothing (no C:\openssh.msi, no sshd service). Retry
+	// the download for up to ~5min, verify the MSI is a real payload
+	// (>1MB; it's ~7MB), and only then install + generate host keys.
 	return `powershell -NoProfile -ExecutionPolicy Bypass -Command "` +
-		`Invoke-WebRequest -Uri 'https://github.com/PowerShell/Win32-OpenSSH/releases/download/v9.8.3.0p2-Preview/OpenSSH-Win64-v9.8.3.0.msi' -OutFile C:\openssh.msi -UseBasicParsing; ` +
-		`Start-Process msiexec -ArgumentList '/i C:\openssh.msi /qn /norestart' -Wait; ` +
-		`& 'C:\Program Files\OpenSSH\ssh-keygen.exe' -A"`
+		`for($i=0;$i -lt 30;$i++){ try{ Invoke-WebRequest -Uri 'https://github.com/PowerShell/Win32-OpenSSH/releases/download/v9.8.3.0p2-Preview/OpenSSH-Win64-v9.8.3.0.msi' -OutFile C:\openssh.msi -UseBasicParsing -TimeoutSec 60; if((Get-Item C:\openssh.msi).Length -gt 1000000){ break } }catch{ Start-Sleep -Seconds 10 } }; ` +
+		`if(Test-Path C:\openssh.msi){ Start-Process msiexec -ArgumentList '/i C:\openssh.msi /qn /norestart' -Wait }; ` +
+		`if(Test-Path 'C:\Program Files\OpenSSH\ssh-keygen.exe'){ & 'C:\Program Files\OpenSSH\ssh-keygen.exe' -A }"`
 }
 
 // winAuthKeysCmd emits the FirstLogonCommands CommandLine that installs
