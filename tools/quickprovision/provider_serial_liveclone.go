@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -256,6 +258,27 @@ func (p *liveClone) prepare(r *runCtx) error {
 	delete(edits, "seed")
 	edits["kernel"] = firstOf(got, "vmlinuz-linux", "vmlinuz", "vmlinuz0", "vmlinuz64", "vmlinuz-lts", "kernel", "bzimage")
 	edits["initrd"] = firstOf(got, "initramfs-linux.img", "initramfs.img", "initramfs-lts", "initrd.img", "initrd0.img", "initrfs.img", "initrd", "initrd.gz", "initrd.lz", "initrd.xz", "initrd64")
+	// Flavoured want-strings (garuda's vmlinuz_x86_64, manjaro's
+	// vmlinuz-<kver>) aren't in the fixed list — fall back to any
+	// extracted key carrying the right prefix rather than wiring
+	// empty conf values that boot the ISO blind.
+	pickPrefixed := func(prefixes ...string) string {
+		keys := slices.Sorted(maps.Keys(got))
+		for _, k := range keys {
+			for _, p := range prefixes {
+				if strings.HasPrefix(k, p) {
+					return got[k]
+				}
+			}
+		}
+		return ""
+	}
+	if edits["kernel"] == "" {
+		edits["kernel"] = pickPrefixed("vmlinuz", "kernel", "bzimage")
+	}
+	if edits["initrd"] == "" {
+		edits["initrd"] = pickPrefixed("initramfs", "initrd", "initrfs")
+	}
 	edits["boot_args"] = spec.args
 	// keep_media: retried installs over a half-written disk still need
 	// the live medium attached — same failure class as solus-clone.
