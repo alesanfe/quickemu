@@ -714,13 +714,16 @@ func macExpandInstallCommand(sizeGB string, port int) string {
 			`echo "QSCMD disk=$d"; `+
 			`[ -n "$d" ] && diskutil eraseDisk APFS MACOS "$d" && `+
 			`echo "QSCMD erased" && `+
-			`a=""; `+
-			`if curl -fs -o /Volumes/MACOS/ia.pkg `+
-			`http://10.0.2.2:%d/InstallAssistant.pkg; then `+
+			`a=""; i=0; `+
+			`while [ -z "$a" ] && [ $i -lt 90 ]; do `+
+			`rm -rf /Volumes/MACOS/iax; `+
+			`curl -fs -C - -o /Volumes/MACOS/ia.pkg `+
+			`http://10.0.2.2:%d/InstallAssistant.pkg && `+
 			`pkgutil --expand-full /Volumes/MACOS/ia.pkg /Volumes/MACOS/iax && `+
 			`a=$(ls -d "/Volumes/MACOS/iax/"*/Payload/"Install "*.app `+
 			`"/Volumes/MACOS/iax/Install "*.app 2>/dev/null | head -1); `+
-			`fi; `+
+			`[ -z "$a" ] && { i=$((i+1)); echo "QSCMD pkg wait $i"; sleep 60; }; `+
+			`done; `+
 			`[ -z "$a" ] && a=$(ls -d "/Install macOS "*.app | head -1); `+
 			`echo "QSCMD app=$a"; `+
 			`"$a/Contents/Resources/startosinstall" --agreetolicense `+
