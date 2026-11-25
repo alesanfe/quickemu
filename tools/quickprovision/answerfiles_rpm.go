@@ -612,7 +612,11 @@ func renderAutoyast(p *Profile, hash string, keys []string) string {
     <start_firewall config:type="boolean">false</start_firewall>
   </firewall>
   <scripts>
-    <post-scripts config:type="list">
+    <!-- chroot-scripts run INSIDE stage-1 chrooted on the target —
+         post-scripts are skipped entirely when second_stage is off
+         (verified: the sudoers drop-in and the getty unit below never
+         materialised, and guest-reboot then has no sudo path). -->
+    <chroot-scripts config:type="list">
       <script>
         <filename>sudo.sh</filename>
         <interpreter>shell</interpreter>
@@ -625,7 +629,7 @@ chmod 440 /etc/sudoers.d/` + user + `
 systemctl enable serial-getty@ttyS0.service 2>/dev/null || true
 ]]></source>
       </script>
-    </post-scripts>
+    </chroot-scripts>
   </scripts>
 </profile>
 `
