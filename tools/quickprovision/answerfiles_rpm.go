@@ -629,12 +629,19 @@ func renderAutoyast(p *Profile, hash string, keys []string) string {
         <filename>sudo.sh</filename>
         <interpreter>shell</interpreter>
         <source><![CDATA[#!/bin/sh
+# /etc/sudoers.d does not exist yet — chroot-scripts run before sudo
+# installs (verified: echo > .../dev failed ENOENT on Leap 15.6).
+mkdir -p /etc/sudoers.d
 echo '` + user + ` ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/` + user + `
 chmod 440 /etc/sudoers.d/` + user + `
 # Keep a login prompt reachable on the serial console — yast propagates
 # console= to the kernel cmdline but no getty listens on ttyS0 without
-# this unit.
-systemctl enable serial-getty@ttyS0.service 2>/dev/null || true
+# this unit. The unit file is not installed yet either, so lay the
+# wants symlink down directly; it resolves once systemd lands.
+mkdir -p /etc/systemd/system/getty.target.wants
+ln -sf /usr/lib/systemd/system/serial-getty@.service \
+  /etc/systemd/system/getty.target.wants/serial-getty@ttyS0.service \
+  2>/dev/null || systemctl enable serial-getty@ttyS0.service 2>/dev/null || true
 ]]></source>
       </script>
     </chroot-scripts>
