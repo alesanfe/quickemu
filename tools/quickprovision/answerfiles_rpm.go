@@ -440,10 +440,10 @@ func renderKickstartISO(p *Profile, hash string, keys []string, isoBase string) 
 		// cmdline (serial prompt that never answers). Emit their
 		// documented explicit thin-pool layout instead — no
 		// --encrypted flags anywhere.
-		sb.WriteString("zerombr\nclearpart --all --initlabel\n" +
-			"part /boot/efi --fstype=efi --size=260\n" +
-			"part /boot --size=1024\n" +
-			"part pv.01 --size=1 --grow\n" +
+		sb.WriteString("zerombr\nclearpart --all --initlabel --drives=vda\n" +
+			"part /boot/efi --fstype=efi --ondisk=vda --size=260\n" +
+			"part /boot --fstype=ext4 --ondisk=vda --size=1024\n" +
+			"part pv.01 --fstype=lvmpv --ondisk=vda --size=1 --grow\n" +
 			"volgroup qubes_dom0 pv.01 --reserved-percent=20\n" +
 			"logvol swap --vgname=qubes_dom0 --size=4096 --name=swap\n" +
 			"logvol none --vgname=qubes_dom0 --size=20480 --thinpool --name=root-pool\n" +
