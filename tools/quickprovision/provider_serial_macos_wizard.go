@@ -325,8 +325,26 @@ func (m *macosRecovery) driveWizardInstall(ctx context.Context, r *runCtx,
 	}
 
 	// The wizard window takes a few seconds to appear after the app
-	// execs; give it a settle window before classifying.
+	// execs; give it a settle window before classifying. If a shell
+	// still answers afterwards the fetch line failed or qpinst.sh
+	// exited before launching InstallAssistant (a dead fetch curl,
+	// an unmounted seed ISO) — retry the fetch once, then fail with
+	// evidence instead of letting driveWizard ret-spam a shell it
+	// misclassifies as the Language page.
 	time.Sleep(12 * time.Second)
+	for attempt := 0; attempt < 2 && scr.shellProbe(); attempt++ {
+		if attempt == 1 {
+			scr.saveFrame(filepath.Join(r.artDir, "wizard-never-opened.ppm"))
+			return fmt.Errorf("macOS: InstallAssistant never opened — " +
+				"shell still answering after install fetch (see wizard-never-opened.ppm)")
+		}
+		r.e.progress("await-install",
+			"macOS: shell still answering — retrying install fetch")
+		if !scr.typeLine(macFetchInstallCmd(r.artPort), macTypeDelay) {
+			return fmt.Errorf("macOS: install fetch never reached the shell")
+		}
+		time.Sleep(12 * time.Second)
+	}
 	if err := m.driveWizard(ctx, r, scr, deadline); err != nil {
 		return err
 	}
@@ -370,6 +388,7 @@ func (m *macosRecovery) driveWizard(ctx context.Context, r *runCtx,
 	// Add a mouse click on the primary button as a later fallback once
 	// we know the frame dims.
 	stall := 0
+	langPolls := 0
 	lastStep := wizUnknown
 	for time.Now().Before(deadline) {
 		select {
@@ -389,6 +408,23 @@ func (m *macosRecovery) driveWizard(ctx context.Context, r *runCtx,
 		frame := scr.grab()
 		step := classifyWizard(frame)
 		w, h, _, _ := ppmInfo(frame)
+
+		// A Terminal full of prompt rows classifies as wizLanguage and
+		// every ret "advances" it (a fresh prompt is a screen change),
+		// so a shell would loop forever on the generic advance. The
+		// real wizard leaves the Language page after one advance —
+		// five consecutive Language-classified polls means we are
+		// feeding rets to a shell, not a wizard.
+		if step == wizLanguage {
+			langPolls++
+			if langPolls >= 5 {
+				scr.saveFrame(filepath.Join(r.artDir, "wizard-lost.ppm"))
+				return fmt.Errorf("macOS: Language page never advanced " +
+					"— likely a shell, not InstallAssistant (see wizard-lost.ppm)")
+			}
+		} else {
+			langPolls = 0
+		}
 
 		switch step {
 		case wizProgress:
