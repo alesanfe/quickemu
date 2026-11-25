@@ -309,10 +309,15 @@ func kickstartMirrorRepos(p *Profile, isoBase string) []mirrorRepo {
 	return nil
 }
 
-// qubesFedoraBase maps a Qubes release to the Fedora Everything repo
-// its dom0 is built on — the Qubes media repo carries no
-// openssh-server/qemu-guest-agent so kickstart needs the matching
-// fedora repo for the provision toolset. Unknown releases return "".
+// qubesFedoraBase maps a Qubes release to the Fedora Everything
+// metalink its dom0 is built on — the Qubes media repo carries
+// openssh/sudo/curl but NO openssh-server/qemu-guest-agent (verified
+// against the on-ISO primary repodata), so kickstart needs the
+// matching fedora repo for the provision toolset. A metalink beats
+// a mirror-redirect baseurl: dnf receives the full mirror list and
+// fails over itself when one stalls — a single redirected baseurl
+// wedged the install for 20min on a dead mirror with zero disk I/O.
+// Unknown releases return "".
 func qubesFedoraBase(release string) string {
 	fc := map[string]string{
 		"4.3": "41",
@@ -329,8 +334,8 @@ func qubesFedoraBase(release string) string {
 	if fc == "" {
 		return ""
 	}
-	return "https://download.fedoraproject.org/pub/fedora/linux/releases/" +
-		fc + "/Everything/x86_64/os/"
+	return "https://mirrors.fedoraproject.org/metalink?repo=fedora-" +
+		fc + "&arch=x86_64"
 }
 
 // isoVersion extracts the first X.Y version token from an installer
@@ -452,8 +457,11 @@ func renderKickstartISO(p *Profile, hash string, keys []string, isoBase string) 
 		// The Qubes media repo lacks openssh-server/qemu-guest-agent —
 		// dom0 is fedora-based, so its matching Everything repo fills
 		// the gap (anaconda fetched ks.cfg over http; net stays up).
+		// --metalink: per-request redirect baseurls pinned the install
+		// to one mirror; a stalled mirror produced 20min of zero disk
+		// I/O while dnf waited. Metalink hands dnf the mirror list.
 		if u := qubesFedoraBase(p.System.Release); u != "" {
-			fmt.Fprintf(&sb, "repo --name=fedora-everything --baseurl=%s\n", u)
+			fmt.Fprintf(&sb, "repo --name=fedora-everything --metalink=%s\n", u)
 		}
 	default:
 		sb.WriteString("zerombr\nclearpart --all --initlabel\nautopart --type=plain\n")
