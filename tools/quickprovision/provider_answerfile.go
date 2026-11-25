@@ -422,12 +422,12 @@ func (o *opensuseAutoyast) interactive() bool          { return false }
 func (o *opensuseAutoyast) completion() completion     { return completion{kind: completePoweroff} }
 func (o *opensuseAutoyast) postInstallFiles() []string { return nil }
 func (o *opensuseAutoyast) dropConfKeys() []string {
-	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}
+	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso", "extra_args"}
 }
 func (o *opensuseAutoyast) sshUser(p *Profile) string { return p.Identity.Username }
 
 func (o *opensuseAutoyast) prepare(r *runCtx) error {
-	return prepareSeedBoot(r, seedBootSpec{
+	err := prepareSeedBoot(r, seedBootSpec{
 		noISO:   "is this an openSUSE DVD VM?",
 		isoDir:  "boot/x86_64/loader",
 		kernel:  "linux",
@@ -440,6 +440,16 @@ func (o *opensuseAutoyast) prepare(r *runCtx) error {
 			return "autoyast=" + url + " install=cdrom console=ttyS0"
 		},
 	})
+	if err != nil {
+		return err
+	}
+	// Leap ignores <final_halt> (verified: stage-1 ends in a reboot and
+	// a -kernel-booted VM re-enters the installer, looping the whole
+	// profile). QEMU's -no-reboot turns that handoff reboot into a
+	// process exit — indistinguishable from a poweroff for
+	// wait-poweroff — and dropConfKeys removes it so the installed
+	// system may reboot normally.
+	return confSet(r.confPath, map[string]string{"extra_args": "-no-reboot"})
 }
 
 // --- Kairos cidata datasource -----------------------------------------

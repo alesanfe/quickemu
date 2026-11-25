@@ -548,8 +548,9 @@ func renderAutoyast(p *Profile, hash string, keys []string) string {
            remaining config — but this VM boots the loader kernel
            directly (-kernel/-initrd), so ANY reboot re-enters the
            installer and loops the whole profile. Disabling it keeps
-           all setup in stage 1; final_halt then powers off, which is
-           the run's completion contract. -->
+           all setup in stage 1. Leap ignores final_halt too — the
+           conf carries -no-reboot so the handoff reboot exits QEMU,
+           which is the run's poweroff completion contract. -->
       <second_stage config:type="boolean">false</second_stage>
     </mode>
   </general>
