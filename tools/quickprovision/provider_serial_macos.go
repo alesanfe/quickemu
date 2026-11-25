@@ -349,6 +349,9 @@ func (m *macosRecovery) waitFirstReboot(ctx context.Context, r *runCtx,
 			return ctx.Err()
 		default:
 		}
+		if r.qemuDead() {
+			return fmt.Errorf("macOS: guest exited during first reboot wait")
+		}
 		if m.isPicker(scr, &psig) {
 			return nil
 		}
@@ -415,6 +418,9 @@ func (m *macosRecovery) rideReboots(ctx context.Context, r *runCtx,
 		case <-ctx.Done():
 			return ctx.Err()
 		default:
+		}
+		if r.qemuDead() {
+			return fmt.Errorf("macOS: guest exited while riding reboots")
 		}
 		if m.isPicker(scr, &psig) {
 			lastBig = time.Now()
