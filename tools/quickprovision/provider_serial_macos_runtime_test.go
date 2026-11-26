@@ -186,6 +186,47 @@ func TestRenderInstallScriptReleases(t *testing.T) {
 	}
 }
 
+func TestRenderInstallScriptIAWizardPkg(t *testing.T) {
+	// big-sur/monterey sit in both install-era lists: with a staged
+	// InstallAssistant.pkg the offline expand+startosinstall path wins
+	// (the recovery app is an Apple phone-home stub); without it the
+	// wizard command stays.
+	for _, tc := range []struct {
+		release string
+		pkg     bool
+		want    string
+		absent  string
+	}{
+		{"monterey", true, "startosinstall", "eraseDisk JHFS+"},
+		{"monterey", false, "eraseDisk JHFS+", "startosinstall"},
+		{"big-sur", true, "startosinstall", "eraseDisk JHFS+"},
+		{"big-sur", false, "eraseDisk JHFS+", "startosinstall"},
+		{"catalina", true, "eraseDisk JHFS+", "startosinstall"},
+	} {
+		t.Run(tc.release+map[bool]string{true: "+pkg", false: "-pkg"}[tc.pkg], func(t *testing.T) {
+			r, _ := macosRunCtx(t)
+			r.p.System.Release = tc.release
+			if tc.pkg {
+				if err := os.WriteFile(filepath.Join(r.vmDir, "InstallAssistant.pkg"), []byte("x"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			conf := filepath.Join(r.vmDir, "vm.conf")
+			if err := os.WriteFile(conf, []byte("disk_size=\"64G\"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			r.confPath = conf
+			s := (&macosRecovery{}).renderInstallScript(r)
+			if !strings.Contains(s, tc.want) {
+				t.Errorf("renderInstallScript(%s pkg=%v) missing %q:\n%s", tc.release, tc.pkg, tc.want, s)
+			}
+			if tc.absent != "" && strings.Contains(s, tc.absent) {
+				t.Errorf("renderInstallScript(%s pkg=%v) leaked %q", tc.release, tc.pkg, tc.absent)
+			}
+		})
+	}
+}
+
 // ---------- hmpScreen probes over net.Pipe ----------
 
 // hmpPeerFlip serves `before` until the first character sendkey, then

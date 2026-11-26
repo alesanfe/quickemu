@@ -389,6 +389,7 @@ func (m *macosRecovery) driveWizard(ctx context.Context, r *runCtx,
 	// we know the frame dims.
 	stall := 0
 	langPolls := 0
+	diskPolls := 0
 	lastStep := wizUnknown
 	for time.Now().Before(deadline) {
 		select {
@@ -424,6 +425,22 @@ func (m *macosRecovery) driveWizard(ctx context.Context, r *runCtx,
 			}
 		} else {
 			langPolls = 0
+		}
+
+		// wizDiskPick always `continue`s without touching stall — a
+		// static frame misclassified as the disk page (dead keys, hung
+		// app) would loop silently until the install deadline. Cap
+		// consecutive disk-pick polls like langPolls.
+		if step == wizDiskPick {
+			diskPolls++
+			if diskPolls >= 12 {
+				scr.saveFrame(filepath.Join(r.artDir,
+					"wizard-diskpick-stuck.ppm"))
+				return fmt.Errorf("macOS: disk-select never advanced " +
+					"— likely not InstallAssistant (see wizard-diskpick-stuck.ppm)")
+			}
+		} else {
+			diskPolls = 0
 		}
 
 		switch step {

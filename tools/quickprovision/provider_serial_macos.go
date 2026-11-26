@@ -628,10 +628,27 @@ func (m *macosRecovery) renderInstallScript(r *runCtx) string {
 	cmd := macEraseInstallCommand(diskGB)
 	if macosWizardInstall(r.p.System.Release) {
 		cmd = macWizardInstallCommand(diskGB)
+		// IA-era wizard releases (big-sur, monterey) also carry a full
+		// InstallAssistant.pkg — prefer the offline expand+
+		// startosinstall path: the recovery app is a stub that
+		// phone-homes to Apple and hangs with no route off slirp
+		// (verified live on monterey: blank hung window, zero disk
+		// writes, keys dead).
+		if macosIAEra(r.p.System.Release) && macPkgProvisioned(r) {
+			cmd = macExpandInstallCommand(diskGB, r.artPort)
+		}
 	} else if macosIAEra(r.p.System.Release) {
 		cmd = macExpandInstallCommand(diskGB, r.artPort)
 	}
 	return "#!/bin/bash\nset -x\n" + macPayloadWatcher(r.artPort) + "\n" + cmd + "\n"
+}
+
+// macPkgProvisioned reports whether quickget staged a full
+// InstallAssistant.pkg into the VM dir — the payload the expand path
+// curls over slirp.
+func macPkgProvisioned(r *runCtx) bool {
+	matches, _ := filepath.Glob(filepath.Join(r.vmDir, "InstallAssistant.pkg"))
+	return len(matches) > 0
 }
 
 // macFetchInstallCmd is the short Terminal line that runs qpinst.sh
