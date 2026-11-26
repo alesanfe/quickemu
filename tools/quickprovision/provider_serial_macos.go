@@ -716,6 +716,8 @@ func macExpandInstallCommand(sizeGB string, port int) string {
 			`echo "QSCMD erased" && `+
 			`a=""; i=0; `+
 			`while [ -z "$a" ] && [ $i -lt 90 ]; do `+
+			`ifconfig 2>/dev/null | grep -q 'inet 10\.0\.2\.' || `+
+			`{ i=$((i+1)); echo "QSCMD net wait $i"; sleep 60; continue; }; `+
 			`rm -rf /Volumes/MACOS/iax; `+
 			`curl -fs -C - -o /Volumes/MACOS/ia.pkg `+
 			`http://10.0.2.2:%d/InstallAssistant.pkg && `+
