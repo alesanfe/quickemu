@@ -564,6 +564,13 @@ func renderAutoyast(p *Profile, hash string, keys []string) string {
   <keyboard><keymap>` + kbd + `</keymap></keyboard>
   <language><language>` + lang + `</language></language>
   <timezone><timezone>` + tz + `</timezone><hwclock>UTC</hwclock></timezone>
+  <kdump>
+    <add_crash_kernel config:type="boolean">true</add_crash_kernel>
+    <crash_kernel config:type="list">
+      <listentry>72M,low</listentry>
+      <listentry>256M,high</listentry>
+    </crash_kernel>
+  </kdump>
   <networking>
     <keep_install_network config:type="boolean">true</keep_install_network>
     <dns>
@@ -587,6 +594,8 @@ func renderAutoyast(p *Profile, hash string, keys []string) string {
       <package>sudo</package>
       <package>qemu-guest-agent</package>
       <package>curl</package>
+      <package>iputils</package>
+      <package>chrony</package>
     </packages>
   </software>
   <users config:type="list">
@@ -611,6 +620,7 @@ func renderAutoyast(p *Profile, hash string, keys []string) string {
       <enable config:type="list">
         <service>sshd</service>
         <service>qemu-guest-agent</service>
+        <service>chronyd</service>
       </enable>
     </services>
   </services-manager>
@@ -626,6 +636,7 @@ func renderAutoyast(p *Profile, hash string, keys []string) string {
     <chroot-scripts config:type="list">
       <script>
         <filename>sudo.sh</filename>
+        <chrooted config:type="boolean">true</chrooted>
         <interpreter>shell</interpreter>
         <source><![CDATA[#!/bin/sh
 # /etc/sudoers.d does not exist yet — chroot-scripts run before sudo
@@ -633,6 +644,37 @@ func renderAutoyast(p *Profile, hash string, keys []string) string {
 mkdir -p /etc/sudoers.d
 echo '` + user + ` ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/` + user + `
 chmod 440 /etc/sudoers.d/` + user + `
+printf '127.0.1.1 ` + host + `\n' >> /etc/hosts
+mkdir -p /usr/local/sbin /etc/systemd/system/multi-user.target.wants
+cat > /usr/local/sbin/qp-repos.sh <<'REPOS'
+for repo in /etc/zypp/repos.d/*.repo; do
+  grep -Eq '^baseurl=(cd|dvd):' "$repo" || continue
+  sed -i 's/^enabled=.*/enabled=0/' "$repo"
+done
+. /etc/os-release
+if [ "$ID" = opensuse-leap ] && [ ! -f /etc/zypp/repos.d/repo-oss.repo ]; then
+  cat > /etc/zypp/repos.d/repo-oss.repo <<BASE
+[repo-oss]
+name=openSUSE Leap OSS
+baseurl=https://download.opensuse.org/distribution/leap/$VERSION_ID/repo/oss/
+enabled=1
+autorefresh=1
+gpgcheck=1
+BASE
+fi
+REPOS
+cat > /etc/systemd/system/qp-repos.service <<'UNIT'
+[Unit]
+Description=Disable detached installation media repositories
+Before=sshd.service
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /usr/local/sbin/qp-repos.sh
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+UNIT
+ln -sf /etc/systemd/system/qp-repos.service /etc/systemd/system/multi-user.target.wants/qp-repos.service
 # Keep a login prompt reachable on the serial console — yast propagates
 # console= to the kernel cmdline but no getty listens on ttyS0 without
 # this unit. The unit file is not installed yet either, so lay the

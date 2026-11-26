@@ -24,6 +24,61 @@ import (
 	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
+func TestNativeBtrfsPrivilegedProbe(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"stat":  "echo btrfs",
+		"btrfs": "exit 1",
+		"sudo":  "[ \"$*\" = '-n btrfs filesystem show /' ] || exit 1; echo 'uuid: test'",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range universalChecks {
+		if c.id != "fs-native" {
+			continue
+		}
+		cmd := exec.Command("sh", "-c", c.sh)
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("privileged btrfs probe: %v: %s", err, out)
+		}
+		return
+	}
+	t.Fatal("missing fs-native probe")
+}
+
+func TestFstabUUIDSwapfile(t *testing.T) {
+	for _, tc := range []struct {
+		name, entry string
+		pass        bool
+	}{
+		{"swapfile", "/swapfile none swap sw 0 0", true},
+		{"uuid", "UUID=abc / ext4 defaults 0 1", true},
+		{"raw-root", "/dev/vda2 / ext4 defaults 0 1", false},
+		{"raw-swap", "/dev/vda3 none swap sw 0 0", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "fstab")
+			if err := os.WriteFile(path, []byte(tc.entry+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range universalChecks {
+				if c.id != "fstab-uuid" {
+					continue
+				}
+				err := exec.Command("sh", "-c", strings.ReplaceAll(c.sh, "/etc/fstab", path)).Run()
+				if (err == nil) != tc.pass {
+					t.Fatalf("pass=%v, error=%v", tc.pass, err)
+				}
+				return
+			}
+			t.Fatal("missing fstab-uuid probe")
+		})
+	}
+}
+
 func TestEnvironmentChannelIntegrity(t *testing.T) {
 	for _, channel := range []string{"ssh", "qga"} {
 		for _, complete := range []bool{true, false} {

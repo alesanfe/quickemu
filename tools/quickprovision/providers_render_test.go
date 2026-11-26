@@ -648,6 +648,47 @@ func TestRenderAutoInst(t *testing.T) {
 	}
 }
 
+func TestAutoyastRepositorySetup(t *testing.T) {
+	var p Profile
+	p.Identity.Username = "dev"
+	doc := renderAutoyast(&p, "hash", nil)
+	_, script, ok := strings.Cut(doc, "<<'REPOS'\n")
+	if !ok {
+		t.Fatal("missing repository script")
+	}
+	script, _, ok = strings.Cut(script, "\nREPOS\n")
+	if !ok {
+		t.Fatal("unterminated repository script")
+	}
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"os-release":   "ID=opensuse-leap\nVERSION_ID=15.6\n",
+		"dvd.repo":     "[dvd]\nenabled=1\nbaseurl=cd:/\n",
+		"updates.repo": "[updates]\nenabled=1\nbaseurl=https://example.test/updates/\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script = strings.NewReplacer("/etc/os-release", filepath.Join(dir, "os-release"),
+		"/etc/zypp/repos.d", dir).Replace(script)
+	for i := 0; i < 2; i++ {
+		if out, err := exec.Command("sh", "-c", script).CombinedOutput(); err != nil {
+			t.Fatalf("repository setup: %v: %s", err, out)
+		}
+	}
+	for name, want := range map[string]string{
+		"dvd.repo":      "enabled=0",
+		"updates.repo":  "enabled=1",
+		"repo-oss.repo": "baseurl=https://download.opensuse.org/distribution/leap/15.6/repo/oss/",
+	} {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || !strings.Contains(string(b), want) {
+			t.Fatalf("%s: missing %q, error=%v", name, want, err)
+		}
+	}
+}
+
 func TestRenderAutoyast(t *testing.T) {
 	var p Profile
 	p.Identity.Hostname = "suse1"
@@ -670,6 +711,18 @@ func TestRenderAutoyast(t *testing.T) {
 		"/dev/vda",
 		"<dns>", // hostname must nest inside dns per the YaST rng schema
 		"<hostname>suse1</hostname>",
+		`<chrooted config:type="boolean">true</chrooted>`,
+		"<package>iputils</package>",
+		"<package>chrony</package>",
+		"127.0.1.1 suse1",
+		"baseurl=(cd|dvd):",
+		"Before=sshd.service",
+		"ExecStart=/bin/sh /usr/local/sbin/qp-repos.sh",
+		`<add_crash_kernel config:type="boolean">true</add_crash_kernel>`,
+		"<listentry>72M,low</listentry>",
+		"<listentry>256M,high</listentry>",
+		"baseurl=https://download.opensuse.org/distribution/leap/$VERSION_ID/repo/oss/",
+		"gpgcheck=1",
 	} {
 		if !strings.Contains(xml, want) {
 			t.Fatalf("autoyast missing %q:\n%s", want, xml)
@@ -1160,6 +1213,8 @@ func TestRenderUbiquityPreseed(t *testing.T) {
 		"openssh-server",
 		"QP-PLANTED",
 		"/target/etc/systemd",
+		"systemctl disable --now casper-md5check.service",
+		"systemctl reset-failed casper-md5check.service",
 	} {
 		if !strings.Contains(plant, want) {
 			t.Fatalf("ubiquity plant script missing %q", want)

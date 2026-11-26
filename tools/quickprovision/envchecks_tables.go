@@ -222,7 +222,7 @@ var universalChecks = []envCheck{
 	{"fstab-uuid",
 		`uname -s 2>/dev/null | grep -qi linux || exit 77; ` +
 			`[ -f /etc/fstab ] || exit 77; grep -vE '^[[:space:]]*#|^[[:space:]]*$' /etc/fstab | grep -qc . || exit 77; ` +
-			`! grep -vE '^[[:space:]]*#|^[[:space:]]*$' /etc/fstab | awk '$3 !~ /udf|iso9660|cdrom/ && $4 !~ /noauto/ {print $1}' | ` +
+			`! grep -vE '^[[:space:]]*#|^[[:space:]]*$' /etc/fstab | awk '$3 !~ /udf|iso9660|cdrom/ && $4 !~ /noauto/ && !($3 == "swap" && $1 ~ /^\// && $1 !~ /^\/dev\//) {print $1}' | ` +
 			`grep -qvE '^(UUID=|PARTUUID=|LABEL=|/dev/mapper/|/dev/disk/|[0-9a-fA-F]{16}\.[a-z]|zfs/|[a-z]+/|proc|sysfs|dev|udev|tmpfs|none|swap|overlay|shm|cgroup|fuse|ramfs|nfs|cifs|sunrpc|rpc_pipefs|binfmt|tracefs|debugfs|pstore|bpf|autofs|mqueue|hugetlbfs|efivarfs|configfs|selinuxfs|securityfs|usbfs|iso9660|cdrom|host|vmtools|prl|virtio-9p|9p|//|\\\\|[a-zA-Z0-9_.-]+:/)'`},
 	// §3 L3 cache visible — cpuid exposure of the host CPU model is
 	// complete (LISA verify_l3_cache).
@@ -683,7 +683,7 @@ var universalChecks = []envCheck{
 	// report healthy where they back the root.
 	{"fs-native",
 		`t=$(stat -f -c %T / 2>/dev/null) || exit 77; case "$t" in ` +
-			`btrfs) btrfs filesystem show / 2>/dev/null | grep -q .;; ` +
+			`btrfs) { btrfs filesystem show / 2>/dev/null || sudo -n btrfs filesystem show / 2>/dev/null; } | grep -q .;; ` +
 			`xfs) xfs_info / >/dev/null 2>&1;; ` +
 			`zfs) zpool status 2>/dev/null | grep -q .;; ` +
 			`*) exit 77;; esac`},

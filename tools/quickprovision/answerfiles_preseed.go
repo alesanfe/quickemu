@@ -286,6 +286,8 @@ cat > $T/usr/local/sbin/qp-setup.sh <<'EOS'
 #!/bin/sh
 exec >>/var/log/qp-setup.log 2>&1
 echo QP-SETUP-BEGIN | tee /dev/ttyS0
+systemctl disable --now casper-md5check.service 2>/dev/null || true
+systemctl reset-failed casper-md5check.service 2>/dev/null || true
 rm -f /etc/resolv.conf; echo nameserver ` + hostUpstreamDNS() + ` > /etc/resolv.conf
 mkdir -p /etc/systemd/resolved.conf.d /etc/dhcp
 printf '[Resolve]\nDNS=` + hostUpstreamDNS() + `\n' > /etc/systemd/resolved.conf.d/qp-dns.conf 2>/dev/null
