@@ -34,7 +34,7 @@ type ghRelease struct {
 // stable-first, prerelease-fallback passes (the haos 18.5.rc1 case:
 // a trimmed stable release must not lose to an asset-rich RC).
 func ghReleases(repo string) ([]ghRelease, error) {
-	body, err := fetchString("https://api.github.com/repos/" + repo + "/releases")
+	body, err := fetchString("https://api.github.com/repos/" + repo + "/releases?per_page=10")
 	if err != nil {
 		return nil, err
 	}
@@ -367,6 +367,44 @@ func sumForISO(body, iso string) string {
 		}
 	}
 	return ""
+}
+
+// sparkyArchive resolves a sparkylinux ISO on archive.org — the
+// project mirrors its 8.4 x86_64 set there, off the SourceForge CDN.
+// Returns the direct file URL plus the sha256 from the per-ISO
+// allsums manifest; error means "not mirrored, use SourceForge".
+func sparkyArchive(release, edition string) (string, string, error) {
+	iso := fmt.Sprintf("sparkylinux-%s-x86_64-%s.iso", release, edition)
+	base := "https://archive.org/download/sparkylinux/"
+	sumsURL := base + iso + ".allsums.txt"
+	sums, err := fetchString(sumsURL)
+	if err != nil {
+		return "", "", err
+	}
+	recordSumSource(sumsURL)
+	sha := ""
+	in256 := false
+	for _, l := range strings.Split(sums, "\n") {
+		if strings.HasPrefix(l, "# sha256sum") {
+			in256 = true
+			continue
+		}
+		if strings.HasPrefix(l, "#") {
+			in256 = false
+		}
+		if !in256 || !strings.Contains(l, iso) {
+			continue
+		}
+		for _, f := range strings.Fields(l) {
+			if len(f) == 64 && hexRe.MatchString(f) {
+				sha = strings.ToLower(f)
+			}
+		}
+	}
+	if sha == "" {
+		return "", "", fmt.Errorf("sparkyArchive: no sha256 for %s", iso)
+	}
+	return base + iso, sha, nil
 }
 
 // errScrapeSkip marks an OS name outside a sub-resolver's mechanism

@@ -305,6 +305,10 @@ var bodyRulesMain = []bodyRule{
 		shaX + "  turnkey-core-19.0-trixie-amd64.iso\n"},
 	{[]string{"turnkeylinux"}, "",
 		`<a href="turnkey-core-18.1-bookworm-amd64.iso">x</a><a href="turnkey-core-19.0-trixie-amd64.iso">w</a><a href="turnkey-lamp-19.0-trixie-amd64.iso">y</a><a href="turnkey-nextcloud-19.0-trixie-amd64.iso">z</a><a href="turnkey-wordpress-19.0-trixie-amd64.iso">v</a>`},
+	{[]string{"freenas.org", "11.3"}, "",
+		`<a href="FreeNAS-11.3-U5.iso?download=1">x</a>` + "\n" + shaX + "  FreeNAS-11.3-U5.iso\n"},
+	{[]string{"freenas.org", "11.2"}, "",
+		`<a href="FreeNAS-11.2-U8.iso?download=1">x</a>` + "\n" + shaX + "  FreeNAS-11.2-U8.iso\n"},
 	{[]string{"freenas.org", "12.0"}, "",
 		`<a href="TrueNAS-12.0-U8.1.iso?download=1">x</a>`},
 	{[]string{"freenas.org"}, "",
@@ -376,7 +380,7 @@ var bodyRulesMain = []bodyRule{
 	{[]string{"makulu"}, "",
 		`"name":"MakuluLinux-AI-OS-Debian-2026-09-22.iso"`},
 	{[]string{"ezarch"}, "",
-		`"name":"ezarcher-kde-2026.iso"`},
+		`"name":"ISO-2026-1" "name":"ezarcher-kde-2026.iso"`},
 	{[]string{"boot-repair-cd"}, "",
 		`"name":"boot-repair-disk-64bit.iso"`},
 	{[]string{"rescatux"}, "",
@@ -393,6 +397,32 @@ var bodyRulesMain = []bodyRule{
 }
 
 var bodyRulesTail = []bodyRule{
+	// pentoo: upstream moved ISOs into daily-autobuilds/<Variant>/ —
+	// versions.json names the Daily dirs, dir listings carry the
+	// versioned .iso (+ .sha256 sidecar), latest-iso-symlinks/ the
+	// stable -latest.iso fallback links.
+	{[]string{"pentoo.ch", "versions.json"}, "",
+		`[
+		  {"name":"Pentoo Core amd64 hardened","version":"2026.0_p20261202","type":"Daily","path":"isos/daily-autobuilds/Pentoo_Core_amd64_hardened/"},
+		  {"name":"Pentoo Full amd64 hardened","version":"2026.0_p20261202","type":"Daily","path":"isos/daily-autobuilds/Pentoo_Full_amd64_hardened/"},
+		  {"name":"Pentoo amd64 hardened","version":"2026.0_p20261202","type":"Daily","path":"isos/daily-autobuilds/Pentoo_amd64_hardened/"}
+		]`},
+	{[]string{"pentoo.ch", ".sha256"}, "",
+		"# SHA256 HASH\n" + shaX + "  pentoo-full-amd64-hardened-2026.0_p20261202.iso\n" + shaY + "  pentoo-core-amd64-hardened-2026.0_p20261202.iso\n"},
+	{[]string{"pentoo.ch", "Pentoo_Core_amd64"}, "",
+		`<a href="pentoo-core-amd64-hardened-2026.0_p20261201.iso">a</a>
+		 <a href="pentoo-core-amd64-hardened-2026.0_p20261202.iso">b</a>
+		 <a href="pentoo-core-amd64-hardened-2026.0_p20261202.iso.sha256">s</a>`},
+	{[]string{"pentoo.ch", "Pentoo_Full_amd64"}, "",
+		`<a href="pentoo-full-amd64-hardened-2026.0_p20261201.iso">a</a>
+		 <a href="pentoo-full-amd64-hardened-2026.0_p20261202.iso">b</a>
+		 <a href="pentoo-full-amd64-hardened-2026.0_p20261202.iso.sha256">s</a>`},
+	{[]string{"pentoo.ch", "Pentoo_amd64"}, "",
+		`<a href="pentoo-amd64-hardened-2026.0_p20261202.iso">a</a>`},
+	{[]string{"pentoo.ch", "latest-iso-symlinks"}, "",
+		`<a href="pentoo-core-daily-amd64-hardened-latest.iso">c</a>
+		 <a href="pentoo-full-daily-amd64-hardened-latest.iso">f</a>
+		 <a href="pentoo-daily-amd64-hardened-latest.iso">s</a>`},
 	{[]string{"caelinux"}, "",
 		`"name":"CAELinux2020" "name":"caelinux2020lite.iso"`},
 	{[]string{"windows-linux"}, "",
@@ -517,7 +547,7 @@ SHA256 (AlmaLinux-10.2-x86_64-boot.iso) = b3f865468075bcada8f208d830289302c67529
 	{[]string{"openeuler"}, "",
 		`<a href="openEuler-24.03-LTS-everything-x86_64-dvd.iso">x</a><a href="openEuler-24.03-LTS-netinst-x86_64-dvd.iso">y</a><a href="openEuler-22.03-LTS-SP4-netinst-x86_64-dvd.iso">z</a><a href="openEuler-24.03-LTS-SP1-netinst-x86_64-dvd.iso">w</a>`},
 	{[]string{"cdimage.openkylin.top"}, "",
-		`<a href="openKylin-Desktop-V3.0-20260918.1-x86_64.iso">x</a><a href="openKylin-Server-V3.0-20260916-x86_64.iso">y</a><a href="openKylin-Desktop-V3.0-Beta-20260807-x86_64.iso">b</a><a href="openKylin-Desktop-V2.0-SP2-20260813-x86_64.iso">z</a><a href="openKylin-Desktop-V2.0-SP2-20260407-x86_64.iso">w</a><a href="openKylin-Desktop-V2.0-SP1-x86_64.iso">s</a>`},
+		`<a href="openKylin-Desktop-V3.0-20260918.1-x86_64.iso">x</a><a href="openKylin-Server-V3.0-20260916-x86_64.iso">y</a><a href="openKylin-Desktop-V3.0-Beta-20260807-x86_64.iso">b</a><a href="openKylin-Desktop-V2.0-SP2-20260813-x86_64.iso">z</a><a href="openKylin-Desktop-V2.0-SP2-20260407-x86_64.iso">w</a><a href="openKylin-Desktop-V2.0-SP1-x86_64.iso">s</a><a href="openKylin-Desktop-V2.0-Release-x86_64.iso">r</a>`},
 	{[]string{"astralinux"}, "",
 		`<a href="alce-current.iso">x</a>`},
 	{[]string{"helenos"}, "",

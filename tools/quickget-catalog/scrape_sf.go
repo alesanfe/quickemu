@@ -98,7 +98,28 @@ var sfResolvers = map[string]osResolver{
 		return sfISO("makulu", "downloads/AIOS", `MakuluLinux-[^"/]*\.iso`)
 	},
 	"ezarcher": func(release, edition, arch string) (string, string, error) {
-		return sfISO("ezarch", "Testing_ISO", `ezarcher-kde-[^"/]*\.iso`)
+		// get_ezarcher: the fixed Testing_ISO dir was replaced by
+		// versioned ISO-<ver> dirs shipping one iso per DE flavour.
+		dir, err := sfLatestDir("ezarch", "", `ISO-[0-9]+-[0-9]+`)
+		if err != nil {
+			return "", "", err
+		}
+		flavour := edition
+		if flavour == "" {
+			flavour = "kde"
+		}
+		u, _, err := sfISOat(dir, `ezarcher-`+regexp.QuoteMeta(flavour)+`-[^"/]*\.iso`)
+		if err != nil {
+			return "", "", err
+		}
+		// md5sums.txt sits beside the ISOs in the same dir.
+		sha := ""
+		if b, err := fetchString(strings.TrimSuffix(dir, "/") + "/md5sums.txt/download"); err == nil {
+			iso := strings.TrimSuffix(u, "/download")
+			iso = iso[strings.LastIndex(iso, "/")+1:]
+			sha = sumForISO(b, iso)
+		}
+		return u, sha, nil
 	},
 	"boot-repair": func(release, edition, arch string) (string, string, error) {
 		return sfISO("boot-repair-cd", "", `boot-repair-disk-64bit\.iso`)
@@ -431,6 +452,13 @@ var sfResolvers = map[string]osResolver{
 		return sfISO("primtux", "Distribution", re)
 	},
 	"sparkylinux": func(release, edition, arch string) (string, string, error) {
+		// archive.org mirrors the 8.4 x86_64 set — SourceForge stays
+		// the fallback for releases/editions it does not carry.
+		if release == "8.4" && (arch == "" || arch == "amd64" || arch == "x86_64") {
+			if u, sha, err := sparkyArchive(release, edition); err == nil {
+				return u, sha, nil
+			}
+		}
 		// SF per-edition dirs: cli=minimalcli, base=minimalgui;
 		// kde/lxqt/mate/xfce/gameover/multimedia/rescue own dirs.
 		dir := map[string]string{

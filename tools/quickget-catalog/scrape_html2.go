@@ -6,6 +6,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -39,7 +40,8 @@ var htmlNZResolvers = map[string]osResolver{
 	},
 	"maxlinux": func(release, edition, arch string) (string, string, error) {
 		// get_maxlinux: MAX-<rel> dir on RedIRIS, first MAX-*.iso; .md5.
-		base := "https://ftp.rediris.es/mirror/MAX-interno"
+		// The mirror renamed MAX-interno → MaX-Linux/MaXdesktop.
+		base := "https://ftp.rediris.es/mirror/MaX-Linux/MaXdesktop"
 		u := fmt.Sprintf("%s/MAX-%s", base, release)
 		body, err := fetchString(u + "/")
 		if err != nil {
@@ -64,16 +66,70 @@ var htmlNZResolvers = map[string]osResolver{
 		return u + "/" + iso, sha, nil
 	},
 	"pentoo": func(release, edition, arch string) (string, string, error) {
-		// get_pentoo: isos index, latest pentoo-<edition>-*.iso.
-		body, err := fetchString("https://www.pentoo.ch/isos/")
-		if err != nil {
-			return "", "", err
+		// get_pentoo: upstream moved ISOs out of /isos/ root into
+		// per-flavour dirs — latest-iso-symlinks/ carries the stable
+		// pentoo-<edition>-daily-<arch>-hardened-latest.iso links and
+		// versions.json maps each Daily flavour to its real dir, where
+		// the .iso.sha256 sidecar carries the digest (probe 2026-12).
+		a := arch
+		if a == "" || a == "x86_64" {
+			a = "amd64"
 		}
-		iso := latestMatch(body, fmt.Sprintf(`pentoo-%s-[a-zA-Z0-9_-]*\.iso`, regexp.QuoteMeta(edition)))
-		if iso == "" {
-			return "", "", fmt.Errorf("pentoo: no %s iso", edition)
+		edFile, edName := "", ""
+		switch edition {
+		case "", "standard":
+			// plain Pentoo <arch> hardened — no qualifier
+		case "core":
+			edFile, edName = "core-", "Core "
+		case "full":
+			edFile, edName = "full-", "Full "
+		default:
+			return "", "", fmt.Errorf("pentoo: unknown edition %q", edition)
 		}
-		return "https://www.pentoo.ch/isos/" + iso, "", nil
+		isoURL, sha := "", ""
+		if vj, err := fetchString("https://www.pentoo.ch/isos/latest-iso-symlinks/versions.json"); err == nil {
+			var entries []struct {
+				Name string `json:"name"`
+				Type string `json:"type"`
+				Path string `json:"path"`
+			}
+			if json.Unmarshal([]byte(vj), &entries) == nil {
+				want := "Pentoo " + edName + a + " hardened"
+				for _, e := range entries {
+					if e.Type != "Daily" || e.Name != want || e.Path == "" {
+						continue
+					}
+					dir := "https://www.pentoo.ch/" + strings.TrimSuffix(e.Path, "/") + "/"
+					if b, err := fetchString(dir); err == nil {
+						if iso := latestMatch(b, fmt.Sprintf(`pentoo-%s%s-hardened-[^"<> ]*\.iso`, edFile, a)); iso != "" {
+							isoURL = dir + iso
+							if s, err := fetchString(dir + iso + ".sha256"); err == nil {
+								for _, ln := range strings.Split(s, "\n") {
+									if f := strings.Fields(ln); len(f) > 0 && len(f[0]) == 64 {
+										sha = f[0]
+										break
+									}
+								}
+							}
+						}
+					}
+					break
+				}
+			}
+		}
+		if isoURL == "" {
+			// Digest-less fallback: the stable symlink still resolves.
+			body, err := fetchString("https://www.pentoo.ch/isos/latest-iso-symlinks/")
+			if err != nil {
+				return "", "", err
+			}
+			link := fmt.Sprintf("pentoo-%sdaily-%s-hardened-latest.iso", edFile, a)
+			if !strings.Contains(body, link) {
+				return "", "", fmt.Errorf("pentoo: no %s %s iso", edition, a)
+			}
+			isoURL = "https://www.pentoo.ch/isos/latest-iso-symlinks/" + link
+		}
+		return isoURL, sha, nil
 	},
 	"tsurugi": func(release, edition, arch string) (string, string, error) {
 		// get_tsurugi: nluug index, latest tsurugi_linux_*.iso; fallback.

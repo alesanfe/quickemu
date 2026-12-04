@@ -62,6 +62,8 @@ func TestScrapeRedoxos(t *testing.T) {
 		"https://static.redox-os.org/releases/0.8.0/x86_64/SHA256SUM": "hash333 *redox_desktop_x86_64_2022-11-23_638_harddrive.img\nhash444 *redox_desktop_x86_64_2022-11-23_638_livedisk.iso",
 		// 0.7.0 predates the livedisk layout entirely.
 		"https://static.redox-os.org/releases/0.7.0/x86_64/SHA256SUM": "hash555 *redox_desktop_x86_64_harddrive.img",
+		// No "latest" symlink upstream — the releases index lists dirs.
+		"https://static.redox-os.org/releases/": `<a href="0.7.0/">a</a><a href="0.9.0/">b</a>`,
 	})
 	r4, err := scrape("redoxos", "0.9.0", "desktop", "x86_64")
 	u := r4.URL
@@ -82,6 +84,14 @@ func TestScrapeRedoxos(t *testing.T) {
 	u = r6.URL
 	if err == nil || strings.HasSuffix(u, "/") {
 		t.Fatalf("redoxos 0.7.0 u=%q err=%v", u, err)
+	}
+	// Stale release names (and "latest", which has no upstream
+	// symlink) fall back to the newest numeric dir on the index.
+	r7, err := scrape("redoxos", "2.4.58", "desktop", "x86_64")
+	u = r7.URL
+	h = r7.Integrity.Digest
+	if err != nil || !strings.Contains(u, "/0.9.0/x86_64/redox_desktop_0.9.0_b_livedisk.iso.zst") || h != "hash222" {
+		t.Fatalf("redoxos fallback u=%q h=%q err=%v", u, h, err)
 	}
 }
 
@@ -123,8 +133,8 @@ func TestScrapeSlax(t *testing.T) {
 
 func TestScrapeKdelinux(t *testing.T) {
 	fakeFetch(t, map[string]string{
-		"https://files.kde.org/kde-linux/?C=M;O=D":   `<a href="kde-linux_202401011200.iso">a</a><a href="kde-linux_202403150800.iso">b</a>`,
-		"https://files.kde.org/kde-linux/SHA256SUMS": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  kde-linux_202401011200.iso\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  kde-linux_202403150800.iso",
+		"https://kde-linux-images.s3.kde.org/?list-type=2&prefix=testing/kde-linux_&max-keys=500": `<Key>testing/kde-linux_202401011200.iso</Key><Key>testing/kde-linux_202403150800.iso</Key>`,
+		"https://kde-linux-images.s3.kde.org/testing/SHA256SUMS":                                  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  kde-linux_202401011200.iso\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  kde-linux_202403150800.iso",
 	})
 	r9, err := scrape("kdelinux", "", "", "x86_64")
 	u := r9.URL

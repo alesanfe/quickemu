@@ -2039,8 +2039,7 @@
                   "os": "blissos",
                   "releases": [
                         "16.9.7",
-                        "15.9.2",
-                        "14.10.3"
+                        "15.9.2"
                   ],
                   "editions": [],
                   "arch": [
@@ -2886,37 +2885,6 @@
                                     "edition": "",
                                     "tags": [
                                           "rescue"
-                                    ]
-                              }
-                        ]
-                  }
-            },
-            {
-                  "os": "coreos",
-                  "releases": [
-                        "2345.3.1",
-                        "2303.4.0",
-                        "2247.7.0"
-                  ],
-                  "editions": [],
-                  "arch": [
-                        "amd64"
-                  ],
-                  "url": "https://stable.release.core-os.net/amd64-usr/%RELEASE%",
-                  "iso": "coreos_production_iso_image.iso",
-                  "status": "discontinued",
-                  "image_type": "iso",
-                  "download_mode": "direct",
-                  "license": "redistributable",
-                  "boot_mode": "both",
-                  "support_level": "community",
-                  "metadata": {
-                        "artifacts": [
-                              {
-                                    "release": "",
-                                    "edition": "",
-                                    "tags": [
-                                          "cli-only"
                                     ]
                               }
                         ]
@@ -3936,9 +3904,7 @@
                         "20.04-2025021001",
                         "20.04-20241107",
                         "20.04-2024013001",
-                        "20.04-2021122201",
-                        "20.04-2021060801",
-                        "v2"
+                        "20.04-2021060801"
                   ],
                   "editions": [],
                   "arch": [
@@ -4002,10 +3968,7 @@
             {
                   "os": "elementary",
                   "releases": [
-                        "8.1",
-                        "8.0",
-                        "7.1",
-                        "7.0"
+                        "8.1"
                   ],
                   "editions": [],
                   "arch": [
@@ -5128,8 +5091,8 @@
                   "arch": [
                         "amd64"
                   ],
-                  "url": "https://download.freenas.org/%RELEASE%/latest/x64",
-                  "iso": "FreeNAS-%RELEASE%-U5.iso",
+                  "url": "https://download.freenas.org/%RELEASE%/STABLE/latest/x64",
+                  "scrape": true,
                   "status": "discontinued",
                   "image_type": "iso",
                   "download_mode": "direct",
@@ -10905,6 +10868,21 @@
                               }
                         ]
                   },
+                  "release_editions": {
+                        "3.0": [
+                              "desktop",
+                              "server"
+                        ],
+                        "2.0-SP2": [
+                              "desktop"
+                        ],
+                        "2.0-SP1": [
+                              "desktop"
+                        ],
+                        "2.0": [
+                              "desktop"
+                        ]
+                  },
                   "related_os": [
                         "ubuntu"
                   ]
@@ -12892,7 +12870,7 @@
             {
                   "os": "q4os",
                   "releases": [
-                        "6.10"
+                        "6.11"
                   ],
                   "editions": [
                         "kde",
@@ -13298,7 +13276,6 @@
             {
                   "os": "redoxos",
                   "releases": [
-                        "2.4.58",
                         "0.9.0",
                         "0.8.0",
                         "0.7.0"

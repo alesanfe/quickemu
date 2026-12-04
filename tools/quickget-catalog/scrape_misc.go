@@ -234,6 +234,14 @@ var miscResolvers = map[string]osResolver{
 		// the .zst suffix resolved 0.8.0 to the bare directory URL,
 		// which --check then certified as PASS (VISTA-044 B-2).
 		base := "https://static.redox-os.org/releases/" + release + "/x86_64"
+		// There is no upstream "latest" symlink and stale release
+		// names (e.g. the catalog's site-version rows) 404 — fall
+		// back to the newest numeric dir on the index.
+		if _, err := fetchString(base + "/SHA256SUM"); err != nil {
+			if dir, derr := latestDir("https://static.redox-os.org/releases/", `[0-9]+(?:\.[0-9]+)+`); derr == nil {
+				base = dir + "/x86_64"
+			}
+		}
 		iso, sha := "", ""
 		livedisk := func(s string) bool {
 			return strings.HasSuffix(strings.TrimSuffix(strings.TrimSpace(s), ".zst"), "livedisk.iso")
@@ -292,20 +300,35 @@ var miscResolvers = map[string]osResolver{
 		}
 		return dir + "/" + iso, sha, nil
 	},
+	"freenas": func(release, edition, arch string) (string, string, error) {
+		// get_freenas: download.freenas.org keeps each 11.x line under
+		// <rel>/STABLE/latest/x64/ — the ISO name carries the -U<n>
+		// suffix of whatever release latest points at, so it must be
+		// scraped; a .sha256 sidecar ships the digest.
+		u := "https://download.freenas.org/" + release + "/STABLE/latest/x64/"
+		return indexISOsum(u, `FreeNAS-[^"<>? ]+\.iso`, ".sha256")
+	},
 	"kdelinux": func(release, edition, arch string) (string, string, error) {
-		// get_kdelinux: newest kde-linux_<12digit>.iso + SHA256SUMS f1.
-		base := "https://files.kde.org/kde-linux"
-		u, _, err := indexISO(base+"/?C=M;O=D", `kde-linux_[0-9]{12}\.iso`)
-		if err != nil || u == "" {
+		// get_kdelinux: files.kde.org now redirects to a JS bucket
+		// browser on kde-linux-images.s3.kde.org — ISOs moved under
+		// the testing/ prefix as kde-linux_<12digit>.iso; the bucket
+		// REST listing (?list-type=2&prefix=) serves the index and
+		// testing/SHA256SUMS carries `hash  file` rows.
+		base := "https://kde-linux-images.s3.kde.org"
+		body, err := fetchString(base + "/?list-type=2&prefix=testing/kde-linux_&max-keys=500")
+		if err != nil {
+			return "", "", err
+		}
+		iso := latestMatch(body, `kde-linux_[0-9]{12}\.iso`)
+		if iso == "" {
 			return "", "", nil
 		}
-		iso := u[strings.LastIndex(u, "/")+1:]
 		sha := ""
-		if b, err := fetchString(base + "/SHA256SUMS"); err == nil {
-			recordSumSource(base + "/SHA256SUMS")
+		if b, err := fetchString(base + "/testing/SHA256SUMS"); err == nil {
+			recordSumSource(base + "/testing/SHA256SUMS")
 			sha = sumForISO(b, iso)
 		}
-		return u, sha, nil
+		return base + "/testing/" + iso, sha, nil
 	},
 	"kali": func(release, edition, arch string) (string, string, error) {
 		// get_kali: edition picks the installer suffix; newest
@@ -401,6 +424,9 @@ var miscResolvers = map[string]osResolver{
 			if versionLess(best, m) {
 				best = m
 			}
+		}
+		if best == "" {
+			return "", "", fmt.Errorf("q4os: no %s-%s iso in rss", release, edition)
 		}
 		return "https://downloads.sourceforge.net/project/q4os/" + strings.TrimPrefix(best, "files/"), "", nil
 	},

@@ -184,7 +184,6 @@ func TestScrapeRescuedStatic(t *testing.T) {
 		{"blankon", "sinambung", "", "jahitan.blankonlinux.id/releases/current/blankon-sinambung-26.09-verbeek-amd64.iso"},
 		{"bosslinux", "8.0", "", "archiveos/files/b/boss/boss-8.0-amd64-DVD-301019.iso/download"},
 		{"canaima", "9.0", "full", "iso/wakupe/canaima-9.0-full-beta_amd64.iso"},
-		{"educaandos", "v2", "", "EducaAndosV2-offline.iso"},
 		{"educaandos", "20.04", "", "educaandos-20.04-instalador-centros.iso"},
 		{"educaandos", "20.04-2025021001", "", "educaandos-20.04-instalador-centros-2025021001.iso"},
 		{"esfera", "1.1.0", "", "guadalinex-v9-32B/esfera-live-1.1.0.iso"},
@@ -211,6 +210,7 @@ func TestScrapeRescuedStatic(t *testing.T) {
 		{"nova", "7.0", "escritorio", "nova/nova-escritorio-7.0-amd64.iso/download"},
 		{"openkylin", "3.0", "server", "openKylin-Server-V3.0-20260916-x86_64.iso"},
 		{"openkylin", "3.0", "desktop", "openKylin-Desktop-V3.0-20260918.1-x86_64.iso"},
+		{"openkylin", "2.0", "desktop", "openKylin-Desktop-V2.0-Release-x86_64.iso"},
 		{"plan9", "4e", "", "plan9isosUS/plan9-4e-latest.iso"},
 		{"plan9", "2e", "", "plan9isosUS/plan9-2e.iso"},
 		{"uwuntu", "22.10", "", "uw-untu-22.10-desktop-amd-64_202212/UwUntu-22.10-desktop-amd64.iso"},
@@ -404,10 +404,10 @@ func TestGhStablePreferredOverPrerelease(t *testing.T) {
 		return fmt.Sprintf(`{"tag_name":"v","prerelease":%v,"assets":[%s]}`, pre, sb.String())
 	}
 	fakeFetch(t, map[string]string{
-		"https://api.github.com/repos/x/stable/releases": "[" +
+		"https://api.github.com/repos/x/stable/releases?per_page=10": "[" +
 			rel(true, "https://gh/rc.iso") + "," +
 			rel(false, "https://gh/stable.iso") + "]",
-		"https://api.github.com/repos/x/preonly/releases": "[" +
+		"https://api.github.com/repos/x/preonly/releases?per_page=10": "[" +
 			rel(true, "https://gh/only-rc.iso") + "]",
 	})
 	if u, _, err := ghISO("x/stable", `\.iso$`); err != nil || u != "https://gh/stable.iso" {
