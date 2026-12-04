@@ -430,12 +430,71 @@ func renderKickstartISO(p *Profile, hash string, keys []string, isoBase string) 
 			fmt.Fprintf(&sb, "repo --name=%s --baseurl=%s\n",
 				r.name, r.url)
 		}
-	case p.System.OS == "springdale" || p.System.OS == "openeuler":
+		if p.System.OS == "koozali" || p.System.OS == "issabel" {
+			// SME Server's appliance media repo carries appliance
+			// groups only — no NetworkManager, so anaconda aborts on
+			// "missing packages". The product itself is EL8 on Rocky
+			// repos; the public Rocky 8 tree resolves the generic
+			// package set while cdrom keeps appliance content.
+			// Issabel 5 is the same class (anaconda
+			// 33.16.10.5-1.el8.rocky): its media repo lacks
+			// qemu-guest-agent and the install aborts on
+			// "missing packages: qemu-guest-agent".
+			for _, r := range []mirrorRepo{
+				{p.System.OS + "-baseos", "https://dl.rockylinux.org/pub/rocky/8/BaseOS/x86_64/os/"},
+				{p.System.OS + "-appstream", "https://dl.rockylinux.org/pub/rocky/8/AppStream/x86_64/os/"},
+			} {
+				fmt.Fprintf(&sb, "repo --name=%s --baseurl=%s\n",
+					r.name, r.url)
+			}
+		}
+		if p.System.OS == "freepbx" && (p.System.Release == "15" || p.System.Release == "16") {
+			// FreePBX 15/16 distro is CentOS 7 — EOL, so its media
+			// repo predates qemu-guest-agent splits and anaconda
+			// can abort on "missing packages" the same way issabel
+			// did. vault.centos.org keeps the 7.9 tree; the single
+			// os/ repo carries Base+the guest toolset.
+			sb.WriteString("repo --name=centos7-vault --baseurl=https://vault.centos.org/7.9.2009/os/x86_64/\n")
+		}
+	case p.System.OS == "springdale":
+		// springdale.princeton.edu serves a COMPOSE tree — os/ holds
+		// per-variant repos (BaseOS/, AppStream/, Updates_*) and no
+		// repodata of its own, so url= at the root dies with "Error
+		// setting up software source". Emit one repo= per variant,
+		// same shape as the rocky/alma minimal supplements.
+		if rel := isoVersion(isoBase); rel != "" {
+			base := "http://springdale.princeton.edu/data/springdale/" +
+				rel + "/x86_64/os/"
+			for _, v := range []string{
+				"BaseOS", "AppStream", "Updates_BaseOS", "Updates_AppStream",
+			} {
+				fmt.Fprintf(&sb, "repo --name=%s --baseurl=%s%s/\n",
+					strings.ToLower(v), base, v)
+			}
+		}
+	case p.System.OS == "openeuler":
 		// These netinst ISOs ship no usable .treeinfo mirrorlist,
 		// so anaconda cannot discover the mirror itself — point
 		// url= at the product's public install tree.
 		if u := netinstSourceURL(p.System.OS, isoBase); u != "" {
 			fmt.Fprintf(&sb, "url --url=%s\n", u)
+		}
+	case p.System.OS == "ovirt-node":
+		// The node-ng ISO's .treeinfo carries images only — no repo
+		// hints at all — so anaconda has zero discovery path and dies
+		// on "Error setting up software source". The guest is
+		// CentOS Stream 9 + the oVirt 4.5 engine repo; metalinks give
+		// anaconda/dnf mirror failover instead of one pinned baseurl.
+		for _, r := range []struct{ name, metalink string }{
+			{"baseos", "https://mirrors.centos.org/metalink?repo=centos-baseos-9-stream&arch=x86_64&protocol=https"},
+			{"appstream", "https://mirrors.centos.org/metalink?repo=centos-appstream-9-stream&arch=x86_64&protocol=https"},
+			{"ovirt", "https://resources.ovirt.org/pub/ovirt-4.5/rpm/el9/"},
+		} {
+			if strings.HasPrefix(r.metalink, "https://mirrors.centos.org") {
+				fmt.Fprintf(&sb, "repo --name=%s --metalink=%s\n", r.name, r.metalink)
+			} else {
+				fmt.Fprintf(&sb, "repo --name=%s --baseurl=%s\n", r.name, r.metalink)
+			}
 		}
 	}
 	switch p.System.OS {
@@ -468,16 +527,23 @@ func renderKickstartISO(p *Profile, hash string, keys []string, isoBase string) 
 	sb.WriteString("bootloader --location=mbr\n")
 	sb.WriteString("rootpw --lock\n")
 	fmt.Fprintf(&sb, "user --name=%s --password=%s --iscrypted --groups=wheel\n", user, hash)
-	for _, k := range keys {
-		fmt.Fprintf(&sb, "sshkey --username=%s %s\n", user, yamlQ(strings.TrimSpace(k)))
-	}
+	// SSH keys ride %post, not the sshkey directive: every sshkey
+	// line re-declares the user and pykickstart warns "ssh user
+	// already defined" per extra line — harmless on new anaconda,
+	// fatal on old trees (nethserver's F22 pykickstart crashes inside
+	// the warning path with AttributeError: 'F22_SshKeyData' object
+	// has no attribute 'name').
 	sb.WriteString("selinux --permissive\n") // qemu-guest-agent + NOPASSWD sudo stay simple
 	sb.WriteString("firewall --service=ssh\n")
 	// --enabled takes a comma-separated list; a space-joined string is
 	// parsed as ONE service name and anaconda aborts with
 	// "Error enabling service sshd qemu-guest-agent" (seen on the
 	// Everything netinst).
-	if p.System.OS == "koozali" {
+	// eurolinux repos ship no qemu-guest-agent — anaconda aborts the
+	// whole install on "missing packages" otherwise (seen on the
+	// eurolinux-9-minimal run).
+	noQGA := p.System.OS == "eurolinux"
+	if p.System.OS == "koozali" || noQGA {
 		sb.WriteString("services --enabled=sshd\n")
 	} else {
 		sb.WriteString("services --enabled=sshd,qemu-guest-agent\n")
@@ -496,6 +562,8 @@ func renderKickstartISO(p *Profile, hash string, keys []string, isoBase string) 
 		// No @core comps group on Qubes media; the named set resolves
 		// against the fedora-everything repo declared above.
 		sb.WriteString("%packages\nopenssh-server\nsudo\nqemu-guest-agent\ncurl\n%end\n")
+	} else if noQGA {
+		sb.WriteString("%packages\n@core\nopenssh-server\nsudo\ncurl\n%end\n")
 	} else {
 		sb.WriteString("%packages\n@core\nopenssh-server\nsudo\nqemu-guest-agent\ncurl\n%end\n")
 	}
@@ -505,14 +573,44 @@ func renderKickstartISO(p *Profile, hash string, keys []string, isoBase string) 
 	// console=ttyS0 into the installed loader entries: every kickstart
 	// consumer is Fedora-family (BLS), so the serial console survives
 	// the install instead of going silent on the second boot.
+	// SSH authorized_keys lands here too — see the sshkey note above.
+	sshPost := ""
+	if len(keys) > 0 {
+		var kb strings.Builder
+		for _, k := range keys {
+			k = strings.TrimSpace(k)
+			if k == "" {
+				continue
+			}
+			kb.WriteString("'" + strings.ReplaceAll(k, "'", `'\''`) + "' ")
+		}
+		if kb.Len() > 0 {
+			sshPost = fmt.Sprintf(
+				"mkdir -p $T/home/%[1]s/.ssh\n"+
+					"printf '%%s\\n' %s > $T/home/%[1]s/.ssh/authorized_keys\n"+
+					"chmod 700 $T/home/%[1]s/.ssh\n"+
+					"chmod 600 $T/home/%[1]s/.ssh/authorized_keys\n"+
+					// nochroot runs in the installer env where the new
+					// user does not resolve — chown dev:dev fails and
+					// root:root 0700 on .ssh makes sshd's unprivileged
+					// authorized_keys read EACCES (seen on alma-10.3:
+					// "Could not open authorized keys: Permission
+					// denied"). Resolve uid:gid numerically from the
+					// target's passwd instead.
+					"_uid=$(awk -F: -v u=%[1]s '$1==u{print $3\":\"$4}' $T/etc/passwd)\n"+
+					"[ -n \"$_uid\" ] && chown -R \"$_uid\" $T/home/%[1]s/.ssh\n",
+				user, kb.String())
+		}
+	}
 	fmt.Fprintf(&sb, "%%post --nochroot\n"+
 		"T=/mnt/sysimage; [ -f /mnt/sysroot/etc/os-release ] && T=/mnt/sysroot\n"+
 		"mkdir -p $T/etc/sudoers.d\n"+
 		"echo '%s ALL=(ALL) NOPASSWD:ALL' > $T/etc/sudoers.d/%s\n"+
 		"chmod 440 $T/etc/sudoers.d/%s\n"+
+		"%s"+
 		"for e in $T/boot/loader/entries/*.conf; do [ -f \"$e\" ] && "+
 		"sed -i 's/^options \\(.*\\)$/options \\1 console=ttyS0/' \"$e\"; done\n"+
-		"%%end\n", user, user, user)
+		"%%end\n", user, user, user, sshPost)
 	return sb.String()
 }
 
