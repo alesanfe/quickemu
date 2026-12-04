@@ -254,6 +254,44 @@ func msIsoName(isoLink, release string) string {
 
 // downloadWindowsServer: eval-center enterprise ISO via fwlink page
 // scraping. Returns the saved file name.
+// winServerStaticISO: en-us eval ISO URLs per release — the live
+// fallback when evalcenter's JS page yields no fwlinks. Verified
+// 2026-12: software-static/microsoft.com all serve 200.
+var winServerStaticISO = map[string]string{
+	"2025": "https://go.microsoft.com/fwlink/?linkid=2293312&clcid=0x409&culture=en-us&country=us",
+	"2022": "https://software-static.download.prss.microsoft.com/sg/download/888969d5-f34g-4e03-ac9d-1f9786c66749/SERVER_EVAL_x64FRE_en-us.iso",
+	"2019": "https://software-download.microsoft.com/download/pr/17763.737.190906-2324.rs5_release_svc_refresh_SERVER_EVAL_x64FRE_en-us_1.iso",
+	"2016": "https://go.microsoft.com/fwlink/?linkid=2195174&clcid=0x409&culture=en-us&country=us",
+}
+
+// fetchStaticServer resolves the static URL's final redirect (for
+// the log line + filename) then fetches it — the same tail the
+// fwlink path runs once it has a concrete URL.
+func fetchStaticServer(url, vmPath string) (string, error) {
+	req, err := http.NewRequest("HEAD", url, nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := httpProbe.Do(req)
+	if err != nil {
+		return "", err
+	}
+	resp.Body.Close()
+	final := resp.Request.URL.String()
+	if len(final) > 1024 {
+		final = final[:1024]
+	}
+	fmt.Println(" - URL: " + final)
+	fileName := final[strings.LastIndex(final, "/")+1:]
+	if i := strings.Index(fileName, "?"); i >= 0 {
+		fileName = fileName[:i]
+	}
+	if fetch(final, filepath.Join(vmPath, fileName), "") != 0 {
+		return "", fmt.Errorf("download failed")
+	}
+	return fileName, nil
+}
+
 func downloadWindowsServer(release, i18n, vmPath, entType string) (string, error) {
 	fmt.Printf("Downloading Windows Server %s (%s)\n", release, i18n)
 	url := "https://www.microsoft.com/en-us/evalcenter/download-windows-server-" + release
@@ -278,6 +316,13 @@ func downloadWindowsServer(release, i18n, vmPath, entType string) (string, error
 		}
 	}
 	if len(links) == 0 {
+		// The evalcenter page is now a JS app behind a WAF that
+		// stalls non-browser clients — the scrape yields nothing.
+		// Fall back to the known en-us eval ISOs (verified live
+		// 2026-12); other cultures genuinely cannot resolve today.
+		if dl, ok := winServerStaticISO[release]; ok && cc[0] == "en-us" {
+			return fetchStaticServer(dl, vmPath)
+		}
 		return "", fmt.Errorf("windows server download page gave us no download link")
 	}
 	var link string

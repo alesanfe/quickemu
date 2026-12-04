@@ -112,10 +112,19 @@ func TestDownloadWindowsServer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ltsc: %v", err)
 	}
-	// empty page → error
+	// empty page + release outside the static map → error
 	stubProbe(t, map[string]string{})
-	if _, err = downloadWindowsServer("2022", "English", dir, ""); err == nil {
-		t.Fatal("no links should fail")
+	if _, err = downloadWindowsServer("2012", "English", dir, ""); err == nil {
+		t.Fatal("no links and no static fallback should fail")
+	}
+	// empty page + known release + en-us → static ISO fallback
+	// (evalcenter is a JS app now — the scrape yields nothing).
+	stubProbe(t, map[string]string{
+		"fwlink": "→https://dl.example.com/win-srv-2022.iso",
+		"SERVER_EVAL_x64FRE_en-us.iso": "→https://dl.example.com/win-srv-2022.iso",
+	})
+	if name, err = downloadWindowsServer("2022", "English", dir, ""); err != nil || name == "" {
+		t.Fatalf("static fallback: %v %q", err, name)
 	}
 }
 
