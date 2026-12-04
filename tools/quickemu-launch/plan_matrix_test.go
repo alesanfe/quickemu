@@ -58,6 +58,14 @@ func TestPresetsAndConfHelpers(t *testing.T) {
 		confOn(Conf{}, "missing") {
 		t.Fatal("confOn")
 	}
+	// "1" is a tolerated boolean spelling — keep_media="1" once let
+	// prepareStorage strip macOS RecoveryImage and black-screen the
+	// guest (verified live on monterey).
+	if !confOn(Conf{"keep_media": "1"}, "keep_media") ||
+		!confOn(Conf{"keep_media": "true"}, "keep_media") ||
+		confOn(Conf{"keep_media": "0"}, "keep_media") {
+		t.Fatal("confOn boolean spellings")
+	}
 	if l := confList(Conf{"usb_devices": `("a" "b")`}, "usb_devices"); len(l) == 0 {
 		t.Fatal("confList")
 	}

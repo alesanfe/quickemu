@@ -318,6 +318,26 @@ func TestAarch64MachineEmit(t *testing.T) {
 	}
 }
 
+// Direct kernel boot on aarch64 must keep pflash off: with the pair
+// mapped, AAVMF takes the reset vector and the -kernel image never
+// runs — serial stalls on the UEFI banner at 100% guest CPU.
+func TestAarch64DirectKernelDropsPflash(t *testing.T) {
+	c := richConf(t, "arch=\"aarch64\"\nboot=\"efi\"\nnetwork=\"none\"\ndisplay=\"none\"\nkernel=\"vmlinuz\"\ninitrd=\"initrd\"\nboot_args=\"console=ttyAMA0\"\n")
+	out, rc := launch(t, nil, c, "--dry-run")
+	if rc != 0 {
+		t.Fatalf("rc=%d %s", rc, out)
+	}
+	if strings.Contains(out, "pflash") || strings.Contains(out, "node-name=rom") {
+		t.Fatalf("aarch64 kernel boot must not emit pflash: %s", out)
+	}
+	if !strings.Contains(out, "-machine virt,highmem=on") {
+		t.Fatalf("aarch64 kernel boot machine: %s", out)
+	}
+	if !strings.Contains(out, "-kernel") || !strings.Contains(out, "-append console=ttyAMA0") {
+		t.Fatalf("kernel/append must still emit: %s", out)
+	}
+}
+
 // tcg_cpu_model/tcg_thread are TCG-scoped overrides (Fedora 43's
 // MTTCG boot hang): they must steer the emulated CPU and thread
 // mode under tcg and be ignored once accel=kvm is real.
@@ -346,7 +366,7 @@ func TestTcgOverrides(t *testing.T) {
 // 'host' requires KVM or HVF"). The fix must emit the TCG model AND
 // keep the Windows flag suffixes.
 func TestTCGCpuModelKeepsGuestFlags(t *testing.T) {
-	c := richConf(t, "guest_os=\"windows-server\"\nqemu_accel=\"tcg\"\n" +
+	c := richConf(t, "guest_os=\"windows-server\"\nqemu_accel=\"tcg\"\n"+
 		"display=\"none\"\nnetwork=\"none\"\nspice_port=\"5933\"\n")
 	out, rc := launch(t, nil, c, "--dry-run")
 	if rc != 0 {
@@ -361,7 +381,7 @@ func TestTCGCpuModelKeepsGuestFlags(t *testing.T) {
 		t.Fatalf("TCG windows-server must emit max + hypervisor flags: %s", out)
 	}
 	// Non-Windows guests keep the conservative qemu64 baseline.
-	c2 := richConf(t, "guest_os=\"linux\"\nqemu_accel=\"tcg\"\n" +
+	c2 := richConf(t, "guest_os=\"linux\"\nqemu_accel=\"tcg\"\n"+
 		"display=\"none\"\nnetwork=\"none\"\nspice_port=\"5934\"\n")
 	out2, rc := launch(t, nil, c2, "--dry-run")
 	if rc != 0 {

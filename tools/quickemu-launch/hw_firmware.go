@@ -212,6 +212,11 @@ func paramCheckFirmware(c Conf, osName, arch string) error {
 	if !strings.Contains(resolvedBoot(c, osName), "efi") {
 		return nil
 	}
+	// aarch64 direct kernel boot bypasses firmware — QEMU's boot stub
+	// hands off to the image, so AAVMF is neither attached nor needed.
+	if arch == "aarch64" && directKernel(c) {
+		return nil
+	}
 	// configure_bios exits when the code search resolves nothing —
 	// also on --dry-run; only the vars copy is dry-run gated.
 	if arch == "aarch64" {

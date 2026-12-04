@@ -129,7 +129,11 @@ func runQEMU(confPath string, vmdir string, args []string, conf ...Conf) error {
 		os.Remove(filepath.Join(dir, name+".pid"))
 		os.Remove(filepath.Join(dir, name+".spice"))
 		os.Remove(dotdir(dir) + name + ".sock")
-		os.RemoveAll(filepath.Join(dir, qelib.SockSubdir))
+		// .s is left in place: a relaunch may already have recreated
+		// it and be mid-bind — RemoveAll here raced the new QEMU's
+		// chardev setup ("Failed to bind socket .s/agent: No such
+		// file or directory"). Stale channel files are unlinked by
+		// the next bind anyway (qelib.SockBind contract).
 		fmt.Println()
 		logB, _ := os.ReadFile(logPath)
 		fmt.Println(string(logB))
@@ -254,7 +258,12 @@ func reapVM(pid int, dir, name string) {
 	}
 	os.Remove(filepath.Join(dir, name+".lock"))
 	os.RemoveAll(filepath.Join(dir, name+".lock.shared"))
-	os.RemoveAll(filepath.Join(dir, qelib.SockSubdir))
+	// .s survives on purpose: the pidfile guard above can pass while
+	// a relaunch is already mid-flight (new .s exists, .pid not yet
+	// rewritten), and RemoveAll then unlinks the fresh chardev dir
+	// under the new QEMU — kubuntu-legacy died exactly there
+	// ("Failed to bind socket .s/agent"). Stale entries are unlinked
+	// by the next bind per the SockBind contract.
 	// vm_runtime_cleanup tail: registry + event. Without this a QEMU
 	// that exits on its own leaves no vm.stopped transition — the CLI
 	// only emits for user-initiated stops.

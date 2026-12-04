@@ -156,9 +156,11 @@ func (p *launchPlan) resolveHost() {
 		p.machine = "virt,highmem=on"
 		// ARM64 pflash firmware exposes code/vars as named blockdev
 		// nodes on the virt machine (vm_boot MACHINE_TYPE suffix) —
-		// only when EFI_MODE stayed pflash, i.e. not the -bios path.
+		// only when EFI_MODE stayed pflash, i.e. not the -bios path
+		// and not a direct -kernel boot (the stub must take reset).
 		if strings.Contains(resolvedBoot(conf, osName), "efi") &&
-			a64MonolithicEDK2(conf, osName) == "" {
+			a64MonolithicEDK2(conf, osName) == "" &&
+			!directKernel(conf) {
 			p.machine += ",pflash0=rom,pflash1=efivars"
 		}
 	}

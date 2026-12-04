@@ -188,6 +188,12 @@ func resolvedBoot(c Conf, osName string) string {
 	return strings.ToLower(c.get("boot", "efi"))
 }
 
+// directKernel: conf kernel= selects QEMU's built-in boot stub, which
+// bypasses firmware. On aarch64 a pflash pair would win the reset
+// vector instead — AAVMF runs and the -kernel image never executes,
+// so serial sits on the UEFI banner while the guest spins at 100% CPU.
+func directKernel(c Conf) bool { return c.get("kernel", "") != "" }
+
 func biosArgs(c Conf, osName, arch string) []string {
 	var a []string
 	vmdir := c["_vmdir"]
@@ -198,6 +204,13 @@ func biosArgs(c Conf, osName, arch string) []string {
 		return a
 	}
 	if arch == "aarch64" {
+		// Direct kernel boot on virt goes through QEMU's internal stub —
+		// a pflash pair would capture the reset vector and the -kernel
+		// image would never run (serial sits on the UEFI banner).
+		if directKernel(c) {
+			fmt.Printf(" - BOOT:     direct kernel (%s), firmware bypassed.\n", title(osName))
+			return a
+		}
 		// Fedora's monolithic EDK2 for Windows ARM64 — loaded via -bios,
 		// no persistent pflash store (configure_bios EFI_MODE=bios).
 		if f := a64MonolithicEDK2(c, osName); f != "" {

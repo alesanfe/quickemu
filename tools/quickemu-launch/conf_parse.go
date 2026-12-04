@@ -175,8 +175,11 @@ func vmDir(conf Conf, confPath string) string {
 	return filepath.Join(dir, name)
 }
 
-// confOn: quickemu conf booleans are "on" (with "true"/"yes" tolerated).
+// confOn: quickemu conf booleans are "on" (with "true"/"yes"/"1"
+// tolerated — "1" is a common shell-style spelling and at least one
+// producer emitted it, silently disabling keep_media and leaving
+// macOS guests without RecoveryImage).
 func confOn(c Conf, key string) bool {
 	v := c.get(key, "")
-	return v == "on" || v == "true" || v == "yes"
+	return v == "on" || v == "true" || v == "yes" || v == "1"
 }
