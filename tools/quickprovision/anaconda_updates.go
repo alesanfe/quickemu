@@ -238,9 +238,17 @@ func tcgFloorCPUs(r *runCtx) int {
 }
 
 // tcgAnacondaUpdates stages updates.img into the artifacts dir and
-// returns the inst.updates= arg appending it to anaconda boot args,
-// or "" when the guest will not emulate. Served like ks.cfg through
-// the same seed HTTP — the guest fetches it off 10.0.2.2.
+// returns the TCG-specific boot-arg suffix for anaconda installs,
+// or "" when the guest will not emulate. Two payloads ride the same
+// gate:
+//
+//   - inst.updates=<url> — the raised dbus service_start_timeout
+//     (served like ks.cfg through seed HTTP, fetched off 10.0.2.2).
+//   - nompath — skip multipathd entirely: upstream (RH bug 1911300,
+//     almalinux mantis 53) traces this exact Storage-activation hang
+//     to multipathd spinning on udev/uio uids during the udisks2
+//     probe, and our TCG guests use plain virtio disks that can
+//     never be multipathed anyway.
 func tcgAnacondaUpdates(r *runCtx, base string) (string, error) {
 	if !installRunsTCG(r) {
 		return "", nil
@@ -253,5 +261,5 @@ func tcgAnacondaUpdates(r *runCtx, base string) (string, error) {
 	if err := os.WriteFile(p, img, 0o644); err != nil {
 		return "", fmt.Errorf("write updates.img: %w", err)
 	}
-	return " inst.updates=" + base + "/updates.img", nil
+	return " inst.updates=" + base + "/updates.img nompath", nil
 }
