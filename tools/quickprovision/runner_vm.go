@@ -137,8 +137,12 @@ func (r *runCtx) acquire(ctx context.Context) error {
 	}
 	// --cache routes the ISO fetch through the shared dl cache —
 	// back-to-back provisions of the same release dedupe the download
-	// instead of re-pulling gigabytes per run.
+	// instead of re-pulling gigabytes per run. --arch is mandatory:
+	// without it quickget resolves the host-default amd64 image even
+	// for arm64 profiles, so aarch64 guests silently ran x86_64
+	// (cpu-arch envCheck caught it — uname -m reported x86_64).
 	args := []string{"--disable-unattended", "--cache",
+		"--arch", normArch(r.p.System.Arch),
 		r.p.System.OS, r.p.System.Release}
 	if r.p.System.Edition != "" {
 		args = append(args, r.p.System.Edition)
@@ -200,7 +204,7 @@ func (r *runCtx) acquire(ctx context.Context) error {
 	}
 	if r.p.Machine.CPUs > 0 {
 		_ = confSet(r.confPath, map[string]string{
-			"cpu_cores": fmt.Sprintf("%d", r.p.Machine.CPUs)})
+			"cpu_cores": fmt.Sprintf("%d", tcgFloorCPUs(r))})
 	}
 	return nil
 }
@@ -604,7 +608,11 @@ func (r *runCtx) awaitPoweroff(ctx context.Context, timeout time.Duration) error
 		return fmt.Errorf("install VM exited abnormally (%s) — "+
 			"not a guest poweroff; install completion unconfirmed", why)
 	}
-	if d := r.installElapsed(); d < minPoweroffDwell {
+	dwell := r.prov.completion().minDwell
+	if dwell <= 0 {
+		dwell = minPoweroffDwell
+	}
+	if d := r.installElapsed(); d < dwell {
 		return fmt.Errorf("guest powered off %.0fs into the install — "+
 			"too early to be a completed install (boot failure or crash?)",
 			d.Seconds())
@@ -794,6 +802,12 @@ func (r *runCtx) waitSerialPattern(ctx context.Context, pattern string, timeout 
 	return err
 }
 
+// fatalSerialRe matches guest-fatal serial output — a kernel panic
+// means no prompt or marker can ever arrive, so polling out the full
+// timeout just burns minutes (makulu's corrupt squashfs idled
+// await-install 15min with the panic already on screen).
+var fatalSerialRe = regexp.MustCompile(`(?im)kernel panic - not syncing|^panic: `)
+
 // waitSerialMatch is waitSerialPattern plus the matched text — a
 // multi-alternative wait can then branch on which prompt actually
 // fired (the alternatives may arrive in any order across releases).
@@ -804,36 +818,52 @@ func (r *runCtx) waitSerialMatch(ctx context.Context, pattern string, timeout ti
 	}
 	log := filepath.Join(r.artDir, "serial.log")
 	deadline := time.Now().Add(timeout)
-	scan := func() (string, bool) {
+	// lineOf extracts the whole line containing loc[0] from b for
+	// reporting — same trim/redact the marker path applies.
+	lineOf := func(b []byte, abs int64) string {
+		start := abs
+		for start > 0 && b[start-1] != '\n' {
+			start--
+		}
+		end := abs
+		for end < int64(len(b)) && b[end] != '\n' {
+			end++
+		}
+		return r.redact(strings.TrimSpace(string(b[start:end])))
+	}
+	scan := func() (string, bool, string) {
 		if b, err := os.ReadFile(log); err == nil && int64(len(b)) > r.serMark {
-			if loc := re.FindIndex(b[r.serMark:]); loc != nil {
+			chunk := b[r.serMark:]
+			if loc := re.FindIndex(chunk); loc != nil {
 				// report the matching line — a premature marker is
 				// otherwise indistinguishable from a real finish.
 				abs := r.serMark + int64(loc[0])
-				start := abs
-				for start > 0 && b[start-1] != '\n' {
-					start--
-				}
-				end := r.serMark + int64(loc[1])
-				lineEnd := end
+				line := lineOf(b, abs)
+				r.e.progress("await-install",
+					"serial marker matched: "+line)
+				// consume through the end of the matched line so a
+				// dialog step cannot fire on stale scrollback.
+				lineEnd := r.serMark + int64(loc[1])
 				for lineEnd < int64(len(b)) && b[lineEnd] != '\n' {
 					lineEnd++
 				}
-				line := r.redact(strings.TrimSpace(string(b[start:lineEnd])))
-				r.e.progress("await-install",
-					"serial marker matched: "+line)
 				r.serMark = lineEnd
-				return line, true
+				return line, true, ""
+			}
+			if loc := fatalSerialRe.FindIndex(chunk); loc != nil {
+				return "", false, lineOf(b, r.serMark+int64(loc[0]))
 			}
 		}
-		return "", false
+		return "", false, ""
 	}
 	for time.Now().Before(deadline) {
 		// Scan before the liveness check: a marker printed in the
 		// same instant as poweroff still counts — observed on the
 		// Solus clone path, where `poweroff -f` killed qemu within
 		// the same poll tick that delivered QP-SOLUS-DONE.
-		if line, ok := scan(); ok {
+		if line, ok, fatal := scan(); fatal != "" {
+			return "", fmt.Errorf("guest fatal on serial: %s", fatal)
+		} else if ok {
 			return line, nil
 		}
 		// A guest that already exited can never print the marker —
@@ -842,7 +872,9 @@ func (r *runCtx) waitSerialMatch(ctx context.Context, pattern string, timeout ti
 		// before declaring the marker missing.
 		if pid := int(r.qemuPID.Load()); pid > 0 && !pidAlive(pid) {
 			for i := 0; i < 30; i++ {
-				if line, ok := scan(); ok {
+				if line, ok, fatal := scan(); fatal != "" {
+					return "", fmt.Errorf("guest fatal on serial: %s", fatal)
+				} else if ok {
 					return line, nil
 				}
 				time.Sleep(100 * time.Millisecond)

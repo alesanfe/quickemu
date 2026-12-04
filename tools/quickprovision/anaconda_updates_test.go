@@ -30,11 +30,19 @@ func TestAnacondaUpdatesImg(t *testing.T) {
 	if !bytes.HasPrefix(raw, []byte("070701")) {
 		t.Fatalf("missing newc magic")
 	}
+	if !bytes.Contains(raw, []byte(updatesBusConfPath)) {
+		t.Fatalf("bus conf path absent")
+	}
 	if !bytes.Contains(raw, []byte(updatesDropinPath)) {
 		t.Fatalf("drop-in path absent")
 	}
-	if !bytes.Contains(raw, []byte("service_start_timeout")) {
-		t.Fatalf("limit absent")
+	// The stock 600000 must be gone entirely — the replacement conf
+	// and the drop-in both carry 3600000.
+	if !bytes.Contains(raw, []byte("service_start_timeout\">3600000")) {
+		t.Fatalf("raised limit absent")
+	}
+	if bytes.Contains(raw, []byte("service_start_timeout\">600000")) {
+		t.Fatalf("stock limit leaked through")
 	}
 	if !bytes.Contains(raw, []byte("TRAILER!!!")) {
 		t.Fatalf("missing trailer")

@@ -238,7 +238,7 @@ func commonConfEdits(r *runCtx) map[string]string {
 		"monitor":       "socket",
 		"serial":        "socket",
 		"ram":           r.p.Machine.RAM,
-		"cpu_cores":     fmt.Sprint(r.p.Machine.CPUs),
+		"cpu_cores":     fmt.Sprint(tcgFloorCPUs(r)),
 		"port_forwards": fmt.Sprintf("%d:22", r.sshPort),
 		"seed":          filepath.Join(r.vmDir, "seed.iso"),
 		// slirp advertises this hostname over DHCP — without it the
