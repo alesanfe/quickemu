@@ -142,7 +142,7 @@ var providerCtors = map[string]func() provider{
 	"macos-recovery":             func() provider { return &macosRecovery{} },
 	"macos-golden":               func() provider { return &macosGolden{} },
 	"appliance-image":            func() provider { return &applianceImage{} },
-	"kiwi-raw":                    func() provider { return &kiwiRaw{} },
+	"kiwi-raw":                   func() provider { return &kiwiRaw{} },
 	"visual":                     func() provider { return &visualProvider{} },
 	// attach has no conf to pin via TOML — findVMConf(--dir) resolves
 	// it; --attach <target> pins instead.
@@ -323,6 +323,12 @@ type seedBootSpec struct {
 	// when the primary pair is absent — live-anaconda ISOs (ultramarine)
 	// keep the loader under boot/ with an initramfs.img name.
 	alts []seedBootLayout
+	// tcgUpdates, when set, stages an anaconda updates.img alongside
+	// the answer file and appends inst.updates= to boot_args whenever
+	// the install VM will emulate — the TCG-only dbus
+	// service_start_timeout raise in anaconda_updates.go. Only the
+	// kickstart provider sets it: the payload is anaconda-specific.
+	tcgUpdates bool
 }
 
 // seedBootLayout is one {isoDir,kernel,initrd} candidate inside a
@@ -399,6 +405,19 @@ func prepareSeedBoot(r *runCtx, s seedBootSpec) error {
 		url = fmt.Sprintf("http://10.0.2.2:%d/%s", port, s.answer)
 		r.e.progress("prepare", fmt.Sprintf("%s served at %s", s.label, url))
 	}
-	edits["boot_args"] = s.bootArgs(url)
+	args := s.bootArgs(url)
+	if s.tcgUpdates && url != "" {
+		extra, err := tcgAnacondaUpdates(r,
+			strings.TrimSuffix(url, "/"+s.answer))
+		if err != nil {
+			return err
+		}
+		if extra != "" {
+			r.e.progress("prepare",
+				"anaconda dbus timeout raised for TCG via updates.img")
+			args += extra
+		}
+	}
+	edits["boot_args"] = args
 	return confSet(r.confPath, edits)
 }

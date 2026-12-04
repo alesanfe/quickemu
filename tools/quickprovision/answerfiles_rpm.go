@@ -456,6 +456,30 @@ func renderKickstartISO(p *Profile, hash string, keys []string, isoBase string) 
 			// os/ repo carries Base+the guest toolset.
 			sb.WriteString("repo --name=centos7-vault --baseurl=https://vault.centos.org/7.9.2009/os/x86_64/\n")
 		}
+	case p.System.OS == "alma" || p.System.OS == "rockylinux":
+		// Boot/netinst media: with no source command anaconda falls
+		// back to its default-mirror discovery — alma-10 boot media
+		// resolves it, but alma-8.10's boot ISO fails the source
+		// spoke outright ("Error setting up software source").
+		// Explicit BaseOS+AppStream repo lines give the payload a
+		// deterministic source — same shape as springdale below.
+		rel := isoVersion(isoBase)
+		if rel == "" {
+			rel = isoMajor(isoBase)
+		}
+		if major := strings.SplitN(rel, ".", 2)[0]; major != "" {
+			base := "https://repo.almalinux.org/almalinux/" + major + "/"
+			if p.System.OS == "rockylinux" {
+				base = "https://dl.rockylinux.org/pub/rocky/" + major + "/"
+			}
+			for _, r := range []mirrorRepo{
+				{p.System.OS + "-baseos", base + "BaseOS/x86_64/os/"},
+				{p.System.OS + "-appstream", base + "AppStream/x86_64/os/"},
+			} {
+				fmt.Fprintf(&sb, "repo --name=%s --baseurl=%s\n",
+					r.name, r.url)
+			}
+		}
 	case p.System.OS == "springdale":
 		// springdale.princeton.edu serves a COMPOSE tree — os/ holds
 		// per-variant repos (BaseOS/, AppStream/, Updates_*) and no

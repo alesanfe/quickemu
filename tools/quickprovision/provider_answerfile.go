@@ -308,6 +308,10 @@ func (a *anacondaKickstart) prepare(r *runCtx) error {
 		bootErr: "anaconda boot files",
 		answer:  "ks.cfg",
 		label:   "kickstart",
+		// TCG anaconda dies on the private bus's 10min
+		// service_start_timeout — arm64 cases hit it on every run;
+		// updates.img carries the drop-in raising it.
+		tcgUpdates: true,
 		render: func(p *Profile, hash string, keys []string) string {
 			return renderKickstartISO(p, hash, keys, isoBase)
 		},

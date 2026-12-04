@@ -166,11 +166,55 @@ func TestNetinstSourceURL(t *testing.T) {
 }
 
 // The classifiers feed renderKickstartISO — a smoke assertion that
-// the netinst branch actually emits the url= line end-to-end.
+// the netinst branch actually emits the repo sources end-to-end.
+// springdale's tree is a compose root (no repodata of its own), so
+// the kickstart carries per-variant repo= lines, not url=.
 func TestRenderKickstartNetinstURL(t *testing.T) {
 	p := profOS("springdale", "")
 	out := renderKickstartISO(p, "h4sh", nil, "sl-9.6-x86_64.iso")
-	if !strings.Contains(out, "url --url=http://springdale.princeton.edu") {
-		t.Fatalf("netinst url missing:\n%s", out[:400])
+	for _, want := range []string{
+		"repo --name=baseos --baseurl=http://springdale.princeton.edu/data/springdale/9.6/x86_64/os/BaseOS/",
+		"repo --name=appstream --baseurl=http://springdale.princeton.edu/data/springdale/9.6/x86_64/os/AppStream/",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("netinst repo missing %q:\n%s", want, out[:600])
+		}
+	}
+}
+
+// alma/rocky netinst boot media can't rely on anaconda's default
+// mirror discovery — alma-8.10's boot ISO dies on the source spoke
+// ("Error setting up software source"). Explicit BaseOS+AppStream
+// repo lines keyed by major version give the payload a deterministic
+// source, same shape as the springdale compose variants.
+func TestRenderKickstartNetinstAlma(t *testing.T) {
+	p := profOS("alma", "boot")
+	out := renderKickstartISO(p, "h4sh", nil, "AlmaLinux-8.10-x86_64-boot.iso")
+	for _, want := range []string{
+		"repo --name=alma-baseos --baseurl=https://repo.almalinux.org/almalinux/8/BaseOS/x86_64/os/",
+		"repo --name=alma-appstream --baseurl=https://repo.almalinux.org/almalinux/8/AppStream/x86_64/os/",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("alma netinst repo missing %q:\n%s", want, out[:600])
+		}
+	}
+	// Full media still sources from cdrom — the netinst repo lines
+	// must not leak into DVD installs.
+	out = renderKickstartISO(profOS("alma", "dvd"), "h4sh", nil, "AlmaLinux-8.10-x86_64-dvd.iso")
+	if !strings.Contains(out, "cdrom\n") {
+		t.Fatalf("dvd install lost cdrom source:\n%s", out[:300])
+	}
+}
+
+func TestRenderKickstartNetinstRocky(t *testing.T) {
+	out := renderKickstartISO(profOS("rockylinux", "boot"), "h4sh", nil,
+		"Rocky-9.6-x86_64-boot.iso")
+	for _, want := range []string{
+		"repo --name=rockylinux-baseos --baseurl=https://dl.rockylinux.org/pub/rocky/9/BaseOS/x86_64/os/",
+		"repo --name=rockylinux-appstream --baseurl=https://dl.rockylinux.org/pub/rocky/9/AppStream/x86_64/os/",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("rocky netinst repo missing %q:\n%s", want, out[:600])
+		}
 	}
 }
