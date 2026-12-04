@@ -134,8 +134,7 @@ var api0Resolvers = map[string]osResolver{
 	"elementary": func(release, edition, arch string) (string, string, error) {
 		// get_elementary: per-release stamp; URL embeds base64(unix ts).
 		stamp := map[string]string{
-			"7.0": ".20230129rc", "7.1": ".20230926rc",
-			"8.0": ".20241122rc", "8.1": "-amd64.20260219",
+			"8.1": "-amd64.20260219",
 		}[release]
 		iso := fmt.Sprintf("elementaryos-%s-stable%s.iso", release, stamp)
 		ts := base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf("%d", time.Now().Unix())))

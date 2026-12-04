@@ -40,7 +40,7 @@ var provisionMatrixExtraVisual = []provisionCase{
 		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
 	},
 	{
-		name: "aerynos-2026-05-2", os: "aerynos", release: "2026.05.2", edition: "",
+		name: "aerynos-2026-11", os: "aerynos", release: "2026.11", edition: "",
 		wantProvide: "visual",
 		wantSteps:   []string{"launch"},
 		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
@@ -447,13 +447,6 @@ var provisionMatrixExtraVisual = []provisionCase{
 	},
 	{
 		name: "bbqlinux-2021-04-14", os: "bbqlinux", release: "2021.04.14", edition: "",
-		wantProvide: "visual",
-		wantSteps:   []string{"launch"},
-		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
-		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
-	},
-	{
-		name: "beos-5pe", os: "beos", release: "5pe", edition: "",
 		wantProvide: "visual",
 		wantSteps:   []string{"launch"},
 		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,

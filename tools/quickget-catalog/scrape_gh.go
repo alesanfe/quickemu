@@ -64,6 +64,16 @@ var ghResolvers = map[string]osResolver{
 	"zimaos": func(release, edition, arch string) (string, string, error) {
 		return ghISO("IceWhaleTech/ZimaOS", `zimaos.*\.(img|iso)`)
 	},
+	"vyos": func(release, edition, arch string) (string, string, error) {
+		// vyos-nightly-build only keeps recent rolling nightlies —
+		// pinned tags rot within weeks, so "latest" walks the newest
+		// release; an explicit tag still resolves its asset directly.
+		if release != "" && release != "latest" {
+			return fmt.Sprintf("https://github.com/vyos/vyos-nightly-build/releases/download/%s/vyos-%s-generic-amd64.iso",
+				release, release), "", nil
+		}
+		return ghISO("vyos/vyos-nightly-build", `vyos-[0-9.]+-[0-9]+-rolling-generic-amd64\.iso`)
+	},
 	"instantos": func(release, edition, arch string) (string, string, error) {
 		return ghISOsha("instantOS/instantOS", `instantos-[^"]*x86_64\.iso`, `instantos-[^"]*x86_64\.iso\.sha256`)
 	},

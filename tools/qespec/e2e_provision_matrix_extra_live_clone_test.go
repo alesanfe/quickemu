@@ -187,7 +187,7 @@ var provisionMatrixExtraLiveClone = []provisionCase{
 		notes: "coverage expansion — generic live squashfs-clone variant",
 	},
 	{
-		name: "amogos-x64-1-3-0", os: "amogos", release: "x64-1.3.0", edition: "",
+		name: "amogos-x64-1-5-0", os: "amogos", release: "x64-1.5.0", edition: "",
 		wantProvide: "live-clone",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "25G",
@@ -2539,7 +2539,7 @@ var provisionMatrixExtraLiveClone = []provisionCase{
 		notes: "coverage expansion — generic live squashfs-clone variant",
 	},
 	{
-		name: "loc-os-23-current", os: "loc-os", release: "23", edition: "current",
+		name: "loc-os-24-current", os: "loc-os", release: "24", edition: "current",
 		wantProvide: "live-clone",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "25G",
@@ -2602,14 +2602,14 @@ var provisionMatrixExtraLiveClone = []provisionCase{
 		notes: "coverage expansion — generic live squashfs-clone variant",
 	},
 	{
-		name: "mageia-9-plasma", os: "mageia", release: "9", edition: "Plasma",
+		name: "mageia-10-plasma", os: "mageia", release: "10", edition: "Plasma",
 		wantProvide: "live-clone",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "25G",
 		notes: "coverage expansion — generic live squashfs-clone variant",
 	},
 	{
-		name: "mageia-9-xfce", os: "mageia", release: "9", edition: "Xfce",
+		name: "mageia-10-xfce", os: "mageia", release: "10", edition: "Xfce",
 		wantProvide: "live-clone",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "25G",

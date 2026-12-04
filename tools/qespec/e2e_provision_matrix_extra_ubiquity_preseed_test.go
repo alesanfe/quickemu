@@ -12,7 +12,7 @@ package qespec
 // provisionMatrixExtraUbiquityPreseed — ubiquity-preseed cells of the coverage matrix.
 var provisionMatrixExtraUbiquityPreseed = []provisionCase{
 	{
-		name: "backbox-8-1", os: "backbox", release: "8.1", edition: "",
+		name: "backbox-10", os: "backbox", release: "10", edition: "",
 		wantProvide: "ubiquity-preseed",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  90, sshMin: 30, minDisk: "25G",

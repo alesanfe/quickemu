@@ -14,9 +14,10 @@ import (
 // bodies are the original scrapeIndexAM switch cases, verbatim.
 var indexAMResolvers = map[string]osResolver{
 	"aerynos": func(release, edition, arch string) (string, string, error) {
-		// cdn.aerynos.dev/isos/: AerynOS-<ver>-GNOME-live-x86_64.iso + .sha256sum.
+		// cdn.aerynos.dev/isos/: AerynOS-<ver>-GNOME-live-x86_64.iso +
+		// .sha256sum; 2026.11 switched the prefix to lowercase aerynOS.
 		return indexISOsum("https://cdn.aerynos.dev/isos/",
-			`AerynOS-`+regexp.QuoteMeta(release)+`-GNOME-live-x86_64\.iso`, ".sha256sum")
+			`(?i:aerynos)-`+regexp.QuoteMeta(release)+`-GNOME-live-x86_64\.iso`, ".sha256sum")
 	},
 	"adelie": func(release, edition, arch string) (string, string, error) {
 		// adelie-{inst,live-<de>}-x86_64-<rel>-<build>.iso + SHA512SUMS.

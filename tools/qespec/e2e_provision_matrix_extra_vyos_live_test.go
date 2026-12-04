@@ -12,38 +12,10 @@ package qespec
 // provisionMatrixExtraVyosLive — vyos-live cells of the coverage matrix.
 var provisionMatrixExtraVyosLive = []provisionCase{
 	{
-		name: "vyos-2026-10-21-0025-rolling", os: "vyos", release: "2026.10.21-0025-rolling", edition: "",
+		name: "vyos-latest", os: "vyos", release: "latest", edition: "",
 		wantProvide: "vyos-live",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  30, sshMin: 15,
-		notes: "coverage expansion — vyos live-install variant",
-	},
-	{
-		name: "vyos-2026-10-22-0026-rolling", os: "vyos", release: "2026.10.22-0026-rolling", edition: "",
-		wantProvide: "vyos-live",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  30, sshMin: 15,
-		notes: "coverage expansion — vyos live-install variant",
-	},
-	{
-		name: "vyos-2026-10-23-0026-rolling", os: "vyos", release: "2026.10.23-0026-rolling", edition: "",
-		wantProvide: "vyos-live",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  30, sshMin: 15,
-		notes: "coverage expansion — vyos live-install variant",
-	},
-	{
-		name: "vyos-2026-10-26-0027-rolling", os: "vyos", release: "2026.10.26-0027-rolling", edition: "",
-		wantProvide: "vyos-live",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  30, sshMin: 15,
-		notes: "coverage expansion — vyos live-install variant",
-	},
-	{
-		name: "vyos-2026-10-27-0026-rolling", os: "vyos", release: "2026.10.27-0026-rolling", edition: "",
-		wantProvide: "vyos-live",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  30, sshMin: 15,
-		notes: "coverage expansion — vyos live-install variant",
+		notes: "coverage expansion — vyos live-install variant; rolling nightlies rot, pinned to latest",
 	},
 }

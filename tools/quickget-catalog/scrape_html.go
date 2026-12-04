@@ -124,9 +124,11 @@ var htmlAMResolvers = map[string]osResolver{
 		if err != nil {
 			return "", "", err
 		}
-		iso := findLine(body, `"(batocera[^"]*\.img\.gz)"`, 1)
+		// Older release dirs nest the image under images/ — keep any
+		// leading path segment so the joined URL stays correct.
+		iso := findLine(body, `"((?:[a-zA-Z0-9_-]+/)*batocera[^"]*\.img\.gz)"`, 1)
 		if iso == "" {
-			iso = findLine(body, `(batocera[^\s"]*\.img\.gz)`, 1)
+			iso = findLine(body, `((?:[a-zA-Z0-9_-]+/)*batocera[^\s"]*\.img\.gz)`, 1)
 		}
 		return u + "/" + iso, "", nil
 	},
@@ -172,7 +174,7 @@ var htmlAMResolvers = map[string]osResolver{
 		if err != nil {
 			return "", "", err
 		}
-		ver := latestMatch(body, `href="([0-9.]+)/"`)
+		ver := latestMatch(body, `([0-9]+\.)+[0-9]+`)
 		if ver == "" {
 			return "", "", fmt.Errorf("kicksecure: no version dir")
 		}
@@ -421,8 +423,6 @@ var htmlAMResolvers = map[string]osResolver{
 	"educaandos": func(release, edition, arch string) (string, string, error) {
 		// get_educaandos: cica.es mirror, per-release filename.
 		iso := map[string]string{
-			"v2":               "EducaAndosV2-offline.iso",
-			"20.04-2021122201": "educaandos-20.04-2021122201.iso",
 			"20.04-2021060801": "educaandos-20.04-instalador-centros-2021060801.iso",
 			"20.04-2024013001": "educaandos-20.04-instalador-centros-2024013001.iso",
 			"20.04-20241107":   "educaandos-20.04-instalador-centros-20241107.iso",

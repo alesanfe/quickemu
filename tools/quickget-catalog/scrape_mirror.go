@@ -34,7 +34,7 @@ func scrapeMirror(osName, release, edition, arch string) (string, string, error)
 			return "", "", fmt.Errorf("openkylin: unknown edition %q", edition)
 		}
 		u, _, err := indexISO("https://cdimage.openkylin.top/"+release+"/",
-			`openKylin-`+kind+`-V`+regexp.QuoteMeta(release)+`-(?:[0-9][^"/]*)?x86_64\.iso`)
+			`openKylin-`+kind+`-V`+regexp.QuoteMeta(release)+`-(?:[0-9][^"/]*|Release-)?x86_64\.iso`)
 		return u, "", err
 	}
 	return "", "", errScrapeSkip
