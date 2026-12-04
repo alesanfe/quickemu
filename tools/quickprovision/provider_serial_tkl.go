@@ -56,6 +56,18 @@ func (t *turnkeyLive) prepare(r *runCtx) error {
 	delete(edits, "seed")
 	edits["kernel"] = got["vmlinuz"]
 	edits["initrd"] = got["initrd.gz"]
+	// TurnKey 19's squashfs ships grub-pc ONLY — no grub-efi-amd64,
+	// no efibootmgr, no shim (verified against
+	// turnkey-core-19.0.5-trixie-amd64). Under OVMF tkl-installer
+	// auto-detects UEFI and its grub-install --target=x86_64-efi
+	// dies in the chroot → TKL_RC=1 right after the GRUB stage.
+	// The ISO is boot_mode=both and the squashfs is a complete BIOS
+	// boot chain, so default to the legacy lane unless the profile
+	// explicitly asked for efi (same call mageia's drakx path makes
+	// for its missing ESP).
+	if r.p.Machine.Boot == "" && !r.p.Machine.SecureBoot {
+		edits["boot"] = "legacy"
+	}
 	// init=/bin/sh skips systemd+logind — a root shell on ttyS0 with
 	// the live rootfs already mounted read-write by live-boot.
 	edits["boot_args"] = "boot=live root=/dev/ram rw noeject " +
@@ -87,6 +99,10 @@ func (t *turnkeyLive) driveInstall(ctx context.Context, r *runCtx) error {
 	// dialog msgbox with no unattended bypass — neuter the underlying
 	// call in the live guest only (the target system is unpacked from
 	// the pristine squashfs on the ISO, so the patch never persists).
+	// A pure no-op swallows fatal dialogs whole (seen: RC=1 right
+	// after the TUI banner with zero diagnostics) — log the text to
+	// stderr so it reaches the serial console, and return 'ok' so
+	// callers branching on DIALOG_OK keep moving.
 	// ok()/step() are log-only, so "Installation complete" never
 	// reaches serial — bracket the run with an exit-code marker.
 	cmd := "mount -t proc proc /proc 2>/dev/null; " +
@@ -101,8 +117,10 @@ func (t *turnkeyLive) driveInstall(ctx context.Context, r *runCtx) error {
 		"ui_wrapper.py /usr/lib/python3*/site-packages/tkl_installer/" +
 		"ui_wrapper.py /usr/local/lib/python3*/dist-packages/" +
 		"tkl_installer/ui_wrapper.py; do " +
-		"[ -f \"$f\" ] && sed -i 's/self\\._d\\.msgbox(/" +
-		"(lambda *a,**k: None)(/' \"$f\" && break; done\n" +
+		"[ -f \"$f\" ] && sed -i \"s/self\\\\._d\\\\.msgbox(/" +
+		"(lambda *a,**k: (print('TKL-DIALOG:',*a,str(k)," +
+		"file=__import__('sys').stderr,flush=True),'ok')[1])(/\" " +
+		"\"$f\" && break; done\n" +
 		"tkl-installer --unattended -c /tmp/install.toml " +
 		"--disk /dev/vda --scheme guided --force-wipe " +
 		"--squashfs \"$SQ\" -y; echo \"TKL_RC=$?\"\n"
