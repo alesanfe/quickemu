@@ -23,7 +23,7 @@ func TestLiveCloneScriptParses(t *testing.T) {
 	p.Identity.Hostname = "h1"
 	p.Identity.Password = "pw"
 	script := renderLiveCloneInstall(p, "$6$x$deadbeef",
-		[]string{"ssh-ed25519 AAAATEST run"}, "archiso")
+		[]string{"ssh-ed25519 AAAATEST run"}, "archiso", "http://10.0.2.2:8000/install.sh")
 	f := filepath.Join(t.TempDir(), "install.sh")
 	if err := os.WriteFile(f, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ func TestLiveCloneScriptInvariants(t *testing.T) {
 	p.Identity.Username = "u1"
 	p.Identity.Hostname = "h1"
 	script := renderLiveCloneInstall(p, "$6$x$deadbeef",
-		[]string{"ssh-ed25519 AAAATEST run"}, "archiso")
+		[]string{"ssh-ed25519 AAAATEST run"}, "archiso", "http://10.0.2.2:8000/install.sh")
 	for _, want := range []string{
 		"__LIVECLONE_DONE__",
 		"nosquashfs", "sqmount", "nopart", "cp",
@@ -75,13 +75,13 @@ func TestLiveCloneInitramfsGate(t *testing.T) {
 	p.Identity.Username = "u1"
 	p.Identity.Hostname = "h1"
 	arch := renderLiveCloneInstall(p, "$6$x$deadbeef",
-		[]string{"k"}, "archiso")
+		[]string{"k"}, "archiso", "http://10.0.2.2:8000/install.sh")
 	if !strings.Contains(arch, `"archiso" = modular`) ||
 		!strings.Contains(arch, "noinitramfs") {
 		t.Fatal("archiso script must gate initramfs regen on non-modular")
 	}
 	mod := renderLiveCloneInstall(p, "$6$x$deadbeef",
-		[]string{"k"}, "modular")
+		[]string{"k"}, "modular", "http://10.0.2.2:8000/install.sh")
 	if !strings.Contains(mod, `"modular" = modular`) {
 		t.Fatal("modular script lost its initrfs exemption")
 	}
@@ -140,9 +140,9 @@ func TestLiveCloneInference(t *testing.T) {
 		"deepin", "openkylin", "pardus", "pureos", "siduction", "solydxk",
 		"sparkylinux", "spirallinux", "syslinuxos", "emmabuntus", "lliurex",
 		"loc-os", "lmde", "minios", "q4os", "predator-os", "peppermint",
-		"peppermintos", "lernstick", "grml", "finnix", "abora", "robolinux",
+		"peppermintos", "lernstick", "grml", "finnix", "robolinux",
 		"nobara", "openmandriva", "rosa", "rosalinux", "pclinuxos", "fuduntu",
-		"geckolinux", "kamarada", "regataos", "vicibox", "grommunio",
+		"geckolinux", "kamarada", "regataos", "vicibox",
 		"antix", "mxlinux", "slackel", "slax", "porteus", "adelie",
 		"chimeralinux", "mocaccinoos", "pentoo", "altlinux", "pisilinux",
 		"clearndr", "armbian", "gnulinex", "guadalinex",
@@ -218,7 +218,7 @@ func TestLiveCloneGated(t *testing.T) {
 		{"voyager", "", "debian", "live-clone"},
 		{"altlinux", "", "server", "visual"},
 		{"altlinux", "", "workstation", "live-clone"},
-		{"rosa", "", "server", "anaconda-kickstart"},
+		{"rosa", "", "server", "live-clone"},
 		{"rosa", "", "plasma5", "live-clone"},
 	}
 	for _, c := range cases {
@@ -246,5 +246,35 @@ func TestLiveCloneRegistered(t *testing.T) {
 	pf.Identity.Username = "qp"
 	if got := prov.sshUser(&pf); got != "qp" {
 		t.Fatalf("sshUser → %q", got)
+	}
+}
+
+// TestLiveCloneSlackwareLive pins the slackware-live path
+// (slackel/slax/wifislax/porteus): sysvinit lives have no serial
+// getty, so the spec drops to rdinit=/bin/sh, the script assembles
+// the .slm/.sb/.xzm module union, re-enters via chroot when the
+// initramfs lacks disk tools, skips borrowing the live union-mount
+// initrd, and disables host firewalls that would blackhole :22.
+func TestLiveCloneSlackwareLive(t *testing.T) {
+	p := &Profile{}
+	p.Identity.Username = "u1"
+	p.System.OS = "slackel"
+	script := renderLiveCloneInstall(p, "$6$x$deadbeef",
+		[]string{"k"}, "modular", "http://10.0.2.2:8000/install.sh")
+	for _, want := range []string{
+		`OSNAME="slackel"`,
+		"command -v sfdisk", "chroot \"$SRC\" /bin/sh",
+		"qp-install.sh", "mount --bind /mnt/iso",
+		"slackel|slax|wifislax|porteus",
+		"mkinitrd -c -k",
+		"firewalld", "shorewall", "netfilter-persistent",
+		".slm",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("slackware-live script missing %q", want)
+		}
+	}
+	if strings.Contains(script, "OSNAME_HERE") || strings.Contains(script, "SEEDURL_HERE") {
+		t.Fatal("placeholders leaked into rendered script")
 	}
 }

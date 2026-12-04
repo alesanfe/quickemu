@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // provider_serial_liveclone.go — generic live-ISO -> installed system
@@ -82,15 +83,25 @@ var liveBootCands = []struct {
 		{"live", "vmlinuz0", "initrd0.img"},
 		{"live", "vmlinuz", "initrd"},
 		{"live", "vmlinuz", "initrd.gz"},
+		// LMDE 4-7 (Debian live-build) ships /live/vmlinuz +
+		// /live/initrd.lz — lz4-compressed, no .img/.gz spelling.
+		{"live", "vmlinuz", "initrd.lz"},
 		{"d-live", "vmlinuz", "initrd.img"},
 		// Redo Rescue keeps the pair at ISO root (vmlinuz.+initrd.)
 		// with only the squashfs under /live — verified ISO9660 probe.
 		{"", "vmlinuz", "initrd"},
+		// Rescatux (antiX respin on live-build): amd64 pair is
+		// /live/vmlinuz1+initrd1.img — vmlinuz2/initrd2 are the
+		// i386 siblings, so the numbered names stay unambiguous.
+		{"live", "vmlinuz1", "initrd1.img"},
 	}},
 	{"casper", [][]string{
 		{"casper", "vmlinuz", "initrd"},
 		{"casper", "vmlinuz", "initrd.img"},
 		{"casper", "vmlinuz", "initrd.lz"},
+		// MoLinux/Zoraida ships casper/vmlinuz + casper/initrd.gz —
+		// gzip-compressed initramfs, RR-verified names (probe 2026-12).
+		{"casper", "vmlinuz", "initrd.gz"},
 		// Netrunner/Nitrux ship kernel+initramfs under /boot named
 		// kernel./initramfs. — the casper squashfs still lives in
 		// /casper, so boot=casper finds it (probe-verified).
@@ -108,6 +119,24 @@ var liveBootCands = []struct {
 		{"minios/boot", "vmlinuz", "initrfs.img"},
 		{"minios/boot", "vmlinuz", "initrd.img"},
 	}},
+	// MyLiveCD media (PCLinuxOS): old-style ext2 initrd with
+	// /linuxrc + isolinux/vmlinuz+initrd.gz; the payload is a
+	// root-level livecd.sqfs assembled by the initrd scripts.
+	{"mylivecd", [][]string{
+		{"isolinux", "vmlinuz", "initrd.gz"},
+	}},
+	// Pisi Linux live media: RR names kernel+initrd under /pisi/boot
+	// beside pisi.sqfs; the custom initramfs honors init= and
+	// switch_roots into the squashfs root (probe-verified).
+	{"pisilive", [][]string{
+		{"pisi/boot", "kernel", "initrd"},
+	}},
+	// Gentoo livegui/minimal media: classic initrd scheme — the kernel
+	// is /boot/gentoo and the initramfs /boot/gentoo.igz beside the
+	// root-level image.squashfs (probe-verified RR names).
+	{"gentoo", [][]string{
+		{"boot", "gentoo", "gentoo.igz"},
+	}},
 	{"generic", [][]string{
 		{"boot", "vmlinuz", "initrd.img"},
 		{"boot", "vmlinuz", "initrd.gz"},
@@ -121,6 +150,21 @@ var liveBootCands = []struct {
 		{"isolinux", "kernel", "initrd.img"},
 		{"kernels", "vmlinuz", "initrd.img"},
 		{"", "vmlinuz", "initrd.img"},
+		// ROSA.FRESH server media keeps the dracut pair at ISO root
+		// named vmlinuz0/initrd0.img (ISO9660 VMLINUZ0./INITRD0.IMG).
+		{"", "vmlinuz0", "initrd0.img"},
+		// OpenMandriva Lx (Fedora-style live layout): dracut pair
+		// under /boot as vmlinuz0+liveinitrd.img with the payload at
+		// /LiveOS/squashfs.img — probe-verified RR names.
+		{"boot", "vmlinuz0", "liveinitrd.img"},
+		// Adelie inst ISO: RR names kernel-x86_64/initrd-x86_64 at
+		// root beside X86_64.SQU — dracut live args per its GRUB.CFG.
+		{"", "kernel-x86_64", "initrd-x86_64"},
+		// openSUSE-kiwi live media (regataos, geckolinux, kamarada,
+		// vicibox): dracut pair at /boot/x86_64/loader/linux+initrd
+		// beside /LiveOS/squashfs.img — Joliet preserves the case,
+		// ISO9660 wants are matched case-insensitively anyway.
+		{"boot/x86_64/loader", "linux", "initrd"},
 	}},
 }
 
@@ -176,6 +220,32 @@ func liveBootSpec(fam string, miso bool, label, host, basedir string) liveBoot {
 	case fam == "casper":
 		return liveBoot{args: "boot=casper hostname=" + host +
 			" console=ttyS0 net.ifnames=0 init=/bin/sh"}
+	case fam == "mylivecd":
+		// MyLiveCD boots merged: /linuxrc assembles livecd.sqfs
+		// into the ramfs root and the kernel fallback runs the
+		// live /sbin/init — init=/bin/sh would die in the
+		// tool-less initrd. The media ship no serial getty
+		// (inittab covers tty1-6 only), so boot=livecd=initrd
+		// trips rc.sysinit's testing execshell — the token
+		// contains "livecd=initrd" for the grep yet misses the
+		// livecd=* parser, keeping BASEIMG=livecd.
+		return liveBoot{args: "livecd=livecd console=ttyS0 " +
+			"boot=livecd=initrd", merged: true}
+	case fam == "gentoo":
+		// Gentoo livecd initramfs: /linuxrc inside gentoo.igz finds
+		// the media by cdroot and loops the root-level squashfs —
+		// init=/bin/sh would strand in a tool-less ramfs, so the
+		// merged path runs the real init like mylivecd/modular.
+		return liveBoot{args: "root=/dev/ram0 init=/linuxrc " +
+			"loop=/image.squashfs looptype=squashfs cdroot " +
+			"console=ttyS0", merged: true}
+	case fam == "pisilive":
+		// Pisi's initramfs parses mudur=livecd (find the sqfs on the
+		// CD) and init= (switch_root target) — init=/bin/sh lands a
+		// root shell inside the squashfs root where /etc/os-release
+		// already exists, so the clone reads SRC=/ directly.
+		return liveBoot{args: "mudur=livecd hostname=" + host +
+			" console=ttyS0 net.ifnames=0 init=/bin/sh"}
 	default:
 		args := "console=ttyS0 init=/bin/sh"
 		if label != "" {
@@ -228,6 +298,35 @@ func (p *liveClone) prepare(r *runCtx) error {
 				break
 			}
 		}
+		if t.fam == "debianlive" {
+			// Versioned pairs the exact wants can't spell —
+			// predator-os ships live/vmlinuz-6.6.15-amd64 +
+			// initrd.img-6.6.15-amd64 beside filesystem.squashfs.
+			// extractDirPair demands exactly 1+1 real files, so
+			// wrong dirs fail honestly.
+			if got, ferr = extractDirPair(iso, "live", r.vmDir); ferr == nil {
+				fam = "debianlive"
+				break
+			}
+		}
+		if t.fam == "modular" {
+			// Versioned pairs the exact sets can't spell — minios
+			// ships /minios/boot/vmlinuz-<kver> + initrfs-<kver>.img
+			// while the bare names are Rock Ridge symlinks the
+			// walker skips. extractDirPair demands exactly 1+1 real
+			// files, so wrong dirs fail honestly.
+			for _, d := range []string{
+				"minios/boot", "slax/boot", "porteus/boot", "boot",
+			} {
+				if got, ferr = extractDirPair(iso, d, r.vmDir); ferr == nil {
+					fam = "modular"
+					break
+				}
+			}
+			if fam == "modular" {
+				break
+			}
+		}
 	}
 	if ferr != nil {
 		return fmt.Errorf("live boot files: %w", ferr)
@@ -243,8 +342,9 @@ func (p *liveClone) prepare(r *runCtx) error {
 	r.seedSrv = srv
 	r.artPort = port
 	keys := append(r.kp.pubLines(), r.p.Identity.SSHAuthorizedKeys...)
+	seedURL := fmt.Sprintf("http://10.0.2.2:%d/install.sh", port)
 	if err := os.WriteFile(filepath.Join(r.artDir, "install.sh"),
-		[]byte(renderLiveCloneInstall(r.p, hash, keys, fam)), 0o644); err != nil {
+		[]byte(renderLiveCloneInstall(r.p, hash, keys, fam, seedURL)), 0o644); err != nil {
 		return err
 	}
 	r.e.progress("prepare",
@@ -253,11 +353,38 @@ func (p *liveClone) prepare(r *runCtx) error {
 	miso, _ := isoHasTopDir(iso, "miso", "manjaro", "garuda")
 	basedir, _ := isoLiveBasedir(iso)
 	spec := liveBootSpec(fam, miso, label, r.p.Identity.Hostname, basedir)
+	if liveCloneInitSh[r.p.System.OS] {
+		// Slackware-live initrd (slackel/slax/wifislax/porteus):
+		// sysvinit inittab covers tty1-3 only and securetty lacks
+		// ttyS0 — no serial getty is possible. rdinit=/bin/sh
+		// replaces the initramfs /init (init= would only apply
+		// after switch_root, too late) and drops into a busybox
+		// shell where install.sh assembles the module union and
+		// re-enters the real userland via chroot.
+		spec.args = "console=ttyS0 rdinit=/bin/sh"
+	}
+	if liveCloneDebugShell[r.p.System.OS] {
+		// debug_shell drops a passwordless root shell on ttyS0
+		// during early boot — for lives whose only console is a
+		// graphical target (no serial getty) this is the only
+		// way driveSerialScript reaches a prompt. Both spellings
+		// cover pre/post-v230 systemd; non-systemd inits ignore
+		// the tokens.
+		spec.args += " systemd.debug_shell=ttyS0 systemd.debug-shell=ttyS0"
+	}
+	if r.p.System.OS == "adelie" && label != "" {
+		// Vendor GRUB.CFG names the payload explicitly — dracut's
+		// default *.squashfs scan can't see X86_64.SQU otherwise.
+		spec.args = strings.Replace(spec.args,
+			"rd.retry=90",
+			"rd.retry=90 rd.live.dir=/ rd.live.squashimg=x86_64.squashfs",
+			1)
+	}
 	r.e.progress("prepare", fmt.Sprintf("live family %s (merged=%v)", fam, spec.merged))
 	edits := commonConfEdits(r)
 	delete(edits, "seed")
-	edits["kernel"] = firstOf(got, "vmlinuz-linux", "vmlinuz", "vmlinuz0", "vmlinuz64", "vmlinuz-lts", "kernel", "bzimage")
-	edits["initrd"] = firstOf(got, "initramfs-linux.img", "initramfs.img", "initramfs-lts", "initrd.img", "initrd0.img", "initrfs.img", "initrd", "initrd.gz", "initrd.lz", "initrd.xz", "initrd64")
+	edits["kernel"] = firstOf(got, "vmlinuz-linux", "vmlinuz", "vmlinuz0", "vmlinuz64", "vmlinuz-lts", "kernel", "bzimage", "linux")
+	edits["initrd"] = firstOf(got, "initramfs-linux.img", "initramfs.img", "initramfs-lts", "initrd.img", "initrd0.img", "liveinitrd.img", "initrfs.img", "initrd", "initrd.gz", "initrd.lz", "initrd.xz", "initrd64", "sysresccd.img")
 	// Flavoured want-strings (garuda's vmlinuz_x86_64, manjaro's
 	// vmlinuz-<kver>) aren't in the fixed list — fall back to any
 	// extracted key carrying the right prefix rather than wiring
@@ -274,7 +401,7 @@ func (p *liveClone) prepare(r *runCtx) error {
 		return ""
 	}
 	if edits["kernel"] == "" {
-		edits["kernel"] = pickPrefixed("vmlinuz", "kernel", "bzimage")
+		edits["kernel"] = pickPrefixed("vmlinuz", "kernel", "bzimage", "linux")
 	}
 	if edits["initrd"] == "" {
 		edits["initrd"] = pickPrefixed("initramfs", "initrd", "initrfs")
@@ -307,10 +434,75 @@ var liveCloneLogin = map[string]string{
 	"finnix":   "root\n",
 	"grml":     "root\n",
 	"altlinux": "root\n",
-	"amogos":   "root\nroot\n",
+	// antiX-family live root takes an EMPTY password — "root\nroot\n"
+	// burns the 60s login timeout waiting on a Password: that never
+	// accepts (seen live on amogos: linux login: root → Password: →
+	// timed out twice).
+	"amogos": "root\n\n",
 	// EndeavourOS's live env sits at a ttyS0 getty: the passwordless
 	// liveuser logs straight in, then sudo -i roots the shell.
 	"endeavouros": "liveuser\n",
+	// Garuda/Manjaro dropped the archiso root autologin on serial —
+	// the getty asks for the live user and its password (both printed
+	// on the login banner). The reply carries the password line.
+	"garuda":  "garuda\ngaruda\n",
+	"manjaro": "manjaro\nmanjaro\n",
+	// Canaima 9.0 is Fedora live media — no serial autologin, the
+	// getty wants the liveuser credentials (passwordless account).
+	"canaima": "liveuser\n",
+	// Crystal's archiso getty asks root for a Password: — the account
+	// takes an empty one, so the reply carries a bare newline (same
+	// trick as calculate-linux's "root\n\n").
+	"crystal-linux": "root\n\n",
+	// Nyarch's archiso autologin names the live user "live" (tty1
+	// only); ttyS0's getty wants live/live — the password goes via
+	// liveClonePassword so agetty's login→password input flush
+	// can't eat it (same split as void-live's root/voidlinux).
+	"nyarch": "live\n",
+	// PCLinuxOS grafts a ttyS0 mingetty (driveLiveCDSerialPatch);
+	// the live root/guest accounts carry EMPTY passwords and pam_tcb
+	// runs nullok, so root logs straight in — the blank password
+	// line covers gettys that still prompt.
+	"pclinuxos": "root\n",
+}
+
+// liveClonePassword carries the password line for live media whose
+// getty flushes pending input at the login→password transition —
+// the username-only loginReply above pairs with passwordReply here
+// (serialPrompt.passwordHint/passwordReply).
+var liveClonePassword = map[string]string{
+	"nyarch": "live\n",
+	// Empty password — a bare newline answers Password: when the
+	// getty asks; skipped entirely when nullok lets root straight in.
+	"pclinuxos": "\n",
+}
+
+// liveCloneDebugShell lists live-clone OSes whose live image boots a
+// graphical target with NO serial getty — the serial console stays
+// silent and await-install can only time out. systemd.debug_shell
+// gives driveSerialScript a passwordless root prompt on ttyS0
+// instead. Opt-in per OS: a live that already answers on serial
+// would see two readers fighting over the same tty.
+var liveCloneDebugShell = map[string]bool{
+	// siduction FLL: sddm on graphical.target, getty.target.wants
+	// holds only getty@tty1 (probe of the 2026.1.0 squashfs).
+	"siduction": true,
+}
+
+// liveCloneInitSh lists Slackware-live media (build-slackware-live.sh
+// by Eric Hameleers): the initrd is BusyBox ash + sysvinit whose
+// inittab spawns gettys on tty1-3 only, autologin happens solely on
+// the graphical runlevel, and /etc/securetty lacks ttyS0 — serial
+// can never host the session. rdinit=/bin/sh replaces the initramfs
+// /init and drops into a busybox shell; install.sh then assembles
+// the module union and re-enters the real userland via chroot (see
+// the sfdisk guard in the script).
+var liveCloneInitSh = map[string]bool{
+	"slackel":  true,
+	"slax":     true,
+	"wifislax": true,
+	"porteus":  true,
+	"minios":   true,
 }
 
 // liveCloneElevate lists media whose live login lands UNPRIVILEGED —
@@ -318,12 +510,62 @@ var liveCloneLogin = map[string]string{
 // sudo on the live media) before the fetch line can run as root.
 var liveCloneElevate = map[string]string{
 	"endeavouros": "sudo -i\n",
+	// sudo wants the live password on these — -S reads it from the
+	// echoed pipe instead of prompting on the tty.
+	"garuda":  "echo garuda | sudo -S -i\n",
+	"manjaro": "echo manjaro | sudo -S -i\n",
+	// Fedora live's liveuser has passwordless sudo — plain -i.
+	"canaima": "sudo -i\n",
+	// Nyarch's live user has NOPASSWD sudo (etc/sudoers in the
+	// archiso overlay) — plain -i, no password echo needed.
+	"nyarch": "sudo -i\n",
+}
+
+// driveLiveCDSerialPatch uses MyLiveCD's built-in testing shell —
+// reached via the boot=livecd=initrd cmdline token — to graft a
+// serial getty onto the merged live root before /sbin/init runs.
+// PCLinuxOS's inittab spawns mingetty on tty1-6 only and securetty
+// lacks ttyS0, so without the graft the serial console stays silent
+// forever. /etc resolves through the union overlay, so the appends
+// copy-up into the RAM upperdir and persist into the live system.
+func (p *liveClone) driveLiveCDSerialPatch(ctx context.Context, r *runCtx) error {
+	// Resume past the handoff: a getty login: in the log means the
+	// live init already took over — re-sending shell commands would
+	// just type garbage at the login prompt.
+	if b, err := os.ReadFile(filepath.Join(r.artDir, "serial.log")); err == nil &&
+		strings.Contains(string(b), "login:") {
+		return nil
+	}
+	if err := r.waitSerialPattern(ctx, `to continue booting`,
+		20*time.Minute); err != nil {
+		return err
+	}
+	// Let the exec $SHELL land before typing — the tty input queue
+	// would hold the line anyway, but a prompt-settled write is
+	// cheaper to reason about. The grep guards keep a resumed run
+	// from stacking duplicate inittab ids.
+	time.Sleep(2 * time.Second)
+	cmd := "grep -q ttyS0 /etc/inittab 2>/dev/null || " +
+		"echo s0:2345:respawn:/sbin/mingetty ttyS0 >> /etc/inittab; " +
+		"grep -q '^ttyS0' /etc/securetty 2>/dev/null || " +
+		"echo ttyS0 >> /etc/securetty; exit\n"
+	if err := r.ser.write(cmd); err != nil {
+		return fmt.Errorf("serial live patch: %w", err)
+	}
+	r.e.progress("await-install",
+		"serial getty grafted onto live root — boot continuing")
+	return nil
 }
 
 // driveInstall waits for the root shell and hands install.sh to the
 // shared serial driver: PID1 shells and archiso autologin both
 // present a root prompt; a stray getty gets the OS's known login.
 func (p *liveClone) driveInstall(ctx context.Context, r *runCtx) error {
+	if r.p.System.OS == "pclinuxos" {
+		if err := p.driveLiveCDSerialPatch(ctx, r); err != nil {
+			return err
+		}
+	}
 	login := liveCloneLogin[r.p.System.OS]
 	if login == "" {
 		login = "root\n"
@@ -331,10 +573,14 @@ func (p *liveClone) driveInstall(ctx context.Context, r *runCtx) error {
 	sp := serialPrompt{
 		loginHint:  `login:`,
 		loginReply: login,
-		prompt:     `sh-[0-9.]+# |(^|\n)# |root.{0,60}@.{0,60}#|]# `,
+		// / # covers busybox ash's default PS1 (\w #) — slackware-
+		// live rdinit=/bin/sh lands there with no PS1 override.
+		prompt: `sh-[0-9.]+# |(^|\n)# |/ # |root.{0,60}@.{0,60}#|]# |[a-zA-Z0-9][a-zA-Z0-9._-]{0,40}# `,
+		// Minimal live media ship no curl (gparted-live, gnulinex):
+		// the default fetch chain (driveSerialScript) falls back
+		// through wget/busybox before declaring no route.
 		pre: "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; " +
-			"ip link; command -v curl; " +
-			"for q in eth0 ens3 enp0s3 enp1s0; do ip link set $q up 2>/dev/null && break; done; " +
+			"ip link; command -v curl; " + slirpLinkUp +
 			"ip addr add 10.0.2.15/24 dev $q 2>/dev/null; " +
 			"ip route add default via 10.0.2.2 dev $q 2>/dev/null; " +
 			"ip addr show $q | tail -3; " +
@@ -343,12 +589,16 @@ func (p *liveClone) driveInstall(ctx context.Context, r *runCtx) error {
 		doneMarker: `__LIVECLONE_DONE__`,
 		failMarker: `__LIVECLONE_FAIL__`,
 	}
+	if pw := liveClonePassword[r.p.System.OS]; pw != "" {
+		sp.passwordHint = `[Pp]assword:`
+		sp.passwordReply = pw
+	}
 	if el := liveCloneElevate[r.p.System.OS]; el != "" {
 		// The user shell's [user@host ~]$ must count as a prompt or
 		// the post-login wait times out before elevate can run.
 		sp.elevate = el
 		sp.prompt += `|\]\$ `
-		sp.rootPrompt = `root.{0,60}@.{0,60}#|]# |(^|\n)# `
+		sp.rootPrompt = `root.{0,60}@.{0,60}#|]# |(^|\n)# |[a-zA-Z0-9][a-zA-Z0-9._-]{0,40}# `
 	}
 	return driveSerialScript(ctx, r, sp)
 }
@@ -359,24 +609,25 @@ func (p *liveClone) driveInstall(ctx context.Context, r *runCtx) error {
 // Fedora LiveOS/rootfs.img nesting). All profile values are
 // interpolated host-side; the script carries no secrets beyond the
 // already-hashed password.
-func renderLiveCloneInstall(p *Profile, hash string, keys []string, fam string) string {
+func renderLiveCloneInstall(p *Profile, hash string, keys []string, fam string, seedURL string) string {
 	u := p.Identity.Username
 	var b strings.Builder
-	emitLiveCloneBase(&b, p, u)
+	emitLiveCloneBase(&b, p, u, seedURL)
 	emitLiveCloneIdentity(&b, u, hash, keys)
 	emitLiveCloneServices(&b, p.System.OS, fam)
-	return b.String()
+	return strings.NewReplacer("SEEDURL_HERE", seedURL, "OSNAME_HERE", p.System.OS).Replace(b.String())
 }
 
 // emitLiveCloneBase writes the shebang, hostname and the de-live pass —
 // installer autostarts, live autologin and live-session users are
 // stripped before the chroot section starts.
-func emitLiveCloneBase(b *strings.Builder, p *Profile, u string) {
+func emitLiveCloneBase(b *strings.Builder, p *Profile, u, seedURL string) {
 	b.WriteString(`#!/bin/sh
 # generic live rootfs -> installed system clone (provider_serial_liveclone.go).
 # set -e + explicit fail marker: a half-written disk must fail the run.
 set -ex
 TM="__LIVECLONE_"
+OSNAME="OSNAME_HERE"
 trap 'rc=$?; [ $rc -ne 0 ] && echo "${TM}FAIL__ rc=$rc"' EXIT
 mount -t proc proc /proc 2>/dev/null || true
 mount -t sysfs sysfs /sys 2>/dev/null || true
@@ -401,34 +652,58 @@ else
            /run/live/medium/live/filesystem.squashfs \
            /lib/live/mount/medium/live/filesystem.squashfs \
            /cdrom/live/filesystem.squashfs \
+           /cdrom/casper/filesystem.squashfs \
+           /run/casper/medium/casper/filesystem.squashfs \
+           /run/live/medium/casper/filesystem.squashfs \
+           /lib/live/mount/medium/casper/filesystem.squashfs \
            /run/archiso/bootmnt/arch/x86_64/airootfs.sfs \
            /run/miso/bootmnt/miso/x86_64/rootfs.sfs \
-           /antiX/linuxfs /run/live/medium/antiX/linuxfs; do
+           /antiX/linuxfs /run/live/medium/antiX/linuxfs \
+           /pisi/pisi.sqfs /boot/pisi.sqfs; do
     [ -f "$c" ] && SQ="$c" && break
   done
   if [ -z "$SQ" ]; then
     mkdir -p /mnt/iso
     mount -o ro /dev/sr0 /mnt/iso 2>/dev/null || mount -o ro /dev/cdrom /mnt/iso || true
     for c in /mnt/iso/LiveOS/squashfs.img /mnt/iso/live/filesystem.squashfs \
-             /mnt/iso/antiX/linuxfs /mnt/iso/KNOPPIX/KNOPPIX; do
+             /mnt/iso/casper/filesystem.squashfs \
+             /mnt/iso/antiX/linuxfs /mnt/iso/KNOPPIX/KNOPPIX \
+             /mnt/iso/pisi/pisi.sqfs /mnt/iso/boot/pisi.sqfs; do
       [ -f "$c" ] && SQ="$c" && break
     done
+    # Kiwi/openSUSE install ISOs drop the system image at the ISO
+    # root with an arbitrary name (ViciBox_V12.raw.squashfs) — no
+    # fixed path covers it, so take the shallowest *.squashfs.
+    [ -z "$SQ" ] && SQ=$(find /mnt/iso -maxdepth 2 -name '*.squashfs' 2>/dev/null | sort | head -1)
   fi
   # Modular live stacks (slax .sb, porteus .xzm, minios .sb): no single
   # squashfs carries the rootfs — overlay-mount the sorted module set.
   if [ -z "$SQ" ]; then
-    MODS=$(find /mnt/iso -maxdepth 3 \( -name '*.sb' -o -name '*.xzm' \) 2>/dev/null | sort)
+    # optional//components hold porteus add-ons (games, alt drivers)
+    # that would shadow base files in the overlay — base/always/
+    # changes are the boot set.
+    MODS=$(find /mnt/iso -maxdepth 4 \( -name '*.sb' -o -name '*.xzm' -o -name '*.slm' \) 2>/dev/null | grep -vE '/(optional|components)/' | sort)
     if [ -n "$MODS" ]; then
       LOWER=""
+      LOWER_RO=""
       i=0
       for m in $MODS; do
         i=$((i+1)); mkdir -p /mnt/mod$i
-        mount -o loop,ro "$m" /mnt/mod$i 2>/dev/null && \
+        mount -o loop,ro "$m" /mnt/mod$i 2>/dev/null && {
           LOWER="${LOWER:+$LOWER:}/mnt/mod$i"
+          LOWER_RO="${LOWER_RO:+$LOWER_RO:}/mnt/mod$i=ro"
+        }
       done
       if [ -n "$LOWER" ]; then
-        mkdir -p /mnt/src
-        mount -t overlay -o "lowerdir=$LOWER" overlay /mnt/src && SQ=overlay || true
+        mkdir -p /mnt/src /mnt/up /mnt/work
+        # upperdir+workdir on the tmpfs rootfs: lowerdir-only mounts
+        # read-only and the chroot de-live pass could not write.
+        # overlayfs first; older live kernels ship aufs only (slax
+        # pre-overlay, some porteus builds) — dirs= takes upper,
+        # workdir, then the read-only lowers in order.
+        mount -t overlay -o "lowerdir=$LOWER,upperdir=/mnt/up,workdir=/mnt/work" overlay /mnt/src 2>/dev/null || \
+          mount -t aufs -o "dirs=/mnt/up=rw:/mnt/work=rw:$LOWER_RO" none /mnt/src 2>/dev/null || true
+        grep -q ' /mnt/src ' /proc/mounts && SQ=overlay || true
       fi
     fi
   fi
@@ -446,9 +721,43 @@ else
 fi
 echo "SRC=$SRC"
 
+# Initramfs shells on module-stack lives (slackel .slm, antiX
+# linuxfs) ship a busybox without sfdisk/mkfs.ext4 — re-enter through
+# the assembled rootfs so the clone runs with the distro's real
+# userland. Guarded: only when sfdisk is absent AND the source rootfs
+# carries a real init; fat initramfs (casper/dracut) pass through.
+if ! command -v sfdisk >/dev/null 2>&1 && [ -n "$SRC" ] && [ "$SRC" != / ] && [ -x "$SRC/sbin/init" ] && [ -x "$SRC/bin/sh" ]; then
+  echo "nameserver 10.0.2.3" > "$SRC/etc/resolv.conf" 2>/dev/null || true
+  for d in dev proc sys run; do
+    mkdir -p "$SRC/$d" 2>/dev/null || true
+    mount --bind "/$d" "$SRC/$d" 2>/dev/null || true
+  done
+  # Keep the medium visible inside the chroot — the kernel/initrd
+  # borrow below searches /mnt/iso for the boot pair.
+  mkdir -p "$SRC/mnt/iso" 2>/dev/null || true
+  mount --bind /mnt/iso "$SRC/mnt/iso" 2>/dev/null || true
+  chroot "$SRC" /bin/sh -c 'export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; f=/tmp/qp-install.sh; { command -v curl >/dev/null 2>&1 && curl -fsSL "SEEDURL_HERE" -o "$f" || command -v wget >/dev/null 2>&1 && wget -q -O "$f" "SEEDURL_HERE"; } && [ -s "$f" ] && exec sh "$f"; echo FETCHFAIL; exit 1' && exit 0
+  echo "${TM}FAIL__ chroot"; exit 1
+fi
+
 # --- disk: MBR + one ext4 — i386-pc grub needs no ESP ----------------
-DISK=/dev/vda
-[ -b "$DISK" ] || DISK=/dev/sda
+# Bare initramfs shells can lack /dev nodes for the target disk
+# (galliumos baytrail: neither vda nor sda existed — the devtmpfs
+# mount silently failed). Probe the usual names, then /sys/block
+# with mknod for whatever devtmpfs never populated.
+DISK=
+for n in vda sda hda nvme0n1 mmcblk0; do
+  [ -b "/dev/$n" ] && { DISK="/dev/$n"; break; }
+done
+if [ -z "$DISK" ]; then
+  for e in /sys/block/*/dev; do
+    n=$(basename "$(dirname "$e")")
+    case "$n" in sr*|loop*|ram*|fd*|zram*|dm-*) continue;; esac
+    [ -b "/dev/$n" ] || mknod "/dev/$n" b $(cat "$e" | tr ':' ' ') 2>/dev/null || true
+    [ -b "/dev/$n" ] && { DISK="/dev/$n"; break; }
+  done
+fi
+[ -n "$DISK" ] || DISK=/dev/vda
 wipefs -a "$DISK" 2>/dev/null || true
 printf 'label: dos\n, ,83,*\n' | sfdisk -f "$DISK"
 blockdev --rereadpt "$DISK" 2>/dev/null || partprobe "$DISK" 2>/dev/null || true
@@ -487,6 +796,11 @@ if ! ls /mnt/dst/boot/vmlinuz* /mnt/dst/boot/kernel* /mnt/dst/boot/bzimage* \
     [ -d "$d" ] || continue
     K=$(find "$d" -maxdepth 4 -name 'vmlinuz*' -o -name 'kernel*' -o -name 'bzimage*' 2>/dev/null | head -1)
     I=$(find "$d" -maxdepth 4 -name 'initrd*' -o -name 'initramfs*' -o -name 'initrfs*' 2>/dev/null | head -1)
+    # Slackware-live ships its union-mount ramdisk as the ISO initrd —
+    # on bare ext4 it hunts LABEL=LIVE and panics. minios's slax
+    # initrfs does the same module-mount dance. The kernels need a
+    # real generated ramdisk instead; borrow the kernel alone.
+    case "$OSNAME" in slackel|slax|wifislax|porteus|minios) I=;; esac
     if [ -n "$K" ] && [ -n "$I" ]; then
       # Keep the vendor basename — mkinitcpio presets reference
       # /boot/vmlinuz-<pkgbase> by name (cachyos ships linux-cachyos
@@ -495,6 +809,11 @@ if ! ls /mnt/dst/boot/vmlinuz* /mnt/dst/boot/kernel* /mnt/dst/boot/bzimage* \
       # ISO's archiso initrd would boot-hunt the medium anyway.
       cp "$K" "/mnt/dst/boot/$(basename "$K")" && \
         cp "$I" "/mnt/dst/boot/$(basename "$I")" && break
+    elif [ -n "$K" ] && [ -z "$I" ]; then
+      case "$OSNAME" in
+        slackel|slax|wifislax|porteus|minios)
+          cp "$K" "/mnt/dst/boot/$(basename "$K")" && break;;
+      esac
     fi
   done
 fi
@@ -516,7 +835,8 @@ EOF
 	fmt.Fprintf(b, "echo %s > /mnt/dst/etc/hostname\n", p.Identity.Hostname)
 	fmt.Fprintf(b, "grep -q %[1]s /mnt/dst/etc/hosts || echo '127.0.1.1 %[1]s' >> /mnt/dst/etc/hosts\n",
 		p.Identity.Hostname)
-	b.WriteString(`cat /proc/sys/kernel/random/uuid > /mnt/dst/etc/machine-id 2>/dev/null || true
+	b.WriteString(`cat /proc/sys/kernel/random/uuid | tr -d '-' > /mnt/dst/etc/machine-id 2>/dev/null || true
+cp /mnt/dst/etc/machine-id /mnt/dst/var/lib/dbus/machine-id 2>/dev/null || true
 rm -f /mnt/dst/etc/ssh/ssh_host_*
 
 # --- de-live: installer launchers, live autologin, live users -------
@@ -541,7 +861,33 @@ rm -rf /mnt/dst/etc/live/config.d /mnt/dst/lib/live/config.d \
 rm -f /mnt/dst/etc/systemd/system/multi-user.target.wants/live-config.service \
       /mnt/dst/etc/systemd/system/*.wants/live-config.service \
       /mnt/dst/lib/systemd/system/multi-user.target.wants/live-config.service \
-      /mnt/dst/etc/systemd/system/sockets.target.wants/live-config* 2>/dev/null || true
+      /mnt/dst/usr/lib/systemd/system/multi-user.target.wants/live-config.service \
+      /mnt/dst/etc/systemd/system/sockets.target.wants/live-config* \
+      /mnt/dst/usr/lib/systemd/system/sockets.target.wants/live-config* \
+      /mnt/dst/etc/systemd/system/*.wants/anaconda* \
+      /mnt/dst/lib/systemd/system/*.wants/anaconda* \
+      /mnt/dst/usr/lib/systemd/system/*.wants/anaconda* \
+      /mnt/dst/etc/systemd/system/*.wants/*livecd* \
+      /mnt/dst/lib/systemd/system/*.wants/*livecd* \
+      /mnt/dst/usr/lib/systemd/system/*.wants/*livecd* \
+      /mnt/dst/etc/systemd/system/*.wants/live-iso* \
+      /mnt/dst/lib/systemd/system/*.wants/live-iso* \
+      /mnt/dst/usr/lib/systemd/system/*.wants/live-iso* 2>/dev/null || true
+# Wants-links are not the only enablement path: Fedora-live ships
+# anaconda-livecd-init wanted through preset/alias chains the globs
+# above cannot see (rosalinux-13: unit still 'loaded failed failed'
+# after the purge). Mask every livecd/anaconda unit file itself —
+# /etc/systemd/system/<unit> -> /dev/null wins over wants, presets
+# and [Install] sections alike.
+for ud in /mnt/dst/etc/systemd/system /mnt/dst/lib/systemd/system \
+          /mnt/dst/usr/lib/systemd/system; do
+  for u in "$ud"/*livecd*.service "$ud"/anaconda*.service \
+           "$ud"/live-iso*.service; do
+    [ -f "$u" ] || [ -L "$u" ] || continue
+    ln -sf /dev/null "/mnt/dst/etc/systemd/system/$(basename "$u")" \
+      2>/dev/null || true
+  done
+done
 rm -f /mnt/dst/etc/rc*.d/*live-config* /mnt/dst/etc/rc*.d/*live-boot* \
       /mnt/dst/etc/rc*.d/*casper* /mnt/dst/etc/init.d/live-config \
       /mnt/dst/etc/init.d/live-boot /mnt/dst/etc/init.d/casper 2>/dev/null || true
@@ -612,7 +958,13 @@ done
 // the guest-native package manager first (pmTryScript) and fails the
 // install loudly instead of surfacing as a boot-time timeout.
 func emitLiveCloneServices(b *strings.Builder, osName, fam string) {
-	b.WriteString(`# sshd: assert first — most desktop lives ship openssh already.
+	b.WriteString(`# apt expects its cache skeleton even on live-cloned roots
+# that never ran a real install — syslinuxos died at nosshd because
+# apt-get aborted on the missing archives dir before any pm probe
+# could succeed. Harmless dirs on non-apt payloads.
+mkdir -p /var/cache/apt/archives/partial /var/lib/apt/lists/partial \
+  /var/cache/debconf /var/log/apt 2>/dev/null || true
+# sshd: assert first — most desktop lives ship openssh already.
 # Missing → the native pm installs it through slirp; still missing is
 # an honest install failure instead of a 15min wait-ssh dead end.
 # The try order comes from the catalog family (pmTryScript) — the
@@ -637,15 +989,52 @@ fi
 ssh-keygen -A 2>/dev/null || ssh-keygen -t ed25519 -f /etc/ssh/ssh_host_ed25519_key -N '' 2>/dev/null || true
 # sshd_config: drop-in dir + password+key auth whatever the base was.
 mkdir -p /etc/ssh/sshd_config.d
+printf 'PasswordAuthentication yes\nPubkeyAuthentication yes\n' > /etc/ssh/sshd_config.d/99-qp.conf
 grep -q 'sshd_config.d' /etc/ssh/sshd_config 2>/dev/null || \
   sed -i '1i Include /etc/ssh/sshd_config.d/*.conf' /etc/ssh/sshd_config 2>/dev/null || true
-printf 'PasswordAuthentication yes\nPubkeyAuthentication yes\n' > /etc/ssh/sshd_config.d/99-qp.conf
+# OpenSSH without the Include keyword (Debian 8/jessie era — refracta
+# 8.3) aborts on the line above: 'Bad configuration option: Include'
+# and sshd never starts. sshd -t validates the whole file; on failure
+# strip our Include and inline the two directives instead (first-match
+# wins, so line 1 beats any later 'no').
+SSHD=$(command -v sshd 2>/dev/null || ls /usr/sbin/sshd /usr/local/sbin/sshd /usr/lib/ssh/sshd /usr/lib/openssh/sshd 2>/dev/null | head -1)
+if [ -n "$SSHD" ] && ! "$SSHD" -t >/dev/null 2>&1; then
+  sed -i '\#^Include /etc/ssh/sshd_config.d/\*\.conf#d' /etc/ssh/sshd_config 2>/dev/null || true
+  grep -q '^PasswordAuthentication' /etc/ssh/sshd_config || \
+    sed -i '1i PasswordAuthentication yes\nPubkeyAuthentication yes' /etc/ssh/sshd_config
+fi
 
 # --- service enablement by init -------------------------------------
 if command -v systemctl >/dev/null 2>&1; then
   systemctl unmask sshd ssh 2>/dev/null || true
   systemctl enable sshd ssh NetworkManager systemd-networkd dhcpcd qemu-guest-agent 2>/dev/null || true
   systemctl enable serial-getty@ttyS0.service 2>/dev/null || true
+  # ifupdown's networking.service is enabled by default on Debian
+  # derivatives but has no /etc/network/interfaces entry for the NIC
+  # once NetworkManager/systemd-networkd/dhcpcd carry the link — it
+  # fails the boot into 'degraded' (mofolinux). Disable it only when
+  # NetworkManager actually got enabled; NM DHCPs any ethernet device,
+  # so connectivity is preserved. NM-less ifupdown payloads keep it.
+  systemctl is-enabled NetworkManager.service >/dev/null 2>&1 && \
+    systemctl disable networking.service 2>/dev/null || true
+  # NTP: live images often ship the daemon disabled — when no
+  # timesync unit is enabled, fall back to systemd-timesyncd so the
+  # installed guest has a live clock source (rosalinux-13).
+  ntpen=$(systemctl list-unit-files 'chrony*.service' 'ntp*.service' \
+    'systemd-timesyncd.service' --no-legend 2>/dev/null | \
+    awk '$2=="enabled"{print $1}')
+  [ -z "$ntpen" ] && \
+    systemctl enable systemd-timesyncd.service 2>/dev/null || true
+  # Classic ISC/ntpsec/openntpd daemons segfault in minimal VMs
+  # (ultimate-edition's ntpd SIGSEGVs at boot → crashes envcheck +
+  # failed unit). systemd-timesyncd is the in-tree SNTP client —
+  # swap it in for the fragile daemons; chrony stays untouched.
+  if printf '%s\n' "$ntpen" | grep -qE '^(ntp|ntpsec|openntpd)'; then
+    for u in ntp.service ntpsec.service openntpd.service; do
+      systemctl mask "$u" >/dev/null 2>&1 || true
+    done
+    systemctl enable systemd-timesyncd.service >/dev/null 2>&1 || true
+  fi
   for u in sshd.service ssh.service; do
     [ -f /usr/lib/systemd/system/$u ] && \
       ln -sf /usr/lib/systemd/system/$u /etc/systemd/system/multi-user.target.wants/$u 2>/dev/null || true
@@ -653,6 +1042,47 @@ if command -v systemctl >/dev/null 2>&1; then
       ln -sf /lib/systemd/system/$u /etc/systemd/system/multi-user.target.wants/$u 2>/dev/null || true
   done
 fi
+# Live images that ship ufw ENABLED (septor: DEFAULT_INPUT_POLICY=DROP)
+# blackhole every inbound packet at boot — sshd included — so wait-ssh
+# only ever sees handshake i/o timeouts. 'ufw allow' is unsafe inside
+# the chroot (it would program the HOST iptables), so splice the ACCEPT
+# rule into user.rules directly; ufw.service loads it at guest boot.
+# The rest of the firewall policy is left untouched.
+if [ -f /etc/ufw/ufw.conf ] && grep -q '^ENABLED=yes' /etc/ufw/ufw.conf && \
+   [ -f /etc/ufw/user.rules ] && ! grep -q -- '--dport 22' /etc/ufw/user.rules; then
+  sed -i '/^### RULES ###/a -A ufw-user-input -p tcp -m tcp --dport 22 -j ACCEPT' \
+    /etc/ufw/user.rules
+fi
+# firewalld (solydxk): the public zone's default policy drops all
+# inbound — sshd runs yet :22 never answers (handshake i/o timeout,
+# same signature as ufw). The clone is a provisioning test guest, so
+# disable the daemon outright instead of carving zone rules.
+if [ -f /etc/firewalld/firewalld.conf ] || command -v firewall-cmd >/dev/null 2>&1; then
+  systemctl disable firewalld >/dev/null 2>&1 || true
+  chkconfig firewalld off >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/multi-user.target.wants/firewalld.service \
+        /etc/systemd/system/dbus-org.fedoraproject.FirewallD1.service \
+        /etc/dbus-1/system-services/org.fedoraproject.FirewallD1.service 2>/dev/null || true
+fi
+# Same blackhole class, other daemons: shorewall/nftables-persistent/
+# ferm all program INPUT DROP policies that wait-ssh cannot see past.
+for u in shorewall shorewall6 netfilter-persistent nftables iptables ferm; do
+  systemctl disable "$u" >/dev/null 2>&1 || true
+  chkconfig "$u" off >/dev/null 2>&1 || true
+done
+# pcscd (smart card daemon) can never work in a QEMU guest — no
+# reader exists, so pcscd.socket fails at boot and drags
+# system_state to degraded (sparkylinux svc-systemd rc=1).
+systemctl mask pcscd.socket pcscd.service >/dev/null 2>&1 || true
+# grub-btrfsd regenerates grub-btrfs.cfg — meaningless on the ext4
+# clone root and its unit fails at boot (spirallinux svc-systemd).
+systemctl mask grub-btrfsd.service grub-btrfsd.path grub-btrfsd.timer >/dev/null 2>&1 || true
+# libvirt daemons need /dev/kvm — absent inside a QEMU guest, so the
+# units fail at boot and drag system_state to degraded (ultimate-
+# edition). Test guests never virtualize; mask the whole stack.
+for u in libvirtd.service virtqemud.service virtlogd.service virtlockd.service; do
+  systemctl mask "$u" >/dev/null 2>&1 || true
+done
 # sysvinit inittab fallback (devuan/slackware-family)
 if [ -f /etc/inittab ] && ! grep -q 'ttyS0' /etc/inittab; then
   echo 'T0:23:respawn:/sbin/getty -L ttyS0 115200 vt100' >> /etc/inittab
@@ -696,6 +1126,16 @@ DHCP=yes
 NET
 [ -f /etc/dhcpcd.conf ] && ! grep -q '^denyinterfaces' /etc/dhcpcd.conf || true
 
+# apt/dpkg coherence: live payloads can leave packages half-configured
+# or with broken deps after the clone strips live-session bits
+# (spirallinux pkg-apt rc=1). Finish pending configures and let apt -f
+# repair what it can over slirp — residual incoherence stays the
+# envcheck's honest verdict.
+if command -v apt-get >/dev/null 2>&1; then
+  dpkg --configure -a >/dev/null 2>&1 || true
+  apt-get -f install -y >/dev/null 2>&1 || true
+fi
+
 # --- serial console into the installed system ------------------------
 mkdir -p /etc/default /etc/kernel/cmdline.d
 echo 'console=ttyS0' > /etc/kernel/cmdline.d/qp-serial.conf
@@ -720,14 +1160,157 @@ if [ ! -d /usr/lib/grub/i386-pc ] && [ ! -d /usr/share/grub2/i386-pc ]; then
 fi
 { [ -d /usr/lib/grub/i386-pc ] || [ -d /usr/share/grub2/i386-pc ]; } || \
   { echo "${TM}FAIL__ nogrub"; exit 1; }
-grub-install --target=i386-pc --boot-directory=/boot "$DISK" 2>&1 | tail -6 || \
-  grub2-install --target=i386-pc --boot-directory=/boot "$DISK" 2>&1 | tail -6 || \
-  { echo "${TM}FAIL__ grubinstall"; exit 1; }
+# 'cmd | tail' would mask the installer's exit status (tail always
+# wins) — capture to a file so a missing grub-install still reaches
+# the grub2-install fallback and FAIL__ grubinstall.
+{ grub-install --target=i386-pc --boot-directory=/boot "$DISK" >/tmp/qp-grub1.log 2>&1 && tail -6 /tmp/qp-grub1.log; } || \
+{ grub2-install --target=i386-pc --boot-directory=/boot "$DISK" >/tmp/qp-grub2.log 2>&1 && tail -6 /tmp/qp-grub2.log; } || \
+{ tail -6 /tmp/qp-grub1.log /tmp/qp-grub2.log 2>/dev/null; echo "${TM}FAIL__ grubinstall"; exit 1; }
+# 10_linux only globs /boot/vmlinuz-* — a kernel borrowed from the
+# live medium under its bare name (lliurex ships 'vmlinuz', no
+# version suffix) yields ZERO menuentries: the installed disk parks
+# at the GRUB menu forever (lliurex-16.06 wait-ssh; disk autopsy
+# showed grub.cfg with only memtest86+). Derive the suffix from the
+# matching initrd and alias the kernel to the Debian pairing.
+if [ -f /boot/vmlinuz ] && ! ls /boot/vmlinuz-* >/dev/null 2>&1; then
+  I=$(ls /boot/initrd.img-* /boot/initramfs-* /boot/initrd-* /boot/initrd.img /boot/initrd /boot/initramfs.img /boot/initramfs 2>/dev/null | head -1)
+  V=$(basename "$I" 2>/dev/null | sed 's/^initrd\.img-//; s/^initramfs-//; s/^initrd-//; s/^initrd\.img$//; s/^initrd$//; s/^initramfs\.img$//; s/^initramfs$//')
+  [ -z "$V" ] && V=$(uname -r 2>/dev/null)
+  [ -n "$V" ] && {
+    # cp -L not ln -f: a symlinked /boot/vmlinuz hardlinked under the
+    # versioned name aliases the LINK inode — when its target text is
+    # the versioned name itself (Ubuntu initrd.img -> initrd.img-V
+    # convention) the result is a self-referential ELOOP that even
+    # mkinitramfs cannot overwrite (robolinux noinitramfs).
+    cp -fL /boot/vmlinuz "/boot/vmlinuz-$V" 2>/dev/null || \
+      cp -f /boot/vmlinuz "/boot/vmlinuz-$V"
+    # 10_linux only emits entries for vmlinuz-X paired with
+    # initrd.img-X — a bare 'initrd'/'initramfs' borrow never pairs,
+    # so also expose the ramdisk under the Debian versioned name.
+    B=$(basename "$I" 2>/dev/null)
+    case "$B" in
+      initrd.img-*|initramfs-*) : ;;
+      *) [ -n "$B" ] && { cp -fL "/boot/$B" "/boot/initrd.img-$V" 2>/dev/null || \
+           rm -f "/boot/initrd.img-$V"; } ;;
+    esac
+  } || true
+fi
+# Vendor spellings 10_linux doesn't glob: pisi ships
+# /boot/kernel-<rel> + /boot/initramfs-<rel> (no .img, no vmlinuz-
+# prefix). Alias both halves to the Debian pairing so the entry is
+# emitted instead of dying at nogrubentry.
+for K in /boot/kernel-* /boot/bzImage-* /boot/bzimage-*; do
+  [ -f "$K" ] || continue
+  B=$(basename "$K")
+  V=${B#kernel-}; V=${V#bzImage-}; V=${V#bzimage-}; V=${V%.img}
+  [ -n "$V" ] && [ "$V" != "$B" ] || continue
+  [ -e "/boot/vmlinuz-$V" ] || ln -sf "$B" "/boot/vmlinuz-$V" 2>/dev/null || \
+    cp -f "$K" "/boot/vmlinuz-$V"
+done
+for I in /boot/initramfs-*; do
+  [ -f "$I" ] || continue
+  B=$(basename "$I")
+  V=$(echo "$B" | sed 's/^initramfs-//; s/\.img$//')
+  [ -n "$V" ] && [ "$V" != "$B" ] || continue
+  ls /boot/initrd.img-$V /boot/initramfs-$V.img >/dev/null 2>&1 && continue
+  ln -sf "$B" "/boot/initrd.img-$V" 2>/dev/null || \
+    cp -f "$I" "/boot/initrd.img-$V"
+done
+# Same pairing gap the other way: the clone can bring a versioned
+# vmlinuz-* whose initrd never made it into /boot (squashfs /boot
+# ships kernel only). Backfill initrd.img-<ver> from any ramdisk on
+# disk so 10_linux still emits the entry.
+for K in /boot/vmlinuz /boot/vmlinuz-*; do
+  [ -f "$K" ] || continue
+  V=${K#/boot/vmlinuz}; V=${V#-}
+  [ -z "$V" ] && continue
+  ls /boot/initrd.img-$V /boot/initramfs-$V.img /boot/initrd-$V* \
+     /boot/initramfs-$V.img >/dev/null 2>&1 && continue
+  # Only unversioned ramdisks are safe donors — pairing a vmlinuz-X
+  # with initrd.img-Y (different version) boots a broken initramfs.
+  I=$(ls /boot/initrd.img /boot/initrd /boot/initramfs.img /boot/initramfs 2>/dev/null | head -1)
+  # cp -L dereferences symlink donors (Ubuntu's initrd.img ->
+  # initrd.img-V); ln -f would hardlink the link inode into a
+  # self-referential loop mkinitramfs cannot overwrite. When no
+  # usable donor exists (live /boot kept only medium-pointing
+  # symlinks — robolinux) synthesize the ramdisk now: update-grub
+  # below emits the entry only when initrd.img-$V is already real.
+  if [ -n "$I" ] && [ -e "$I" ]; then
+    cp -fL "$I" "/boot/initrd.img-$V" 2>/dev/null || \
+      rm -f "/boot/initrd.img-$V"
+  else
+    { command -v update-initramfs >/dev/null 2>&1 && \
+      update-initramfs -c -k "$V" >/dev/null 2>&1; } || \
+    { command -v mkinitramfs >/dev/null 2>&1 && \
+      mkinitramfs -o "/boot/initrd.img-$V" "$V" >/dev/null 2>&1; } || true
+  fi
+done
+# Slackware-live clones (slackel/slax/wifislax/porteus): the ISO
+# initrd is the live union-mount ramdisk — borrowed or not, it can
+# never boot bare ext4 (slackware's hunts LABEL=LIVE, porteus's
+# re-mounts .xzm). Every Slackware userland ships /sbin/mkinitrd —
+# build the real ramdisk from /lib/modules/<rel> and alias both
+# halves into the vmlinuz-<rel>/initrd.img-<rel> pairing 10_linux
+# globs, BEFORE update-grub snapshots /boot.
+case "$OSNAME" in
+  slackel|slax|wifislax|porteus)
+    if command -v mkinitrd >/dev/null 2>&1 && \
+       ! ls /boot/initrd.img-* >/dev/null 2>&1; then
+      for m in /lib/modules/*/; do
+        rel=$(basename "$m")
+        # mkinitrd wants the kernel image under its release name —
+        # expose the borrowed/union kernel as vmlinuz-<rel> first.
+        if ! ls /boot/vmlinuz-$rel /boot/vmlinuz-huge-$rel \
+             /boot/vmlinuz-generic-$rel >/dev/null 2>&1; then
+          K=$(ls /boot/vmlinuz /boot/vmlinuz-* /boot/kernel* \
+                /boot/bzImage* 2>/dev/null | head -1)
+          [ -n "$K" ] && cp -fL "$K" "/boot/vmlinuz-$rel" 2>/dev/null || true
+        fi
+        mkinitrd -c -k "$rel" >/tmp/qp-ir.log 2>&1 || continue
+        # mkinitrd emits /boot/initrd-<rel>.img (or initrd.img) —
+        # normalize to the Debian-paired name 10_linux globs.
+        NEW=$(ls -t /boot/initrd* 2>/dev/null | head -1)
+        [ -n "$NEW" ] && [ "$NEW" != "/boot/initrd.img-$rel" ] && \
+          cp -f "$NEW" "/boot/initrd.img-$rel" 2>/dev/null || true
+        [ -e "/boot/vmlinuz-$rel" ] || \
+          { K=$(ls /boot/vmlinuz /boot/vmlinuz-* 2>/dev/null | head -1); \
+            [ -n "$K" ] && cp -fL "$K" "/boot/vmlinuz-$rel"; }
+        break
+      done
+    fi
+    ;;
+  minios)
+    # minios ships vmlinuz_<ver>/initrfs_<ver>.img — underscore names
+    # match no grub glob, and the live initrfs is module-mount poison.
+    # Pair kernel+ramdisk to /lib/modules/<rel> and regenerate the
+    # initrd with the Debian tools the trixie userland carries.
+    for m in /lib/modules/*/; do
+      rel=$(basename "$m")
+      K=$(ls /boot/vmlinuz /boot/vmlinuz-* /boot/vmlinuz_* /boot/kernel* \
+            2>/dev/null | grep -v "vmlinuz-$rel" | head -1)
+      [ -n "$K" ] && cp -fL "$K" "/boot/vmlinuz-$rel" 2>/dev/null || true
+      { command -v update-initramfs >/dev/null 2>&1 && \
+        update-initramfs -c -k "$rel" >/dev/null 2>&1; } || \
+      { command -v mkinitramfs >/dev/null 2>&1 && \
+        mkinitramfs -o "/boot/initrd.img-$rel" "$rel" >/dev/null 2>&1; } || true
+      [ -e "/boot/initrd.img-$rel" ] && break
+    done
+    ;;
+esac
 (update-grub 2>&1 || grub-mkconfig -o /boot/grub/grub.cfg 2>&1 || \
   grub2-mkconfig -o /boot/grub2/grub.cfg 2>&1 || \
   grub-mkconfig -o /boot/grub2/grub.cfg 2>&1) | tail -5 || true
 [ -s /boot/grub/grub.cfg ] || [ -s /boot/grub2/grub.cfg ] || \
   { echo "${TM}FAIL__ nogrubcfg"; exit 1; }
+# A non-empty grub.cfg can still lack a Linux entry — 10_linux emits
+# nothing when no /boot/vmlinuz-* pairs with an initrd (the bare
+# 'vmlinuz' borrow above), leaving only memtest86+ and parking the
+# installed disk at the menu forever. Fail loudly here instead of
+# dying silently at wait-ssh. memtest86+ entries use linux16 too, so
+# match the kernel-ish path, not the command word.
+GCFG=/boot/grub/grub.cfg; [ -s "$GCFG" ] || GCFG=/boot/grub2/grub.cfg
+grep -qiE '^[[:space:]]*(linux|linuxefi|linux16)[[:space:]]+[^[:space:]]*(vmlinuz|bzimage|kernel|linux|image|zimage)' "$GCFG" || \
+  { echo "${TM}FAIL__ nogrubentry"; exit 1; }
 # Regenerate the initramfs — the clone carries the LIVE image's ramdisk
 # whose hooks expect a cdrom/overlay, not a bare ext4 root (D24/D25
 # class: a silent miss here turns into a wait-ssh timeout on a guest
@@ -735,6 +1318,7 @@ grub-install --target=i386-pc --boot-directory=/boot "$DISK" 2>&1 | tail -6 || \
 # own initrfs by design — same file is the installed boot path — so
 # only the live-bound families fail loudly when no regen tool ran.
 IRLOG=/tmp/qp-ir.log; : > "$IRLOG"; IR_OK=
+IRM=/tmp/qp-ir-mark; touch "$IRM"
 for t in "update-initramfs -u -k all" "dracut --regenerate-all --force" "mkinitcpio -P" "dracut -f"; do
   command -v "${t%% *}" >/dev/null 2>&1 || continue
   $t >>"$IRLOG" 2>&1 && { IR_OK=1; break; }
@@ -749,10 +1333,84 @@ if [ -z "$IR_OK" ] && command -v mkinitcpio >/dev/null 2>&1; then
       >>"$IRLOG" 2>&1 && IR_OK=1 && break
   done
 fi
+# Stale hook refs: mkinitcpio.conf.d can name hooks whose provider
+# package never shipped in the clone (limine's btrfs-overlayfs on
+# omarchy) — "Hook 'x' cannot be found" fails every preset. Strip
+# unresolvable hook names from the mkinitcpio config and retry.
+if [ -z "$IR_OK" ] && command -v mkinitcpio >/dev/null 2>&1 && \
+   grep -q "cannot be found" "$IRLOG" 2>/dev/null; then
+  for h in $(grep -o "Hook '[^']*' cannot be found" "$IRLOG" | \
+            sed "s/.*'\\([^']*\\)'.*/\\1/" | sort -u | head -6); do
+    for f in /etc/mkinitcpio.conf /etc/mkinitcpio.conf.d/*.conf \
+             /etc/mkinitcpio.d/*.preset; do
+      [ -f "$f" ] && sed -i -E \
+        "s/(^|[^a-zA-Z0-9_-])${h}([^a-zA-Z0-9_-]|$)/\\1 \\2/g" \
+        "$f" 2>/dev/null || true
+    done
+  done
+  mkinitcpio -P >>"$IRLOG" 2>&1 && IR_OK=1
+  if [ -z "$IR_OK" ]; then
+    for k in /boot/vmlinuz-*; do
+      [ -f "$k" ] || continue
+      mkinitcpio -k "$k" -g "/boot/initramfs-${k##*/vmlinuz-}.img" \
+        >>"$IRLOG" 2>&1 && IR_OK=1 && break
+    done
+  fi
+fi
+# Silent no-op guard: update-initramfs exits 0 while doing nothing
+# when its read-only-media check fires — inside the chroot
+# /proc/cmdline still carries the LIVE boot args (boot=casper/live),
+# so lliurex-16.06 shipped the live ramdisk untouched and died at
+# wait-ssh. A genuine regen leaves a fresh initrd* under the image
+# roots; when nothing is newer than the marker, drive mkinitramfs
+# per kernel — the low-level generator has no such guard.
+if [ -n "$IR_OK" ] && command -v find >/dev/null 2>&1 && \
+   ! find /boot /lib/modules /lib/initrd-image /usr/lib/initrd-image \
+     -newer "$IRM" \( -name 'initrd*' -o -name 'initramfs*' -o -name 'initrfs*' \) \
+     -print -quit 2>/dev/null | grep -q .; then
+  IR_OK=
+fi
+if [ -z "$IR_OK" ] && command -v mkinitramfs >/dev/null 2>&1; then
+  for k in /boot/vmlinuz-*; do
+    [ -f "$k" ] || continue
+    rel=${k##*/vmlinuz-}
+    mkinitramfs -o "/boot/initrd.img-$rel" "$rel" >>"$IRLOG" 2>&1 \
+      && IR_OK=1 && break
+  done
+fi
+# Bare /boot/vmlinuz (no -suffix): recover the release from the
+# modules dir the clone carried over.
+if [ -z "$IR_OK" ] && command -v mkinitramfs >/dev/null 2>&1; then
+  for m in /lib/modules/*/; do
+    rel=$(basename "$m")
+    mkinitramfs -o "/boot/initrd.img-$rel" "$rel" >>"$IRLOG" 2>&1 \
+      && IR_OK=1 && break
+  done
+fi
+# Slackware userlands ship /sbin/mkinitrd instead — it builds
+# /boot/initrd-<rel>.img from /lib/modules/<rel> (slackware-live
+# kernels carry -huge/-generic release suffixes).
+if [ -z "$IR_OK" ] && command -v mkinitrd >/dev/null 2>&1; then
+  for m in /lib/modules/*/; do
+    rel=$(basename "$m")
+    mkinitrd -c -k "$rel" >>"$IRLOG" 2>&1 && IR_OK=1 && break
+  done
+fi
 tail -8 "$IRLOG" 2>/dev/null || true
 `)
 	fmt.Fprintf(b, "[ -n \"$IR_OK\" ] || [ \"%s\" = modular ] || \\\n  { echo \"${TM}FAIL__ noinitramfs\"; exit 1; }\n", fam)
-	b.WriteString(`sync
+	b.WriteString(`# grub.cfg was generated BEFORE the initramfs regen — when the
+# pre-regen initrd.img-$V was absent or a dangling live-image symlink,
+# 10_linux emitted the linux line with NO initrd stanza and the
+# installed kernel boots bare: virtio_blk is a module, /dev/vda1 never
+# appears, panic "Unable to mount root fs on unknown-block(0,0)"
+# (vanillaos-22.10). Re-run grub config now that a real initrd exists.
+if [ -n "$IR_OK" ]; then
+  (update-grub 2>&1 || grub-mkconfig -o /boot/grub/grub.cfg 2>&1 || \
+    grub2-mkconfig -o /boot/grub2/grub.cfg 2>&1 || \
+    grub-mkconfig -o /boot/grub2/grub.cfg 2>&1) | tail -3 || true
+fi
+sync
 CHROOT
 
 echo "__LIVECLONE_DONE__"

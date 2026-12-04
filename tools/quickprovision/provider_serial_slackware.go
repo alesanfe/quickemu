@@ -45,15 +45,22 @@ func (s *slackwareLive) prepare(r *runCtx) error {
 		return fmt.Errorf("conf %s has no iso= — is this a Slackware ISO VM?", r.confPath)
 	}
 	iso = resolveConfPath(r.confPath, iso)
-	// The ISO ships kernels/huge.s/bzImage (15.0 has no hugesmp —
-	// the old "hugesmp" prefix only worked because basename matching
-	// ignores the parent). SLACK_KERNEL must name the variant the
-	// initramfs actually carries modules for: huge.s, exactly like
-	// every isolinux label — hugesmp.s left the guest without its
-	// storage drivers and dracut dropped to emergency mode on the
-	// real KVM run.
-	kern, err := extractBootfiles(iso, "kernels", r.vmDir,
-		[]string{"bzimage"})
+	// The ISO nests the kernel under kernels/<variant>/bzImage and
+	// every isolinux label boots it with SLACK_KERNEL=<variant> —
+	// the initramfs only carries modules for that flavour, so the
+	// extracted kernel and boot_args must name the same variant.
+	// 15.0 ships huge.s alone (hugesmp is gone); older media may
+	// only carry hugesmp.s, so probe in preference order.
+	var kern map[string]string
+	variant := ""
+	var err error
+	for _, v := range []string{"huge.s", "hugesmp.s"} {
+		if kern, err = extractBootfiles(iso, "kernels/"+v, r.vmDir,
+			[]string{"bzimage"}); err == nil {
+			variant = v
+			break
+		}
+	}
 	if err != nil {
 		return fmt.Errorf("slackware kernel: %w", err)
 	}
@@ -87,7 +94,7 @@ func (s *slackwareLive) prepare(r *runCtx) error {
 	// Mirrors the ISO's isolinux append line minus the initrd key the
 	// launcher adds itself.
 	edits["boot_args"] = "console=ttyS0 load_ramdisk=1 prompt_ramdisk=0 rw " +
-		"printk.time=0 SLACK_KERNEL=huge.s"
+		"printk.time=0 SLACK_KERNEL=" + variant
 	return confSet(r.confPath, edits)
 }
 

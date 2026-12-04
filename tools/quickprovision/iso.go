@@ -99,9 +99,27 @@ var (
 var errISOLimit = errors.New("ISO9660 resource limit exceeded")
 
 // isoBudget tracks entries visited and bytes copied during one walk.
+// maxFile/maxTotal override the global caps when non-zero — payloads
+// like KIWI .raw.squashfs legitimately exceed the 2GiB file cap.
 type isoBudget struct {
-	entries int
-	bytes   int64
+	entries  int
+	bytes    int64
+	maxFile  int64
+	maxTotal int64
+}
+
+func (b *isoBudget) fileCap() int64 {
+	if b.maxFile > 0 {
+		return b.maxFile
+	}
+	return isoMaxFile
+}
+
+func (b *isoBudget) totalCap() int64 {
+	if b.maxTotal > 0 {
+		return b.maxTotal
+	}
+	return isoMaxTotal
 }
 
 // enter records one directory visit at the given depth.
@@ -117,12 +135,13 @@ func (b *isoBudget) enter(depth int) error {
 // size is the ISO-declared extent length — a cheap pre-check before
 // reading; the LimitReader still catches understated extents.
 func (b *isoBudget) copy(w io.Writer, r io.Reader, size int64) error {
-	if size > isoMaxFile {
+	cap := b.fileCap()
+	if size > cap {
 		return errISOLimit
 	}
-	n, err := io.Copy(w, io.LimitReader(r, isoMaxFile+1))
+	n, err := io.Copy(w, io.LimitReader(r, cap+1))
 	b.bytes += n
-	if n > isoMaxFile || b.bytes > isoMaxTotal {
+	if n > cap || b.bytes > b.totalCap() {
 		return errISOLimit
 	}
 	return err
@@ -434,7 +453,10 @@ func extractDirPair(isoPath, isoDir, outDir string) (got map[string]string, err 
 	var kernName, initName string
 	var nK, nI int
 	for _, k := range kids {
-		if k.IsDir() || k.Mode()&os.ModeSymlink != 0 {
+		// Zero-length placeholders (minios ships VMLINUZ./INITRFS.IMG
+		// stubs beside the real versioned pair) are never bootable —
+		// counting them breaks the exactly-1+1 invariant.
+		if k.IsDir() || k.Mode()&os.ModeSymlink != 0 || k.Size() == 0 {
 			continue
 		}
 		name := strings.ToLower(strings.SplitN(k.Name(), ";", 2)[0])

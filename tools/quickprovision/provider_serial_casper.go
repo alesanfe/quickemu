@@ -179,8 +179,23 @@ echo "ISO=$ISO"
 # Firmware is detected live: /sys/firmware/efi only exists under
 # OVMF/AAVMF. mythbuntu 16.04 and other legacy-boot media need a
 # grub-pc MBR install — an ESP-only layout would never boot SeaBIOS.
-DISK=/dev/vda
-[ -b "$DISK" ] || DISK=/dev/sda
+# Bare initramfs shells can lack /dev nodes for the target disk
+# (galliumos baytrail: neither vda nor sda existed — the devtmpfs
+# mount silently failed). Probe the usual names, then /sys/block
+# with mknod for whatever devtmpfs never populated.
+DISK=
+for n in vda sda hda nvme0n1 mmcblk0; do
+  [ -b "/dev/$n" ] && { DISK="/dev/$n"; break; }
+done
+if [ -z "$DISK" ]; then
+  for e in /sys/block/*/dev; do
+    n=$(basename "$(dirname "$e")")
+    case "$n" in sr*|loop*|ram*|fd*|zram*|dm-*) continue;; esac
+    [ -b "/dev/$n" ] || mknod "/dev/$n" b $(cat "$e" | tr ':' ' ') 2>/dev/null || true
+    [ -b "/dev/$n" ] && { DISK="/dev/$n"; break; }
+  done
+fi
+[ -n "$DISK" ] || DISK=/dev/vda
 wipefs -a "$DISK" 2>/dev/null || true
 EFI=0
 [ -d /sys/firmware/efi ] && EFI=1
@@ -207,11 +222,22 @@ mount "$ROOTPART" /mnt/dst
 # Extract into a fresh leaf dir, then rename the tree up: same ext4, so
 # mv is metadata-only. The dotfile loop tolerates an empty match.
 rm -rf /mnt/dst/.rootfs
-unsquashfs -d /mnt/dst/.rootfs -processors "$(nproc 2>/dev/null || echo 4)" "$SQ" \
-  || { echo "__CASPER_INSTALL_FAIL__ unsquashfs"; exit 1; }
-mv /mnt/dst/.rootfs/* /mnt/dst/ 2>/dev/null || true
-for f in /mnt/dst/.rootfs/.[!.]*; do [ -e "$f" ] && mv "$f" /mnt/dst/; done
-rm -rf /mnt/dst/.rootfs
+if command -v unsquashfs >/dev/null 2>&1; then
+  unsquashfs -d /mnt/dst/.rootfs -processors "$(nproc 2>/dev/null || echo 4)" "$SQ" \
+    || { echo "__CASPER_INSTALL_FAIL__ unsquashfs"; exit 1; }
+  mv /mnt/dst/.rootfs/* /mnt/dst/ 2>/dev/null || true
+  for f in /mnt/dst/.rootfs/.[!.]*; do [ -e "$f" ] && mv "$f" /mnt/dst/; done
+  rm -rf /mnt/dst/.rootfs
+else
+  # Lives without squashfs-tools (osgeolive ships none): loop-mount
+  # the image read-only and stream the tree across — same payload,
+  # no extractor binary needed.
+  mkdir -p /mnt/src
+  mount -o loop,ro "$SQ" /mnt/src || { echo "__CASPER_INSTALL_FAIL__ sqmount"; exit 1; }
+  tar -C /mnt/src -cf - . | tar -C /mnt/dst -xf - || \
+    { umount /mnt/src 2>/dev/null; echo "__CASPER_INSTALL_FAIL__ sqcopy"; exit 1; }
+  umount /mnt/src
+fi
 echo "unsquashfs done $(date +%s)"
 sync
 
@@ -258,7 +284,8 @@ fi
 echo ` + p.Identity.Hostname + ` > /mnt/dst/etc/hostname
 HOST=` + p.Identity.Hostname + `
 grep -q "$HOST" /mnt/dst/etc/hosts || echo "127.0.1.1 $HOST" >> /mnt/dst/etc/hosts
-cat /proc/sys/kernel/random/uuid > /mnt/dst/etc/machine-id
+cat /proc/sys/kernel/random/uuid | tr -d '-' > /mnt/dst/etc/machine-id 2>/dev/null || true
+cp /mnt/dst/etc/machine-id /mnt/dst/var/lib/dbus/machine-id 2>/dev/null || true
 
 mkdir -p /mnt/dst/etc/default
 cat > /mnt/dst/etc/default/grub <<'EOF'
@@ -322,7 +349,30 @@ chmod 440 /etc/sudoers.d/` + u + `
 # provision stage needs sshd, so fetch it now while the run still owns
 # the guest. The static 10.0.2.x config above reaches the QEMU nat.
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -o Acquire::Retries=3
+# Live media ship a deb cdrom:[...] source whose pool has no Release
+# file — apt-get update exits 100 on the Err line forever (caine/
+# linuxlite noble). The entry is useless anyway: packages come from
+# the archive. Drop cdrom: lines before touching the network.
+sed -i '/cdrom:/d' /etc/apt/sources.list /etc/apt/sources.list.d/*.list 2>/dev/null || true
+# EOL suites vanish from archive./security.ubuntu.com — apt-get update
+# dies on the codename flip under set -e before any package can land
+# (rhino-linux mantic→tenacious, vitalinux bionic PPAs). old-releases
+# still serves every EOL suite: rewrite once and retry; dead PPAs
+# stay dead but the main archive revives.
+# qupdate: --allow-releaseinfo-change accepts repos whose Release
+# file moved codename/suite under the live media's feet (rhino's
+# ./devel mantic→tenacious — old-releases can't serve devel, only
+# the live archive can). Old apt lacks the flag → plain update.
+# http(s)::Timeout bounds dead-repo stalls: distros ship 20+ repos
+# and each dead one otherwise burns Retries×120s inside the 45min
+# install window (vitalinux).
+qupdate() { apt-get --allow-releaseinfo-change "$@" update 2>/dev/null || apt-get "$@" update; }
+# Install FIRST: the squashfs already ships apt lists, so the common
+# case never touches the network at all — a repo-heavy distro's
+# update otherwise burns the whole install window fetching lists
+# (vitalinux: ~20 repos, still reading Packages at the 90min cap).
+# Update runs only as the fallback when the stale lists can't
+# satisfy the transaction.
 # The desktop squashfs ships an older openssh-client than the mirror's
 # openssh-server needs — plain 'install' holds the installed client
 # back and fails the whole transaction (seen live on lubuntu-24.04:
@@ -336,9 +386,21 @@ apt-get update -o Acquire::Retries=3
 CHROOT_EFI=0
 [ -d /sys/firmware/efi ] && CHROOT_EFI=1
 if [ "$CHROOT_EFI" = 1 ]; then GRUBPKG=grub-efi-amd64-bin; else GRUBPKG=grub-pc; fi
-apt-get install -y --no-install-recommends openssh-client openssh-server qemu-guest-agent "$GRUBPKG" ||
-{ apt-get -y --fix-broken install &&
-  apt-get install -y --no-install-recommends openssh-client openssh-server qemu-guest-agent "$GRUBPKG"; }
+# --allow-downgrades: the reverse skew also exists — the squashfs can
+# carry a NEWER point release than the repo's candidate (boot-repair:
+# client 1:8.9p1-3ubuntu0.1 installed, server pinned =1:8.9p1-3), and
+# apt refuses the transaction without it ("held broken packages").
+apt-get install -y --allow-downgrades --no-install-recommends openssh-client openssh-server qemu-guest-agent "$GRUBPKG" || {
+  qupdate -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 || {
+    sed -i -e 's|archive\.ubuntu\.com|old-releases.ubuntu.com|g' \
+           -e 's|security\.ubuntu\.com|old-releases.ubuntu.com|g' \
+           /etc/apt/sources.list /etc/apt/sources.list.d/*.list 2>/dev/null || true
+    qupdate -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Check-Valid-Until=false || true
+  }
+  apt-get install -y --allow-downgrades --no-install-recommends openssh-client openssh-server qemu-guest-agent "$GRUBPKG" ||
+  { apt-get -y --fix-broken install &&
+    apt-get install -y --allow-downgrades --no-install-recommends openssh-client openssh-server qemu-guest-agent "$GRUBPKG"; }
+} || { echo "__CASPER_INSTALL_FAIL__ apt"; exit 1; }
 systemctl enable ssh.service ssh.socket NetworkManager qemu-guest-agent 2>/dev/null || true
 
 if [ "$CHROOT_EFI" = 1 ]; then

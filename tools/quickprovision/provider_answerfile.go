@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // --- Windows / Windows Server autounattend --------------------------
@@ -180,9 +181,12 @@ func (d *debianPreseed) prepare(r *runCtx) error {
 	}
 	if err != nil {
 		// isolinux-layout d-i media (devuan netinstall) names the
-		// kernel "linux", not "vmlinuz", under boot/isolinux/.
+		// kernel "linux", not "vmlinuz", under boot/isolinux/;
+		// trisquel 12 flattens the pair to ISO root. "" is the
+		// whole-disc fallback — tried last so a stray same-named
+		// file deeper in a standard layout never shadows it.
 		names = []string{"linux", "initrd.gz"}
-		dirs = append([]string{"boot/isolinux", "isolinux"}, dirs...)
+		dirs = append(append([]string{"boot/isolinux", "isolinux"}, dirs...), "")
 		for _, dir := range dirs {
 			got, err = extractBootfiles(iso, dir, r.vmDir, names)
 			if err == nil {
@@ -295,9 +299,11 @@ func (a *anacondaKickstart) prepare(r *runCtx) error {
 		kernel: "vmlinuz",
 		initrd: "initrd.img",
 		// live-anaconda ISOs (ultramarine) keep the loader pair under
-		// boot/ with an initramfs.img name instead of images/pxeboot.
+		// boot/ with an initramfs.img name instead of images/pxeboot;
+		// ROSA 13 flattens the pair to ISO root with a 0 suffix.
 		alts: []seedBootLayout{
 			{isoDir: "boot", kernel: "vmlinuz", initrd: "initramfs.img"},
+			{isoDir: "", kernel: "vmlinuz0", initrd: "initrd0.img"},
 		},
 		bootErr: "anaconda boot files",
 		answer:  "ks.cfg",
@@ -374,10 +380,17 @@ func (m *mageiaAutoinst) sshUser(p *Profile) string { return p.Identity.Username
 
 func (m *mageiaAutoinst) prepare(r *runCtx) error {
 	return prepareSeedBoot(r, seedBootSpec{
-		noISO:   "is this the mageia DVD VM?",
-		isoDir:  "isolinux/x86_64",
-		kernel:  "vmlinuz",
-		initrd:  "all.rdz",
+		noISO:  "is this the mageia DVD VM?",
+		isoDir: "isolinux/x86_64",
+		kernel: "vmlinuz",
+		initrd: "all.rdz",
+		// Mageia 10 dropped isolinux entirely — grub2-only media
+		// keeps the same drakx loader pair under /boot/ (verified on
+		// the 10.0 DVD: /boot/vmlinuz + /boot/all.rdz, grub entry
+		// boots them with the same automatic=method:cdrom args).
+		alts: []seedBootLayout{
+			{isoDir: "boot", kernel: "vmlinuz", initrd: "all.rdz"},
+		},
 		bootErr: "drakx boot files",
 		answer:  "auto_inst.cfg.pl",
 		label:   "auto_inst",
@@ -464,10 +477,14 @@ func (o *opensuseAutoyast) prepare(r *runCtx) error {
 // the ISO path; cidata needs no network ordering at all.)
 type kairosConfigURL struct{}
 
-func (k *kairosConfigURL) id() string                 { return "kairos-configurl" }
-func (k *kairosConfigURL) needsSecondBoot() bool      { return true }
-func (k *kairosConfigURL) interactive() bool          { return false }
-func (k *kairosConfigURL) completion() completion     { return completion{kind: completePoweroff} }
+func (k *kairosConfigURL) id() string            { return "kairos-configurl" }
+func (k *kairosConfigURL) needsSecondBoot() bool { return true }
+func (k *kairosConfigURL) interactive() bool     { return false }
+func (k *kairosConfigURL) completion() completion {
+	// Same fast-install shape as k3os-configurl: squashfs copy +
+	// power_off can land under the global 30s dwell floor.
+	return completion{kind: completePoweroff, minDwell: 15 * time.Second}
+}
 func (k *kairosConfigURL) postInstallFiles() []string { return nil }
 func (k *kairosConfigURL) dropConfKeys() []string {
 	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso", "seed"}
