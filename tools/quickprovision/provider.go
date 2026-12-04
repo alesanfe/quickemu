@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/alesanfe/quickemu/tools/qelib"
 	"github.com/simia-tech/crypt"
@@ -85,6 +86,12 @@ type completion struct {
 	kind        completionKind
 	serialRegex string
 	failRegex   string
+	// minDwell overrides the global minPoweroffDwell floor for
+	// installers that legitimately finish faster than 30s — k3os's
+	// config-url install partitions+copies the squashfs and powers
+	// off in ~25s on virtio, tripping the boot-crash guard. Zero
+	// keeps the default.
+	minDwell time.Duration
 }
 
 // providerCtors maps the automation.provider token to its
@@ -135,6 +142,7 @@ var providerCtors = map[string]func() provider{
 	"macos-recovery":             func() provider { return &macosRecovery{} },
 	"macos-golden":               func() provider { return &macosGolden{} },
 	"appliance-image":            func() provider { return &applianceImage{} },
+	"kiwi-raw":                    func() provider { return &kiwiRaw{} },
 	"visual":                     func() provider { return &visualProvider{} },
 	// attach has no conf to pin via TOML — findVMConf(--dir) resolves
 	// it; --attach <target> pins instead.
@@ -244,6 +252,25 @@ func commonConfEdits(r *runCtx) map[string]string {
 		m["secureboot"] = "on"
 	}
 	return m
+}
+
+// fixupSerialConsole retargets console=ttyS0 boot args to the serial
+// device the machine actually exposes: aarch64's virt machine wires
+// -serial to the PL011 (ttyAMA0), not the x86 16550 — a cmdline that
+// only names ttyS0 leaves the kernel printing to a nonexistent port
+// (alpine-arm64's run showed the UEFI banner, then silence for the
+// whole 45m install window). Runs after every provider's prepare so
+// the ~100 hardcoded console=ttyS0 sites stay untouched.
+func (r *runCtx) fixupSerialConsole() error {
+	if r.p.System.Arch != "arm64" && r.p.System.Arch != "aarch64" {
+		return nil
+	}
+	args := confGet(r.confPath, "boot_args")
+	if args == "" || !strings.Contains(args, "console=ttyS0") {
+		return nil
+	}
+	args = strings.ReplaceAll(args, "console=ttyS0", "console=ttyAMA0")
+	return confSet(r.confPath, map[string]string{"boot_args": args})
 }
 
 // freeVNCDisplay returns "host:display" for the lowest VNC display

@@ -86,8 +86,8 @@ func TestAuthKeysYAML(t *testing.T) {
 	if !strings.Contains(y, "ssh-ed25519 PROFILE") || !strings.Contains(y, "ssh-ed25519") {
 		t.Fatalf("keys %q", y)
 	}
-	if strings.Count(y, "- ssh-") != 2 {
-		t.Fatalf("two keys expected: %q", y)
+	if got, want := strings.Count(y, "- ssh-"), len(r.kp.pubLines())+1; got != want {
+		t.Fatalf("%d keys expected, got %d: %q", want, got, y)
 	}
 }
 
@@ -110,6 +110,42 @@ func TestCommonConfEdits(t *testing.T) {
 	r.p.Machine.Boot = "efi"
 	if commonConfEdits(r)["boot"] != "efi" {
 		t.Fatal("boot override")
+	}
+}
+
+func TestFixupSerialConsole(t *testing.T) {
+	r, _ := testRunCtx(t)
+	write := func(args string) {
+		if err := confSet(r.confPath, map[string]string{"boot_args": args}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// amd64 is untouched.
+	write("console=ttyS0 quiet")
+	r.p.System.Arch = "amd64"
+	if err := r.fixupSerialConsole(); err != nil {
+		t.Fatal(err)
+	}
+	if got := confGet(r.confPath, "boot_args"); got != "console=ttyS0 quiet" {
+		t.Fatalf("amd64 args changed: %q", got)
+	}
+	// aarch64 retargets every ttyS0 — incl. the ,115200 spelling.
+	write("console=ttyS0 console=ttyS0,115200 net.ifnames=0")
+	r.p.System.Arch = "aarch64"
+	if err := r.fixupSerialConsole(); err != nil {
+		t.Fatal(err)
+	}
+	want := "console=ttyAMA0 console=ttyAMA0,115200 net.ifnames=0"
+	if got := confGet(r.confPath, "boot_args"); got != want {
+		t.Fatalf("aarch64 args: %q want %q", got, want)
+	}
+	// No console arg → no conf write at all.
+	write("root=/dev/ram0")
+	if err := r.fixupSerialConsole(); err != nil {
+		t.Fatal(err)
+	}
+	if got := confGet(r.confPath, "boot_args"); got != "root=/dev/ram0" {
+		t.Fatalf("console-less args changed: %q", got)
 	}
 }
 

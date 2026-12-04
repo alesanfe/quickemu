@@ -685,7 +685,10 @@ func (r *runCtx) dispatch(ctx context.Context, id string) error {
 	case "acquire-image":
 		return r.acquire(ctx)
 	case "prepare":
-		return r.prov.prepare(r)
+		if err := r.prov.prepare(r); err != nil {
+			return err
+		}
+		return r.fixupSerialConsole()
 	case "launch-install", "launch":
 		if err := r.launch(ctx); err != nil {
 			return err
