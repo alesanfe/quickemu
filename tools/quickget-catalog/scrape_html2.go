@@ -626,11 +626,22 @@ var htmlNZResolvers = map[string]osResolver{
 		return "https://sourceforge.net/projects/archiveos/files/n/nova/nova-" + edition + "-" + release + "-amd64.iso/download", "", nil
 	},
 	"plan9": func(release, edition, arch string) (string, string, error) {
-		iso := "plan9-" + release + ".iso"
+		// get_plan9: archive.org's plan9isosUS item mislabels the 3e
+		// artifact — it is a POSIX tar of the source tree, not a
+		// bootable ISO (verifyISO9660 rejects it). OSUOSL's history
+		// mirror carries real ISO9660 payloads as .iso.bz2 plus a
+		// sha256sum.txt manifest (quickget-vm decompresses .bz2).
+		iso := "plan9-" + release + ".iso.bz2"
 		if release == "4e" {
-			iso = "plan9-4e-latest.iso"
+			iso = "plan9-4e-latest.iso.bz2"
 		}
-		return "https://archive.org/download/plan9isosUS/" + iso, "", nil
+		u := "https://mirrors.osuosl.org/pub/plan9/history/" + iso
+		sha := ""
+		if b, err := fetchString("https://mirrors.osuosl.org/pub/plan9/history/sha256sum.txt"); err == nil {
+			recordSumSource("https://mirrors.osuosl.org/pub/plan9/history/sha256sum.txt")
+			sha = sumForISO(b, iso)
+		}
+		return u, sha, nil
 	},
 	"securityonion": func(release, edition, arch string) (string, string, error) {
 		// get_securityonion: GH releases latest tag → download host ISO.

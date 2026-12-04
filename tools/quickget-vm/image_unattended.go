@@ -268,6 +268,7 @@ var normRules = map[string]normRule{
 	"fedora-coreos":    unExt(".xz", decompressXZ),
 	"opensuse-microos": unExt(".xz", decompressXZ),
 	"9front":           unExt(".gz", decompressGZ),
+	"plan9":            unExt(".bz2", decompressBZ2),
 	"nomadbsd":         unExt(".lzma", decompressLZMA),
 	"redoxos": func(iso, vmPath string) string {
 		if strings.HasSuffix(iso, ".zst") {
