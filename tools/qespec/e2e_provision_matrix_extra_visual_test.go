@@ -474,13 +474,6 @@ var provisionMatrixExtraVisual = []provisionCase{
 		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
 	},
 	{
-		name: "blissos-14-10-3", os: "blissos", release: "14.10.3", edition: "",
-		wantProvide: "visual",
-		wantSteps:   []string{"launch"},
-		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
-		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
-	},
-	{
 		name: "blissos-15-9-2", os: "blissos", release: "15.9.2", edition: "",
 		wantProvide: "visual",
 		wantSteps:   []string{"launch"},
@@ -503,27 +496,6 @@ var provisionMatrixExtraVisual = []provisionCase{
 	},
 	{
 		name: "chimeraos-latest", os: "chimeraos", release: "latest", edition: "",
-		wantProvide: "visual",
-		wantSteps:   []string{"launch"},
-		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
-		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
-	},
-	{
-		name: "coreos-2247-7-0", os: "coreos", release: "2247.7.0", edition: "",
-		wantProvide: "visual",
-		wantSteps:   []string{"launch"},
-		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
-		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
-	},
-	{
-		name: "coreos-2303-4-0", os: "coreos", release: "2303.4.0", edition: "",
-		wantProvide: "visual",
-		wantSteps:   []string{"launch"},
-		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
-		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
-	},
-	{
-		name: "coreos-2345-3-1", os: "coreos", release: "2345.3.1", edition: "",
 		wantProvide: "visual",
 		wantSteps:   []string{"launch"},
 		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
@@ -852,13 +824,6 @@ var provisionMatrixExtraVisual = []provisionCase{
 		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
 	},
 	{
-		name: "educaandos-20-04-2021122201", os: "educaandos", release: "20.04-2021122201", edition: "",
-		wantProvide: "visual",
-		wantSteps:   []string{"launch"},
-		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
-		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
-	},
-	{
 		name: "educaandos-20-04-2024013001", os: "educaandos", release: "20.04-2024013001", edition: "",
 		wantProvide: "visual",
 		wantSteps:   []string{"launch"},
@@ -874,13 +839,6 @@ var provisionMatrixExtraVisual = []provisionCase{
 	},
 	{
 		name: "educaandos-20-04-2025021001", os: "educaandos", release: "20.04-2025021001", edition: "",
-		wantProvide: "visual",
-		wantSteps:   []string{"launch"},
-		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
-		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
-	},
-	{
-		name: "educaandos-v2", os: "educaandos", release: "v2", edition: "",
 		wantProvide: "visual",
 		wantSteps:   []string{"launch"},
 		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
@@ -2322,7 +2280,7 @@ var provisionMatrixExtraVisual = []provisionCase{
 		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
 	},
 	{
-		name: "kaos-2026-09", os: "kaos", release: "2026.09", edition: "",
+		name: "kaos-latest", os: "kaos", release: "latest", edition: "",
 		wantProvide: "visual",
 		wantSteps:   []string{"launch"},
 		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
@@ -3463,13 +3421,8 @@ var provisionMatrixExtraVisual = []provisionCase{
 		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
 	},
 	{
-		name: "steamos-alchemist", os: "steamos", release: "alchemist", edition: "",
-		wantProvide: "visual",
-		wantSteps:   []string{"launch"},
-		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
-		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
-	},
-	{
+		// steamos-alchemist removed: the only public ISO (archive.org
+		// SteamOSDVD) was deleted upstream — nothing to download.
 		name: "subgraph-alpha", os: "subgraph", release: "alpha", edition: "",
 		wantProvide: "visual",
 		wantSteps:   []string{"launch"},
@@ -3743,7 +3696,7 @@ var provisionMatrixExtraVisual = []provisionCase{
 		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
 	},
 	{
-		name: "tsurugi-26-03", os: "tsurugi", release: "26.03", edition: "",
+		name: "tsurugi-25-11", os: "tsurugi", release: "25.11", edition: "",
 		wantProvide: "visual",
 		wantSteps:   []string{"launch"},
 		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,

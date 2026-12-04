@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 )
@@ -203,6 +204,27 @@ func latestDir(base, re string) (string, error) {
 		return "", fmt.Errorf("no dir matching %s in %s", re, base)
 	}
 	return strings.TrimRight(base, "/") + "/" + strings.Trim(best, "/"), nil
+}
+
+// dirsMatching returns every subdirectory of base matching re,
+// greatest version first, deduplicated. Unlike latestDir it exposes
+// the whole candidate set so a resolver can fall through when the
+// newest dir is an empty stub (opencloudos snapshot dirs).
+func dirsMatching(base, re string) ([]string, error) {
+	body, err := fetchString(base)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, m := range regexp.MustCompile(`href="[^"]*?/?(` + re + `)/"`).FindAllStringSubmatch(body, -1) {
+		if !seen[m[1]] {
+			seen[m[1]] = true
+			out = append(out, m[1])
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return versionLess(out[j], out[i]) })
+	return out, nil
 }
 
 // sfLatest resolves a SourceForge project's newest uploaded artifact

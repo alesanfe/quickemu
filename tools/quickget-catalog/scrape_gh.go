@@ -133,6 +133,16 @@ var ghResolvers = map[string]osResolver{
 		}
 		return ghISO("vinc/moros", `moros-v`+ver+`\.bin`)
 	},
+	"ponyos": func(release, edition, arch string) (string, string, error) {
+		// Asset name varies per tag: image.iso (v9/v7), ponyos.iso
+		// (v8/v5/v4), ponyos-base.iso + ponyos-grub.iso (v6 — base is
+		// the system image; the grub demo must not win).
+		re := `download/v[0-9.]+/(image|ponyos|ponyos-base)\.iso`
+		if release != "latest" && release != "" {
+			re = `download/v` + regexp.QuoteMeta(release) + `/(image|ponyos|ponyos-base)\.iso`
+		}
+		return ghISO("klange/ponyos", re)
+	},
 	"harvey": func(release, edition, arch string) (string, string, error) {
 		// harvey-cdrom.iso.bz2 under the "latest" tag (Plan 9 fork).
 		return ghISO("Harvey-OS/harvey", `harvey-cdrom\.iso\.bz2`)

@@ -393,8 +393,20 @@ var sfResolvers = map[string]osResolver{
 	"feren-os": func(release, edition, arch string) (string, string, error) {
 		return sfLatest("ferenos")
 	},
+	"kaos": func(release, edition, arch string) (string, string, error) {
+		// kaosx/ISO on SourceForge; KaOS-YYYY.MM-x86_64.iso, one ISO
+		// per snapshot — latest wins.
+		return sfISO("kaosx", "ISO", `KaOS-[0-9]+\.[0-9]+-x86_64\.iso`)
+	},
 	"linuxfx": func(release, edition, arch string) (string, string, error) {
-		return sfLatest("linuxfxdevil")
+		// The distro renamed to Winux and moved off linuxfxdevil to
+		// the windows-linux project; each release dir is
+		// "<ver>-noble-lts" holding winux-<ver>-noble-lts.iso.
+		dir, err := sfLatestDir("windows-linux", "", `[0-9.]+-noble-lts`)
+		if err != nil {
+			return "", "", err
+		}
+		return sfISOat(dir, `winux-[0-9.]+-noble-lts\.iso`)
 	},
 	"loc-os": func(release, edition, arch string) (string, string, error) {
 		// "Loc-OS <rel>" subdirs; releases carry DE variants, 24 is

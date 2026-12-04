@@ -132,17 +132,35 @@ var htmlNZResolvers = map[string]osResolver{
 		return isoURL, sha, nil
 	},
 	"tsurugi": func(release, edition, arch string) (string, string, error) {
-		// get_tsurugi: nluug index, latest tsurugi_linux_*.iso; fallback.
-		u := "https://ftp.nluug.nl/pub/security/DigitalForensics/tsurugi"
-		body, err := fetchString(u + "/")
-		if err != nil {
-			return "", "", err
+		// get_tsurugi: the public mirrors (nluug/gandi/ovh) stub out
+		// the LAB dir listing with a "mirror sync OK" page — but
+		// archive.org keeps an item per release whose metadata API
+		// carries per-file sha1/md5 digests.
+		item := "tsurugi_linux_" + release
+		// The pinned release's item may not exist upstream (releases
+		// lag the catalog); fall back to the newest tsurugi_linux_*
+		// item on archive.org.
+		if b, err := fetchString("https://archive.org/metadata/" + item); err != nil || !strings.Contains(b, item+".iso") {
+			if q, err2 := fetchString("https://archive.org/advancedsearch.php?q=identifier%3Atsurugi_linux_*&fl%5B%5D=identifier&rows=50&output=json"); err2 == nil {
+				best := ""
+				for _, id := range matchAll(q, `"(tsurugi_linux_[0-9.]+)"`) {
+					if best == "" || versionLess(best[13:], id[13:]) {
+						best = id
+					}
+				}
+				if best != "" {
+					item = best
+				}
+			}
 		}
-		iso := latestMatch(body, `tsurugi_linux_[0-9.]*\.iso`)
-		if iso == "" {
-			iso = fmt.Sprintf("tsurugi_linux_%s.iso", release)
+		sha := ""
+		if b, err := fetchString("https://archive.org/metadata/" + item); err == nil {
+			recordSumSource("https://archive.org/metadata/" + item)
+			if m := regexp.MustCompile(`"name": ?"` + regexp.QuoteMeta(item) + `\.iso"[^}]*?"sha1": ?"([0-9a-f]+)"`).FindStringSubmatch(b); len(m) > 1 {
+				sha = m[1]
+			}
 		}
-		return u + "/" + iso, "", nil
+		return "https://archive.org/download/" + item + "/" + item + ".iso", sha, nil
 	},
 	"tuxedo-os": func(release, edition, arch string) (string, string, error) {
 		// get_tuxedo-os: current.iso link on homepage → checksums/<iso>.sha256.

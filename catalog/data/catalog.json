@@ -4251,8 +4251,8 @@
                   "boot_mode": "both",
                   "support_level": "community",
                   "releases": [
+                        "26.11",
                         "26.8",
-                        "26.7",
                         "26.4"
                   ],
                   "scrape": true,
@@ -7113,14 +7113,13 @@
             {
                   "os": "kaos",
                   "releases": [
-                        "2026.09"
+                        "latest"
                   ],
                   "editions": [],
                   "arch": [
                         "amd64"
                   ],
-                  "url": "https://downloads.sourceforge.net/project/kaosx/ISO",
-                  "iso": "KaOS-%RELEASE%-x86_64.iso",
+                  "scrape": true,
                   "status": "active",
                   "image_type": "iso",
                   "download_mode": "mirror",
@@ -12160,8 +12159,7 @@
                   "arch": [
                         "amd64"
                   ],
-                  "url": "https://github.com/klange/ponyos/releases/download/v%RELEASE%",
-                  "iso": "image.iso",
+                  "scrape": true,
                   "status": "archived",
                   "image_type": "iso",
                   "download_mode": "direct",
@@ -15365,7 +15363,7 @@
                         "amd64"
                   ],
                   "scrape": true,
-                  "status": "archived",
+                  "status": "discontinued",
                   "image_type": "iso",
                   "download_mode": "archived",
                   "license": "redistributable",
@@ -16233,7 +16231,7 @@
             {
                   "os": "tsurugi",
                   "releases": [
-                        "26.03"
+                        "25.11"
                   ],
                   "editions": [],
                   "arch": [

@@ -75,6 +75,15 @@ var miscResolvers = map[string]osResolver{
 		if err != nil {
 			return "", "", err
 		}
+		// finalURL follows redirects but never fails on HTTP status —
+		// verify the ISO exists; 50.0 renamed the artifact to
+		// gnome_os_<ver>-x86_64.iso.
+		if alt := fmt.Sprintf("gnome_os_%s-x86_64.iso", release); !webCheck(fin) && webCheck(u+"/"+alt) {
+			fin, err = finalURL(u + "/" + alt)
+			if err != nil {
+				return "", "", err
+			}
+		}
 		return fin, "", nil
 	},
 	"mxlinux": func(release, edition, arch string) (string, string, error) {

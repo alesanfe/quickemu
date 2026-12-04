@@ -1496,7 +1496,7 @@ var provisionMatrixExtraLiveClone = []provisionCase{
 		notes: "coverage expansion — generic live squashfs-clone variant",
 	},
 	{
-		name: "extix-26-7", os: "extix", release: "26.7", edition: "",
+		name: "extix-26-11", os: "extix", release: "26.11", edition: "",
 		wantProvide: "live-clone",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "25G",
@@ -3001,13 +3001,6 @@ var provisionMatrixExtraLiveClone = []provisionCase{
 		notes: "coverage expansion — generic live squashfs-clone variant",
 	},
 	{
-		name: "openkylin-2-0-server", os: "openkylin", release: "2.0", edition: "server",
-		wantProvide: "live-clone",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "25G",
-		notes: "coverage expansion — generic live squashfs-clone variant",
-	},
-	{
 		name: "openkylin-2-0-sp1-desktop", os: "openkylin", release: "2.0-SP1", edition: "desktop",
 		wantProvide: "live-clone",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
@@ -3015,21 +3008,7 @@ var provisionMatrixExtraLiveClone = []provisionCase{
 		notes: "coverage expansion — generic live squashfs-clone variant",
 	},
 	{
-		name: "openkylin-2-0-sp1-server", os: "openkylin", release: "2.0-SP1", edition: "server",
-		wantProvide: "live-clone",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "25G",
-		notes: "coverage expansion — generic live squashfs-clone variant",
-	},
-	{
 		name: "openkylin-2-0-sp2-desktop", os: "openkylin", release: "2.0-SP2", edition: "desktop",
-		wantProvide: "live-clone",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "25G",
-		notes: "coverage expansion — generic live squashfs-clone variant",
-	},
-	{
-		name: "openkylin-2-0-sp2-server", os: "openkylin", release: "2.0-SP2", edition: "server",
 		wantProvide: "live-clone",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "25G",

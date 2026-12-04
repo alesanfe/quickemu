@@ -20,6 +20,21 @@ var turnkeyMirrors = []string{
 	"https://mirrors.ustc.edu.cn/turnkeylinux/images/iso/",
 }
 
+// parabolaMirrors lists the ISO tree bases in preference order: the
+// tier-0 master first, then public mirrors verified to carry the
+// x86_64-experimental-lxde-2019.06-pre dir (parabola.nu/mirrors).
+// repo.parabola.nu has multi-day reachability gaps from some
+// networks — the campaign saw FAIL_DOWNLOAD on both cases while the
+// mirrors served the same tree fine.
+var parabolaMirrors = []string{
+	"https://repo.parabola.nu/iso/x86_64-experimental-lxde-2019.06-pre/",
+	"https://mirror.math.princeton.edu/pub/parabola/iso/x86_64-experimental-lxde-2019.06-pre/",
+	"https://mirrors.dotsrc.org/parabola/iso/x86_64-experimental-lxde-2019.06-pre/",
+	"https://mirror.cyberbits.eu/parabola/iso/x86_64-experimental-lxde-2019.06-pre/",
+	"https://mirrors.ocf.berkeley.edu/parabola/iso/x86_64-experimental-lxde-2019.06-pre/",
+	"https://mirror.nju.edu.cn/parabola/iso/x86_64-experimental-lxde-2019.06-pre/",
+}
+
 // indexNZResolvers maps OS name → directory-index/mirror resolver; the
 // bodies are the original scrapeIndexNZ switch cases, verbatim.
 var indexNZResolvers = map[string]osResolver{
@@ -116,9 +131,15 @@ var indexNZResolvers = map[string]osResolver{
 			ed = edition
 		}
 		// 9.x nests a dated build dir; 8.x is a flat listing where
-		// "everything" is published as dvd1.
-		if dir, err := latestDir(base, `[0-9]{8}\.[0-9]+`); err == nil {
-			return indexISOsums(dir+"/", `(?i)opencloudos-`+regexp.QuoteMeta(release)+`-[^"/]*-x86_64-`+regexp.QuoteMeta(ed)+`\.iso`, "CHECKSUM")
+		// "everything" is published as dvd1. The newest dated dir can
+		// be an empty stub (snapshot not yet seeded) — walk them
+		// newest→oldest until one carries the ISO.
+		if dirs, err := dirsMatching(base, `[0-9]{8}\.[0-9]+`); err == nil {
+			for _, d := range dirs {
+				if u, s, err := indexISOsums(base+d+"/", `(?i)opencloudos-`+regexp.QuoteMeta(release)+`-[^"/]*-x86_64-`+regexp.QuoteMeta(ed)+`\.iso`, "CHECKSUM"); err == nil {
+					return u, s, nil
+				}
+			}
 		}
 		// 9.x flat listings put the edition before x86_64; on 8.x
 		// "everything" is published as dvd1 after it. 8.6 is all
@@ -169,7 +190,8 @@ var indexNZResolvers = map[string]osResolver{
 		return indexISOsum("https://download.zenwalk.org/x86_64/"+release+"/", `zenwalk-`+regexp.QuoteMeta(release)+`(-[0-9]+)?\.iso`, ".md5")
 	},
 	"parabola": func(release, edition, arch string) (string, string, error) {
-		return indexISO("https://repo.parabola.nu/iso/x86_64-experimental-lxde-2019.06-pre/", `parabola-x86_64-systemd-lxde-[^"/]*complete\.iso`)
+		return indexISOChain(parabolaMirrors,
+			`parabola-x86_64-systemd-lxde-[^"/]*complete\.iso`, "")
 	},
 
 	// --- SourceForge ---
