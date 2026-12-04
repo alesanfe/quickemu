@@ -141,16 +141,22 @@ func waitPIDGone(ctx context.Context, e *emitter, vmDir, vm string, timeout time
 // a truly frozen disk queue trips it. An unreachable QMP monitor
 // reads as "unknown" and disarms the check rather than false-firing.
 //
-// Known blind spot: an installer parked in a long network-only phase
-// (package mirror download into RAM) shows no block I/O either — the
-// window is deliberately generous and the failure is resumable.
+// Frozen blockstats alone is not enough to convict: TCG guests burn
+// whole windows in pure-CPU phases (anaconda dep solving, RPM script
+// transactions, package downloads unpacked into RAM) with zero disk
+// I/O. The guard therefore also samples the QEMU pid's utime+stime —
+// advancing ticks mean the guest is computing, frozen ticks confirm
+// the halt. Unreadable pidfile//proc (non-Linux hosts) counts as no
+// CPU signal and the block check alone decides, same as before.
 type bootStallGuard struct {
 	ctx     context.Context
 	qmpPath string
 	last    int64
+	lastCPU int64
 	lastChg time.Time
 	next    time.Time
 	window  time.Duration
+	pidPath string
 }
 
 // newBootStallGuard arms only for install-scale waits; short shutdown
@@ -174,7 +180,39 @@ func newBootStallGuard(ctx context.Context, vmDir, vm string, timeout time.Durat
 		lastChg: time.Now(),
 		next:    time.Now(),
 		window:  window,
+		pidPath: filepath.Join(vmDir, vm+".pid"),
 	}
+}
+
+// qemuCPUTicks sums utime+stime of the QEMU pid behind the vm's
+// pidfile, or -1 when the pidfile or /proc entry is unreadable
+// (non-Linux hosts included — the caller treats -1 as unknown).
+func qemuCPUTicks(pidPath string) int64 {
+	b, err := os.ReadFile(pidPath)
+	if err != nil {
+		return -1
+	}
+	pid := strings.TrimSpace(string(b))
+	st, err := os.ReadFile(filepath.Join("/proc", pid, "stat"))
+	if err != nil {
+		return -1
+	}
+	// comm may contain spaces and parens — fields after the last ')'.
+	s := string(st)
+	i := strings.LastIndexByte(s, ')')
+	if i < 0 || i+2 >= len(s) {
+		return -1
+	}
+	f := strings.Fields(s[i+2:])
+	if len(f) < 13 {
+		return -1
+	}
+	ut, err1 := strconv.ParseInt(f[11], 10, 64) // field 14
+	stime, err2 := strconv.ParseInt(f[12], 10, 64)
+	if err1 != nil || err2 != nil {
+		return -1
+	}
+	return ut + stime
 }
 
 // check samples block activity at most every 30s and reports a stall
@@ -188,6 +226,24 @@ func (g *bootStallGuard) check(e *emitter) error {
 	if a < 0 {
 		return nil // monitor unreachable — unknown, not idle
 	}
+	// TCG guests can sit >20min in pure-CPU phases (anaconda dep
+	// solving, RPM transactions) with zero disk I/O — frozen
+	// blockstats alone is a false "dead install". Host CPU ticks of
+	// the QEMU pid discriminate: advancing = guest busy, frozen =
+	// halted for real. -1 (pidfile/proc unreadable) counts as no
+	// activity so the block signal alone still decides.
+	cpu := qemuCPUTicks(g.pidPath)
+	if cpu > g.lastCPU && g.lastCPU > 0 {
+		g.lastCPU = cpu
+		if a != g.last {
+			g.last = a
+		}
+		g.lastChg = time.Now()
+		return nil
+	}
+	if cpu >= 0 {
+		g.lastCPU = cpu
+	}
 	if a != g.last {
 		g.last, g.lastChg = a, time.Now()
 		return nil
@@ -197,7 +253,7 @@ func (g *bootStallGuard) check(e *emitter) error {
 			e.progress("wait-poweroff",
 				fmt.Sprintf("boot stall suspected: block activity frozen for %s", idle.Round(time.Minute)))
 		}
-		return fmt.Errorf("install VM shows no disk activity for %s — "+
+		return fmt.Errorf("install VM shows no disk or cpu activity for %s — "+
 			"probable boot stall (firmware never handed off to the installer); "+
 			"override with QE_STALL_MINUTES=0", idle.Round(time.Minute))
 	}

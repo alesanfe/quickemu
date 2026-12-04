@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -193,8 +194,63 @@ func TestBootStallGuardFiresOnFrozenDisk(t *testing.T) {
 		window:  time.Minute,
 	}
 	if err := g.check(e); err == nil ||
-		!strings.Contains(err.Error(), "no disk activity") {
+		!strings.Contains(err.Error(), "no disk or cpu activity") {
 		t.Fatalf("frozen disk must fail the wait, got %v", err)
+	}
+}
+
+func TestBootStallGuardAliveOnCPUTicks(t *testing.T) {
+	if _, err := os.Stat("/proc/self/stat"); err != nil {
+		t.Skip("needs /proc for qemu cpu ticks")
+	}
+	sock, _ := realBlockQEMU(t)
+	base := qmpBlockActivity(context.Background(), sock)
+	if base < 0 {
+		t.Fatalf("real qmp baseline = %d", base)
+	}
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "vm.pid")
+	if err := os.WriteFile(pidFile,
+		[]byte(strconv.Itoa(os.Getpid())), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e := newEmitter("r", "", "", "", true)
+	// Frozen disk + stale window, but the QEMU pid's cpu ticks
+	// advance (this test process is running) → guest alive → the
+	// guard must stay quiet. lastCPU=1 seeds the baseline low so
+	// the first sample already counts as advancing.
+	g := &bootStallGuard{
+		ctx:     context.Background(),
+		qmpPath: sock,
+		last:    base,
+		lastCPU: 1,
+		lastChg: time.Now().Add(-time.Hour),
+		window:  time.Minute,
+		pidPath: pidFile,
+	}
+	if err := g.check(e); err != nil {
+		t.Fatalf("advancing qemu cpu must disarm the stall verdict: %v", err)
+	}
+	if time.Since(g.lastChg) > time.Minute {
+		t.Fatal("cpu activity must refresh the stall window")
+	}
+}
+
+func TestQemuCPUTicks(t *testing.T) {
+	if _, err := os.Stat("/proc/self/stat"); err != nil {
+		t.Skip("needs /proc")
+	}
+	if got := qemuCPUTicks(filepath.Join(t.TempDir(), "missing.pid")); got != -1 {
+		t.Fatalf("missing pidfile ticks=%d want -1", got)
+	}
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "vm.pid")
+	if err := os.WriteFile(pidFile,
+		[]byte(strconv.Itoa(os.Getpid())+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := qemuCPUTicks(pidFile); got < 0 {
+		t.Fatalf("own pid ticks=%d want >=0", got)
 	}
 }
 
