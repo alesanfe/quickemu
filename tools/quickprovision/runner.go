@@ -712,6 +712,9 @@ func (r *runCtx) dispatch(ctx context.Context, id string) error {
 		if err := r.checkInstalledDisk(); err != nil {
 			return err
 		}
+		if err := r.directBootInstalled(); err != nil {
+			return err
+		}
 		return r.launch(ctx)
 	case "bootstrap-ssh":
 		if b, ok := r.prov.(sshBootstrapper); ok {

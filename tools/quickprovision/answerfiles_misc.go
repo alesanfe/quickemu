@@ -114,6 +114,13 @@ func renderDesktopAutoinstall(p *Profile, hash, keysYAML string) string {
 	// need to land.
 	sb.WriteString("  user-data:\n")
 	sb.WriteString("    packages:\n      - qemu-guest-agent\n")
+	// The desktop identity lands in the sudo group but WITHOUT
+	// NOPASSWD — every provision/verify step goes through sudo -n and
+	// dies on "a password is required" (hostname, qemu-guest-agent,
+	// spice-vdagent, guest reboot). write_files lands the drop-in in
+	// cloud-init's init stage, ahead of runcmd and sshd acceptance.
+	fmt.Fprintf(&sb, "    write_files:\n      - path: /etc/sudoers.d/%s\n        content: |\n          %s ALL=(ALL) NOPASSWD:ALL\n        permissions: '0440'\n",
+		p.Identity.Username, p.Identity.Username)
 	sb.WriteString("    runcmd:\n")
 	// grub.d drop-in, not a sed on /etc/default/grub — that conffile is
 	// ucf-managed and editing it leaves grub.ucf-dist on upgrade.
@@ -560,14 +567,17 @@ if [ "$rc" -eq 0 ]; then
 		rm -f /mnt/tgt/etc/runlevels/default/local
 		find /mnt/tgt/boot /mnt/tgt/efi -maxdepth 2 -name '*.apkovl*' \
 			-exec rm -f {} + 2>/dev/null
-		# getty on ttyS0 — inittab ships the line commented out.
-		if grep -q '^#ttyS0' /mnt/tgt/etc/inittab; then
-			sed -i 's|^#ttyS0|ttyS0|' /mnt/tgt/etc/inittab
-		elif ! grep -q '^ttyS0' /mnt/tgt/etc/inittab; then
-			echo 'ttyS0::respawn:/sbin/getty -L ttyS0 115200 vt100' >> /mnt/tgt/etc/inittab
+		# getty on the real serial UART — aarch64 virt exposes PL011
+		# at ttyAMA0; ttyS0 does not exist there.
+		con=ttyS0
+		[ "$(uname -m)" = "aarch64" ] && con=ttyAMA0
+		if grep -q "^#$con" /mnt/tgt/etc/inittab; then
+			sed -i "s|^#$con|$con|" /mnt/tgt/etc/inittab
+		elif ! grep -q "^$con" /mnt/tgt/etc/inittab; then
+			echo "$con::respawn:/sbin/getty -L $con 115200 vt100" >> /mnt/tgt/etc/inittab
 		fi
 		# kernel console too — extlinux append line carries it.
-		sed -i '/APPEND/ s/$/ console=ttyS0/' /mnt/tgt/boot/extlinux.conf 2>/dev/null || true
+		sed -i "/APPEND/ s/\$/ console=$con/" /mnt/tgt/boot/extlinux.conf 2>/dev/null || true
 		echo 'nameserver ` + hostUpstreamDNS() + `' > /etc/resolv.conf 2>/dev/null || true
 		apk add --root /mnt/tgt --initdb qemu-guest-agent 2>/dev/null \
 			&& chroot /mnt/tgt /sbin/rc-update add qemu-guest-agent default 2>/dev/null \
