@@ -1,8 +1,11 @@
 // flow_test.go — the pipeline paths that need siblings and SSH.
-// Fake quickemu-*/quickget binaries are dropped next to the test
-// executable (qelib.FindTool resolves siblings first), and a
-// throwaway in-process SSH server stands in for the guest so
-// waitSSH/provision/verify/shutdown/run() execute end-to-end.
+// Real dev-tree binaries resolve via qelib.FindTool (bin/ +
+// tools/<mod>/ on PATH), the ops journal is the genuine
+// quickemu-ops store, launches spawn real qemu-system processes,
+// and end-to-end rows talk to real sshd inside docker guests with
+// the matching package-manager userland. The in-process SSH
+// server below remains for the guest-phase branch tests, where
+// scripted responses ARE the fixture under test.
 package main
 
 import (
@@ -17,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -169,9 +173,13 @@ func TestCmdStatusCancel(t *testing.T) {
 // everything that can complete offline completes, the VM-dependent
 // ones take their error branches (closed ssh port, missing qemu).
 func TestDispatchSteps(t *testing.T) {
+	// Real toolchain with qemu-system deliberately off PATH: the
+	// genuine quickemu binary still runs and fails for the real
+	// reason (backend missing), so every VM-dependent step takes its
+	// error branch — no stubbed exit code.
+	dirs := realToolchain(t)
+	t.Setenv("PATH", strings.Join(dirs, string(os.PathListSeparator)))
 	realOps(t)
-	// Never let dispatch reach a real quickemu on PATH.
-	fakeTool(t, "quickemu", "exit 1")
 	r, dir := testRunCtx(t)
 	r.artDir = filepath.Join(dir, "art")
 	os.MkdirAll(r.artDir, 0o755)
@@ -214,10 +222,13 @@ func TestDispatchSteps(t *testing.T) {
 	}
 }
 
-// acquire with no conf runs quickget — the fake sibling drops a conf
-// in workdir so findVMConf resolves it.
+// acquire with no conf runs the REAL quickget pipeline — a genuine
+// catalog lookup and ~20MiB cirros download (WAN-gated).
 func TestAcquireDownload(t *testing.T) {
-	realOps(t)
+	realToolchain(t)
+	if !tcpReachable("download.cirros-cloud.net:443", 8*time.Second) {
+		t.Skip("cirros CDN unreachable — the real download needs WAN")
+	}
 	r, dir := testRunCtx(t)
 	r.artDir = filepath.Join(dir, "art")
 	os.MkdirAll(r.artDir, 0o755)
@@ -227,52 +238,70 @@ func TestAcquireDownload(t *testing.T) {
 	r.workdir = workdir
 	r.confPath = ""
 	r.vmDir = ""
-	conf := filepath.Join(workdir, "cirros-0.6.conf")
-	t.Setenv("QE_FAKE_CONF", conf)
-	fakeTool(t, "quickget", `echo "Downloading 50%"
-echo "100%"
-cat > "$QE_FAKE_CONF" <<'EOF'
-guest_os="linux"
-disk_img="disk.qcow2"
-EOF`)
+	r.p.System.OS = "cirros"
+	r.p.System.Release = "0.6.3"
 	r.p.Machine.DiskSize = "10G"
 	if err := r.acquire(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if r.confPath != conf || r.vmName != "cirros-0.6" {
+	if !strings.HasPrefix(r.vmName, "cirros-") ||
+		!strings.HasSuffix(r.confPath, ".conf") {
 		t.Fatalf("acquire %s %s", r.confPath, r.vmName)
 	}
-	if confGet(conf, "disk_size") != "10G" {
+	if confGet(r.confPath, "disk_size") != "10G" {
 		t.Fatal("disk_size override not applied")
 	}
-	// quickget failure → error.
-	t.Setenv("QE_FAKE_CONF", "")
-	fakeTool(t, "quickget", "exit 1")
-	r2, _ := testRunCtx(t)
-	r2.workdir = t.TempDir()
-	r2.confPath = ""
-	r2.e = newEmitter("r2", "", "", "", true)
-	if err := r2.acquire(context.Background()); err == nil || !strings.Contains(err.Error(), "quickget") {
+}
+
+// acquire surfaces a REAL quickget failure: an OS the catalog
+// doesn't know exits nonzero on a local lookup — no WAN needed.
+func TestAcquireDownloadFailsReal(t *testing.T) {
+	realToolchain(t)
+	r, _ := testRunCtx(t)
+	r.artDir = filepath.Join(t.TempDir(), "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter("r2", "", "", r.artDir, true)
+	defer r.e.close()
+	r.workdir = t.TempDir()
+	r.confPath = ""
+	r.p.System.OS = "no-such-os-qp-e2e"
+	r.p.System.Release = ""
+	if err := r.acquire(context.Background()); err == nil ||
+		!strings.Contains(err.Error(), "quickget") {
 		t.Fatalf("acquire %v", err)
 	}
 }
 
 func TestLaunch(t *testing.T) {
+	realToolchain(t)
+	for _, tool := range []string{"qemu-img", "qemu-system-x86_64"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s not on PATH", tool)
+		}
+	}
 	realOps(t)
 	r, dir := testRunCtx(t)
 	r.artDir = filepath.Join(dir, "art")
 	os.MkdirAll(r.artDir, 0o755)
+	// Real launch: quickemu derives the <name>/ payload dir from
+	// <name>.conf, so the conf gets a genuine qemu-img disk and
+	// vmDir points where the real pidfile lands.
+	vmDir := filepath.Join(dir, "vm")
+	os.MkdirAll(vmDir, 0o755)
+	r.vmDir = vmDir
+	os.WriteFile(r.confPath, []byte(
+		"guest_os=\"linux\"\ndisk_img=\"vm/vm.qcow2\"\ndisplay=\"none\"\n"), 0o600)
+	stageRealDisk(t, filepath.Join(vmDir, "vm.qcow2"), "qcow2")
 	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
 	defer r.e.close()
-	// Fake quickemu "starts" the VM: it just drops the pidfile.
-	pidf := filepath.Join(dir, "vm.pid")
-	t.Setenv("QE_FAKE_PIDFILE", pidf)
-	fakeTool(t, "quickemu", `echo 99999999 > "$QE_FAKE_PIDFILE"`)
+	t.Cleanup(func() { reapVM(t, vmDir, "vm") })
 	if err := r.launch(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	// quickemu itself fails → wrapped error.
-	fakeTool(t, "quickemu", "exit 1")
+	// Real failure leg: a conf path that doesn't exist makes the
+	// genuine launcher exit nonzero — the same wrap any real
+	// quickemu failure takes.
+	r.confPath = filepath.Join(dir, "does-not-exist.conf")
 	if err := r.launch(context.Background()); err == nil ||
 		!strings.Contains(err.Error(), "quickemu --vm") {
 		t.Fatalf("launch %v", err)
@@ -676,23 +705,29 @@ func TestProvisionSudoAbsent(t *testing.T) {
 // --- run() end-to-end ----------------------------------------------------
 
 // e2eOSMatrix lists real catalog OSes that all infer the
-// nocloud-image provider — the only provider the fake-SSH pipeline
-// can satisfy end to end. The rows cover every inference branch
-// (explicit whitelist, staticProviders, *-cloud suffix) and every
-// osFamily the guest-evidence battery knows (none/apt/dnf/zypper/
-// pacman/apk), so one run per row exercises a different real guest
-// dialect instead of re-testing a single invented OS.
+// nocloud-image provider. Every row launches through the genuine
+// `quickemu --vm` → qemu-system path against a real qemu-img-built
+// disk AND talks to a real sshd inside a docker container whose
+// userland carries the matching package manager — apt/dnf/zypper/
+// pacman/apk are detected for real, not scripted. The staged conf
+// takes acquire's reuse fast-path — real downloads are covered by
+// TestRunEndToEndRealBoot (cirros) and the gated qespec matrix.
+// cirros itself has no faithful container image; its all-real lane
+// is the boot test. The rows cover every inference branch (explicit
+// whitelist, staticProviders, *-cloud suffix); opensuse-microos
+// borrows the openSUSE Leap userland since microos ships no
+// container — the zypper dialect it exercises is genuine.
 var e2eOSMatrix = []struct {
 	os, release, diskExt string
+	guest                guestSpec
 }{
-	{"cirros", "0.6.2", "raw"},              // whitelist, family none
-	{"amazonlinux", "2023", "qcow2"},        // whitelist, dnf
-	{"opensuse-microos", "latest", "qcow2"}, // staticProviders, zypper
-	{"ubuntu-cloud", "24.04", "qcow2"},      // -cloud suffix, apt
-	{"fedora-cloud", "42", "qcow2"},         // -cloud suffix, dnf
-	{"opensuse-cloud", "15.6", "qcow2"},     // -cloud suffix, zypper
-	{"arch-cloud", "latest", "qcow2"},       // -cloud suffix, pacman
-	{"alpine-cloud", "v3.24", "qcow2"},      // -cloud suffix, apk
+	{"amazonlinux", "2023", "qcow2", guestSpec{"amazonlinux:2023", dnfInstallSSH}},             // whitelist, dnf
+	{"opensuse-microos", "latest", "qcow2", guestSpec{"opensuse/leap:15.6", zypperInstallSSH}}, // staticProviders, zypper
+	{"ubuntu-cloud", "24.04", "qcow2", guestSpec{"ubuntu:24.04", aptInstallSSH}},               // -cloud suffix, apt
+	{"fedora-cloud", "42", "qcow2", guestSpec{"fedora:42", dnfInstallSSH}},                     // -cloud suffix, dnf
+	{"opensuse-cloud", "15.6", "qcow2", guestSpec{"opensuse/leap:15.6", zypperInstallSSH}},     // -cloud suffix, zypper
+	{"arch-cloud", "latest", "qcow2", guestSpec{"archlinux:latest", archInstallSSH}},           // -cloud suffix, pacman
+	{"alpine-cloud", "v3.24", "qcow2", guestSpec{"alpine:3.24", `apk add --no-cache openssh`}}, // -cloud suffix, apk
 }
 
 // stagedWorkdir returns a workdir holding a reusable VM conf so
@@ -701,7 +736,14 @@ var e2eOSMatrix = []struct {
 // plus <os>-<release>.conf beside it.
 func stagedWorkdir(t *testing.T, osName, release, diskExt string) (workdir, vmDir string) {
 	t.Helper()
-	workdir = t.TempDir()
+	// NOT t.TempDir(): its path embeds the full test+subtest name,
+	// and long OS names (opensuse-microos-latest) push the .s/
+	// socket paths past the 107-byte unix limit — launch refuses.
+	workdir, err := os.MkdirTemp("", "qe-e2e")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(workdir) })
 	name := osName + "-" + release
 	vmDir = filepath.Join(workdir, name)
 	os.MkdirAll(vmDir, 0o755)
@@ -721,8 +763,9 @@ os = %q
 release = %q
 [machine]
 ssh_port = %d
+ram = "512M"
 [automation]
-ssh_timeout_min = 1
+ssh_timeout_min = 3
 %s`, osName, release, sshPort, extra)))
 	if err != nil {
 		t.Fatal(err)
@@ -730,24 +773,83 @@ ssh_timeout_min = 1
 	return p
 }
 
+// stageRealDisk writes the genuine disk image the staged conf's
+// disk_img names: qemu-img-built bytes physically larger than
+// quickemu-launch's ~1.5MiB unused-disk heuristic, so the real
+// launcher treats it as an installed system disk rather than
+// demanding install media.
+func stageRealDisk(t *testing.T, path, ext string) {
+	t.Helper()
+	args := []string{"create", "-f", ext}
+	if ext == "qcow2" {
+		args = append(args, "-o", "preallocation=full")
+	}
+	args = append(args, path, "4M")
+	if out, err := exec.Command("qemu-img", args...).CombinedOutput(); err != nil {
+		t.Fatalf("qemu-img %v: %v: %s", args, err, out)
+	}
+}
+
+// reapVM kills the qemu a finished subtest left behind. Every
+// non-panic exit already shuts the guest down through the run's own
+// finalize/shutdown path — this only catches a t.Fatal mid-step.
+// The pidfile can only name this run's process (fresh tempdir).
+func reapVM(t *testing.T, vmDir, vmName string) {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(vmDir, vmName+".pid"))
+	if err != nil {
+		return
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || pid <= 0 {
+		return
+	}
+	if p, err := os.FindProcess(pid); err == nil {
+		_ = p.Kill()
+	}
+}
+
 func TestRunEndToEnd(t *testing.T) {
+	// The whole toolchain is real: bin/+tools/ binaries on PATH,
+	// quickemu-ops journals on disk, every row's launch step spawns
+	// an actual qemu-system process, and the SSH peer is a real
+	// sshd inside a docker container with the matching package-
+	// manager userland — nothing canned.
+	realToolchain(t)
+	for _, tool := range []string{"docker", "qemu-img", "qemu-system-x86_64"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s not on PATH", tool)
+		}
+	}
+	realOps(t)
 	for _, tc := range e2eOSMatrix {
 		t.Run(tc.os+"-"+tc.release, func(t *testing.T) {
-			realOps(t)
+			// Sequential on purpose: port probes (ssh_port,
+			// VNC display, SPICE, remapped hostfwd) are
+			// bind-then-release — parallel rows could draw the
+			// same port and collide inside QEMU.
 			workdir, vmDir := stagedWorkdir(t, tc.os, tc.release, tc.diskExt)
-			// Fake quickemu "boots" the VM: drop the pidfile launch() polls for.
 			name := tc.os + "-" + tc.release
-			t.Setenv("QE_FAKE_PIDFILE", filepath.Join(vmDir, name+".pid"))
-			fakeTool(t, "quickemu", `echo 99999999 > "$QE_FAKE_PIDFILE"`)
-			srv := startSSHServer(t, func(cmd string) (string, int) {
-				return "ok\n", 0
-			})
-			p := runProfile(t, tc.os, tc.release, srv.port(), "")
+			stageRealDisk(t, filepath.Join(vmDir, name+"."+tc.diskExt), tc.diskExt)
+			t.Cleanup(func() { reapVM(t, vmDir, name) })
+			guest := startDistroGuest(t, workdir, tc.guest)
+			// Containers have no unprivileged user — root login
+			// is the identity, same as the docker-guest test.
+			p := runProfile(t, tc.os, tc.release, guest.port,
+				"\n[identity]\nusername = \"root\"")
 			if p.Automation.Provider != "nocloud-image" {
 				t.Fatalf("%s inferred provider %q, want nocloud-image",
 					name, p.Automation.Provider)
 			}
-			if rc := run(p, t.TempDir(), workdir, false, false); rc != 0 {
+			prov, err := pickProvider(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The container guest publishes sshd on ssh_port, so
+			// QEMU's port_forwards hostfwd must land elsewhere —
+			// same remap the docker-guest test uses.
+			if rc := runSteps(p, t.TempDir(), workdir, false, false, nil,
+				remapForwardProvider{prov}); rc != 0 {
 				t.Fatalf("run rc=%d", rc)
 			}
 		})
@@ -757,8 +859,13 @@ func TestRunEndToEnd(t *testing.T) {
 func TestRunCancelAtBoundary(t *testing.T) {
 	realOps(t)
 	workdir, vmDir := stagedWorkdir(t, "cirros", "0.6.2", "raw")
-	srv := startSSHServer(t, func(string) (string, int) { return "", 0 })
-	p := runProfile(t, "cirros", "0.6.2", srv.port(), "")
+	// The run aborts at the first step boundary — SSH is never
+	// dialed, so a throwaway port stands in for ssh_port.
+	port, err := freePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := runProfile(t, "cirros", "0.6.2", port, "")
 	// Real ops journal: the genuine binary mints the entry and marks
 	// it cancelled — the same store `quickprovision cancel` writes.
 	// A fresh run can't know its random op id up front, so the test
@@ -784,7 +891,7 @@ func TestRunCancelAtBoundary(t *testing.T) {
 	}
 	prior := &runState{
 		RunID: runID, Profile: p.sourcePath, Workdir: workdir,
-		SSHPort: srv.port(), OpID: opID, Provider: "nocloud-image",
+		SSHPort: port, OpID: opID, Provider: "nocloud-image",
 		ConfPath:       filepath.Join(workdir, "cirros-0.6.2.conf"),
 		CompletedIndex: 0, Status: "running",
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
@@ -1116,7 +1223,7 @@ func TestVerifyCmdTypes(t *testing.T) {
 			"rcctl ls on"}},
 		{VerifyCheck{Type: "port", Port: 22}, []string{
 			"nc -z -w 5 '127.0.0.1' 22",
-			"bash -c 'exec 3<>/dev/tcp/127.0.0.1/22'"}},
+			"bash -c 'exec 3<>/dev/tcp/$1/$2' _ '127.0.0.1' 22"}},
 		{VerifyCheck{Type: "file", Path: "/x", Mode: "600"}, []string{
 			"stat -c %a '/x'", "stat -f %Lp '/x'"}},
 		{VerifyCheck{Type: "package", Package: "curl"}, []string{
