@@ -234,23 +234,40 @@ var miscResolvers = map[string]osResolver{
 		// the .zst suffix resolved 0.8.0 to the bare directory URL,
 		// which --check then certified as PASS (VISTA-044 B-2).
 		base := "https://static.redox-os.org/releases/" + release + "/x86_64"
-		// There is no upstream "latest" symlink and stale release
-		// names (e.g. the catalog's site-version rows) 404 — fall
-		// back to the newest numeric dir on the index.
 		if _, err := fetchString(base + "/SHA256SUM"); err != nil {
-			if dir, derr := latestDir("https://static.redox-os.org/releases/", `[0-9]+(?:\.[0-9]+)+`); derr == nil {
+			// 0.7.x predates the per-arch dirs — its artifacts sit at
+			// releases/<rel>/ directly.
+			alt := "https://static.redox-os.org/releases/" + release
+			if _, aerr := fetchString(alt + "/SHA256SUM"); aerr == nil {
+				base = alt
+			} else if dir, derr := latestDir("https://static.redox-os.org/releases/", `[0-9]+(?:\.[0-9]+)+`); derr == nil {
+				// "latest" has no upstream symlink and stale release
+				// names 404 — fall back to the newest numeric dir.
 				base = dir + "/x86_64"
 			}
 		}
 		iso, sha := "", ""
 		livedisk := func(s string) bool {
-			return strings.HasSuffix(strings.TrimSuffix(strings.TrimSpace(s), ".zst"), "livedisk.iso")
+			s = strings.TrimSpace(s)
+			s = strings.TrimSuffix(s, ".zst")
+			s = strings.TrimSuffix(s, ".gz")
+			return strings.HasSuffix(s, "livedisk.iso")
 		}
 		if b, err := fetchString(base + "/SHA256SUM"); err == nil {
 			var last string
 			for _, l := range strings.Split(b, "\n") {
 				if strings.Contains(l, "redox_"+edition+"_") && livedisk(l) {
 					last = l
+				}
+			}
+			// ≤0.7.x predates per-edition artifacts — its livedisk is a
+			// bare redox_<date>_<rev>_livedisk.iso.gz with no edition
+			// token, so fall back to the unscoped match.
+			if last == "" {
+				for _, l := range strings.Split(b, "\n") {
+					if livedisk(l) {
+						last = l
+					}
 				}
 			}
 			if last != "" {

@@ -60,8 +60,9 @@ func TestScrapeRedoxos(t *testing.T) {
 		"https://static.redox-os.org/releases/0.9.0/x86_64/SHA256SUM": "hash111 *redox_desktop_0.9.0_a_livedisk.iso.zst\nhash222 *redox_desktop_0.9.0_b_livedisk.iso.zst",
 		// ≤0.8.0 ships plain .iso (no .zst) — VISTA-044 B-2.
 		"https://static.redox-os.org/releases/0.8.0/x86_64/SHA256SUM": "hash333 *redox_desktop_x86_64_2022-11-23_638_harddrive.img\nhash444 *redox_desktop_x86_64_2022-11-23_638_livedisk.iso",
-		// 0.7.0 predates the livedisk layout entirely.
-		"https://static.redox-os.org/releases/0.7.0/x86_64/SHA256SUM": "hash555 *redox_desktop_x86_64_harddrive.img",
+		// 0.7.0 predates the livedisk layout entirely (and its dir
+		// carries no x86_64/ level — the alt-base path applies).
+		"https://static.redox-os.org/releases/0.7.0/SHA256SUM": "hash555 *redox_desktop_x86_64_harddrive.img",
 		// No "latest" symlink upstream — the releases index lists dirs.
 		"https://static.redox-os.org/releases/": `<a href="0.7.0/">a</a><a href="0.9.0/">b</a>`,
 	})
@@ -92,6 +93,21 @@ func TestScrapeRedoxos(t *testing.T) {
 	h = r7.Integrity.Digest
 	if err != nil || !strings.Contains(u, "/0.9.0/x86_64/redox_desktop_0.9.0_b_livedisk.iso.zst") || h != "hash222" {
 		t.Fatalf("redoxos fallback u=%q h=%q err=%v", u, h, err)
+	}
+}
+
+// 0.7.x ships edition-agnostic redox_<date>_<rev>_livedisk.iso.gz —
+// the unscoped fallback picks it up (quickget-vm decompresses .gz).
+func TestScrapeRedoxosLegacy(t *testing.T) {
+	// 0.7.x has no per-arch dir — SHA256SUM sits at releases/<rel>/.
+	fakeFetch(t, map[string]string{
+		"https://static.redox-os.org/releases/0.7.0/SHA256SUM": "hash777 *redox_2022-04-28_570_harddrive.img\nhash888 *redox_2022-04-28_570_livedisk.iso.gz",
+	})
+	r, err := scrape("redoxos", "0.7.0", "demo", "x86_64")
+	u := r.URL
+	h := r.Integrity.Digest
+	if err != nil || !strings.HasSuffix(u, "redox_2022-04-28_570_livedisk.iso.gz") || h != "hash888" {
+		t.Fatalf("redoxos 0.7.0 u=%q h=%q err=%v", u, h, err)
 	}
 }
 

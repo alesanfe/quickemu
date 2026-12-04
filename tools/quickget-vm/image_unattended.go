@@ -271,12 +271,21 @@ var normRules = map[string]normRule{
 	"plan9":            unExt(".bz2", decompressBZ2),
 	"nomadbsd":         unExt(".lzma", decompressLZMA),
 	"redoxos": func(iso, vmPath string) string {
-		if strings.HasSuffix(iso, ".zst") {
-			if decompressZstd(filepath.Join(vmPath, iso)) {
+		// 0.9.0+ ships .iso.zst; 0.7.x ships .iso.gz.
+		for _, ext := range [][2]string{{".zst", "zstd"}, {".gz", "gz"}} {
+			if !strings.HasSuffix(iso, ext[0]) {
+				continue
+			}
+			fn := decompressZstd
+			if ext[1] == "gz" {
+				fn = decompressGZ
+			}
+			if fn(filepath.Join(vmPath, iso)) {
 				os.Remove(filepath.Join(vmPath, iso))
-				return strings.TrimSuffix(iso, ".zst")
+				return strings.TrimSuffix(iso, ext[0])
 			}
 			fmt.Println("ERROR! Unable to extract file.")
+			return iso
 		}
 		return iso
 	},
