@@ -159,31 +159,59 @@ func startSeedHTTPServer(dir string) (int, *http.Server, error) {
 // the bound port; the socket lives for the process lifetime (the run
 // dir outlives any single install VM anyway).
 func startSyslogSink(dir string) (int, error) {
-	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.ParseIP("127.0.0.1")})
+	logPath := dir + "/anaconda-syslog.log"
+	write := func(b []byte) {
+		f, err := os.OpenFile(logPath,
+			os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err == nil {
+			_, _ = f.Write(b)
+			if len(b) == 0 || b[len(b)-1] != '\n' {
+				_, _ = f.WriteString("\n")
+			}
+			f.Close()
+		}
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return 0, err
 	}
-	logPath := dir + "/anaconda-syslog.log"
+	port := ln.Addr().(*net.TCPAddr).Port
+	// UDP on the same port: rsyslog's `@host` (UDP) vs `@@host` (TCP)
+	// depends on the dracut hook vintage — anaconda's own remotelog
+	// path uses plain sockets. Listening on both costs nothing and
+	// guarantees whichever wire format the image emits, lands.
+	udp, uerr := net.ListenUDP("udp",
+		&net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: port})
+	if uerr == nil {
+		go func() {
+			buf := make([]byte, 64*1024)
+			for {
+				n, err := udp.Read(buf)
+				if err != nil {
+					return
+				}
+				write(buf[:n])
+			}
+		}()
+	}
 	go func() {
-		buf := make([]byte, 64*1024)
 		for {
-			n, err := conn.Read(buf)
+			c, err := ln.Accept()
 			if err != nil {
 				return
 			}
-			f, err := os.OpenFile(logPath,
-				os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-			if err == nil {
-				_, _ = f.Write(buf[:n])
-				if n == 0 || buf[n-1] != '\n' {
-					_, _ = f.WriteString("\n")
-				}
-				f.Close()
-			}
+			go func() {
+				defer c.Close()
+				_, _ = io.Copy(struct{ io.Writer }{writeFunc(write)}, c)
+			}()
 		}
 	}()
-	return conn.LocalAddr().(*net.UDPAddr).Port, nil
+	return port, nil
 }
+
+type writeFunc func([]byte)
+
+func (w writeFunc) Write(p []byte) (int, error) { w(p); return len(p), nil }
 
 // fetchFile downloads url to dest — used for the virtio-win ISO the
 // Windows provider needs when quickget was told --disable-unattended,
