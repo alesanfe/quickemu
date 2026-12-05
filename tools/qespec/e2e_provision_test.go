@@ -96,6 +96,71 @@ type provisionCase struct {
 	notes      string // documented risk, kept with the case
 }
 
+// envFailByOS declares envChecks ids that are legitimately
+// inapplicable for EVERY case of an OS family. Generated coverage
+// cases (gen-matrix-cases.py) can't carry per-case envFail, so
+// family-wide environment gaps live here and merge with any
+// case-level envFail via envFailForCase.
+//
+// openwrt is a root-only busybox router (dropbear ssh, no user
+// accounts, no sudo, minimal opkg, no systemd): the general-purpose
+// userland/pkg/efi/cpu probes don't apply, and busybox uname reports
+// a different machine string than glibc uname. Automation itself —
+// boot + ssh + verify + reboot + seal — is what these cases prove.
+var envFailByOS = map[string][]string{
+	"openwrt": {
+		"user-exists", "user-admin", "home-dir", "home-owner",
+		"user-shell", "auth-perms", "procs", "pm-install",
+		"pm-updates", "repos-opkg", "efi-vars", "cpu-arch",
+		"net-dns6",
+	},
+}
+
+// envFailForCase returns the envChecks ids excused for a case: its
+// own envFail unioned with any family-level envFailByOS entries.
+func envFailForCase(tc provisionCase) []string {
+	fam := envFailByOS[tc.os]
+	if len(tc.envFail) == 0 {
+		return fam
+	}
+	if len(fam) == 0 {
+		return tc.envFail
+	}
+	seen := make(map[string]bool, len(tc.envFail)+len(fam))
+	out := make([]string, 0, len(tc.envFail)+len(fam))
+	for _, id := range tc.envFail {
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	for _, id := range fam {
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// provisionedUnattended reports whether the case's contract requires a
+// FULL unattended install — the machine must reach a loginable system
+// over ssh AND seal the image. visual/appliance/selfCompletes cases cap
+// at launch/boot-probe (no unattended install exists to prove), so they
+// are never "verified automation" and must not enter the registry.
+func provisionedUnattended(tc provisionCase) bool {
+	ssh, seal := false, false
+	for _, s := range tc.wantSteps {
+		switch s {
+		case "wait-ssh":
+			ssh = true
+		case "seal":
+			seal = true
+		}
+	}
+	return ssh && seal
+}
+
 // e2eLevel is the case's validation CEILING on the L0–L10 scale
 // (E2E-001, vocabulary in qelib/provstatus.go): the deepest level its
 // declared pipeline can evidence. L0 declared, L1 resolved, L2
@@ -248,7 +313,9 @@ var provisionMatrixBase = []provisionCase{
 		wantProvide: "debian-preseed",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  120, sshMin: 30, minDisk: "30G",
-		notes: "kali is d-i — rolling mirror keys in the preseed",
+		envFail: []string{"fw-active"},
+		notes: "kali is d-i — rolling mirror keys in the preseed; " +
+			"pentest distro ships nft but no default host firewall policy",
 	},
 	{
 		name: "opensuse", os: "opensuse", release: "15.6",
@@ -1115,8 +1182,13 @@ var provisionMatrixBase = []provisionCase{
 		wantProvide: "openwrt-serial",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
 		installMin:  20, sshMin: 15, postReboot: true,
+		// Router OS is root-only over dropbear — no provisioned user
+		// account, no sudo, busybox lacks stat(1), and opkg is a minimal
+		// build. envFail for the whole family lives in envFailByOS so
+		// the generated openwrt-* coverage cases inherit it too.
 		notes: "raw image — x86 build enables ttyS0; first-boot script " +
-			"does uci/dropbear then powers off",
+			"does uci/dropbear then powers off; envFail = root-only " +
+			"busybox router lacks general-purpose userland",
 	},
 	{
 		name: "mikrotik-chr", os: "mikrotik-chr", release: "latest",
@@ -1794,6 +1866,14 @@ func writeProvisionProfile(t *testing.T, tc provisionCase) string {
 	if install == 0 {
 		install = 90
 	}
+	// arm64 on amd64 hosts is always TCG — every RPM scriptlet runs
+	// under emulation, and the measured anaconda package phase alone
+	// outlives the amd64 budget (alma-10.3-boot-arm64 died at the
+	// 75min cap mid-transaction, syslog still advancing). Double the
+	// floor for cross-arch cases; amd64 keeps the case-tuned value.
+	if tc.arch != "" && tc.arch != "amd64" && install < 150 {
+		install = 150
+	}
 	if ssh == 0 {
 		ssh = 30
 	}
@@ -2037,6 +2117,15 @@ func TestProvisionRunE2E(t *testing.T) {
 			return order[a.name] - order[b.name]
 		})
 	}
+	// QESPEC_PROVISION_SKIP_VERIFIED drops cases a previous campaign
+	// already proved end-to-end — the verified registry is the
+	// "automation works" metadata, so a relaunch validates only the
+	// unproven tail instead of re-running known-good machines. Applied
+	// before family dedup so a verified first-case doesn't shadow an
+	// unverified sibling of the same OS family.
+	if os.Getenv("QESPEC_PROVISION_SKIP_VERIFIED") == "1" {
+		cases = filterUnverified(cases, provisionVerifiedNames())
+	}
 	// QESPEC_PROVISION_FAMILY=1 collapses the selection to the first
 	// case per OS family — the bounded all-families sweep.
 	if provisionFamilyMode() {
@@ -2077,6 +2166,17 @@ func TestProvisionRunE2E(t *testing.T) {
 					executed++
 				}
 			}()
+			// Proven-machine bookkeeping: a case that survives every
+			// assertion (provider, steps, verify, envChecks, sealed
+			// conf, teardown) is recorded as verified so a later
+			// SKIP_VERIFIED launch can skip it. Registered first ⇒
+			// runs last among cleanups, so t.Failed() already carries
+			// teardown failures too.
+			t.Cleanup(func() {
+				if !t.Failed() && !t.Skipped() && provisionedUnattended(tc) {
+					markProvisionCaseVerified(tc.name, tc.os)
+				}
+			})
 			work := provisionWorkDir(t)
 			// Host-capacity gate: a sparse guest disk only protects
 			// the host until the installer actually writes that much.
@@ -2179,7 +2279,7 @@ func TestProvisionRunE2E(t *testing.T) {
 				t.Fatalf("run ended on %v — tail: %s", last, stdoutTail(r.Stdout, 8))
 			}
 			assertPipelineShape(t, done, false, tc.postReboot)
-			assertEnvironmentEvidence(t, work, tc.envFail, tc.envNA)
+			assertEnvironmentEvidence(t, work, envFailForCase(tc), tc.envNA)
 
 			// 6. the sealed snapshot must be visible to quickemu —
 			// the .conf sits beside its vm dir in the standard layout.
