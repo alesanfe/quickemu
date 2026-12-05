@@ -57,6 +57,32 @@ func bootMediaArgs(c Conf, dir string) []string {
 	return a
 }
 
+// bootESPArgs attaches the generated mini-ESP image conf boot_esp=
+// names as the first boot target — bootindex=0, ahead of the
+// installer CD's 1 and the system disk's 2. quickprovision builds it
+// for aarch64 anaconda installs: QEMU's -kernel stub boots with no
+// EFI runtime (/sys/firmware/efi absent — verified live: the kernel
+// logs "efi: UEFI not found"), and anaconda's Storage module dies at
+// import in platform.py's get_platform() — is_efi() fails, so the
+// unrecognised-platform SystemError fires before is_aarch64() is
+// even consulted. AAVMF booting this ESP's shim+grub restores the
+// runtime services the installer probes for.
+func bootESPArgs(c Conf, dir string) []string {
+	d := c.get("boot_esp", "")
+	if d == "" {
+		return nil
+	}
+	p := joinConf(dir, d)
+	if _, err := os.Stat(p); err != nil {
+		fmt.Printf(" - WARNING! boot_esp=%s unreadable: %v\n", d, err)
+		return nil
+	}
+	return []string{
+		"-device", "virtio-blk-pci,drive=BootESP,bootindex=0",
+		"-drive", "id=BootESP,if=none,format=raw,readonly=on,file=" + qemuOptEsc(p),
+	}
+}
+
 func passthruArgs(c Conf) []string {
 	// usb_devices passthrough is emitted by usbArgs (hostpass stack).
 	// gpu_passthrough (vm_boot_passthru): space-separated PCI BDFs bound

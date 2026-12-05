@@ -74,6 +74,9 @@ func (p *launchPlan) emit() []string {
 	// passed to the QEMU child at 3+i by runQEMU (tap,fd=N lines up).
 	args = append(args, p.biosA...)
 	args = append(args, bootMediaArgs(conf, p.dir)...)
+	// boot_esp: a generated mini-ESP must win the boot order —
+	// bootindex=0 placed before storageArgs emits the disks it beats.
+	args = append(args, bootESPArgs(conf, p.dir)...)
 	// pxe=on nets boots before the disk — emitted last so -boot is
 	// last-wins over the per-guest order tweaks.
 	args = append(args, pxeArgs(conf)...)

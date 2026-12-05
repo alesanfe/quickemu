@@ -418,6 +418,32 @@ func prepareSeedBoot(r *runCtx, s seedBootSpec) error {
 			args += extra
 		}
 	}
+	// aarch64 anaconda must boot with EFI services or platform.py's
+	// get_platform() raises SystemError at Storage-module import —
+	// the -kernel stub provides none. A generated ESP carrying the
+	// ISO's shim+grub plus these same args gives AAVMF something to
+	// chain-load; failure keeps the -kernel path (no regression).
+	if s.tcgUpdates && isARM64Conf(r.confPath) {
+		if esp, err := buildAnacondaESP(r, iso, got[kern], got[init], args); err == nil {
+			// "" scrubs the key from the conf entirely (confSet drops
+			// empty values) — a stale kernel= from an earlier prepare
+			// would re-trigger directKernel and lose EFI again.
+			edits["kernel"], edits["initrd"] = "", ""
+			edits["boot_esp"] = esp
+			// -cpu max makes AAVMF's DXE phase pathological under TCG
+			// (10+ min without reaching BdsDxe, verified live on this
+			// host) — neoverse-v1 keeps ARMv8.4+SVE for el8..el10 while
+			// firmware completes in seconds. Only pinned when no model
+			// is set, and quirkCPU only applies it under TCG.
+			if confGet(r.confPath, "tcg_cpu_model") == "" {
+				edits["tcg_cpu_model"] = "neoverse-v1"
+			}
+			args = ""
+		} else {
+			r.e.progress("prepare",
+				"aarch64 ESP boot unavailable: "+err.Error()+" — keeping -kernel")
+		}
+	}
 	edits["boot_args"] = args
 	return confSet(r.confPath, edits)
 }

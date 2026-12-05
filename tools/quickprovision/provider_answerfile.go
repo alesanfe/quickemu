@@ -280,9 +280,17 @@ func (a *anacondaKickstart) completion() completion {
 			`|The installer will now terminate`,
 	}
 }
-func (a *anacondaKickstart) postInstallFiles() []string { return nil }
+
+// anaconda-esp.img is installer media, not guest state — reconfigure
+// removes it alongside the conf key so a re-provision rebuilds fresh.
+func (a *anacondaKickstart) postInstallFiles() []string {
+	return []string{"anaconda-esp.img"}
+}
 func (a *anacondaKickstart) dropConfKeys() []string {
-	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}
+	// boot_esp: the generated mini-ESP boots the INSTALLER only — the
+	// installed disk carries its own real ESP, so post-install the
+	// firmware must not see the stale bootindex=0 media again.
+	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso", "boot_esp"}
 }
 func (a *anacondaKickstart) sshUser(p *Profile) string { return p.Identity.Username }
 
