@@ -261,5 +261,13 @@ func tcgAnacondaUpdates(r *runCtx, base string) (string, error) {
 	if err := os.WriteFile(p, img, 0o644); err != nil {
 		return "", fmt.Errorf("write updates.img: %w", err)
 	}
-	return " inst.updates=" + base + "/updates.img nompath", nil
+	args := " inst.updates=" + base + "/updates.img nompath"
+	// inst.syslog streams the installer's full log set to the host —
+	// the only window into module crashes that leave a bare "exited
+	// with status" on the dead pane (seen live on alma-9-boot-arm64
+	// after nompath cured the multipathd hang).
+	if port, err := startSyslogSink(r.artDir); err == nil {
+		args += fmt.Sprintf(" inst.syslog=10.0.2.2:%d", port)
+	}
+	return args, nil
 }

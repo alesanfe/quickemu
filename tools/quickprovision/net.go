@@ -150,6 +150,41 @@ func startSeedHTTPServer(dir string) (int, *http.Server, error) {
 	return ln.Addr().(*net.TCPAddr).Port, srv, nil
 }
 
+// startSyslogSink binds a UDP listener on loopback and appends every
+// datagram to <dir>/anaconda-syslog.log — the receiving end of
+// `inst.syslog=10.0.2.2:PORT`: the installer environment's rsyslog
+// forwards its full log set (anaconda.log, storage.log, dbus.log,
+// program.log) so module crashes that leave only "exited with
+// status" on the tmux pane become debuggable from the host. Returns
+// the bound port; the socket lives for the process lifetime (the run
+// dir outlives any single install VM anyway).
+func startSyslogSink(dir string) (int, error) {
+	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.ParseIP("127.0.0.1")})
+	if err != nil {
+		return 0, err
+	}
+	logPath := dir + "/anaconda-syslog.log"
+	go func() {
+		buf := make([]byte, 64*1024)
+		for {
+			n, err := conn.Read(buf)
+			if err != nil {
+				return
+			}
+			f, err := os.OpenFile(logPath,
+				os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+			if err == nil {
+				_, _ = f.Write(buf[:n])
+				if n == 0 || buf[n-1] != '\n' {
+					_, _ = f.WriteString("\n")
+				}
+				f.Close()
+			}
+		}
+	}()
+	return conn.LocalAddr().(*net.UDPAddr).Port, nil
+}
+
 // fetchFile downloads url to dest — used for the virtio-win ISO the
 // Windows provider needs when quickget was told --disable-unattended,
 // and for NetBSD's serial boot-com companion. Writes via a .part file

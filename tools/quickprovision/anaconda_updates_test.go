@@ -104,7 +104,7 @@ func TestTcgAnacondaUpdatesArgs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"inst.updates=http://10.0.2.2:9/updates.img", "nompath"} {
+	for _, want := range []string{"inst.updates=http://10.0.2.2:9/updates.img", "nompath", "inst.syslog=10.0.2.2:"} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("args %q missing %q", args, want)
 		}
