@@ -226,13 +226,22 @@ func kickstartNetinst(p *Profile, isoBase string) bool {
 	}
 	base := strings.ToLower(isoBase)
 	// "everything"/"minimal" are deliberately absent: Fedora
-	// Everything is a full ~20GB media and minimal ISOs carry a
+	// Everything is a full ~20GB media and most minimal ISOs carry a
 	// local repo — treating either as netinst would break them.
 	// Declared editions still cover "everything" via the check above.
+	// The exception is per-OS: anolis and eurolinux "minimal" media
+	// are repo-less netinst spins (their source spoke dies with
+	// cdrom — verified on the anolis-latest minimal abort).
 	for _, tok := range []string{
 		"netinst", "netboot", "netinstall",
 	} {
 		if strings.Contains(base, tok) {
+			return true
+		}
+	}
+	if p.System.OS == "anolis" || p.System.OS == "eurolinux" {
+		if strings.Contains(base, "minimal") ||
+			strings.EqualFold(p.System.Edition, "minimal") {
 			return true
 		}
 	}
@@ -270,6 +279,7 @@ func kickstartMirrorRepos(p *Profile, isoBase string) []mirrorRepo {
 	if rel == "" {
 		rel = isoMajor(isoBase)
 	}
+	arch := ksRepoArch(p)
 	switch p.System.OS {
 	case "rockylinux", "alma":
 		// Rocky/Alma repo trees are keyed by major version only.
@@ -284,8 +294,8 @@ func kickstartMirrorRepos(p *Profile, isoBase string) []mirrorRepo {
 			base = "https://dl.rockylinux.org/pub/rocky/" + major + "/"
 		}
 		return []mirrorRepo{
-			{p.System.OS + "-baseos", base + "BaseOS/x86_64/os/"},
-			{p.System.OS + "-appstream", base + "AppStream/x86_64/os/"},
+			{p.System.OS + "-baseos", base + "BaseOS/" + arch + "/os/"},
+			{p.System.OS + "-appstream", base + "AppStream/" + arch + "/os/"},
 		}
 	case "tencentos":
 		if rel == "" {
@@ -293,8 +303,8 @@ func kickstartMirrorRepos(p *Profile, isoBase string) []mirrorRepo {
 		}
 		base := "https://mirrors.cloud.tencent.com/tencentos/" + rel + "/"
 		return []mirrorRepo{
-			{"tencentos-baseos", base + "BaseOS/x86_64/os/"},
-			{"tencentos-appstream", base + "AppStream/x86_64/os/"},
+			{"tencentos-baseos", base + "BaseOS/" + arch + "/os/"},
+			{"tencentos-appstream", base + "AppStream/" + arch + "/os/"},
 		}
 	case "opencloudos":
 		if rel == "" {
@@ -302,8 +312,8 @@ func kickstartMirrorRepos(p *Profile, isoBase string) []mirrorRepo {
 		}
 		base := "https://mirrors.tencent.com/opencloudos/" + rel + "/"
 		return []mirrorRepo{
-			{"opencloudos-baseos", base + "BaseOS/x86_64/os/"},
-			{"opencloudos-appstream", base + "AppStream/x86_64/os/"},
+			{"opencloudos-baseos", base + "BaseOS/" + arch + "/os/"},
+			{"opencloudos-appstream", base + "AppStream/" + arch + "/os/"},
 		}
 	}
 	return nil
@@ -349,6 +359,18 @@ func isoVersion(isoBase string) string {
 // no minor ("AlmaLinux-10-x86_64-minimal.iso" → "10").
 func isoMajor(isoBase string) string {
 	return regexp.MustCompile(`(\d+)`).FindString(isoBase)
+}
+
+// ksRepoArch spells the profile arch the way the RPM mirrors lay
+// their trees out — aarch64 for arm64 guests, x86_64 otherwise.
+// Repo paths below were validated on x86_64 mirrors; the arm64
+// anaconda cases (alma-*/centos-stream-*-arm64) need the same
+// trees under their own arch dir or url= hands them x86 packages.
+func ksRepoArch(p *Profile) string {
+	if p.System.Arch == "arm64" || p.System.Arch == "aarch64" {
+		return "aarch64"
+	}
+	return "x86_64"
 }
 
 // netinstSourceURL builds the anaconda `url` source for netinst
@@ -459,10 +481,12 @@ func renderKickstartISO(p *Profile, hash string, keys []string, isoBase string) 
 	case p.System.OS == "alma" || p.System.OS == "rockylinux":
 		// Boot/netinst media: with no source command anaconda falls
 		// back to its default-mirror discovery — alma-10 boot media
-		// resolves it, but alma-8.10's boot ISO fails the source
-		// spoke outright ("Error setting up software source").
-		// Explicit BaseOS+AppStream repo lines give the payload a
-		// deterministic source — same shape as springdale below.
+		// resolves it, but alma-8.10/9 boot ISOs fail the source
+		// spoke outright ("Error setting up software source"). The
+		// spoke needs a real source command — `repo` lines are only
+		// supplements and never satisfy it (alma-9-boot aborted with
+		// repo lines present). url= at the BaseOS tree + AppStream
+		// repo is the deterministic shape.
 		rel := isoVersion(isoBase)
 		if rel == "" {
 			rel = isoMajor(isoBase)
@@ -472,29 +496,21 @@ func renderKickstartISO(p *Profile, hash string, keys []string, isoBase string) 
 			if p.System.OS == "rockylinux" {
 				base = "https://dl.rockylinux.org/pub/rocky/" + major + "/"
 			}
-			for _, r := range []mirrorRepo{
-				{p.System.OS + "-baseos", base + "BaseOS/x86_64/os/"},
-				{p.System.OS + "-appstream", base + "AppStream/x86_64/os/"},
-			} {
-				fmt.Fprintf(&sb, "repo --name=%s --baseurl=%s\n",
-					r.name, r.url)
-			}
+			arch := ksRepoArch(p)
+			fmt.Fprintf(&sb, "url --url=%sBaseOS/%s/os/\n", base, arch)
+			fmt.Fprintf(&sb, "repo --name=%s-appstream --baseurl=%sAppStream/%s/os/\n",
+				p.System.OS, base, arch)
 		}
 	case p.System.OS == "springdale":
-		// springdale.princeton.edu serves a COMPOSE tree — os/ holds
-		// per-variant repos (BaseOS/, AppStream/, Updates_*) and no
-		// repodata of its own, so url= at the root dies with "Error
-		// setting up software source". Emit one repo= per variant,
-		// same shape as the rocky/alma minimal supplements.
+		// springdale.princeton.edu serves a COMPOSE tree: os/ carries
+		// a .treeinfo pointing at per-variant repos below it — a
+		// proper install tree, so url= works directly (verified:
+		// .treeinfo 200 at .../9/x86_64/os/). Bare repo= lines never
+		// satisfied the source spoke (springdale aborted on it).
 		if rel := isoVersion(isoBase); rel != "" {
-			base := "http://springdale.princeton.edu/data/springdale/" +
-				rel + "/x86_64/os/"
-			for _, v := range []string{
-				"BaseOS", "AppStream", "Updates_BaseOS", "Updates_AppStream",
-			} {
-				fmt.Fprintf(&sb, "repo --name=%s --baseurl=%s%s/\n",
-					strings.ToLower(v), base, v)
-			}
+			fmt.Fprintf(&sb, "url --url=http://springdale.princeton.edu/data/springdale/%s/x86_64/os/\n", rel)
+		} else if major := isoMajor(isoBase); major != "" {
+			fmt.Fprintf(&sb, "url --url=http://springdale.princeton.edu/data/springdale/%s/x86_64/os/\n", major)
 		}
 	case p.System.OS == "openeuler":
 		// These netinst ISOs ship no usable .treeinfo mirrorlist,
@@ -507,10 +523,11 @@ func renderKickstartISO(p *Profile, hash string, keys []string, isoBase string) 
 		// The node-ng ISO's .treeinfo carries images only — no repo
 		// hints at all — so anaconda has zero discovery path and dies
 		// on "Error setting up software source". The guest is
-		// CentOS Stream 9 + the oVirt 4.5 engine repo; metalinks give
-		// anaconda/dnf mirror failover instead of one pinned baseurl.
+		// CentOS Stream 9 + the oVirt 4.5 engine repo. url= needs a
+		// concrete tree (mirror.centos.org serves it); the extra
+		// repos keep metalink failover for the payload.
+		sb.WriteString("url --url=https://mirror.stream.centos.org/9-stream/BaseOS/x86_64/os/\n")
 		for _, r := range []struct{ name, metalink string }{
-			{"baseos", "https://mirrors.centos.org/metalink?repo=centos-baseos-9-stream&arch=x86_64&protocol=https"},
 			{"appstream", "https://mirrors.centos.org/metalink?repo=centos-appstream-9-stream&arch=x86_64&protocol=https"},
 			{"ovirt", "https://resources.ovirt.org/pub/ovirt-4.5/rpm/el9/"},
 		} {
@@ -520,6 +537,48 @@ func renderKickstartISO(p *Profile, hash string, keys []string, isoBase string) 
 				fmt.Fprintf(&sb, "repo --name=%s --baseurl=%s\n", r.name, r.metalink)
 			}
 		}
+	case p.System.OS == "anolis":
+		// AnolisOS netinst media (boot + minimal variants) ship no
+		// usable mirrorlist — the source spoke dies without an
+		// explicit tree. Layout differs per line: 8.x splits
+		// BaseOS/AppStream, while 7.x/23.x serve one flat repo under
+		// os/x86_64/os/ (repodata verified on mirrors.openanolis.cn).
+		rel := isoVersion(isoBase)
+		if rel == "" {
+			rel = isoMajor(isoBase)
+		}
+		if rel != "" {
+			base := "https://mirrors.openanolis.cn/anolis/" + rel + "/"
+			arch := ksRepoArch(p)
+			if strings.HasPrefix(rel, "8.") {
+				fmt.Fprintf(&sb, "url --url=%sBaseOS/%s/os/\n", base, arch)
+				fmt.Fprintf(&sb, "repo --name=anolis-appstream --baseurl=%sAppStream/%s/os/\n", base, arch)
+			} else {
+				fmt.Fprintf(&sb, "url --url=%sos/%s/os/\n", base, arch)
+			}
+		}
+	case p.System.OS == "eurolinux":
+		// EuroLinux netinst/minimal media carry no on-media repo —
+		// the source spoke dies ("Installation source"). The public
+		// CDN layout is documented: server/<major>/<arch>/<Repo>/os.
+		rel := isoVersion(isoBase)
+		if rel == "" {
+			rel = isoMajor(isoBase)
+		}
+		if major := strings.SplitN(rel, ".", 2)[0]; major != "" {
+			base := "https://fbi.cdn.euro-linux.com/dist/eurolinux/server/" +
+				major + "/" + ksRepoArch(p) + "/"
+			fmt.Fprintf(&sb, "url --url=%sBaseOS/os\n", base)
+			fmt.Fprintf(&sb, "repo --name=eurolinux-appstream --baseurl=%sAppStream/os\n", base)
+		}
+	case p.System.OS == "koozali" || p.System.OS == "issabel":
+		// The netinstall editions of these EL8 appliances carry no
+		// usable media repo, so the cdrom-source kickstart shape
+		// can't apply — the source spoke dies. Point url= at the
+		// Rocky 8 tree they are rebuilt on (same repos the cdrom
+		// branch supplements with).
+		sb.WriteString("url --url=https://dl.rockylinux.org/pub/rocky/8/BaseOS/x86_64/os/\n")
+		sb.WriteString("repo --name=rocky8-appstream --baseurl=https://dl.rockylinux.org/pub/rocky/8/AppStream/x86_64/os/\n")
 	}
 	switch p.System.OS {
 	case "qubes":

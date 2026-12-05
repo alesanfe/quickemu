@@ -166,40 +166,36 @@ func TestNetinstSourceURL(t *testing.T) {
 }
 
 // The classifiers feed renderKickstartISO — a smoke assertion that
-// the netinst branch actually emits the repo sources end-to-end.
-// springdale's tree is a compose root (no repodata of its own), so
-// the kickstart carries per-variant repo= lines, not url=.
+// the netinst branch actually emits a real `url` source end-to-end.
+// The "Installation source" spoke only accepts a source command —
+// repo lines are supplements and never satisfy it (alma-9-boot and
+// springdale both aborted with repo lines present).
 func TestRenderKickstartNetinstURL(t *testing.T) {
 	p := profOS("springdale", "")
 	out := renderKickstartISO(p, "h4sh", nil, "sl-9.6-x86_64.iso")
-	for _, want := range []string{
-		"repo --name=baseos --baseurl=http://springdale.princeton.edu/data/springdale/9.6/x86_64/os/BaseOS/",
-		"repo --name=appstream --baseurl=http://springdale.princeton.edu/data/springdale/9.6/x86_64/os/AppStream/",
-	} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("netinst repo missing %q:\n%s", want, out[:600])
-		}
+	want := "url --url=http://springdale.princeton.edu/data/springdale/9.6/x86_64/os/"
+	if !strings.Contains(out, want) {
+		t.Fatalf("netinst source missing %q:\n%s", want, out[:600])
 	}
 }
 
 // alma/rocky netinst boot media can't rely on anaconda's default
-// mirror discovery — alma-8.10's boot ISO dies on the source spoke
-// ("Error setting up software source"). Explicit BaseOS+AppStream
-// repo lines keyed by major version give the payload a deterministic
-// source, same shape as the springdale compose variants.
+// mirror discovery — alma-8.10/9 boot ISOs die on the source spoke
+// ("Error setting up software source"). url= at the BaseOS tree +
+// the AppStream repo line give the payload a deterministic source.
 func TestRenderKickstartNetinstAlma(t *testing.T) {
 	p := profOS("alma", "boot")
 	out := renderKickstartISO(p, "h4sh", nil, "AlmaLinux-8.10-x86_64-boot.iso")
 	for _, want := range []string{
-		"repo --name=alma-baseos --baseurl=https://repo.almalinux.org/almalinux/8/BaseOS/x86_64/os/",
+		"url --url=https://repo.almalinux.org/almalinux/8/BaseOS/x86_64/os/",
 		"repo --name=alma-appstream --baseurl=https://repo.almalinux.org/almalinux/8/AppStream/x86_64/os/",
 	} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("alma netinst repo missing %q:\n%s", want, out[:600])
+			t.Fatalf("alma netinst source missing %q:\n%s", want, out[:600])
 		}
 	}
-	// Full media still sources from cdrom — the netinst repo lines
-	// must not leak into DVD installs.
+	// Full media still sources from cdrom — the netinst url must
+	// not leak into DVD installs.
 	out = renderKickstartISO(profOS("alma", "dvd"), "h4sh", nil, "AlmaLinux-8.10-x86_64-dvd.iso")
 	if !strings.Contains(out, "cdrom\n") {
 		t.Fatalf("dvd install lost cdrom source:\n%s", out[:300])
@@ -210,11 +206,78 @@ func TestRenderKickstartNetinstRocky(t *testing.T) {
 	out := renderKickstartISO(profOS("rockylinux", "boot"), "h4sh", nil,
 		"Rocky-9.6-x86_64-boot.iso")
 	for _, want := range []string{
-		"repo --name=rockylinux-baseos --baseurl=https://dl.rockylinux.org/pub/rocky/9/BaseOS/x86_64/os/",
+		"url --url=https://dl.rockylinux.org/pub/rocky/9/BaseOS/x86_64/os/",
 		"repo --name=rockylinux-appstream --baseurl=https://dl.rockylinux.org/pub/rocky/9/AppStream/x86_64/os/",
 	} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("rocky netinst repo missing %q:\n%s", want, out[:600])
+			t.Fatalf("rocky netinst source missing %q:\n%s", want, out[:600])
 		}
+	}
+}
+
+// anolis ships three repo layouts keyed by release line: 8.x
+// BaseOS/AppStream, 7.x/23.x a flat os/x86_64/os/ tree. The url
+// source must land on the right one.
+func TestRenderKickstartNetinstAnolis(t *testing.T) {
+	out := renderKickstartISO(profOS("anolis", "boot"), "h4sh", nil,
+		"AnolisOS-8.10-x86_64-boot.iso")
+	for _, want := range []string{
+		"url --url=https://mirrors.openanolis.cn/anolis/8.10/BaseOS/x86_64/os/",
+		"repo --name=anolis-appstream --baseurl=https://mirrors.openanolis.cn/anolis/8.10/AppStream/x86_64/os/",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("anolis8 source missing %q:\n%s", want, out[:600])
+		}
+	}
+	out = renderKickstartISO(profOS("anolis", "minimal"), "h4sh", nil,
+		"AnolisOS-23.1-x86_64-minimal.iso")
+	want := "url --url=https://mirrors.openanolis.cn/anolis/23.1/os/x86_64/os/"
+	if !strings.Contains(out, want) {
+		t.Fatalf("anolis23 minimal source missing %q:\n%s", want, out[:600])
+	}
+	// Anolis minimal media is a repo-less netinst spin — a DVD must
+	// keep the cdrom source though.
+	out = renderKickstartISO(profOS("anolis", "dvd"), "h4sh", nil,
+		"AnolisOS-23.1-x86_64-dvd.iso")
+	if !strings.Contains(out, "cdrom\n") {
+		t.Fatalf("anolis dvd lost cdrom source:\n%s", out[:300])
+	}
+}
+
+// koozali/issabel netinstall editions get the Rocky 8 tree the
+// appliances are built on — url for the source spoke plus the
+// AppStream supplement the cdrom branch already emits.
+func TestRenderKickstartNetinstKoozali(t *testing.T) {
+	out := renderKickstartISO(profOS("koozali", "netinstall"), "h4sh", nil,
+		"smeos-11.0-x86_64-netinstall.iso")
+	for _, want := range []string{
+		"url --url=https://dl.rockylinux.org/pub/rocky/8/BaseOS/x86_64/os/",
+		"repo --name=rocky8-appstream --baseurl=https://dl.rockylinux.org/pub/rocky/8/AppStream/x86_64/os/",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("koozali netinstall source missing %q:\n%s", want, out[:600])
+		}
+	}
+}
+
+// arm64 anaconda cases must get aarch64 repo trees — a hardcoded
+// x86_64 url would hand the guest wrong-arch packages.
+func TestRenderKickstartNetinstArch(t *testing.T) {
+	p := profOS("alma", "boot")
+	p.System.Arch = "arm64"
+	out := renderKickstartISO(p, "h4sh", nil, "AlmaLinux-9-aarch64-boot.iso")
+	for _, want := range []string{
+		"url --url=https://repo.almalinux.org/almalinux/9/BaseOS/aarch64/os/",
+		"AppStream/aarch64/os/",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("arm64 alma source missing %q:\n%s", want, out[:600])
+		}
+	}
+	p = profOS("anolis", "minimal")
+	p.System.Arch = "arm64"
+	out = renderKickstartISO(p, "h4sh", nil, "AnolisOS-23.1-aarch64-minimal.iso")
+	if !strings.Contains(out, "os/aarch64/os/") {
+		t.Fatalf("arm64 anolis source missing aarch64 tree:\n%s", out[:600])
 	}
 }

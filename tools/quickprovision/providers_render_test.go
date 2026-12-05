@@ -251,7 +251,10 @@ func TestRenderKickstart(t *testing.T) {
 	for _, want := range []string{
 		"poweroff",
 		"user --name=dev --password=$6$salt$hash --iscrypted --groups=wheel",
-		"sshkey --username=dev",
+		// SSH keys land via %post authorized_keys — the sshkey
+		// directive re-declares the user per line and crashes old
+		// pykickstart trees (nethserver F22).
+		".ssh/authorized_keys",
 		"ssh-ed25519 AAAA",
 		"ssh-ed25519 BBBB",
 		"services --enabled=sshd,qemu-guest-agent",
@@ -325,8 +328,9 @@ func TestRenderKickstartISOMedia(t *testing.T) {
 		t.Fatalf("tencentos minimal kickstart missing appstream repo:\n%s", ks)
 	}
 	// OS-name fallback for springdale even without basename hints —
-	// and its netinst ISO has no .treeinfo, so the kickstart must
-	// carry an explicit url= source at the public repo tree.
+	// its netinst ISO has no mirrorlist, but the compose os/ dir is
+	// a real install tree (.treeinfo present) so url= is the source
+	// the spoke accepts — bare repo= lines never satisfied it.
 	p.System.OS = "springdale"
 	ks = renderKickstartISO(&p, "$6$salt$hash", nil,
 		"Springdale Linux-9.2-x86_64-netinst.iso")
@@ -335,7 +339,7 @@ func TestRenderKickstartISOMedia(t *testing.T) {
 	}
 	if !strings.Contains(ks,
 		"url --url=http://springdale.princeton.edu/data/springdale/9.2/x86_64/os/") {
-		t.Fatalf("springdale kickstart missing repo url:\n%s", ks)
+		t.Fatalf("springdale kickstart missing compose url source:\n%s", ks)
 	}
 	// openEuler netinst: same no-treeinfo trap — url= at the public
 	// install tree, release token "24.03-LTS-SP2" from the ISO name.
@@ -356,6 +360,30 @@ func TestRenderKickstartISOMedia(t *testing.T) {
 		"Rocky-10.1-x86_64-dvd.iso")
 	if !strings.Contains(ks, "cdrom") {
 		t.Fatalf("DVD kickstart lost the cdrom source:\n%s", ks)
+	}
+}
+
+// eurolinux repos carry no qemu-guest-agent package — anaconda aborts
+// the install on "missing packages" if the kickstart asks for it, so
+// the package set and the enabled-services line must both drop it.
+func TestRenderKickstartEurolinuxNoQGA(t *testing.T) {
+	var p Profile
+	p.System.OS = "eurolinux"
+	p.Identity.Username = "dev"
+	ks := renderKickstartISO(&p, "$6$salt$hash", nil,
+		"eurolinux-9-minimal-x86_64.iso")
+	if strings.Contains(ks, "qemu-guest-agent") {
+		t.Fatalf("eurolinux kickstart must not request qemu-guest-agent:\n%s", ks)
+	}
+	if !strings.Contains(ks, "services --enabled=sshd\n") {
+		t.Fatalf("eurolinux kickstart lost sshd service:\n%s", ks)
+	}
+	// Sanity: a normal distro keeps the agent.
+	p.System.OS = "rockylinux"
+	ks = renderKickstartISO(&p, "$6$salt$hash", nil,
+		"Rocky-10.1-x86_64-dvd.iso")
+	if !strings.Contains(ks, "qemu-guest-agent") {
+		t.Fatalf("rockylinux kickstart lost qemu-guest-agent:\n%s", ks)
 	}
 }
 
