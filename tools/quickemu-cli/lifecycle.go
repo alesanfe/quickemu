@@ -54,7 +54,10 @@ func runtimeCleanup() {
 	} {
 		os.Remove(filepath.Join(dir, name+ext))
 	}
-	os.RemoveAll(filepath.Join(dir, qelib.SockSubdir))
+	// .s stays: removing it races a relaunch that already recreated
+	// the dir and is binding its chardev sockets (same ENOENT-on-
+	// bind failure the launch reaper hit). Stale channel files are
+	// unlinked by the next bind per the SockBind contract.
 	// <vm>.state.json is NOT reaped — the machine record survives
 	// cleanup so the next boot can tell crashed from stopped.
 	os.RemoveAll(filepath.Join(dir, name+".lock"))
@@ -435,7 +438,12 @@ func applyOverrides() string {
 			c += kv + "\n"
 		}
 	}
-	tmp := filepath.Join(vmdir(), "."+vmname()+".cli.conf")
+	// The override conf must land NEXT TO the original (conf_parse.go's
+	// cliName doc): the launcher resolves relative conf values against
+	// filepath.Dir(confPath). Inside vmdir() every quickget-style path
+	// (iso="vm/vm.iso") re-anchors to the VM dir and doubles —
+	// vm/vm/vm.iso — while the fallback above keeps the user's conf.
+	tmp := filepath.Join(filepath.Dir(cli.vmConf), "."+vmname()+".cli.conf")
 	if err := os.WriteFile(tmp, []byte(c), 0644); err != nil {
 		fmt.Fprintf(os.Stderr, "WARNING: override conf write failed (%v) — launching without overrides\n", err)
 		return cli.vmConf
