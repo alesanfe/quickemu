@@ -1851,6 +1851,28 @@ func TestPipelineShapeViolation(t *testing.T) {
 	}
 }
 
+// caseTimeouts resolves the install/ssh minute budgets a case gets —
+// arm64 on amd64 hosts is always TCG: every RPM scriptlet runs under
+// emulation and the measured anaconda package phase alone outlives the
+// amd64 budget (alma-10.3-boot-arm64 died at the 75min cap mid-
+// transaction, syslog still advancing). The cross-arch floor lives
+// here (not in the generated matrix) so the profile's
+// install_timeout_min and the wrapper's run deadline can't diverge —
+// the run timeout must outlast the runner's own.
+func caseTimeouts(tc provisionCase) (install, ssh int) {
+	install, ssh = tc.installMin, tc.sshMin
+	if install == 0 {
+		install = 90
+	}
+	if tc.arch != "" && tc.arch != "amd64" && install < 150 {
+		install = 150
+	}
+	if ssh == 0 {
+		ssh = 30
+	}
+	return install, ssh
+}
+
 // writeProvisionProfile renders the minimal profile a user would give —
 // provider left unset so inference is exercised per case.
 func writeProvisionProfile(t *testing.T, tc provisionCase) string {
@@ -1862,21 +1884,7 @@ func writeProvisionProfile(t *testing.T, tc provisionCase) string {
 	if disk == "" {
 		disk = "20G"
 	}
-	install, ssh := tc.installMin, tc.sshMin
-	if install == 0 {
-		install = 90
-	}
-	// arm64 on amd64 hosts is always TCG — every RPM scriptlet runs
-	// under emulation, and the measured anaconda package phase alone
-	// outlives the amd64 budget (alma-10.3-boot-arm64 died at the
-	// 75min cap mid-transaction, syslog still advancing). Double the
-	// floor for cross-arch cases; amd64 keeps the case-tuned value.
-	if tc.arch != "" && tc.arch != "amd64" && install < 150 {
-		install = 150
-	}
-	if ssh == 0 {
-		ssh = 30
-	}
+	install, ssh := caseTimeouts(tc)
 	var b strings.Builder
 	fmt.Fprintf(&b, "[profile]\nname = %q\n", tc.name)
 	fmt.Fprintf(&b, "[system]\nos = %q\n", tc.os)
@@ -2219,10 +2227,11 @@ func TestProvisionRunE2E(t *testing.T) {
 			// dies with the work dir, so the sweep frees every byte it
 			// downloaded (cross-case dedupe buys nothing: families are
 			// distinct OSes anyway).
+			installMin, sshMin := caseTimeouts(tc)
 			r = RunArgv(t, bin, []RunOpt{
 				InDir(work),
 				Env("QE_DL_CACHE=" + filepath.Join(work, ".dlcache")),
-				Timeout(time.Duration(tc.installMin+tc.sshMin+30) * time.Minute),
+				Timeout(time.Duration(installMin+sshMin+30) * time.Minute),
 			}, "run", "--profile", prof, "--dir", work)
 			evs := parseRunEvents(r.Stdout)
 
