@@ -2228,12 +2228,33 @@ func TestProvisionRunE2E(t *testing.T) {
 			// downloaded (cross-case dedupe buys nothing: families are
 			// distinct OSes anyway).
 			installMin, sshMin := caseTimeouts(tc)
-			r = RunArgv(t, bin, []RunOpt{
-				InDir(work),
-				Env("QE_DL_CACHE=" + filepath.Join(work, ".dlcache")),
-				Timeout(time.Duration(installMin+sshMin+30) * time.Minute),
-			}, "run", "--profile", prof, "--dir", work)
-			evs := parseRunEvents(r.Stdout)
+			runOnce := func() (Result, []map[string]any, map[string]any) {
+				r := RunArgv(t, bin, []RunOpt{
+					InDir(work),
+					Env("QE_DL_CACHE=" + filepath.Join(work, ".dlcache")),
+					Timeout(time.Duration(installMin+sshMin+30) * time.Minute),
+				}, "run", "--profile", prof, "--dir", work)
+				evs := parseRunEvents(r.Stdout)
+				var fail map[string]any
+				for _, e := range evs {
+					if e["event"] == "run.failed" {
+						fail = eventData(e)
+					}
+				}
+				return r, evs, fail
+			}
+			r, evs, fail := runOnce()
+			// One retry on recoverable failures: transient flakes —
+			// DNS blips, mirror hiccups, host-resume network gaps —
+			// mark recoverable/resumable precisely so a fresh attempt
+			// can distinguish them from real bugs (which stay fatal on
+			// the first run). The per-case dlcache survives inside work,
+			// so the retry resumes the download instead of refetching.
+			if fail != nil && fail["recoverable"] == true {
+				t.Logf("run.failed recoverable (step=%v code=%v err=%v) — retrying once",
+					fail["step"], fail["code"], fail["error"])
+				r, evs, fail = runOnce()
+			}
 
 			// 3. fast-fail on an explicit failure before asserting the
 			// step contract — a crashed/aborted run otherwise reports as
@@ -2242,13 +2263,10 @@ func TestProvisionRunE2E(t *testing.T) {
 				t.Fatalf("no events (rc=%d) — tail: %s\nstderr: %s",
 					r.Code, stdoutTail(r.Stdout, 8), stdoutTail(r.Stderr, 20))
 			}
-			for _, e := range evs {
-				if e["event"] == "run.failed" {
-					d := eventData(e)
-					t.Fatalf("run.failed step=%v code=%v err=%v — tail: %s\nstderr: %s",
-						d["step"], d["code"], d["error"], stdoutTail(r.Stdout, 8),
-						stdoutTail(r.Stderr, 20))
-				}
+			if fail != nil {
+				t.Fatalf("run.failed step=%v code=%v err=%v — tail: %s\nstderr: %s",
+					fail["step"], fail["code"], fail["error"], stdoutTail(r.Stdout, 8),
+					stdoutTail(r.Stderr, 20))
 			}
 
 			// 4. the step sequence must contain the ordered contract.
