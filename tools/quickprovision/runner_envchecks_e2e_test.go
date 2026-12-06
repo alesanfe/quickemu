@@ -147,7 +147,7 @@ func TestEnvChecksRealGuest(t *testing.T) {
 	if fam == "" || len(checks) == 0 {
 		t.Fatalf("empty plan for flatcar")
 	}
-	out, err := r.serialEnvExec(ctx, checks)
+	out, err := r.serialEnvExec(ctx, checks, 1)
 	if err != nil {
 		t.Fatalf("serialEnvExec: %v", err)
 	}

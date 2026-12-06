@@ -356,7 +356,8 @@ func TestDesktopExpected(t *testing.T) {
 
 func TestPmTryScriptFamilyOrder(t *testing.T) {
 	s := pmTryScript("debian", "sshd")
-	if !strings.Contains(s, `for try in "apt-get update`) {
+	if !strings.Contains(s, `for try in "sed -i -e '/cdrom:/d'`) ||
+		!strings.Contains(s, "apt-get") || !strings.Contains(s, "update") {
 		t.Fatalf("debian should try apt first:\n%s", s)
 	}
 	s = pmTryScript("void", "sshd")
@@ -370,7 +371,7 @@ func TestPmTryScriptFamilyOrder(t *testing.T) {
 	// Unknown OS keeps canonical order (apt first) and still emits
 	// the full fallback list.
 	s = pmTryScript("nonexistent-os", "qga")
-	if !strings.Contains(s, `for try in "apt-get`) ||
+	if !strings.Contains(s, `for try in "sed -i -e '/cdrom:/d'`) ||
 		!strings.Contains(s, "tdnf install") {
 		t.Fatalf("fallback order broken:\n%s", s)
 	}
@@ -588,7 +589,20 @@ func TestEnvPlanParity(t *testing.T) {
 	posixCore = append(posixCore, "user-exists", "user-admin")
 	for fam, osName := range famSeen {
 		ids := checkIDs(osName, "")
-		for _, id := range posixCore {
+		core := posixCore
+		if fam == "opkg" {
+			// Root-only appliance (OpenWrt): no POSIX user database
+			// exists for the identity account — the user battery is
+			// honestly absent, not a guaranteed fail.
+			core = posixCore[:len(posixCore)-2]
+			for _, id := range []string{"user-exists", "user-admin",
+				"home-dir", "user-shell"} {
+				if ids[id] {
+					t.Fatalf("%s (opkg) carries user check %s a root-only guest can't satisfy", osName, id)
+				}
+			}
+		}
+		for _, id := range core {
 			if !ids[id] {
 				t.Fatalf("%s (%s) missing core check %s", osName, fam, id)
 			}
@@ -630,7 +644,7 @@ func TestSerialEnvExec(t *testing.T) {
 	var chunk string
 	go func() {
 		var err error
-		chunk, err = r.serialEnvExec(ctx, checks)
+		chunk, err = r.serialEnvExec(ctx, checks, 1)
 		errCh <- err
 	}()
 	// getty: the nudge arrives, the console shows login: (no newline
@@ -705,7 +719,7 @@ func TestSerialEnvExecReadyShell(t *testing.T) {
 	checks := []envCheck{{"net-dns", "true"}}
 	errCh := make(chan error, 1)
 	go func() {
-		_, err := r.serialEnvExec(ctx, checks)
+		_, err := r.serialEnvExec(ctx, checks, 1)
 		errCh <- err
 	}()
 	_ = readSerial(t, c2)

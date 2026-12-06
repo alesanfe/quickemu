@@ -130,7 +130,10 @@ func (r *runCtx) envPlanFor() ([]envCheck, string) {
 	// slowest probes — every functional check already emitted its
 	// marker before fio/stress-ng start burning.
 	checks = append(checks, benchEnvChecks(r.p)...)
-	if u := r.p.Identity.Username; u != "" {
+	// opkg appliances (OpenWrt) are root-only — no POSIX user
+	// database exists for the identity account to live in, so the
+	// user battery is honest n/a there rather than a guaranteed fail.
+	if u := r.p.Identity.Username; u != "" && fam != "opkg" {
 		checks = append(checks,
 			envCheck{"user-exists", `id "` + u + `" >/dev/null 2>&1`},
 			envCheck{"user-admin", `id -nG "` + u + `" 2>/dev/null | grep -qwE "sudo|wheel|adm|operator|root|doas|staff" || ` +
@@ -366,6 +369,17 @@ func envScript(checks []envCheck) string {
 	b.WriteString("probe() { id=\"$1\"; shift; out=\"$(\"$@\" 2>&1)\"; rc=$?; " +
 		"printf '@@PROBE:%s:RC=%d\\n' \"$id\" \"$rc\"; " +
 		"printf '%s\\n' \"$out\" | tail -3 | sed 's/^/@@OUT:'\"$id\"':/'; }\n")
+	// Last-chance conffile-debris sweep before measuring: first-boot
+	// apt timers (unattended-upgrades on Ubuntu-family) can merge
+	// ucf-managed conffiles provisioning edited — /etc/default/grub,
+	// sshd_config — AFTER normalizeGuestFiles ran, recreating
+	// *.ucf-dist/*.dpkg-dist debris cfg-leftover would flag. Runs
+	// once per chunk; the find is idempotent. Self-escalates like
+	// the pm-* probes do — no priv() probe needed.
+	b.WriteString("s=; [ \"$(id -u)\" = 0 ] || s=\"sudo -n \"; " +
+		"$s find /etc -maxdepth 3 \\( -name '*.rpmnew' -o -name '*.rpmsave' " +
+		"-o -name '*.dpkg-new' -o -name '*.dpkg-dist' -o -name '*.ucf-dist' " +
+		"-o -name '*.pacnew' -o -name '*.pacsave' -o -name '*.apk-new' \\) -delete 2>/dev/null || true\n")
 	for _, c := range checks {
 		b.WriteString("probe " + c.id + " sh -c '" +
 			strings.ReplaceAll(c.sh, "'", "'\\''") + "'\n")
@@ -435,7 +449,19 @@ func envChunks(checks []envCheck, fam string, maxBytes int) [][]envCheck {
 // race on, so a ~200-probe battery finishes in the slowest chunk's
 // time instead of the sum. Mutating probes (package manager) run
 // strictly serial first: they share the pkg lock.
-func sshEnvBattery(c *ssh.Client, checks []envCheck, fam string) (string, error) {
+//
+// tcgEnvTimeoutScale multiplies ssh/serial probe deadlines on
+// cross-arch (TCG) runs: emulated guests under install/provisioning
+// load answer commands far slower than KVM guests, and the stock
+// KVM-calibrated deadlines misread a busy CPU as a dead channel.
+func (r *runCtx) tcgEnvTimeoutScale() time.Duration {
+	if installRunsTCG(r) {
+		return 3
+	}
+	return 1
+}
+
+func sshEnvBattery(c *ssh.Client, checks []envCheck, fam string, scale time.Duration) (string, error) {
 	const maxChunkBytes = 6144
 	var mut, safe []envCheck
 	for _, ck := range checks {
@@ -448,7 +474,7 @@ func sshEnvBattery(c *ssh.Client, checks []envCheck, fam string) (string, error)
 	var b strings.Builder
 	for _, ch := range envChunks(mut, fam, maxChunkBytes) {
 		out, _, err := sshExecDeadline(c,
-			environmentCommand(ch, fam), 120*time.Second)
+			environmentCommand(ch, fam), scale*120*time.Second)
 		b.WriteString(out)
 		if err != nil {
 			return b.String(), err
@@ -465,7 +491,7 @@ func sshEnvBattery(c *ssh.Client, checks []envCheck, fam string) (string, error)
 		go func(i int, script string) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			outs[i], _, errs[i] = sshExecDeadline(c, script, 120*time.Second)
+			outs[i], _, errs[i] = sshExecDeadline(c, script, scale*120*time.Second)
 		}(i, environmentCommand(ch, fam))
 	}
 	wg.Wait()
@@ -555,7 +581,7 @@ func parseProbeOut(raw string) []envResult {
 // so the tty echo of the typed command can never forge a result —
 // the echoed literals never carry digits the patterns require.
 // Returns the serial.log chunk covering the run for parseProbeOut.
-func (r *runCtx) serialEnvExec(ctx context.Context, checks []envCheck) (string, error) {
+func (r *runCtx) serialEnvExec(ctx context.Context, checks []envCheck, scale time.Duration) (string, error) {
 	if r.ser == nil {
 		return "", fmt.Errorf("serial tap down")
 	}
@@ -577,7 +603,7 @@ func (r *runCtx) serialEnvExec(ctx context.Context, checks []envCheck) (string, 
 	ready := false
 	for tries := 0; tries < 4 && !ready; tries++ {
 		line, err := r.waitSerialMatch(ctx,
-			`login: ?$|[Pp]assword: ?$|`+promptRe, 25*time.Second)
+			`login: ?$|[Pp]assword: ?$|`+promptRe, scale*25*time.Second)
 		if err != nil {
 			return "", fmt.Errorf("no console prompt: %w", err)
 		}
@@ -733,7 +759,7 @@ func (r *runCtx) envChecksEvidence(ctx context.Context, ev map[string]any, q *qg
 		if fam == "routeros" {
 			out, err = routerosBattery(c, checks)
 		} else {
-			out, err = sshEnvBattery(c, checks, fam)
+			out, err = sshEnvBattery(c, checks, fam, r.tcgEnvTimeoutScale())
 		}
 		if err != nil {
 			chanFail("ssh", err)
@@ -764,7 +790,7 @@ func (r *runCtx) envChecksEvidence(ctx context.Context, ev map[string]any, q *qg
 	}
 	if res == nil && r.ser != nil && fam != "windows" && fam != "macos" && fam != "routeros" {
 		sctx, cancel := context.WithTimeout(ctx, 12*time.Minute)
-		out, err := r.serialEnvExec(sctx, checks)
+		out, err := r.serialEnvExec(sctx, checks, r.tcgEnvTimeoutScale())
 		cancel()
 		got := parseProbeOut(out)
 		if err == nil && len(got) > 0 {

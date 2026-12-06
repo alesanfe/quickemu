@@ -445,7 +445,7 @@ loop:
 			environmentGap(ev, "soak cancelled before completion")
 			break
 		}
-		out, _, err := sshExecDeadline(c, envScript(probe), 45*time.Second)
+		out, _, err := sshExecDeadline(c, envScript(probe), r.tcgEnvTimeoutScale()*45*time.Second)
 		if err != nil {
 			environmentGap(ev, "soak SSH execution failed: "+err.Error())
 			break
@@ -568,7 +568,7 @@ func (r *runCtx) bootTrialsEvidence(ctx context.Context, ev map[string]any) {
 			}
 			continue
 		}
-		out, _, err := sshExecDeadline(c, envScript(probe), 45*time.Second)
+		out, _, err := sshExecDeadline(c, envScript(probe), r.tcgEnvTimeoutScale()*45*time.Second)
 		c.Close()
 		if err != nil {
 			fail(err.Error())
