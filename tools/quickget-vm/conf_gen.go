@@ -89,7 +89,11 @@ var staticTweaks = map[string][]string{
 	"oraclelinux":   {`disk_size="32G"`},
 	"popos":         {`disk_size="32G"`},
 	"rockylinux":    {`disk_size="32G"`},
-	"archlinux":     {`secureboot="on"`, `tpm="on"`, `disk_size="32G"`},
+	// Arch install media is not Secure-Boot signed (no shim, unsigned
+	// systemd-boot) — with secureboot=on OVMF rejects the loader and
+	// falls through to PXE ("No bootable option or device was found",
+	// seen on real KVM with the 2026.12 ISO). tpm stays: harmless.
+	"archlinux":     {`secureboot="off"`, `tpm="on"`, `disk_size="32G"`},
 	"openindiana":   {`boot="legacy"`, `disk_size="32G"`},
 	"batocera":      {`disk_size="8G"`},
 	"bazzite":       {`disk_size="64G"`},

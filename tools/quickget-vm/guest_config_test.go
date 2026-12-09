@@ -21,7 +21,7 @@ func TestOsTweaksMatrix(t *testing.T) {
 		{"alma", "9", "", `disk_size="32G"`},
 		{"nixos", "24", "", `disk_size="32G"`},
 		{"archlinux", "", "", `tpm="on"`},
-		{"archlinux", "", "", `secureboot="on"`},
+		{"archlinux", "", "", `secureboot="off"`},
 		{"openindiana", "", "", `boot="legacy"`},
 		{"batocera", "", "", `disk_size="8G"`},
 		{"bazzite", "", "", `disk_size="64G"`},
