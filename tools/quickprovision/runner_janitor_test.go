@@ -107,3 +107,45 @@ func TestJanitorIgnoresPidReuse(t *testing.T) {
 		t.Fatal("janitor killed a pid-reused innocent process")
 	}
 }
+
+// A failed run retried inside the stale janitor's poll+grace window
+// rewrites state.json as "running" under the NEW worker's pid. The
+// old watchdog must recognise the re-ownership and bow out — before
+// the guard it read that state as its own dead worker's and reaped
+// the retry's install QEMU seconds into a multi-hour install.
+func TestJanitorBowsOutWhenRunReowned(t *testing.T) {
+	work := t.TempDir()
+	runDir := filepath.Join(work, "run")
+	if err := os.MkdirAll(runDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// state.json names a live worker that is NOT the pid this
+	// janitor watches — the retry's runner. Use this test's own
+	// pid: guaranteed alive, guaranteed != the watched pid 1.
+	st, _ := json.Marshal(map[string]any{
+		"status": "running", "workerPid": os.Getpid()})
+	if err := os.WriteFile(filepath.Join(runDir, "state.json"), st, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	vm := realQemu(t)
+	if err := os.WriteFile(filepath.Join(work, "retry.pid"),
+		[]byte(strconv.Itoa(vm.Process.Pid)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if rc := janitorMain([]string{"--rundir", runDir, "--workdir", work, "--watch", "1"}); rc != 0 {
+		t.Fatalf("janitorMain rc=%d", rc)
+	}
+	// signal(0) answers zombies, so prove liveness through procfs —
+	// a reaped child of this test would linger as a zombie.
+	time.Sleep(300 * time.Millisecond)
+	pstat, err := os.ReadFile("/proc/" + strconv.Itoa(vm.Process.Pid) + "/stat")
+	if err != nil || strings.Contains(string(pstat), ") Z ") {
+		t.Fatal("stale janitor reaped the retry's VM")
+	}
+	// The run must not be condemned either — the new worker owns it.
+	b, _ := os.ReadFile(filepath.Join(runDir, "state.json"))
+	var after map[string]any
+	if json.Unmarshal(b, &after) != nil || after["status"] != "running" {
+		t.Fatalf("re-owned run was condemned: %s", b)
+	}
+}

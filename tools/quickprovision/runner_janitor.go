@@ -62,13 +62,27 @@ func janitorMain(args []string) int {
 		time.Sleep(3 * time.Second)
 		var st struct {
 			Status    string `json:"status"`
-			WorkerPID int    `json:"WorkerPID"`
+			WorkerPID int    `json:"workerPid"`
 			ConfPath  string `json:"confPath"`
 			OwnsVM    bool   `json:"ownsVM"`
 			DeleteVM  bool   `json:"deleteVM"`
 		}
 		b, err := os.ReadFile(filepath.Join(runDir, "state.json"))
 		if err != nil || json.Unmarshal(b, &st) != nil || st.Status != "running" {
+			return 0
+		}
+		// Re-ownership guard — a failed run retried within this
+		// janitor's poll+grace window rewrites state.json back to
+		// "running" under the NEW worker's pid before its install
+		// QEMU launches. Without the pid comparison this watchdog
+		// reads that fresh state as its own dead worker's and reaps
+		// the retry's VM seconds into the install — every rapid
+		// retry dies at the dwell floor or with a signal-15 exit.
+		// A run naming any other worker belongs to that worker's
+		// own janitor; legacy state files without workerPid are
+		// also left alone (a leaked QEMU is recoverable, a killed
+		// multi-hour install is not).
+		if st.WorkerPID != wp {
 			return 0
 		}
 		killed := reapRunVMs(work)
