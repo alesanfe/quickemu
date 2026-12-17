@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/alesanfe/quickemu/tools/qelib"
 )
@@ -212,6 +213,27 @@ func actCheck(osName, release, edition, arch string) int {
 // the live resolution probe (trust_os ran get_<os> with the globals
 // already set).
 func trustLevel(osName, release, edition, arch string) string {
+	lvl := trustProbe(osName, release, edition, arch)
+	if lvl != "E" {
+		return lvl
+	}
+	// E means the resolution probe itself failed (scrape error or empty
+	// result) — frequently transient upstream flakiness: mirror
+	// reachability gaps, rate limits, momentary DNS/CDN issues. Retry
+	// once after a short pause so a momentary blip does not reject a
+	// source that resolves fine moments later; a genuinely broken
+	// source simply fails the retry and stays fail-closed at E.
+	time.Sleep(trustProbeRetryDelay)
+	return trustProbe(osName, release, edition, arch)
+}
+
+// trustProbeRetryDelay paces the single E-retry inside trustLevel —
+// long enough for a transient scrape error to clear, short enough to
+// stay invisible on the rare path that reaches it. A var so tests can
+// collapse the wait.
+var trustProbeRetryDelay = 3 * time.Second
+
+func trustProbe(osName, release, edition, arch string) string {
 	out, err := tool("quickget-catalog", "trust", osName, release, edition, arch)
 	if err != nil || out == "" {
 		return "E"

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func fixtureCatalog(t *testing.T) {
@@ -191,6 +192,42 @@ func TestTrust(t *testing.T) {
 		if got := trustDefault(env); got != want {
 			t.Errorf("trustDefault(%q)=%s want %s", env, got, want)
 		}
+	}
+}
+
+// TestTrustLevelERetry: a transient E (scrape probe failed) is retried
+// once — E-then-D resolves to D; persistent E stays E after two probes.
+func TestTrustLevelERetry(t *testing.T) {
+	defer func(d time.Duration) { trustProbeRetryDelay = d }(trustProbeRetryDelay)
+	trustProbeRetryDelay = 0
+
+	stub := t.TempDir()
+	count := filepath.Join(stub, "count")
+	// trust answers E on the first call, D afterwards; every other
+	// subcommand answers D so unrelated probes stay gradeable.
+	os.WriteFile(filepath.Join(stub, "quickget-catalog"), []byte(`#!/bin/sh
+n=$(( $(cat "`+count+`" 2>/dev/null || echo 0) + 1 ))
+echo "$n" > "`+count+`"
+if [ "$1" = "trust" ] && [ "$n" -eq 1 ]; then echo E; else echo D; fi
+`), 0o755)
+	t.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	if got := trustLevel("alpine", "", "", "amd64"); got != "D" {
+		t.Fatalf("E-then-D trustLevel=%s want D", got)
+	}
+	n, _ := os.ReadFile(count)
+	if strings.TrimSpace(string(n)) != "2" {
+		t.Fatalf("probes=%s want 2", strings.TrimSpace(string(n)))
+	}
+
+	// Persistent E: stub always E → two probes, result stays E.
+	os.Remove(count)
+	os.WriteFile(filepath.Join(stub, "quickget-catalog"), []byte(`#!/bin/sh
+echo "$(( $(cat "`+count+`" 2>/dev/null || echo 0) + 1 ))" > "`+count+`"
+echo E
+`), 0o755)
+	if got := trustLevel("alpine", "", "", "amd64"); got != "E" {
+		t.Fatalf("persistent-E trustLevel=%s want E", got)
 	}
 }
 
