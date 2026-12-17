@@ -37,6 +37,11 @@ func TestDebianPreseedLayouts(t *testing.T) {
 			"/boot/isolinux/linux": "k", "/boot/isolinux/initrd.gz": "i"}},
 		{"devuan-isolinux", map[string]string{
 			"/isolinux/linux": "k", "/isolinux/initrd.gz": "i"}},
+		// trisquel 12 ships the d-i pair at ISO root — no gtk
+		// subdir, no isolinux/ dir (menu.cfg references a missing
+		// gtk.cfg; txt.cfg is the only live entry).
+		{"root-flattened", map[string]string{
+			"/linux": "k", "/initrd.gz": "i"}},
 	}
 	for _, tc := range layouts {
 		t.Run(tc.name, func(t *testing.T) {
@@ -149,6 +154,23 @@ func TestSerialMarkerStaleScrollback(t *testing.T) {
 		`ApplicationState\.DONE`, 300*time.Millisecond)
 	if err == nil {
 		t.Fatal("stale marker in scrollback completed the wait")
+	}
+}
+
+// A kernel panic on serial means the guest can never print the
+// awaited marker — the wait must abort immediately instead of
+// burning the whole timeout (makulu's corrupt squashfs idled
+// await-install 15min with the panic already visible).
+func TestSerialFatalKernelPanic(t *testing.T) {
+	r, dir := testRunCtx(t)
+	r.artDir = dir
+	r.e = newEmitter("t", "vm", dir, dir, true)
+	os.WriteFile(filepath.Join(dir, "serial.log"),
+		[]byte("boot noise\n[    5.4] Kernel panic - not syncing: Attempted to kill init!\n"), 0o644)
+	err := r.waitSerialPattern(context.Background(),
+		`login:|sh-[0-9.]+# `, 5*time.Second)
+	if err == nil || !strings.Contains(err.Error(), "guest fatal") {
+		t.Fatalf("panic should abort the wait fast, got %v", err)
 	}
 }
 

@@ -700,3 +700,28 @@ func TestExtractBootfilesMultiSectorDir(t *testing.T) {
 		}
 	}
 }
+
+// MoLinux 6.0 (Zoraida) ships the casper pair as casper/vmlinuz +
+// casper/initrd.gz — gzip-compressed initramfs, a spelling none of
+// the other casper sets carry. Verified against the real ISO's Rock
+// Ridge names (probe 2026-12-02).
+func TestExtractCandidatesCasperInitrdGz(t *testing.T) {
+	iso := isoFixture(t, "MOLINUX", map[string]string{
+		"/casper/vmlinuz":             "KERNEL",
+		"/casper/initrd.gz":           "INITRD",
+		"/casper/filesystem.squashfs": "SQUASH",
+	})
+	got, err := extractCandidates(iso, t.TempDir(), [][]string{
+		{"casper", "vmlinuz", "initrd"},
+		{"casper", "vmlinuz", "initrd.img"},
+		{"casper", "vmlinuz", "initrd.lz"},
+		{"casper", "vmlinuz", "initrd.gz"},
+	})
+	if err != nil {
+		t.Fatalf("casper initrd.gz set must match: %v", err)
+	}
+	b, _ := os.ReadFile(got["initrd.gz"])
+	if string(b) != "INITRD" {
+		t.Fatalf("initrd.gz content %q", b)
+	}
+}

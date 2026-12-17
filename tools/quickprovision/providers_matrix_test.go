@@ -11,6 +11,9 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +21,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -41,6 +45,95 @@ func matrixInitrd(t *testing.T, codec initramfsCodec) []byte {
 	return b
 }
 
+// buildKiwiFixtureSquashfs fabricates the KIWI appliance payload the
+// matrix ISO carries: a squashfs holding kiwi.raw — a minimal GPT disk
+// whose ESP contains a FAT grub.cfg stub with a parseable fs-uuid —
+// plus the .sha256 sidecar prepare() verifies. Returns nil when the
+// host lacks mksquashfs or mtools; the matrix skips kiwi-raw honestly.
+func buildKiwiFixtureSquashfs(t *testing.T) []byte {
+	t.Helper()
+	for _, tool := range []string{"mksquashfs", "mformat", "mmd", "mcopy", "qemu-img"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			return nil
+		}
+	}
+	dir := t.TempDir()
+	payload := filepath.Join(dir, "payload")
+	if err := os.MkdirAll(payload, 0o755); err != nil {
+		return nil
+	}
+	// ESP: 4MiB FAT image with /EFI/BOOT/grub.cfg stub.
+	esp := filepath.Join(dir, "esp.img")
+	if err := exec.Command("dd", "if=/dev/zero", "of="+esp,
+		"bs=1M", "count=4", "status=none").Run(); err != nil {
+		return nil
+	}
+	stub := filepath.Join(dir, "stub.cfg")
+	if err := os.WriteFile(stub, []byte(
+		"search --no-floppy --fs-uuid --set=root "+
+			"11111111-2222-3333-4444-555555555555\n"+
+			"set prefix=(${root})/boot/grub2\n"), 0o644); err != nil {
+		return nil
+	}
+	for _, args := range [][]string{
+		{"mformat", "-i", esp, "::"},
+		{"mmd", "-i", esp, "::/EFI"},
+		{"mmd", "-i", esp, "::/EFI/BOOT"},
+		{"mcopy", "-i", esp, stub, "::/EFI/BOOT/grub.cfg"},
+	} {
+		if out, err := exec.Command(args[0], args[1:]...).CombinedOutput(); err != nil {
+			t.Logf("kiwi fixture %s: %v: %s", args[0], err, out)
+			return nil
+		}
+	}
+	// GPT disk: 16MiB — ESP at LBA2048 (4MiB), root fills the rest.
+	const totalSectors = 32768
+	raw := make([]byte, totalSectors*512)
+	raw[510], raw[511] = 0x55, 0xaa
+	hdr := raw[512:1024]
+	copy(hdr[0:8], "EFI PART")
+	binary.LittleEndian.PutUint64(hdr[72:80], 2)   // entries LBA
+	binary.LittleEndian.PutUint32(hdr[80:84], 2)   // entry count
+	binary.LittleEndian.PutUint32(hdr[84:88], 128) // entry size
+	putPart := func(idx int, typ []byte, first, last int64) {
+		e := raw[1024+idx*128:]
+		copy(e[0:16], typ)
+		binary.LittleEndian.PutUint64(e[32:40], uint64(first))
+		binary.LittleEndian.PutUint64(e[40:48], uint64(last))
+	}
+	putPart(0, espTypeGUID, 2048, 10239)
+	linuxGUID := []byte{0xaf, 0x3d, 0xc6, 0x0f, 0x83, 0x84, 0x72, 0x47,
+		0x8e, 0x79, 0x3d, 0x69, 0xd8, 0x47, 0x7d, 0xe4}
+	putPart(1, linuxGUID, 10240, totalSectors-1)
+	espBytes, err := os.ReadFile(esp)
+	if err != nil {
+		return nil
+	}
+	copy(raw[2048*512:], espBytes)
+	rawPath := filepath.Join(payload, "kiwi.raw")
+	if err := os.WriteFile(rawPath, raw, 0o644); err != nil {
+		return nil
+	}
+	sum := sha256.Sum256(raw)
+	if err := os.WriteFile(filepath.Join(payload, "kiwi.sha256"),
+		[]byte(hex.EncodeToString(sum[:])+"  "+
+			strconv.FormatInt(int64(len(raw)), 10)+"  kiwi.raw\n"),
+		0o644); err != nil {
+		return nil
+	}
+	sqOut := filepath.Join(dir, "kiwi.raw.squashfs")
+	if out, err := exec.Command("mksquashfs", payload, sqOut,
+		"-noappend", "-quiet").CombinedOutput(); err != nil {
+		t.Logf("kiwi fixture mksquashfs: %v: %s", err, out)
+		return nil
+	}
+	b, err := os.ReadFile(sqOut)
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
 // kitchenSinkISO builds the superset installer ISO and reports
 // whether it carries Rock Ridge names. The pure-Go writeFilesISO
 // path emits level-1 ISO9660 (8.3, no RR) — providers whose wanted
@@ -51,7 +144,7 @@ func matrixInitrd(t *testing.T, codec initramfsCodec) []byte {
 // dummy bytes — providers only extract/copy them; the two initrds
 // that get injected into (alpine apkovl, mageia auto_inst) are real
 // compressed cpio archives.
-func kitchenSinkISO(t *testing.T) (string, bool) {
+func kitchenSinkISO(t *testing.T) (string, bool, bool) {
 	t.Helper()
 	type entry struct {
 		path string
@@ -154,6 +247,15 @@ menuentry 'Guix System' {
 			}
 		}
 	}
+	// kiwi-raw: /.raw.squashfs carrying a GPT disk image — prepare()
+	// unsquashfs's it, sha256-verifies, patches the ESP grub.cfg for
+	// serial and qemu-img converts. Needs mksquashfs+mtools; absent
+	// tooling means the matrix skips kiwi-raw honestly.
+	hasKiwi := false
+	if b := buildKiwiFixtureSquashfs(t); b != nil {
+		putBin("/kiwi.raw.squashfs", b)
+		hasKiwi = true
+	}
 	// debian d-i + suite metadata
 	put("/install.amd/vmlinuz", "KERNEL")
 	put("/install.amd/initrd.gz", "INITRD")
@@ -207,7 +309,7 @@ menuentry 'Guix System' {
 		_ = bin
 		cmd := exec.Command(tool, args...)
 		if cmd.Run() == nil {
-			return iso, true
+			return iso, true, hasKiwi
 		}
 	}
 
@@ -216,7 +318,7 @@ menuentry 'Guix System' {
 	if err := writeFilesISO(iso, "KITCHEN", staged); err != nil {
 		t.Fatal(err)
 	}
-	return iso, false
+	return iso, false, hasKiwi
 }
 
 // matrixRunCtx builds the runCtx every provider prepare() expects:
@@ -312,7 +414,7 @@ exit 0
 // a provider that cannot prepare against media carrying every known
 // layout is a real gap, not a test artifact.
 func TestProviderPrepareMatrix(t *testing.T) {
-	iso, hasRR := kitchenSinkISO(t)
+	iso, hasRR, hasKiwi := kitchenSinkISO(t)
 	// Providers whose loader names need Rock Ridge (dashes, >8.3
 	// stems) cannot be exercised on a level-1 ISO — skip honestly
 	// when no mastering tool produced RR media.
@@ -338,6 +440,9 @@ func TestProviderPrepareMatrix(t *testing.T) {
 			}
 			if name == "k3os-configurl" && !k3osSQ {
 				t.Skip("needs mksquashfs+unsquashfs to embed/extract kernel.squashfs")
+			}
+			if name == "kiwi-raw" && !hasKiwi {
+				t.Skip("needs mksquashfs+mtools to embed a KIWI .raw.squashfs payload")
 			}
 			r := matrixRunCtx(t, iso)
 			prov := providerCtors[name]()

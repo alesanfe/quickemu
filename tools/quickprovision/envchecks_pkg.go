@@ -21,20 +21,24 @@ const pmSudo = `s=; [ "$(id -u)" = 0 ] || { command -v sudo >/dev/null 2>&1 && s
 // consistent (dpkg --audit, zypper verify, xbps-pkgdb -a); the
 // second that it can actually reach its repositories' config.
 var pkgCheckCmds = map[string][2]string{
-	"apt":     {`command -v apt-get >/dev/null 2>&1 || exit 77; s=; [ "$(id -u)" = 0 ] || { command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null && s="sudo -n"; }; $s apt-get -o DPkg::Lock::Timeout=30 check -qq >/dev/null 2>&1 && [ -z "$(dpkg --audit 2>/dev/null)" ] && { ! command -v debsums >/dev/null 2>&1 || [ -z "$(debsums -c 2>/dev/null)" ]; }`, `cat /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null | grep -qE "^(deb|URIs)"`},
-	"dnf":     {`{ command -v dnf || command -v yum || command -v tdnf; } >/dev/null 2>&1 || exit 77; dnf check >/dev/null 2>&1 || yum check >/dev/null 2>&1 || tdnf check >/dev/null 2>&1`, `ls /etc/yum.repos.d/*.repo 2>/dev/null | grep -q .`},
-	"zypper":  {`command -v zypper >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s zypper -n verify >/dev/null 2>&1`, `zypper repos -d 2>/dev/null | grep -qi http`},
-	"pacman":  {`command -v pacman >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s pacman -Dk >/dev/null 2>&1 && [ "$(pacman -Qq 2>/dev/null | wc -l)" -gt 20 ]`, `grep -qs "^\[" /etc/pacman.conf`},
-	"apk":     {`command -v apk >/dev/null 2>&1 || exit 77; apk policy >/dev/null 2>&1 && [ "$(apk info 2>/dev/null | wc -l)" -gt 20 ]`, `grep -qsE "^https?://" /etc/apk/repositories`},
-	"xbps":    {`command -v xbps-query >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s xbps-pkgdb -a >/dev/null 2>&1`, `grep -rsq "repository=" /etc/xbps.d /usr/share/xbps.d 2>/dev/null`},
-	"emerge":  {`command -v emerge >/dev/null 2>&1 || exit 77; emerge --info >/dev/null 2>&1`, `emerge --info 2>/dev/null | grep -q PORTDIR || grep -rqs "sync-uri\|location" /etc/portage/repos.conf 2>/dev/null`},
-	"nix":     {`command -v nix-store >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s nix-store --verify >/dev/null 2>&1`, `[ -e /etc/nixos/configuration.nix ] || nix-channel --list 2>/dev/null | grep -q .`},
-	"guix":    {`command -v guix >/dev/null 2>&1 || exit 77; guix package -I >/dev/null 2>&1`, `guix describe 2>/dev/null | grep -q .`},
-	"eopkg":   {`command -v eopkg >/dev/null 2>&1 || exit 77; [ "$(eopkg li 2>/dev/null | wc -l)" -gt 20 ]`, `eopkg lr 2>/dev/null | grep -q .`},
-	"aptrpm":  {`command -v apt-get >/dev/null 2>&1 || exit 77; s=; [ "$(id -u)" = 0 ] || { command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null && s="sudo -n"; }; $s apt-get -o DPkg::Lock::Timeout=30 check >/dev/null 2>&1`, `cat /etc/apt/sources.list /etc/apt/sources.list.d/* /etc/apt/vendors.list 2>/dev/null | grep -qE "^(rpm|deb|URIs)"`},
-	"urpmi":   {`command -v rpm >/dev/null 2>&1 || exit 77; [ "$(rpm -qa 2>/dev/null | wc -l)" -gt 20 ] && { ! command -v dnf >/dev/null 2>&1 || dnf check >/dev/null 2>&1; }`, `grep -qs . /etc/urpmi/urpmi.cfg || ls /etc/yum.repos.d/*.repo 2>/dev/null | grep -q .`},
-	"slack":   {`[ -d /var/log/packages ] || exit 77; [ "$(ls /var/log/packages 2>/dev/null | wc -l)" -gt 20 ]`, `grep -rsqE "^[^#]" /etc/slackpkg/mirrors 2>/dev/null || exit 77`},
-	"opkg":    {`command -v opkg >/dev/null 2>&1 || exit 77; [ "$(opkg list-installed 2>/dev/null | wc -l)" -gt 10 ]`, `cat /etc/opkg.conf /etc/opkg/*.conf /etc/opkg/*.feeds 2>/dev/null | grep -q src`},
+	"apt":    {`command -v apt-get >/dev/null 2>&1 || exit 77; s=; [ "$(id -u)" = 0 ] || { command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null && s="sudo -n"; }; $s apt-get -o DPkg::Lock::Timeout=30 check -qq >/dev/null 2>&1 || { echo "apt-get check failed" >&2; $s apt-get check 2>&1 | tail -5 >&2; exit 1; }; [ -z "$(dpkg --audit 2>/dev/null)" ] || { dpkg --audit 2>/dev/null | head -5 >&2; exit 1; }; if command -v debsums >/dev/null 2>&1; then [ -z "$(debsums -c 2>/dev/null)" ] || { debsums -c 2>/dev/null | head -5 >&2; exit 1; }; fi`, `cat /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null | grep -qE "^(deb|URIs)"`},
+	"dnf":    {`{ command -v dnf || command -v yum || command -v tdnf; } >/dev/null 2>&1 || exit 77; dnf check >/dev/null 2>&1 || yum check >/dev/null 2>&1 || tdnf check >/dev/null 2>&1`, `ls /etc/yum.repos.d/*.repo 2>/dev/null | grep -q .`},
+	"zypper": {`command -v zypper >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s zypper -n verify >/dev/null 2>&1`, `zypper repos -d 2>/dev/null | grep -qi http`},
+	"pacman": {`command -v pacman >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s pacman -Dk >/dev/null 2>&1 && [ "$(pacman -Qq 2>/dev/null | wc -l)" -gt 20 ]`, `grep -qs "^\[" /etc/pacman.conf`},
+	"apk":    {`command -v apk >/dev/null 2>&1 || exit 77; apk policy >/dev/null 2>&1 && [ "$(apk info 2>/dev/null | wc -l)" -gt 20 ]`, `grep -qsE "^https?://" /etc/apk/repositories`},
+	"xbps":   {`command -v xbps-query >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s xbps-pkgdb -a >/dev/null 2>&1`, `grep -rsq "repository=" /etc/xbps.d /usr/share/xbps.d 2>/dev/null`},
+	"emerge": {`command -v emerge >/dev/null 2>&1 || exit 77; emerge --info >/dev/null 2>&1`, `emerge --info 2>/dev/null | grep -q PORTDIR || grep -rqs "sync-uri\|location" /etc/portage/repos.conf 2>/dev/null`},
+	"nix":    {`command -v nix-store >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s nix-store --verify >/dev/null 2>&1`, `[ -e /etc/nixos/configuration.nix ] || nix-channel --list 2>/dev/null | grep -q .`},
+	"guix":   {`command -v guix >/dev/null 2>&1 || exit 77; guix package -I >/dev/null 2>&1`, `guix describe 2>/dev/null | grep -q .`},
+	"eopkg":  {`command -v eopkg >/dev/null 2>&1 || exit 77; [ "$(eopkg li 2>/dev/null | wc -l)" -gt 20 ]`, `eopkg lr 2>/dev/null | grep -q .`},
+	"aptrpm": {`command -v apt-get >/dev/null 2>&1 || exit 77; s=; [ "$(id -u)" = 0 ] || { command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null && s="sudo -n"; }; $s apt-get -o DPkg::Lock::Timeout=30 check >/dev/null 2>&1`, `cat /etc/apt/sources.list /etc/apt/sources.list.d/* /etc/apt/vendors.list 2>/dev/null | grep -qE "^(rpm|deb|URIs)"`},
+	"urpmi":  {`command -v rpm >/dev/null 2>&1 || exit 77; [ "$(rpm -qa 2>/dev/null | wc -l)" -gt 20 ] && { ! command -v dnf >/dev/null 2>&1 || dnf check >/dev/null 2>&1; }`, `grep -qs . /etc/urpmi/urpmi.cfg || ls /etc/yum.repos.d/*.repo 2>/dev/null | grep -q .`},
+	"slack":  {`[ -d /var/log/packages ] || exit 77; [ "$(ls /var/log/packages 2>/dev/null | wc -l)" -gt 20 ]`, `grep -rsqE "^[^#]" /etc/slackpkg/mirrors 2>/dev/null || exit 77`},
+	"opkg": {`command -v opkg >/dev/null 2>&1 || exit 77; [ "$(opkg list-installed 2>/dev/null | wc -l)" -gt 10 ]`,
+		// Feeds layout drifted across OpenWrt releases (distfeeds.conf
+		// → customfeeds.conf → consolidated opkg.conf) — grep the whole
+		// /etc/opkg tree for any src/URL line instead of named paths.
+		`{ cat /etc/opkg.conf 2>/dev/null; find /etc/opkg -type f -exec cat {} \; 2>/dev/null; } | grep -qE 'src/|https?://'`},
 	"bsdpkg":  {`command -v pkg >/dev/null 2>&1 || exit 77; [ "$(env ASSUME_ALWAYS_YES=yes pkg info -q 2>/dev/null | wc -l)" -gt 5 ]`, `pkg -vv 2>/dev/null | grep -qi "url\|repositories" || cat /etc/pkg/*.conf /usr/local/etc/pkg/repos/*.conf 2>/dev/null | grep -qi "url\|enable.*yes"`},
 	"openbsd": {`command -v pkg_info >/dev/null 2>&1 || exit 77; pkg_info -q >/dev/null 2>&1`, `grep -qs . /etc/installurl`},
 	"netbsd":  {`{ command -v pkg_info || command -v pkgin; } >/dev/null 2>&1 || exit 77; pkg_info 2>/dev/null | grep -q . || pkgin list 2>/dev/null | grep -q .`, `[ -f /usr/pkg/etc/pkgin/repositories.conf ] || ls /var/db/pkg 2>/dev/null | grep -q .`},
@@ -66,7 +70,7 @@ var pkgUpdateCmds = map[string][2]string{
 	"dnf": {`{ command -v dnf || command -v yum || command -v tdnf; } >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s dnf makecache --refresh >/dev/null 2>&1 || $s yum makecache >/dev/null 2>&1 || $s tdnf makecache >/dev/null 2>&1`,
 		`dnf check-update >/dev/null 2>&1; rc=$?; { [ $rc -eq 0 ] || [ $rc -eq 100 ]; } || yum check-update >/dev/null 2>&1`},
 	"zypper": {`command -v zypper >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s zypper -n ref`, `zypper -n --no-refresh lu >/dev/null 2>&1`},
-	"pacman": {`command -v pacman >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s pacman -Sy --noconfirm`, `pacman -Sup --print-format %n >/dev/null 2>&1`},
+	"pacman": {`command -v pacman >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s pacman -Sy --noconfirm`, `pacman -Qu >/dev/null 2>&1`},
 	"apk":    {`command -v apk >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s apk update`, `apk upgrade --simulate >/dev/null 2>&1`},
 	"xbps":   {`command -v xbps-install >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s xbps-install -S`, `xbps-install -n >/dev/null 2>&1`},
 	"eopkg":  {`command -v eopkg >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s eopkg update-repo >/dev/null 2>&1 || $s eopkg ur`, `eopkg lu >/dev/null 2>&1`},
@@ -105,7 +109,7 @@ var familyPMOrder = map[string][]string{
 	"emerge": {"emerge"}, "tazpkg": {"tazpkg"}, "bsdpkg": {"pkg"},
 	"openbsd": {"pkg_add"}, "netbsd": {"pkgin", "pkg_add"},
 	"ips": {"pkg"}, "slack": {"slackpkg"}, "opkg": {"opkg"},
-	"nix": {"nix-env"}, "guix": {"guix"},
+	"nix": {"nix-env"}, "guix": {"guix"}, "pisi": {"pisi"},
 }
 
 // pmInstallTries: purpose → ordered (pm, command) pairs — the
@@ -115,7 +119,7 @@ var familyPMOrder = map[string][]string{
 // right one.
 var pmInstallTries = map[string][][2]string{
 	"sshd": {
-		{"apt", `apt-get update && apt-get install -y openssh-server`},
+		{"apt", `sed -i -e '/cdrom:/d' -e '/cdrom\//d' -e '/live\/medium/d' -e '/casper\/medium/d' /etc/apt/sources.list /etc/apt/sources.list.d/*.list 2>/dev/null; for f in /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && { awk 'BEGIN{RS="";ORS="\n\n"} !/live\/medium|cdrom:|casper\/medium/' "$f" > "$f.qp" && mv "$f.qp" "$f" || rm -f "$f.qp"; }; done; mkdir -p /var/cache/apt/archives/partial /var/lib/apt/lists/partial 2>/dev/null; apt-get install -y --allow-downgrades openssh-server || { (apt-get --allow-releaseinfo-change -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update 2>/dev/null || apt-get -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update) || { sed -i -e 's|deb\.debian\.org|archive.debian.org|g' -e 's|security\.debian\.org|archive.debian.org|g' -e 's|archive\.ubuntu\.com|old-releases.ubuntu.com|g' -e 's|security\.ubuntu\.com|old-releases.ubuntu.com|g' /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null; (apt-get --allow-releaseinfo-change -o Acquire::Check-Valid-Until=false -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update 2>/dev/null || apt-get -o Acquire::Check-Valid-Until=false -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update) || true; }; apt-get install -y --allow-downgrades openssh-server; }`},
 		{"pacman", `pacman -Sy --noconfirm openssh`},
 		{"dnf", `dnf install -y openssh-server`},
 		{"yum", `yum install -y openssh-server`},
@@ -126,6 +130,7 @@ var pmInstallTries = map[string][][2]string{
 		{"urpmi", `urpmi --auto openssh-server`},
 		{"tazpkg", `tazpkg -gi openssh`},
 		{"emerge", `emerge -1 net-misc/openssh`},
+		{"pisi", `pisi install -y openssh || pisi install -y openssh-server`},
 		{"pkg", `env ASSUME_ALWAYS_YES=yes pkg install -y openssh`},
 		{"pkg_add", `pkg_add openssh`},
 		{"pkgin", `pkgin -y install openssh`},
@@ -134,7 +139,7 @@ var pmInstallTries = map[string][][2]string{
 		{"tdnf", `tdnf install -y openssh`},
 	},
 	"qga": {
-		{"apt", `apt-get update && apt-get install -y qemu-guest-agent`},
+		{"apt", `sed -i -e '/cdrom:/d' -e '/cdrom\//d' -e '/live\/medium/d' -e '/casper\/medium/d' /etc/apt/sources.list /etc/apt/sources.list.d/*.list 2>/dev/null; for f in /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && { awk 'BEGIN{RS="";ORS="\n\n"} !/live\/medium|cdrom:|casper\/medium/' "$f" > "$f.qp" && mv "$f.qp" "$f" || rm -f "$f.qp"; }; done; mkdir -p /var/cache/apt/archives/partial /var/lib/apt/lists/partial 2>/dev/null; apt-get install -y --allow-downgrades qemu-guest-agent || { (apt-get --allow-releaseinfo-change -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update 2>/dev/null || apt-get -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update) || { sed -i -e 's|deb\.debian\.org|archive.debian.org|g' -e 's|security\.debian\.org|archive.debian.org|g' -e 's|archive\.ubuntu\.com|old-releases.ubuntu.com|g' -e 's|security\.ubuntu\.com|old-releases.ubuntu.com|g' /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null; (apt-get --allow-releaseinfo-change -o Acquire::Check-Valid-Until=false -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update 2>/dev/null || apt-get -o Acquire::Check-Valid-Until=false -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update) || true; }; apt-get install -y --allow-downgrades qemu-guest-agent; }`},
 		{"pacman", `pacman -Sy --noconfirm qemu-guest-agent`},
 		{"dnf", `dnf install -y qemu-guest-agent`},
 		{"zypper", `zypper --non-interactive install qemu-guest-agent`},
@@ -149,9 +154,10 @@ var pmInstallTries = map[string][][2]string{
 		{"opkg", `opkg update && opkg install qemu-guest-agent`},
 		{"slackpkg", `slackpkg -batch=on -default_answer=y install qemu-guest-agent`},
 		{"tdnf", `tdnf install -y qemu-guest-agent`},
+		{"pisi", `pisi install -y qemu-guest-agent`},
 	},
 	"grub": {
-		{"apt", `apt-get update && apt-get install -y grub-pc-bin`},
+		{"apt", `sed -i -e '/cdrom:/d' -e '/cdrom\//d' -e '/live\/medium/d' -e '/casper\/medium/d' /etc/apt/sources.list /etc/apt/sources.list.d/*.list 2>/dev/null; for f in /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && { awk 'BEGIN{RS="";ORS="\n\n"} !/live\/medium|cdrom:|casper\/medium/' "$f" > "$f.qp" && mv "$f.qp" "$f" || rm -f "$f.qp"; }; done; mkdir -p /var/cache/apt/archives/partial /var/lib/apt/lists/partial 2>/dev/null; apt-get install -y --allow-downgrades grub-pc-bin grub2-common || { (apt-get --allow-releaseinfo-change -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update 2>/dev/null || apt-get -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update) || { sed -i -e 's|deb\.debian\.org|archive.debian.org|g' -e 's|security\.debian\.org|archive.debian.org|g' -e 's|archive\.ubuntu\.com|old-releases.ubuntu.com|g' -e 's|security\.ubuntu\.com|old-releases.ubuntu.com|g' /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null; (apt-get --allow-releaseinfo-change -o Acquire::Check-Valid-Until=false -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update 2>/dev/null || apt-get -o Acquire::Check-Valid-Until=false -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update) || true; }; apt-get install -y --allow-downgrades grub-pc-bin grub2-common; }`},
 		{"pacman", `pacman -Sy --noconfirm grub`},
 		{"dnf", `dnf install -y grub2-pc`},
 		{"yum", `yum install -y grub2-pc`},
@@ -163,6 +169,7 @@ var pmInstallTries = map[string][][2]string{
 		{"emerge", `emerge -1 sys-boot/grub`},
 		{"slackpkg", `slackpkg -batch=on -default_answer=y install grub`},
 		{"tdnf", `tdnf install -y grub2`},
+		{"pisi", `pisi install -y grub2 || pisi install -y grub-pc || pisi install -y grub`},
 	},
 }
 
@@ -198,9 +205,17 @@ func pmTryScript(osName, purpose string) string {
 		}
 	}
 	b.WriteString("; do\n" +
-		"  # stderr lands in /tmp so a total failure shows WHY.\n" +
-		"  sh -c \"$try\" >/dev/null 2>/tmp/qp-pm.err && break ||\n" +
-		"    tail -2 /tmp/qp-pm.err 2>/dev/null >&2\n" +
+		// stdout joins stderr in the capture file: apt/dnf report
+		// their real errors (Err:/E:/Cannot) on stdout, so a
+		// stderr-only capture leaves /tmp/qp-pm.err empty and the
+		// FAIL marker undiagnosable (nitrux nosshd, crunchbang).
+		"  # stderr+stdout land in /tmp so a total failure shows WHY.\n" +
+		"  sh -c \"$try\" >/tmp/qp-pm.err 2>&1 && break ||\n" +
+		// Redirect order matters: `>&2 2>/dev/null` sends tail's
+		// stdout to the script's stderr (serial) BEFORE fd2 is
+		// silenced — `2>/dev/null >&2` points stdout at the
+		// just-nulled fd2 and swallows the diagnostic entirely.
+		"    tail -2 /tmp/qp-pm.err >&2 2>/dev/null\n" +
 		"done")
 	return b.String()
 }
@@ -210,18 +225,31 @@ func pmTryScript(osName, purpose string) string {
 // Only families actually reachable through osFamily; repos where
 // ed availability is uncertain get an availability guard → rc77.
 var pmInstallCmds = map[string]string{
-	"apt":     `s=; [ "$(id -u)" = 0 ] || { command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null && s="sudo -n"; }; $s apt-get -o DPkg::Lock::Timeout=60 install -y ed >/dev/null 2>&1 && $s apt-get -o DPkg::Lock::Timeout=30 remove -y ed >/dev/null 2>&1`,
-	"aptrpm":  `s=; [ "$(id -u)" = 0 ] || { command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null && s="sudo -n"; }; $s apt-get -o DPkg::Lock::Timeout=60 install -y ed >/dev/null 2>&1 && $s apt-get -o DPkg::Lock::Timeout=30 remove -y ed >/dev/null 2>&1`,
-	"dnf":     pmSudo + `$s dnf install -y ed >/dev/null 2>&1 || $s yum install -y ed >/dev/null 2>&1 || $s tdnf install -y ed >/dev/null 2>&1; { rpm -q ed >/dev/null 2>&1 || dpkg -s ed >/dev/null 2>&1; } && { $s dnf remove -y ed >/dev/null 2>&1 || $s yum remove -y ed >/dev/null 2>&1 || $s tdnf remove -y ed >/dev/null 2>&1; }`,
-	"zypper":  pmSudo + `$s zypper -n in -y ed >/dev/null 2>&1 && $s zypper -n rm -y ed >/dev/null 2>&1`,
-	"pacman":  pmSudo + `$s pacman -S --noconfirm ed >/dev/null 2>&1 && $s pacman -R --noconfirm ed >/dev/null 2>&1`,
-	"apk":     pmSudo + `$s apk add ed >/dev/null 2>&1 && $s apk del ed >/dev/null 2>&1`,
-	"xbps":    pmSudo + `$s xbps-install -y ed >/dev/null 2>&1 && $s xbps-remove -y ed >/dev/null 2>&1`,
-	"emerge":  pmSudo + `$s emerge --quiet-build=y ed >/dev/null 2>&1 && $s emerge -C ed >/dev/null 2>&1`,
-	"urpmi":   pmSudo + `$s urpmi --auto ed >/dev/null 2>&1 && $s urpme ed --auto >/dev/null 2>&1`,
-	"opkg":    pmSudo + `$s opkg install ed >/dev/null 2>&1 && $s opkg remove ed >/dev/null 2>&1`,
-	"slack":   pmSudo + `$s slackpkg -batch=on -default_answer=y install ed >/dev/null 2>&1 && $s slackpkg -batch=on -default_answer=y remove ed >/dev/null 2>&1`,
-	"bsdpkg":  pmSudo + `$s env ASSUME_ALWAYS_YES=yes pkg install -y ed >/dev/null 2>&1 && $s pkg delete -y ed >/dev/null 2>&1`,
+	"apt":    `command -v apt-get >/dev/null 2>&1 || exit 77; apt-cache policy ed 2>/dev/null | grep -q 'Candidate: [0-9]' || exit 77; s=; [ "$(id -u)" = 0 ] || { command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null && s="sudo -n"; }; $s apt-get -o DPkg::Lock::Timeout=60 install -y ed >/dev/null 2>&1 && $s apt-get -o DPkg::Lock::Timeout=30 remove -y ed >/dev/null 2>&1`,
+	"aptrpm": `command -v apt-get >/dev/null 2>&1 || exit 77; apt-cache policy ed 2>/dev/null | grep -q 'Candidate: [0-9]' || exit 77; s=; [ "$(id -u)" = 0 ] || { command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null && s="sudo -n"; }; $s apt-get -o DPkg::Lock::Timeout=60 install -y ed >/dev/null 2>&1 && $s apt-get -o DPkg::Lock::Timeout=30 remove -y ed >/dev/null 2>&1`,
+	"dnf":    `command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1 || command -v tdnf >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s dnf install -y ed >/dev/null 2>&1 || $s yum install -y ed >/dev/null 2>&1 || $s tdnf install -y ed >/dev/null 2>&1; { rpm -q ed >/dev/null 2>&1 || dpkg -s ed >/dev/null 2>&1; } && { $s dnf remove -y ed >/dev/null 2>&1 || $s yum remove -y ed >/dev/null 2>&1 || $s tdnf remove -y ed >/dev/null 2>&1; }`,
+	// Immutability probe: /usr unwritable-by-root (ro mount or immutable
+	// attr — kairos/microos-class) means no real install is possible →
+	// honest n/a. Runs only when we can elevate; otherwise the install
+	// attempt below decides, same as before.
+	"zypper": `command -v zypper >/dev/null 2>&1 || exit 77; ` + pmSudo +
+		`{ [ "$(id -u)" = 0 ] || [ -n "$s" ]; } && ` +
+		`{ $s sh -c 'touch /usr/.qpw 2>/dev/null && rm -f /usr/.qpw' || exit 77; }; ` +
+		`$s zypper -n in -y ed >/dev/null 2>&1 && $s zypper -n rm -y ed >/dev/null 2>&1`,
+	"pacman": `command -v pacman >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s pacman -S --noconfirm ed >/dev/null 2>&1 && $s pacman -R --noconfirm ed >/dev/null 2>&1`,
+	"apk":    pmSudo + `$s apk add ed >/dev/null 2>&1 && $s apk del ed >/dev/null 2>&1`,
+	"xbps":   pmSudo + `$s xbps-install -y ed >/dev/null 2>&1 && $s xbps-remove -y ed >/dev/null 2>&1`,
+	"emerge": pmSudo + `$s emerge --quiet-build=y ed >/dev/null 2>&1 && $s emerge -C ed >/dev/null 2>&1`,
+	// ROSA's urpmi media occasionally lack 'ed' (or carry it only as a
+	// dep) — walk a few tiny candidates like the openbsd row does.
+	"urpmi": pmSudo + `for p in ed nano words sl; do $s urpmi --auto $p >/dev/null 2>&1 && $s urpme $p --auto >/dev/null 2>&1 && exit 0; done; exit 1`,
+	// opkg needs `update` first — fresh OpenWrt ships empty
+	// /var/opkg-lists, so install alone reports "unknown package".
+	"opkg":  `command -v opkg >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s opkg update >/dev/null 2>&1; $s opkg install ed >/dev/null 2>&1 && $s opkg remove ed >/dev/null 2>&1`,
+	"slack": pmSudo + `$s slackpkg -batch=on -default_answer=y install ed >/dev/null 2>&1 && $s slackpkg -batch=on -default_answer=y remove ed >/dev/null 2>&1`,
+	// Fresh BSDs bootstrap pkg but carry no repo metadata — `pkg
+	// update` fetches it or install finds nothing (freebsd cluster).
+	"bsdpkg":  `command -v pkg >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s env ASSUME_ALWAYS_YES=yes pkg update >/dev/null 2>&1; $s env ASSUME_ALWAYS_YES=yes pkg install -y ed >/dev/null 2>&1 && $s env ASSUME_ALWAYS_YES=yes pkg delete -y ed >/dev/null 2>&1`,
 	"openbsd": pmSudo + `for p in figlet sl; do $s pkg_add -I $p >/dev/null 2>&1 && $s pkg_delete -I $p >/dev/null 2>&1 && exit 0; done; exit 1`,
 	"ips":     `pkg list -a ed 2>/dev/null | grep -q ed || exit 77; ` + pmSudo + `$s pkg install --accept ed >/dev/null 2>&1 && $s pkg uninstall ed >/dev/null 2>&1`,
 	"pisi":    `pisi search ed 2>/dev/null | grep -q ed || exit 77; ` + pmSudo + `$s pisi install -y ed >/dev/null 2>&1 && $s pisi remove -y ed >/dev/null 2>&1`,

@@ -289,7 +289,7 @@ func TestProvisionWindowsEdges(t *testing.T) {
 	joined := strings.Join(ran, "|")
 	for _, want := range []string{
 		"winget install --id Git.Git", "Set-Service -Name 'ssh-agent'",
-		"powershell", "reg add", "AutoAdminLogon", "DefaultUserName",
+		"powershell", "Set-ItemProperty", "AutoAdminLogon", "DefaultUserName",
 		"DefaultPassword", "hostname",
 	} {
 		if !strings.Contains(joined, want) {

@@ -8,6 +8,7 @@ import (
 	"github.com/kdomanski/iso9660"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // provider_answerfile_k3os.go — K3OS unattended install via the
@@ -33,10 +34,17 @@ import (
 // the run pubkey from config.yaml's ssh.authorized_keys.
 type k3osConfigURL struct{}
 
-func (k *k3osConfigURL) id() string                 { return "k3os-configurl" }
-func (k *k3osConfigURL) needsSecondBoot() bool      { return true }
-func (k *k3osConfigURL) interactive() bool          { return false }
-func (k *k3osConfigURL) completion() completion     { return completion{kind: completePoweroff} }
+func (k *k3osConfigURL) id() string            { return "k3os-configurl" }
+func (k *k3osConfigURL) needsSecondBoot() bool { return true }
+func (k *k3osConfigURL) interactive() bool     { return false }
+func (k *k3osConfigURL) completion() completion {
+	// Verified on the real ISO: partition+format+copy of the
+	// squashfs onto virtio completes and power_off fires ~25s after
+	// launch — under the global 30s dwell floor, so the run read a
+	// finished install as a boot crash. 15s still rejects true
+	// instant-crash poweroffs (kernel panic lands <10s).
+	return completion{kind: completePoweroff, minDwell: 15 * time.Second}
+}
 func (k *k3osConfigURL) postInstallFiles() []string { return nil }
 func (k *k3osConfigURL) dropConfKeys() []string {
 	return []string{"kernel", "initrd", "boot_args", "iso", "fixed_iso"}

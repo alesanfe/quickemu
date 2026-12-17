@@ -85,7 +85,10 @@ func (n *noCloudImage) prepare(r *runCtx) error {
 	if _, err := buildSeed(r.vmDir, ud, baseMetaData(r.p, r), ""); err != nil {
 		return err
 	}
-	return confSet(r.confPath, commonConfEdits(r))
+	if err := confSet(r.confPath, commonConfEdits(r)); err != nil {
+		return err
+	}
+	return resizeDiskToSpec(r)
 }
 
 // --- ubuntu desktop (ubuntu-desktop-bootstrap) ----------------------
@@ -188,7 +191,10 @@ func (c *combustionConfig) prepare(r *runCtx) error {
 	delete(edits, "seed")
 	edits["extra_args"] = fmt.Sprintf(
 		"-fw_cfg name=opt/org.opensuse.combustion/script,file=%s", script)
-	return confSet(r.confPath, edits)
+	if err := confSet(r.confPath, edits); err != nil {
+		return err
+	}
+	return resizeDiskToSpec(r)
 }
 
 type coreosIgnition struct{}
@@ -216,7 +222,10 @@ func (c *coreosIgnition) prepare(r *runCtx) error {
 	delete(edits, "seed")
 	edits["extra_args"] = fmt.Sprintf(
 		"-fw_cfg name=opt/com.coreos/config,file=%s", ign)
-	return confSet(r.confPath, edits)
+	if err := confSet(r.confPath, edits); err != nil {
+		return err
+	}
+	return resizeDiskToSpec(r)
 }
 
 // renderUbuntuAutoinstall is the server autoinstall user-data —

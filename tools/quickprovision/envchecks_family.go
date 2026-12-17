@@ -15,7 +15,7 @@ import (
 // OS so the absence is a decision, not an omission.
 var osFamily = map[string]string{
 	// apt — Debian/Ubuntu and the derivative blob
-	"abora": "apt", "academix": "apt", "amogos": "apt", "antix": "apt",
+	"academix": "apt", "amogos": "apt", "antix": "apt",
 	"aosc": "apt", "apodio": "apt", "armbian": "apt", "astralinux": "apt",
 	"avlinux": "apt", "backbox": "apt", "backtrack": "apt", "biebian": "apt",
 	"blackbuntu": "apt", "blankon": "apt", "bodhi": "apt", "boot-repair": "apt",
@@ -24,9 +24,9 @@ var osFamily = map[string]string{
 	"cyborghawk": "apt", "damn-small-linux": "apt", "debian": "apt",
 	"debian-cloud": "apt", "debian-edu": "apt", "deepin": "apt", "devuan": "apt",
 	"dietpi": "apt", "dragonos": "apt", "drauger-os": "apt", "drbl": "apt",
-	"drweb": "apt", "educaandos": "apt", "edubuntu": "apt", "elementary": "apt",
-	"emmabuntus": "apt", "extix": "apt", "eznixos": "apt", "feren-os": "apt",
-	"finnix": "apt", "freedombox": "apt", "galliumos": "apt", "gecos": "apt",
+	"drweb": "apt", "educaandos": "apt", "edubuntu": "apt", "elementary": "apt", "endian": "apt",
+	"emmabuntus": "apt", "extix": "apt", "eznixos": "apt", "elastix": "apt", "feren-os": "apt",
+	"finnix": "apt", "freepbx": "apt", "freedombox": "apt", "galliumos": "apt", "gecos": "apt",
 	"gnulinex": "apt", "gnu-hurd": "apt", "gparted-live": "apt", "grml": "apt",
 	"guadalinex": "apt", "hamonikr": "apt",
 	"hannahmontana": "apt", "jatayuos": "apt", "kali": "apt", "kdeneon": "apt",
@@ -46,7 +46,7 @@ var osFamily = map[string]string{
 	"q4os": "apt", "raspberrypios-desktop": "apt", "redo-rescue": "apt",
 	"refracta": "apt", "rescatux": "apt", "rescuezilla": "apt",
 	"rhino-linux": "apt", "risios": "apt", "robolinux": "apt", "septor": "apt",
-	"siduction": "apt", "slax": "apt", "solydxk": "apt", "sparkylinux": "apt",
+	"securityonion": "apt", "siduction": "apt", "slax": "apt", "solydxk": "apt", "sparkylinux": "apt",
 	"spirallinux": "apt", "subgraph": "apt", "syslinuxos": "apt", "tails": "apt",
 	"tinkeros": "apt", "trisquel": "apt", "truenas-scale": "apt", "tsurugi": "apt",
 	"turnkey": "apt", "turnkeylinux": "apt", "tuxedo-os": "apt", "ubuntu": "apt",
@@ -61,14 +61,14 @@ var osFamily = map[string]string{
 	// dnf — Fedora/RHEL and the yum/dnf/tdnf family
 	"alma": "dnf", "alma-cloud": "dnf", "amazonlinux": "dnf", "anolis": "dnf",
 	"azurelinux": "dnf", "centos": "dnf", "centos-stream": "dnf",
-	"centos-stream-cloud": "dnf", "elastix": "dnf", "endian": "dnf",
-	"eurolinux": "dnf", "fedora": "dnf", "fedora-cloud": "dnf",
-	"freepbx": "dnf", "fuduntu": "dnf", "issabel": "dnf", "koozali": "dnf",
+	"centos-stream-cloud": "dnf",
+	"eurolinux":           "dnf", "fedora": "dnf", "fedora-cloud": "dnf",
+	"fuduntu": "dnf", "issabel": "dnf", "koozali": "dnf",
 	"nethserver": "dnf", "nobara": "dnf", "nst": "dnf", "opencloudos": "dnf",
 	"openeuler": "dnf", "openmamba": "dnf", "openmandriva": "dnf",
 	"oraclelinux": "dnf", "ovirt-node": "dnf", "photonos": "dnf",
 	"qubes": "dnf", "rocky-cloud": "dnf", "rockylinux": "dnf",
-	"securityonion": "dnf", "springdale": "dnf", "tencentos": "dnf",
+	"springdale": "dnf", "tencentos": "dnf",
 	"ultramarine": "dnf", "xcp-ng": "dnf",
 	// zypper — openSUSE/SLE family
 	"easynas": "zypper", "geckolinux": "zypper", "grommunio": "zypper",
@@ -97,6 +97,7 @@ var osFamily = map[string]string{
 	// everything with its own ecosystem
 	"void": "xbps", "calculate-linux": "emerge", "gentoo": "emerge",
 	"pentoo": "emerge", "nixos": "nix", "guix": "guix", "solus": "eopkg",
+	"abora":    "nix",
 	"altlinux": "aptrpm", "pclinuxos": "aptrpm", "mageia": "urpmi",
 	"rosa": "urpmi", "rosalinux": "urpmi", "porteus": "slack",
 	"salix": "slack", "slackel": "slack", "slackware": "slack",

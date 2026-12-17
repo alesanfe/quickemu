@@ -18,16 +18,31 @@ var universalChecks = []envCheck{
 	{"net-route", `if command -v ip >/dev/null 2>&1; then ip route show default 2>/dev/null | grep -q .; elif command -v netstat >/dev/null 2>&1; then netstat -rn 2>/dev/null | grep -qE "^(default|0\.0\.0\.0)"; elif command -v route >/dev/null 2>&1; then route -n get default >/dev/null 2>&1 || route -n 2>/dev/null | grep -q "^0\.0\.0\.0"; else exit 77; fi`},
 	{"net-dns", `tried=0; rc=77; for attempt in 1 2 3; do for n in example.com www.google.com www.kernel.org; do for c in getent nslookup host drill ping; do command -v "$c" >/dev/null 2>&1 || continue; tried=1; case $c in getent) getent hosts "$n" >/dev/null 2>&1;; nslookup) nslookup "$n" >/dev/null 2>&1;; host) host -W3 "$n" >/dev/null 2>&1;; drill) drill "$n" >/dev/null 2>&1;; ping) ping -c1 "$n" >/dev/null 2>&1;; esac; rc=$?; [ $rc -eq 0 ] && exit 0; done; done; sleep 1; done; [ $tried = 1 ] || exit 77; exit $rc`},
 	{"net-resolv", `grep -qs "^nameserver" /etc/resolv.conf /etc/resolvconf/resolv.conf.d/base 2>/dev/null || { command -v resolvectl >/dev/null 2>&1 && resolvectl dns 2>/dev/null | grep -q .; } || { command -v scutil >/dev/null 2>&1 && scutil --dns 2>/dev/null | grep -q nameserver; } || exit 77`},
-	{"net-gateway", `gw=$(ip route show default 2>/dev/null | awk "{print \$3; exit}"); [ -z "$gw" ] && gw=$(netstat -rn 2>/dev/null | awk "/^(default|0\.0\.0\.0)/{print \$2; exit}"); [ -z "$gw" ] && gw=$(route -n get default 2>/dev/null | awk "/gateway:/{print \$2}"); [ -n "$gw" ] || exit 77; ping -c1 -W3 "$gw" >/dev/null 2>&1 || ping -c1 "$gw" >/dev/null 2>&1`},
+	{"net-gateway", `gw=$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="via"){print $(i+1); exit}}'); ` +
+		`[ -z "$gw" ] && { g6=$(ip -6 route show default 2>/dev/null); gw=$(printf '%s\n' "$g6" | awk '{for(i=1;i<NF;i++) if($i=="via"){print $(i+1); exit}}'); ` +
+		`d=$(printf '%s\n' "$g6" | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1); exit}}'); case "$gw" in fe80:*|ff*) [ -n "$d" ] && gw="$gw%$d";; esac; }; ` +
+		`[ -z "$gw" ] && gw=$(netstat -rn 2>/dev/null | awk "/^(default|0\.0\.0\.0)/{print \$2; exit}"); [ -z "$gw" ] && gw=$(route -n get default 2>/dev/null | awk "/gateway:/{print \$2}"); [ -n "$gw" ] || exit 77; ` +
+		// ping needs CAP_NET_RAW — distros shipping it without the
+		// cap/setuid bit exit 2 ("socket: Operation not permitted")
+		// for the unprivileged probe user (neptune-7, netrunner).
+		// sudo -n fallback keeps the same reachability semantic.
+		`ping -c1 -W3 "$gw" >/dev/null 2>&1 || sudo -n ping -c1 -W3 "$gw" >/dev/null 2>&1 || ping -c1 "$gw" >/dev/null 2>&1 || sudo -n ping -c1 "$gw" >/dev/null 2>&1`},
 	{"net-client", `command -v pgrep >/dev/null 2>&1 || exit 77; pgrep -f "NetworkManager|systemd-networkd|dhcpcd|dhclient|udhcpc|connmand|wicd|netifd|ifplugd|wpa_supplicant|networkd-dispatcher|dnclient|dhclient-script|mDNSResponder" >/dev/null 2>&1`},
 	{"net-https", `tried=0; rc=77; for attempt in 1 2 3; do for u in https://example.com https://www.google.com https://www.kernel.org; do for c in curl wget fetch python3 python; do command -v "$c" >/dev/null 2>&1 || continue; case $c in wget) wget --help 2>&1 | grep -qi 'ssl\|tls\|https' || continue;; esac; tried=1; case $c in curl) curl -fsI --max-time 10 "$u" >/dev/null 2>&1;; wget) wget -q --timeout=10 --spider "$u" >/dev/null 2>&1;; fetch) fetch -qo /dev/null --timeout=10 "$u" >/dev/null 2>&1;; python*) "$c" -c 'import urllib.request,sys; urllib.request.urlopen(sys.argv[1], timeout=10)' "$u" >/dev/null 2>&1;; esac; rc=$?; [ $rc -eq 0 ] && exit 0; done; done; sleep 1; done; [ $tried = 1 ] || exit 77; exit $rc`},
 	{"clock-sync", `{ command -v timedatectl || command -v chronyc || command -v ntpq || command -v ntpd; } >/dev/null 2>&1 || exit 77; timedatectl show -p NTPSynchronized --value 2>/dev/null | grep -qiE "yes|true" || timedatectl show -p NTP --value 2>/dev/null | grep -qiE "yes|true" || chronyc -n tracking 2>/dev/null | grep -qi "leap status.*normal" || ntpq -pn 2>/dev/null | grep -q "^\*" || { pidof ntpd chronyd 2>/dev/null || rcctl check ntpd 2>/dev/null || pgrep -q ntpd 2>/dev/null; }`},
 	{"entropy", `[ -e /dev/random ] || exit 77; [ ! -r /proc/sys/kernel/random/entropy_avail ] || [ "$(cat /proc/sys/kernel/random/entropy_avail)" -ge 128 ]`},
 	{"hwrng", `[ -e /dev/hwrng ] || [ -d /sys/class/misc/hw_random ] || sysctl kern.random 2>/dev/null | grep -qi virtio || exit 77`},
 	{"swap", `swapon --show --noheadings 2>/dev/null | grep -q . || zramctl 2>/dev/null | grep -q /dev || swapinfo 2>/dev/null | grep -q /dev || swapctl -l 2>/dev/null | grep -q /dev || exit 77`},
-	{"fs-errors", `o=$(sudo -n dmesg 2>/dev/null || dmesg 2>/dev/null); [ -n "$o" ] || exit 77; m=$(printf '%s\n' "$o" | grep -iE "I/O error|EXT4-fs error|xfs.*(corrupt|error)|btrfs.*(error|csum failed)|buffer I/O error|critical medium error" | head -5); [ -z "$m" ] || { printf '%s\n' "$m" >&2; exit 1; }`},
+	{"fs-errors", `o=$(sudo -n dmesg 2>/dev/null || dmesg 2>/dev/null); [ -n "$o" ] || exit 77; m=$(printf '%s\n' "$o" | grep -iE "I/O error|EXT4-fs error|xfs.*(corrupt|error)|btrfs.*(error|csum failed)|buffer I/O error|critical medium error" | grep -vE "dev fd[0-9]| floppy" | head -5); [ -z "$m" ] || { printf '%s\n' "$m" >&2; exit 1; }`},
 	{"oom-kills", `o=$(sudo -n dmesg 2>/dev/null || dmesg 2>/dev/null); [ -n "$o" ] || exit 77; ! printf '%s\n' "$o" | grep -qiE "oom-kill|invoked oom-killer|out of memory.*killed"`},
-	{"crashes", `out=$(sudo -n dmesg 2>/dev/null || dmesg 2>/dev/null); [ -n "$out" ] || { [ ! -d /var/crash ] || ! ls /var/crash 2>/dev/null | grep -qE 'vmcore|\.core$|\.crash$|^bsd\.[0-9]|^core\.txt|^crash\.[0-9]'; } && { [ ! -d /var/lib/systemd/coredump ] || [ -z "$(ls -A /var/lib/systemd/coredump 2>/dev/null)" ]; } && exit 77; ! printf '%s\n' "$out" | grep -qiE "segfault|general protection fault" && { [ ! -d /var/crash ] || ! ls /var/crash 2>/dev/null | grep -qE 'vmcore|\.core$|\.crash$|^bsd\.[0-9]|^core\.txt|^crash\.[0-9]'; } && { [ ! -d /var/lib/systemd/coredump ] || [ -z "$(ls -A /var/lib/systemd/coredump 2>/dev/null)" ]; }`},
+	{"crashes", `out=$(sudo -n dmesg 2>/dev/null || dmesg 2>/dev/null); ` +
+		`cf=$(ls /var/crash 2>/dev/null | grep -E 'vmcore|\.core$|\.crash$|^bsd\.[0-9]|^core\.txt|^crash\.[0-9]' | head -3); ` +
+		`cd=$(ls /var/lib/systemd/coredump 2>/dev/null | head -3); ` +
+		`[ -n "$out" ] || [ -n "$cf" ] || [ -n "$cd" ] || exit 77; ` +
+		`m=$(printf '%s\n' "$out" | grep -iE 'segfault|general protection fault' | head -3); ` +
+		`[ -z "$m" ] || { printf '%s\n' "$m" >&2; exit 1; }; ` +
+		`[ -z "$cf" ] || { printf 'crash dumps: %s\n' "$cf" >&2; exit 1; }; ` +
+		`[ -z "$cd" ] || { printf 'coredumps: %s\n' "$cd" >&2; exit 1; }; exit 0`},
 	// Auxiliary devices a guest legitimately never binds are exempt:
 	// 0x0004 virtio-rng (kernels rely on RDRAND/RDSEED), 0x0005
 	// balloon, 0x0009 the host share, 0x0010 virtio-gpu — headless and
@@ -60,16 +75,22 @@ var universalChecks = []envCheck{
 		`ls /sys/bus/usb/devices 2>/dev/null | grep -qc . || ` +
 			`lsusb 2>/dev/null | grep -qc . || ` +
 			`pciconf -lv 2>/dev/null | grep -qci usb || exit 77`},
-	// §10 firewall: a policy EXISTS — tool present but empty ruleset
-	// counts as fail, no tool at all is honest n/a (rc77).
+	// §10 firewall: a policy EXISTS — an active ruleset or enabled
+	// daemon passes; a managed stack present-but-inactive fails;
+	// bare nft/iptables binaries with no ruleset are honest n/a —
+	// they ship on nearly every modern distro and would otherwise
+	// fail every cloud/minimal image that legitimately runs none.
 	{"fw-active",
-		`have=n; ` +
-			`if command -v nft >/dev/null; then have=y; { sudo -n nft list ruleset 2>/dev/null || nft list ruleset 2>/dev/null; } | grep -qcE 'table|chain' && exit 0; fi; ` +
-			`if command -v iptables >/dev/null; then have=y; { sudo -n iptables -L -n 2>/dev/null || iptables -L -n 2>/dev/null; } | grep -qc Chain && exit 0; fi; ` +
-			`if command -v ufw >/dev/null; then have=y; ufw status 2>/dev/null | grep -qiw active && exit 0; fi; ` +
-			`if command -v pfctl >/dev/null; then have=y; { sudo -n pfctl -si 2>/dev/null || pfctl -si 2>/dev/null; } | grep -qi 'Status: Enabled' && exit 0; fi; ` +
-			`if command -v ipfw >/dev/null; then have=y; ipfw list 2>/dev/null | grep -qc . && exit 0; fi; ` +
-			`[ $have = y ] && exit 1; exit 77`},
+		`s=; sudo -n true 2>/dev/null && s="sudo -n"; ` +
+			`{ $s nft list ruleset 2>/dev/null || nft list ruleset 2>/dev/null; } | grep -q 'table' && exit 0; ` +
+			`{ $s iptables-save 2>/dev/null || iptables-save 2>/dev/null; } | grep -q '^-A ' && exit 0; ` +
+			`command -v ufw >/dev/null 2>&1 && $s ufw status 2>/dev/null | grep -qiw active && exit 0; ` +
+			`command -v firewall-cmd >/dev/null 2>&1 && { $s firewall-cmd --state 2>/dev/null || firewall-cmd --state 2>/dev/null; } | grep -qi running && exit 0; ` +
+			`command -v pfctl >/dev/null 2>&1 && { $s pfctl -si 2>/dev/null || pfctl -si 2>/dev/null; } | grep -qi 'Status: Enabled' && exit 0; ` +
+			`command -v ipfw >/dev/null 2>&1 && ipfw list 2>/dev/null | grep -qc . && exit 0; ` +
+			`for t in ufw firewall-cmd shorewall firewall; do command -v "$t" >/dev/null 2>&1 && exit 1; done; ` +
+			`systemctl list-unit-files 2>/dev/null | grep -qE '^(firewalld|ufw|nftables|shorewall|iptables|netfilter-persistent)\\.service' && exit 1; ` +
+			`exit 77`},
 	// §10 MAC: an LSM is actually loaded (selinux/apparmor/smack/…),
 	// not merely installed — /sys/kernel/security/lsm lists it.
 	{"mac-active",
@@ -115,10 +136,14 @@ var universalChecks = []envCheck{
 		`command -v rtcwake >/dev/null 2>&1 || exit 77; ` +
 			`rtcwake --help 2>&1 | grep -qw -- '-n' || exit 77; ` +
 			`[ -f /sys/class/rtc/rtc0/wakealarm ] || exit 77; ` +
-			`grep -qwE 'freeze|mem' /sys/power/state 2>/dev/null || exit 77; ` +
+			// freeze only: the mem/S3 fallback can strand the guest —
+			// QEMU's wakeup path doesn't always fire, hanging the whole
+			// evidence battery (proxmox/microos/primtux cluster).
+			`grep -qw freeze /sys/power/state 2>/dev/null || exit 77; ` +
 			`{ [ -w /sys/power/state ] || { command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; }; } || exit 77; ` +
 			`s=; [ -w /sys/power/state ] || s="sudo -n"; ` +
-			`$s rtcwake -n -m freeze -s 10 >/dev/null 2>&1 || $s rtcwake -n -s 10 -m mem >/dev/null 2>&1`},
+			`$s rtcwake -n -m freeze -s 10 >/dev/null 2>&1 || ` +
+			`{ echo "freeze failed (state: $(cat /sys/power/state 2>/dev/null))"; exit 1; }`},
 	// §12 clone-unique identity: machine-id must be a real generated
 	// id, not the "uninitialized" sentinel a bad clone keeps.
 	{"machine-id",
@@ -279,10 +304,18 @@ var universalChecks = []envCheck{
 	// answers its own health query — daemon up, socket wired.
 	{"container-rt",
 		`{ command -v docker || command -v podman || command -v nerdctl || command -v lxc || command -v incus; } >/dev/null 2>&1 || exit 77; ` +
-			`docker info 2>/dev/null | grep -qi 'Server' || ` +
+			`{ docker info 2>/dev/null | grep -qi 'Server' || ` +
 			`podman info 2>/dev/null | grep -qi 'host:' || ` +
 			`nerdctl info 2>/dev/null | grep -qi 'Server Version' || ` +
-			`lxc list 2>/dev/null | grep -qc . || incus list 2>/dev/null | grep -qc .`},
+			`lxc list 2>/dev/null | grep -qc . || incus list 2>/dev/null | grep -qc .; } && exit 0; ` +
+			// No live daemon: client-only installs (docker-cli,
+			// lxc-utils on cloud images) are honest n/a — only an
+			// ENABLED unit or shipped init script that refuses to
+			// answer is the defect this check exists for.
+			`for u in docker.service docker.socket containerd.service podman.service podman.socket lxd.service incus.service; do ` +
+			`systemctl is-enabled "$u" 2>/dev/null | grep -q '^enabled' && exit 1; done; ` +
+			`ls /etc/init.d /etc/rc.d 2>/dev/null | grep -qiE '^(docker|podman|lxd|incus)' && exit 1; ` +
+			`exit 77`},
 	// §3 nested virtualization (LISA verify_nested_kvm_basic): the
 	// vmx/svm flag must reach the guest for KVM-in-VM to work.
 	{"nested-virt",
@@ -303,10 +336,13 @@ var universalChecks = []envCheck{
 		`pgrep -xE 'wdavdaemon|clamd|clamonacc|falcon-sensor|sophosssp|csagent|SentinelAgent|wazuh-agent|ossec-agentd' >/dev/null 2>&1 || ` +
 			// Only non-empty vendor install trees prove an agent —
 			// `ls d1 d2` prints a "d1:" header even when the dir is
-			// empty (kali's stray /opt tree → false "agent missing");
-			// find -mindepth 1 asks for real content. The hit path goes
-			// to stderr so a false positive names the culprit dir.
-			`{ ! find /opt/microsoft /opt/CrowdStrike /usr/local/ossec /var/ossec ` +
+			// empty; find -mindepth 1 asks for real content. The hit
+			// path goes to stderr so a false positive names the
+			// culprit dir. /opt/microsoft is probed at the agent leaf
+			// (mdatp = Defender-for-Endpoint), not the parent — kali
+			// ships /opt/microsoft/powershell, a shell that is not EDR
+			// and must not read as "agent installed but not running".
+			`{ ! find /opt/microsoft/mdatp /opt/CrowdStrike /usr/local/ossec /var/ossec ` +
 			`-mindepth 1 -maxdepth 1 2>/dev/null | tee /dev/stderr | grep -qc .; }`},
 	// §7 observability: a monitoring agent that exists must be
 	// running (MetricsExtension — node_exporter, telegraf, beats…).
@@ -747,7 +783,13 @@ var universalChecks = []envCheck{
 	// §3 FreeBSD geom exposes the partition table — the BSD-side
 	// of disk-detect.
 	{"geom",
-		`command -v gpart >/dev/null 2>&1 || exit 77; gpart show 2>/dev/null | grep -q .`},
+		// gpart reads PC/GPT labels but prints nothing on layouts it
+		// doesn't model (Arch-family cluster) — lsblk//proc/partitions
+		// prove geometry is readable before calling it a defect.
+		`command -v gpart >/dev/null 2>&1 || exit 77; ` +
+			`gpart show 2>/dev/null | grep -q . || ` +
+			`{ command -v lsblk >/dev/null 2>&1 && lsblk 2>/dev/null | grep -q . || ` +
+			`cat /proc/partitions 2>/dev/null | grep -q .; }`},
 	// §3 MemAvailable at check time — mem-total proves the RAM
 	// was assigned; this proves provisioning didn't leak it away.
 	{"mem-avail",
@@ -757,7 +799,10 @@ var universalChecks = []envCheck{
 	// <5 processes or a broken ps has deeper damage.
 	{"procs",
 		`[ "$(ps aux 2>/dev/null | wc -l)" -gt 5 ] || ` +
-			`[ "$(ps -ef 2>/dev/null | wc -l)" -gt 5 ]`},
+			`[ "$(ps -ef 2>/dev/null | wc -l)" -gt 5 ] || ` +
+			// busybox ps rejects aux/-ef outright — /proc entries are
+			// the portable process count (openwrt cluster).
+			`[ "$(ls -d /proc/[0-9]* 2>/dev/null | wc -l)" -gt 5 ]`},
 	// §11 package transaction trail exists — installs are
 	// auditable, not just performed.
 	{"pm-history",
@@ -950,8 +995,20 @@ var universalChecks = []envCheck{
 	// §10 auth-file permissions (CIS-adjacent): world-readable
 	// shadow or writable passwd is a real defect, not policy.
 	{"auth-perms",
-		`s=$(stat -c %a /etc/shadow 2>/dev/null || stat -f %Lp /etc/master.passwd 2>/dev/null) && ` +
-			`[ "$s" -le 640 ] && ` +
+		// No shadow db at all (openwrt/dropbear, containers) → n/a.
+		// stat-less busybox falls back to ls -l symbolic modes: shadow
+		// needs other=--- and no group w/x; passwd tolerates other-r.
+		`[ -e /etc/shadow ] || [ -e /etc/master.passwd ] || exit 77; ` +
+			`m=$(stat -c %a /etc/shadow 2>/dev/null || stat -f %Lp /etc/master.passwd 2>/dev/null); ` +
+			`if [ -z "$m" ]; then ` +
+			`l=$(ls -l /etc/shadow 2>/dev/null || ls -l /etc/master.passwd 2>/dev/null) || exit 77; ` +
+			`[ "$(printf '%s' "$l" | awk '{print substr($1,8,3)}')" = "---" ] || exit 1; ` +
+			`printf '%s' "$l" | awk '{print substr($1,5,3)}' | grep -q '[wx]' && exit 1; ` +
+			`printf '%s' "$l" | awk '{print substr($1,2,3)}' | grep -q 'w' || exit 1; ` +
+			`p=$(ls -l /etc/passwd 2>/dev/null | awk '{print $1}') || exit 77; ` +
+			`printf '%s' "$p" | awk '{print substr($1,8,3)}' | grep -q '[wx]' && exit 1; ` +
+			`printf '%s' "$p" | awk '{print substr($1,5,3)}' | grep -q 'w' && exit 1; exit 0; fi; ` +
+			`[ "$m" -le 640 ] && ` +
 			`{ p=$(stat -c %a /etc/passwd 2>/dev/null || stat -f %Lp /etc/passwd); [ "$p" -le 644 ]; }`},
 	// §10 ASLR on — kernel.randomize_va_space=2 is the functional
 	// baseline; a guest with it off was built/configured wrong.
@@ -1023,7 +1080,10 @@ var universalChecks = []envCheck{
 	// §8 $HOME owned by the session user — misowned home breaks
 	// shells, Xauthority and every config write.
 	{"home-owner",
-		`[ "$(stat -c %U "$HOME" 2>/dev/null || stat -f %Su "$HOME")" = "$(id -un)" ]`},
+		// stat-less busybox (openwrt) falls back to ls -ld — $3 is
+		// the owner name, same field stat -c %U reports.
+		`[ "$(stat -c %U "$HOME" 2>/dev/null || stat -f %Su "$HOME" 2>/dev/null || ` +
+			`ls -ld "$HOME" 2>/dev/null | awk '{print $3}')" = "$(id -un)" ]`},
 	// §8 gpg functional — package signature verification and
 	// user keyrings ride on it (crypto-ssl's sibling).
 	{"gpg-keys",
@@ -1032,7 +1092,11 @@ var universalChecks = []envCheck{
 	// §10 RHEL NSS db populated — the second trust store besides
 	// ca-bundle (curl on fedora reads this).
 	{"nss-db",
+		// certutil ships via firefox/nss deps on non-RHEL distros
+		// without the db ever existing (Arch cluster) — only a
+		// populated /etc/pki/nssdb is checkable.
 		`command -v certutil >/dev/null 2>&1 || exit 77; ` +
+			`[ -d /etc/pki/nssdb ] || exit 77; ` +
 			`certutil -L -d sql:/etc/pki/nssdb 2>/dev/null | grep -q .`},
 	// §7 python3 runtime — cloud-init, ansible, firewalld, dnf
 	// and every admin tool are python; a broken python3 is a
@@ -1063,8 +1127,8 @@ var universalChecks = []envCheck{
 // (`svcs -xv` empty is THE illumos health check), launchd. Every
 // entry self-skips when its init isn't there.
 var svcChecks = []envCheck{
-	{"svc-systemd", `command -v systemctl >/dev/null 2>&1 || exit 77; [ "$(systemctl is-system-running 2>/dev/null)" != "degraded" ] && ! systemctl --failed --no-legend 2>/dev/null | grep -q .`},
-	{"svc-openrc", `command -v rc-status >/dev/null 2>&1 || exit 77; ! rc-status --crashed 2>/dev/null | grep -q .`},
+	{"svc-systemd", `command -v systemctl >/dev/null 2>&1 || exit 77; f=$(systemctl --failed --no-legend 2>/dev/null); if [ "$(systemctl is-system-running 2>/dev/null)" = "degraded" ] && [ -z "$f" ]; then f="systemd degraded (no unit named)"; fi; [ -z "$f" ] || { printf '%s\n' "$f" | head -5; exit 1; }`},
+	{"svc-openrc", `command -v rc-status >/dev/null 2>&1 || exit 77; c=$(rc-status --crashed 2>/dev/null); [ -z "$c" ] || { printf '%s\n' "$c" | head -5; exit 1; }`},
 	{"svc-runit", `ls -d /var/service/* >/dev/null 2>&1 || exit 77; ! sv status /var/service/* 2>/dev/null | grep -qE "^(fail|down):"`},
 	{"svc-s6", `command -v s6-svscanctl >/dev/null 2>&1 || pgrep -x s6-svscan >/dev/null 2>&1 || exit 77`},
 	{"svc-dinit", `command -v dinitctl >/dev/null 2>&1 || exit 77; dinitctl list 2>/dev/null | grep -q "\[+\]"`},

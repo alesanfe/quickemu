@@ -409,7 +409,7 @@ func TestGatedProviderMatrix(t *testing.T) {
 		{"voyager", "", "lts", "casper-clone", true},
 		{"altlinux", "", "server", "visual", true},
 		{"altlinux", "", "workstation", "", false}, // static live-clone
-		{"rosa", "", "server", "anaconda-kickstart", true},
+		{"rosa", "", "server", "live-clone", true},
 		{"rosa", "", "plasma5", "", false}, // static live-clone
 		{"unknown-os", "1", "", "", false},
 	}

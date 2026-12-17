@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/alesanfe/quickemu/tools/qelib"
@@ -292,6 +293,48 @@ func findVMConf(dir string) (confPath, vmDir, vmName string, err error) {
 
 // deriveVMDir mirrors quickemu-launch's vmDir(): the runtime dir is
 // where the disk lives — flat confs point at <name>/<image> and
+// resizeDiskToSpec grows a pre-imaged guest disk to the declared
+// disk_size. Cloud/appliance images ship a small rootfs (2-4G) and
+// nothing else resizes them — the qcow2 capacity sits unused while
+// fs-free/pm probes see a "full" filesystem (ubuntu-cloud cluster).
+// Grow-only and metadata-only: an image already at/over spec, or
+// one qemu-img cannot probe (ova tar), is left alone.
+func resizeDiskToSpec(r *runCtx) error {
+	size := r.p.Machine.DiskSize
+	if size == "" {
+		size = confGet(r.confPath, "disk_size")
+	}
+	gb := strings.TrimSuffix(strings.ToUpper(size), "G")
+	n, err := strconv.Atoi(strings.TrimSpace(gb))
+	if err != nil || n <= 0 {
+		return nil
+	}
+	d := confGet(r.confPath, "disk_img")
+	if d == "" {
+		return nil
+	}
+	disk := resolveConfPath(r.confPath, d)
+	info, err := exec.Command("qemu-img", "info", "--output=json", disk).Output()
+	if err != nil {
+		return nil
+	}
+	var v struct {
+		VirtualSize int64 `json:"virtual-size"`
+	}
+	if json.Unmarshal(info, &v) != nil {
+		return nil
+	}
+	if v.VirtualSize >= int64(n)<<30 {
+		return nil
+	}
+	if err := exec.Command("qemu-img", "resize", disk, size).Run(); err != nil {
+		return fmt.Errorf("qemu-img resize %s → %s: %w", disk, size, err)
+	}
+	r.e.progress("prepare",
+		fmt.Sprintf("grew disk image %s → %s", d, size))
+	return nil
+}
+
 // runtime files land beside the disk, not beside the conf.
 func deriveVMDir(confPath string) string {
 	confDir := filepath.Dir(confPath)

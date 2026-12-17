@@ -96,9 +96,15 @@ func (p *proxmoxAutoInstall) driveInstall(ctx context.Context, r *runCtx) error 
 		// coming: answer the installer shell with poweroff and let
 		// the second boot prove the disk is bootable — a genuine
 		// incomplete install fails honestly at wait-ssh instead of
-		// burning the whole webhook timeout.
+		// burning the whole webhook timeout. The installer env is
+		// NOT systemd ("System has not been booted with systemd"),
+		// so bare `poweroff` dies in systemctl — chain the
+		// sysvinit force flags and finish with the kernel sysrq
+		// poweroff, which needs no init at all.
 		{pattern: `(?s)Post-installation hook failed.*root@[^ ]+:/#`,
-			keys: "poweroff\n", settle: 1500 * time.Millisecond},
+			keys: "(poweroff -f 2>/dev/null; halt -f 2>/dev/null; " +
+				"echo o > /proc/sysrq-trigger 2>/dev/null)\n",
+			settle: 1500 * time.Millisecond},
 	})
 }
 
@@ -438,5 +444,8 @@ func (a *applianceImage) prepare(r *runCtx) error {
 	r.e.progress("prepare",
 		"pre-imaged appliance — the downloaded image is the installed "+
 			"system; the run completes at first boot")
-	return confSet(r.confPath, edits)
+	if err := confSet(r.confPath, edits); err != nil {
+		return err
+	}
+	return resizeDiskToSpec(r)
 }

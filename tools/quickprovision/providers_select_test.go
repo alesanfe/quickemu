@@ -259,6 +259,22 @@ func TestInferProviderMainstream(t *testing.T) {
 	if inferProvider(&kuNew) != "casper-clone" {
 		t.Fatal("kubuntu 24.04 → casper-clone (calamares)")
 	}
+	// KDE neon's installer follows the channel, not a version number:
+	// user still ships ubiquity (22.04 LTS base) while testing and
+	// unstable ride current Ubuntu development — subiquity only.
+	var neUser, neTest, neUnst Profile
+	neUser.System.OS, neUser.System.Release = "kdeneon", "user"
+	neTest.System.OS, neTest.System.Release = "kdeneon", "testing"
+	neUnst.System.OS, neUnst.System.Release = "kdeneon", "unstable"
+	if inferProvider(&neUser) != "ubiquity-preseed" {
+		t.Fatal("kdeneon user → ubiquity")
+	}
+	if inferProvider(&neTest) != "ubuntu-desktop-autoinstall" {
+		t.Fatal("kdeneon testing → flutter autoinstall")
+	}
+	if inferProvider(&neUnst) != "ubuntu-desktop-autoinstall" {
+		t.Fatal("kdeneon unstable → flutter autoinstall")
+	}
 	// ubuntukylin migrated with the same wave: ubiquity ≤23.04,
 	// flutter ≥23.10 (empty release defaults to the new installer).
 	var kyOld, kyNew Profile
@@ -372,7 +388,7 @@ func TestProviderMetaNew(t *testing.T) {
 	}
 	s := &opensuseAutoyast{}
 	if !s.needsSecondBoot() || s.interactive() ||
-		s.completion().kind != completePoweroff || len(s.dropConfKeys()) != 5 {
+		s.completion().kind != completePoweroff || len(s.dropConfKeys()) != 6 {
 		t.Fatal("autoyast meta")
 	}
 	al := &alpineUnattended{}

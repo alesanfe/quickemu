@@ -81,8 +81,9 @@ func renderAll(p *Profile, hash string, keys []string) map[string]string {
 		"kairos-configurl":    renderKairosConfig(p, hash, keys),
 		"k3os-configurl": renderK3osConfig(p, keys) +
 			renderK3osBootArgs(p.Identity.Hostname, 8080),
+		"kiwi-raw":        renderKiwiRawPayload(p, keys),
 		"knoppix-clone":   renderKnoppixInstall(p, hash, keys),
-		"live-clone":      renderLiveCloneInstall(p, hash, keys, "archiso"),
+		"live-clone":      renderLiveCloneInstall(p, hash, keys, "archiso", "http://10.0.2.2:8000/install.sh"),
 		"macos-golden":    renderMacSetup(p, pub),
 		"macos-recovery":  renderMacSetup(p, pub),
 		"mageia-autoinst": renderAutoInst(p, hash, keys),
@@ -296,6 +297,13 @@ func TestProviderConfigCoverage(t *testing.T) {
 				"net":   "slirp dhcp default",
 				"boot":  "k3os install.sh owns the boot entries",
 				"agent": "no qemu-guest-agent in k3os"}},
+		"kiwi-raw": {payloads["kiwi-raw"], map[string][]string{
+			"user": anyUser, "sudo": anySudo, "keys": anyKey, "host": anyHost,
+			"serial": anySerial, "boot": {"menuentry", "fs-uuid"}},
+			map[string]string{
+				"sshd":  "appliance image ships sshd — payload bridges credentials over serial",
+				"net":   "appliance image ships network config",
+				"agent": "appliance image-defined"}},
 		"knoppix-clone": {payloads["knoppix-clone"], map[string][]string{
 			"sshd": {"sshd", "S99ssh"}, "keys": anyKey, "host": anyHost,
 			"serial": anySerial, "boot": {"syslinux"}},

@@ -127,12 +127,13 @@ func TestCompletionPoweroffJustification(t *testing.T) {
 			poweroffProviders[f.id] = true
 		}
 	}
-	// Audited set: 37 original + rancheros-configurl, knoppix-clone
-	// and k3os-configurl — all three declare completePoweroff
-	// explicitly (the installer/clone powers the machine off when
-	// done), not the forgotten zero value.
-	if len(poweroffProviders) != 40 {
-		t.Fatalf("poweroff providers = %d, want 40", len(poweroffProviders))
+	// Audited set: 37 original + rancheros-configurl, knoppix-clone,
+	// k3os-configurl and kiwi-raw — all four declare completePoweroff
+	// explicitly (or as the conventional dummy for never-consulted
+	// completions on single-boot providers), not the forgotten zero
+	// value.
+	if len(poweroffProviders) != 41 {
+		t.Fatalf("poweroff providers = %d, want 41", len(poweroffProviders))
 	}
 	// The non-poweroff completions are pinned by name.
 	for _, f := range inventoryProviders(t) {

@@ -329,13 +329,22 @@ func rebootGuestCmd(plat string) string {
 		return `shutdown /r /t 3 /f`
 	case "macos":
 		return `sudo -n shutdown -r now 2>/dev/null || shutdown -r now`
+	case "freebsd", "netbsd", "openbsd", "dragonflybsd":
+		// Stock BSD ships no sudo and ssh-exec PATH lacks /sbin —
+		// every sudo branch dies on "command not found" and the bare
+		// `reboot` fallback resolves nothing. shutdown/reboot live at
+		// fixed paths on every BSD.
+		return `/sbin/shutdown -r now 2>/dev/null || /sbin/reboot 2>/dev/null || shutdown -r now 2>/dev/null || reboot`
 	default:
 		// POSIX/BSD: systemd → sysv-style shutdown → bare reboot.
 		// Synchronous on purpose: the nohup-detached form died with
 		// the session's process group on dropbear (openwrt never
 		// rebooted), and the exec result is ignored anyway — the
 		// banner drop IS the proof. sshd dying mid-exec is fine.
-		return `sudo -n systemctl reboot 2>/dev/null || sudo -n shutdown -r now 2>/dev/null || sudo -n reboot 2>/dev/null || reboot`
+		// Bare `systemctl reboot` rides logind/polkit for guests
+		// whose sudo is not passwordless but which hold an active
+		// session (desktop autoinstall before the sudoers lands).
+		return `sudo -n systemctl reboot 2>/dev/null || sudo -n shutdown -r now 2>/dev/null || sudo -n reboot 2>/dev/null || systemctl reboot 2>/dev/null || reboot`
 	}
 }
 
@@ -1884,7 +1893,11 @@ i=0; while [ "$i" -lt 20 ]; do
   timedatectl show -p NTPSynchronized --value 2>/dev/null | grep -qiE 'yes|true' && break
   chronyc -n tracking 2>/dev/null | grep -qi 'Leap status.*Normal' && break
   pgrep -x ntpd >/dev/null 2>&1 && break
-  sleep 3; i=$((i+1)); done`
+  sleep 3; i=$((i+1)); done
+h=$(hostname 2>/dev/null | cut -d. -f1); [ -n "$h" ] || h=$(cat /etc/hostname 2>/dev/null | cut -d. -f1)
+if [ -n "$h" ] && ! getent hosts "$h" >/dev/null 2>&1 && ! grep -qiE "(^|[[:space:]])$h([[:space:]]|$)" /etc/hosts 2>/dev/null; then
+  echo "127.0.1.1 $h" >> /etc/hosts
+fi`
 	out, rc, err := sshExecDeadline(c, priv+cmd, 90*time.Second)
 	if err != nil || rc != 0 {
 		r.e.progress("provision", fmt.Sprintf(

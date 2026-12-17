@@ -158,6 +158,13 @@ d-i mirror/codename string ` + suite + `
 ` + extraPreseed + `d-i apt-setup/non-free-firmware boolean true
 d-i apt-setup/contrib boolean true
 d-i apt-setup/non-free boolean true
+# Empty security host disables the -security suite entirely: when the
+# security mirror is unreachable d-i stops on an interactive
+# "Cannot access repository … <Go Back> <Continue>" dialog that no
+# preseed answers (seen live on elastix — security.debian.org fetch
+# failed mid-install and the run stalled 20min on the prompt).
+d-i apt-setup/security_host string
+d-i apt-setup/security_path string
 d-i clock-setup/utc boolean true
 d-i time/zone string ` + tz + `
 d-i passwd/root-login boolean false
@@ -294,7 +301,7 @@ printf '[Resolve]\nDNS=` + hostUpstreamDNS() + `\n' > /etc/systemd/resolved.conf
 printf 'supersede domain-name-servers "` + hostUpstreamDNS() + `";\n' > /etc/dhcp/dhclient.conf 2>/dev/null
 sed -i '/cdrom:/d' /etc/apt/sources.list /etc/apt/sources.list.d/*.list 2>/dev/null
 for i in $(seq 60); do apt-get update -qq && break; sleep 5; done
-DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server qemu-guest-agent sudo
+DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades openssh-server qemu-guest-agent sudo
 systemctl enable --now ssh.service || systemctl enable --now sshd.service || true
 systemctl enable serial-getty@ttyS0.service 2>/dev/null || true
 mkdir -p /etc/sudoers.d /home/` + user + `/.ssh

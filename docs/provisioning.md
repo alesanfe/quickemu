@@ -160,6 +160,7 @@ actualizar este documento y el test.
 | harvester-configurl | seedBootSpec | no | poweroff | sí | no |
 | kairos-configurl | seedBootSpec | no | poweroff | sí | no |
 | k3os-configurl | kernel args `k3os.install.*` + config url | no | poweroff (`k3os.install.power_off`) | sí | no |
+| kiwi-raw | KIWI `.install.iso` → raw GPT disk (squashfs→raw→qcow2, ESP grub.cfg→ttyS0) | sí | poweroff | no | no |
 | knoppix-clone | serial (shared) | sí | poweroff | sí | no |
 | live-clone | serial (shared) | sí | poweroff | sí | no |
 | mageia-autoinst | seedBootSpec | no | poweroff | sí | no |
@@ -263,6 +264,7 @@ bootloader (B).
 | hardenedbsd-shell | ● | · | ● | · | ● | ● | ● | ● | root+usuario wheel; sin sudo/pkg offline |
 | harvester-configurl | appliance | | ● | ●² | ◐ | ● | · | ● | root-only; net = mgmt iface por defecto (sin install.networks); qga en la imagen |
 | kairos-configurl | ● | ● | ● | · | ●² | ● | ● | ● | grub default_cmdline serial |
+| kiwi-raw | ● | ● | ● | · | · | ● | ● | ● | sshd+rede da imagem; serial bootstrap root→key + useradd wheel |
 | live-clone | ● | ● | ● | ● | ● | ● | ● | ● | clonado del rootfs live (merged / o squashfs+anidado); sshd+qga por pm nativo best-effort; de-live genérico; grub i386-pc |
 | mageia-autoinst | ● | ● | ● | ● | ● | ● | ● | ● | serial-getty@ttyS0 explícito |
 | macos-* | ● | ● | ● | n/a | ●² | ● | n/a | ● | dscl/RemoteLogin; qga no existe en macOS |

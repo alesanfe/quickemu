@@ -123,9 +123,15 @@ func buildAnacondaESP(r *runCtx, iso, kernPath, initPath, args string) (string, 
 	sizeB = (sizeB + 1024*1024 - 1) / (1024 * 1024) * (1024 * 1024)
 	img := filepath.Join(r.vmDir, "anaconda-esp.img")
 	_ = os.Remove(img)
-	if err := os.Truncate(img, sizeB); err != nil {
+	f, err := os.OpenFile(img, os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
 		return "", err
 	}
+	if err := f.Truncate(sizeB); err != nil {
+		f.Close()
+		return "", err
+	}
+	f.Close()
 	sfdiskScript := "label: dos\n1: start=2048, type=ef, bootable\n"
 	cmd := exec.Command("sfdisk", img)
 	cmd.Stdin = strings.NewReader(sfdiskScript)

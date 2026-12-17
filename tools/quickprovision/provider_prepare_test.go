@@ -80,7 +80,9 @@ func TestUltramarineLivePrepare(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"rootpw --lock", "sshkey", "poweroff"} {
+	// SSH keys ride %post authorized_keys, not the sshkey directive
+	// (old pykickstart trees crash on it — see answerfiles_rpm.go).
+	for _, want := range []string{"rootpw --lock", "authorized_keys", "poweroff"} {
 		if !strings.Contains(string(ks), want) {
 			t.Fatalf("ks.cfg missing %s:\n%s", want, ks)
 		}

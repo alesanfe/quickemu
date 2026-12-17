@@ -287,7 +287,7 @@ func TestVerifyAtomicCmds(t *testing.T) {
 			[]string{"'docker' --version", "sort -t.", "'20.10.0'"}},
 		{"log asserts zero error entries",
 			VerifyCheck{Type: "log", Service: "nginx", Value: 300},
-			[]string{"journalctl", "-p err", "-u 'nginx'", "-300 sec"}},
+			[]string{"journalctl", "-p 'err'", "-u 'nginx'", "-300 sec"}},
 		{"sysctl reads the knob",
 			VerifyCheck{Type: "sysctl", Path: "vm.swappiness"},
 			[]string{"sysctl -n 'vm.swappiness'"}},

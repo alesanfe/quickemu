@@ -52,9 +52,9 @@ func inferProvider(p *Profile) string {
 // derivatives must NOT inherit (a wrong preseed/kickstart is worse
 // than an honest visual launch).
 var derivativeProviders = map[string]string{
-	// KDE neon is Ubuntu LTS + packages and still ships ubiquity —
-	// the same installer the ubiquity-preseed provider drives.
-	"kdeneon": "ubiquity-preseed",
+	// KDE neon moved to ubuntuFlavourProvider — its installer depends
+	// on the channel (user=ubiquity, testing/unstable=subiquity), not
+	// just the OS name.
 	// LXLE respins Lubuntu 18.04 LTS — ubiquity era.
 	"lxle": "ubiquity-preseed",
 	// Ubuntu CE stays on the ubiquity-based 22.04 flavour stack.
@@ -276,8 +276,14 @@ var staticProviders = map[string]string{
 	"lernstick":    "live-clone",
 	"grml":         "live-clone",
 	"finnix":       "live-clone",
-	"abora":        "live-clone",
-	"robolinux":    "live-clone",
+	// Abora OS is a NixOS remaster — its ISO is stock NixOS media
+	// (NIX_STORE.SQUASHFS + /boot/nix/store kernel pair, VERSION.TXT
+	// carries the Abora release). There is no cloneable rootfs
+	// squashfs, so live-clone died at prepare looking for vmlinuz
+	// (abora-latest-cosmic FAIL_PROVIDER). nixos-serial is
+	// the pipeline's real install path for this media family.
+	"abora":     "nixos-serial",
+	"robolinux": "live-clone",
 	// dracut/dmsquash family (init=/bin/sh into the live rootfs):
 	"nobara":       "live-clone",
 	"openmandriva": "live-clone",
@@ -291,7 +297,7 @@ var staticProviders = map[string]string{
 	"kamarada":   "live-clone",
 	"regataos":   "live-clone",
 	"vicibox":    "live-clone",
-	"grommunio":  "live-clone",
+	"grommunio":  "kiwi-raw",
 	// antiX/modular slackware + misc linux lives:
 	"antix":        "live-clone",
 	"mxlinux":      "live-clone",
@@ -381,8 +387,12 @@ var staticProviders = map[string]string{
 	"dynebolic":    "live-clone",
 	"septor":       "live-clone",
 	"metamorphose": "live-clone",
-	// Astra Linux ships a Debian-Installer ISO (install.amd/hd-media).
-	"astralinux": "debian-preseed",
+	// Astra Linux CE is Debian-derived but its installer is the
+	// alterator front-end, NOT d-i — preseed/url is ignored entirely
+	// and the run parks on the EULA dialog forever
+	// (astralinux-latest await-install 1h30m). Same class as
+	// altlinux server → visual, the honest manual-install path.
+	"astralinux": "visual",
 	// ----------------------------------------------------------------
 	// Second probe-verified batch — same evidence rule: the ISO9660
 	// layout was read off the real media before mapping.
@@ -466,6 +476,18 @@ func gatedProvider(p *Profile) (provider string, ok bool) {
 			return "debian-preseed", true
 		}
 		return "live-clone", true
+	case "canaima":
+		// 8.4 ships the Debian-installer ISO (d-i + preseed); 9.0
+		// moved to Fedora — the wakupe live media has no d-i at
+		// all, so debian-preseed just boots the live session to a
+		// login prompt with sshd never installed (canaima-9.0-gnome
+		// died exactly there at wait-ssh). The Fedora LiveOS
+		// squashfs/rootfs.img layout is already in live-clone's
+		// hunt list.
+		if strings.HasPrefix(p.System.Release, "9") {
+			return "live-clone", true
+		}
+		return "debian-preseed", true
 	case "fedora":
 		// Spins/Workstation resolve to live media — only installer
 		// ISOs run anaconda unattended: the Server DVD or the
@@ -509,10 +531,14 @@ func gatedProvider(p *Profile) (provider string, ok bool) {
 			return "visual", true
 		}
 	case "rosa":
-		// ROSA server is an anaconda installer; the desktop editions
-		// are dracut live media.
+		// ROSA.FRESH "server" is NOT an anaconda netinst — the ISO
+		// is dracut live media (LIVEOS/SQUASHFS.IMG + vmlinuz0/
+		// initrd0.img at root, verified over HTTP range on 13.0).
+		// anaconda-kickstart died looking for images/pxeboot
+		// (rosa-13-0-server FAIL_PROVIDER); route it to the same
+		// live-clone the desktop editions already get.
 		if p.System.Edition == "server" {
-			return "anaconda-kickstart", true
+			return "live-clone", true
 		}
 	case "opensuse", "opensuse-slowroll":
 		// MicroOS needs combustion, a different mechanism.
@@ -577,6 +603,17 @@ func ubuntuFlavourProvider(os, release string) (provider string, ok bool) {
 		// flutter installer.
 		if releaseAtLeast(release, 24, 4) {
 			return "casper-clone", true
+		}
+		return "ubiquity-preseed", true
+	case "kdeneon":
+		// The user channel still rides the 22.04 LTS base (ubiquity);
+		// testing/unstable track current Ubuntu development where
+		// subiquity replaced ubiquity — automatic-ubiquity is a dead
+		// cmdline there and the live session just idles at a getty
+		// (seen live on kdeneon-testing-bigscreen: zero disk writes,
+		// casper preseed fetch dies on the preseed/url= token).
+		if release == "testing" || release == "unstable" {
+			return "ubuntu-desktop-autoinstall", true
 		}
 		return "ubiquity-preseed", true
 	}
