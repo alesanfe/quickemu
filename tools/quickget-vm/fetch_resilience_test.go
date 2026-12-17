@@ -30,11 +30,16 @@ func rangeHandler(payload []byte, truncateAfter int) http.HandlerFunc {
 			var from int
 			if _, err := fmt.Sscanf(rg, "bytes=%d-", &from); err == nil &&
 				from >= 0 && from < len(payload) {
+				remaining := payload[from:]
 				w.Header().Set("Content-Range",
 					fmt.Sprintf("bytes %d-%d/%d", from, len(payload)-1, len(payload)))
-				w.Header().Set("Content-Length", strconv.Itoa(len(payload)-from))
+				w.Header().Set("Content-Length", strconv.Itoa(len(remaining)))
 				w.WriteHeader(http.StatusPartialContent)
-				w.Write(payload[from:])
+				if truncateAfter > 0 && truncateAfter < len(remaining) {
+					w.Write(remaining[:truncateAfter])
+					return
+				}
+				w.Write(remaining)
 				return
 			}
 			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
@@ -320,5 +325,87 @@ func TestFetchAcceptsISO9660Payload(t *testing.T) {
 	}
 	if st, err := os.Stat(dest); err != nil || st.Size() != int64(len(payload)) {
 		t.Fatalf("dest size=%v err=%v", st, err)
+	}
+}
+
+// TestResolveFinalURLSkipsRefererInterstitial: SourceForge's /files/
+// page redirects file.iso -> file.iso/ -> file.iso/download, and the
+// /download route answers a 200 text/html interstitial whenever the
+// request carries a Referer — which is what net/http's own redirect
+// loop injects on every hop. resolveFinalURL walks the chain with
+// fresh Referer-free requests, so it must land on the mirror's real
+// file endpoint, not the page.
+func TestResolveFinalURLSkipsRefererInterstitial(t *testing.T) {
+	payload := []byte(strings.Repeat("ISO", 4096))
+	var mux = http.NewServeMux()
+	// Mirror: the real bytes, range-capable.
+	mux.Handle("/mirror/minino-x.iso", rangeHandler(payload, 0))
+	// /download: HTML when a Referer slipped in (the net/http redirect
+	// shape), a mirror redirect when the request is clean.
+	mux.HandleFunc("/files/m/minino/minino-x.iso/download", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Referer") != "" {
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte(`<!doctype html><html><body>interstitial</body></html>`))
+			return
+		}
+		http.Redirect(w, r, "/mirror/minino-x.iso", http.StatusFound)
+	})
+	// The two page-form hops SourceForge emits before /download.
+	mux.HandleFunc("/files/m/minino/minino-x.iso/", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/files/m/minino/minino-x.iso/download", http.StatusMovedPermanently)
+	})
+	mux.HandleFunc("/files/m/minino/minino-x.iso", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/files/m/minino/minino-x.iso/", http.StatusMovedPermanently)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	page := srv.URL + "/files/m/minino/minino-x.iso"
+	got := resolveFinalURL(page)
+	wantSuffix := "/mirror/minino-x.iso"
+	if !strings.HasSuffix(got, wantSuffix) {
+		t.Fatalf("resolveFinalURL=%q, want suffix %q", got, wantSuffix)
+	}
+}
+
+// TestFetchOnceBeatsRefererInterstitial: end-to-end proof — a page-form
+// URL whose redirect chain passes a Referer-sensitive /download route
+// must still yield the real payload, not the HTML page. Before
+// resolveFinalURL the auto-following client carried Referer into
+// /download, got the interstitial, and .part held ~112KB of markup.
+func TestFetchOnceBeatsRefererInterstitial(t *testing.T) {
+	payload := []byte(strings.Repeat("CD001-PAYLOAD-", 2048))
+	var mux = http.NewServeMux()
+	mux.Handle("/mirror/minino-x.iso", rangeHandler(payload, 0))
+	mux.HandleFunc("/files/m/minino/minino-x.iso/download", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Referer") != "" {
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte(`<!doctype html><html><body>interstitial</body></html>`))
+			return
+		}
+		http.Redirect(w, r, "/mirror/minino-x.iso", http.StatusFound)
+	})
+	mux.HandleFunc("/files/m/minino/minino-x.iso/", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/files/m/minino/minino-x.iso/download", http.StatusMovedPermanently)
+	})
+	mux.HandleFunc("/files/m/minino/minino-x.iso", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/files/m/minino/minino-x.iso/", http.StatusMovedPermanently)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	dir := t.TempDir()
+	part := filepath.Join(dir, "minino-x.iso.part")
+	page := srv.URL + "/files/m/minino/minino-x.iso"
+	if rc := fetchOnce(page, part, ""); rc != 0 {
+		t.Fatalf("fetchOnce rc=%d — interstitial must not break the download", rc)
+	}
+	got, err := os.ReadFile(part)
+	if err != nil {
+		t.Fatalf("read .part: %v", err)
+	}
+	if string(got) != string(payload) {
+		t.Fatalf(".part holds %d bytes, want the %d-byte payload — got head %q",
+			len(got), len(payload), got[:min(40, len(got))])
 	}
 }

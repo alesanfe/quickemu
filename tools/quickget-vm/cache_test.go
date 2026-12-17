@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -241,6 +242,56 @@ func TestCacheHashVerify(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(p); string(b) != "body" {
 		t.Fatalf("body %q", b)
+	}
+}
+
+// A poisoned .iso entry stored before the PVD gate (or by a mirror
+// serving a prefixed image) must not survive a hit just because the
+// request now carries a sha the entry never verified against — the
+// real mxlinux rerun served "/sche" != "CD001" on every pass: its
+// .sha256 sidecar made wantSHA non-empty and skipped the check.
+func TestCachePoisonedISOSHAHit(t *testing.T) {
+	freshCache(t)
+	// good payload: ISO9660 PVD at sector 16.
+	good := make([]byte, 40*1024)
+	copy(good[16*2048:], "\x01CD001\x01")
+	want := fmt.Sprintf("sha256:%x", sha256.Sum256(good))
+	// bad payload: same ballpark, no PVD — a prefixed/HTML body.
+	bad := make([]byte, len(good))
+	copy(bad, []byte("<html>mirror interstitial /scheme/..."))
+	badSum := fmt.Sprintf("%x", sha256.Sum256(bad))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("If-None-Match") == `"v1"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", `"v1"`)
+		w.Write(good)
+	}))
+	defer srv.Close()
+	u := srv.URL + "/MX-25.3_Xfce_x64.iso"
+	// Plant the poisoned entry exactly as a pre-gate store left it:
+	// data + meta whose SHA256 is the BAD body's own digest — and an
+	// ETag the server still honours, so the unfixed hit path would
+	// 304 straight into serving the bad bytes.
+	data, mp := cachePaths(cacheKey(u))
+	if err := os.WriteFile(data, bad, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cacheWrite(mp, &cacheMeta{URL: u, Size: int64(len(bad)),
+		SHA256: badSum, ETag: `"v1"`, LastUsed: time.Now().Unix()})
+	p, err := cachedFetch(u, want, false)
+	if err != nil {
+		t.Fatalf("refetch after evict: %v", err)
+	}
+	got, _ := os.ReadFile(p)
+	if !bytes.Equal(got, good) {
+		t.Fatalf("served payload is not the good ISO (%d bytes)", len(got))
+	}
+	// And the verified entry now hits clean on the next lookup.
+	p2, err := cachedFetch(u, want, false)
+	if err != nil || p2 != p {
+		t.Fatalf("second fetch %v %q", err, p2)
 	}
 }
 

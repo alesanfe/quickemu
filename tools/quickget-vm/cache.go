@@ -158,10 +158,16 @@ func cachedFetch(url, wantSHA string, offline bool) (string, error) {
 	defer unlock()
 	if m := cacheRead(meta); m != nil {
 		if st, err := os.Stat(data); err == nil && st.Size() == m.Size {
-			// A hashless .iso stored before the PVD gate existed (or
-			// poisoned by a mirror 200-HTML page) must not ride the
-			// size-match hit out — evict and refetch instead.
-			if wantSHA == "" && isoURL(url) && !isoPVDat16(data) {
+			// A .iso stored before the PVD gate existed (or corrupted
+			// after verify — .part resumes and concurrent writers can
+			// leave a body whose recorded sha no longer describes it)
+			// must not ride the size-match hit out — evict and refetch.
+			// The check is unconditional: a valid ISO ALWAYS carries
+			// CD001 at sector 16, so gating on the digest buys nothing
+			// and opens the post-verify corruption hole (mxlinux served
+			// "/sche" != "CD001" every pass — its .sha256 sidecar made
+			// wantSHA non-empty and skipped the check entirely).
+			if isoURL(url) && !isoPVDat16(data) {
 				os.Remove(data)
 				os.Remove(meta)
 			} else if offline {
@@ -348,10 +354,15 @@ func cacheHygiene(dir string, ents []os.DirEntry) {
 		}
 	}
 	data := map[string]bool{}
+	parts := map[string]bool{}
 	for _, e := range ents {
 		n := e.Name()
+		if strings.HasSuffix(n, ".part") && e.Type().IsRegular() {
+			parts[n] = true
+		}
 		if !strings.HasSuffix(n, ".meta") && !strings.HasSuffix(n, ".lock") &&
-			!strings.HasSuffix(n, ".part") && e.Type().IsRegular() {
+			!strings.HasSuffix(n, ".part") && !strings.HasSuffix(n, ".part.ranges") &&
+			e.Type().IsRegular() {
 			data[n] = true
 		}
 	}
@@ -359,6 +370,13 @@ func cacheHygiene(dir string, ents []os.DirEntry) {
 		n := e.Name()
 		p := filepath.Join(dir, n)
 		switch {
+		case strings.HasSuffix(n, ".part.ranges"):
+			// Parallel-download progress sidecar: lives and dies
+			// with its .part — an orphan means the staging file is
+			// already gone.
+			if !parts[strings.TrimSuffix(n, ".part.ranges")+".part"] {
+				os.Remove(p)
+			}
 		case strings.HasSuffix(n, ".part"):
 			key := strings.TrimSuffix(n, ".part")
 			if live[key] {
@@ -367,6 +385,7 @@ func cacheHygiene(dir string, ents []os.DirEntry) {
 			if st, err := e.Info(); err == nil &&
 				time.Since(st.ModTime()) > stalePartAge {
 				os.Remove(p)
+				os.Remove(p + ".ranges")
 			}
 		case strings.HasSuffix(n, ".meta"):
 			key := strings.TrimSuffix(n, ".meta")
@@ -401,7 +420,7 @@ func evictLRU() {
 	for _, e := range ents {
 		n := e.Name()
 		if strings.HasSuffix(n, ".meta") || strings.HasSuffix(n, ".lock") ||
-			strings.HasSuffix(n, ".part") {
+			strings.HasSuffix(n, ".part") || strings.HasSuffix(n, ".part.ranges") {
 			continue
 		}
 		p := filepath.Join(dir, n)
@@ -447,7 +466,7 @@ func cmdCache(args []string) int {
 		for _, e := range ents {
 			n := e.Name()
 			if strings.HasSuffix(n, ".meta") || strings.HasSuffix(n, ".lock") ||
-				strings.HasSuffix(n, ".part") {
+				strings.HasSuffix(n, ".part") || strings.HasSuffix(n, ".part.ranges") {
 				continue
 			}
 			p := filepath.Join(dir, n)

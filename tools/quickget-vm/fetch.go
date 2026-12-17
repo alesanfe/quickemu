@@ -119,23 +119,121 @@ func stagedComplete(url, part, wantSHA string, have int64) bool {
 		resp.ContentLength == have
 }
 
+// resolveClient never follows redirects — resolveFinalURL walks the
+// chain hop by hop so no request ever carries a Referer (net/http
+// only injects one inside its own redirect loop).
+var resolveClient = &http.Client{
+	Transport: qelib.HTTPTransport,
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
+
+// resolveFinalURL walks a URL's redirect chain by hand and returns the
+// last hop — the real file endpoint. Kept for the parallel-resume
+// path, which needs a concrete worker URL without consuming a body.
+// See openDownload for why the walk must stay Referer-free.
+func resolveFinalURL(rawurl string) string {
+	u := rawurl
+	for hop := 0; hop < 10; hop++ {
+		req, err := http.NewRequest(http.MethodGet, u, nil)
+		if err != nil {
+			return u
+		}
+		// bytes=0-0 keeps the terminal hop to a one-byte body — only
+		// the status/Location matter here, never the payload.
+		req.Header.Set("Range", "bytes=0-0")
+		resp, err := resolveClient.Do(req)
+		if err != nil {
+			return u
+		}
+		loc := resp.Header.Get("Location")
+		code := resp.StatusCode
+		resp.Body.Close()
+		if code < 300 || code > 399 || loc == "" {
+			return u
+		}
+		next, err := resp.Request.URL.Parse(loc)
+		if err != nil || (next.Scheme != "http" && next.Scheme != "https") {
+			return u
+		}
+		u = next.String()
+	}
+	return u
+}
+
+// openDownload issues GET rawurl and follows redirects BY HAND — each
+// hop is a fresh request, so no Referer is ever sent (net/http only
+// injects one inside its own redirect loop). It returns the terminal
+// response with its body still streaming: the walk's last hop IS the
+// download, so unlike a resolve-then-fetch split it spends no extra
+// request. This matters for SourceForge page-form URLs
+// (/files/.../x.iso): their chain passes a /download route that
+// answers a 200 text/html interstitial whenever a Referer is present
+// — the ~112KB page then landed in .part and failed the ISO9660 gate
+// ("not an ISO 9660 image"; mxlinux/clonezilla/emmabuntus died later
+// on the CD001 parse). rng is the Range header value ("" sends none);
+// the returned string is the final URL range workers should reuse.
+func openDownload(rawurl, rng string) (*http.Response, string, error) {
+	u := rawurl
+	for hop := 0; hop < 10; hop++ {
+		req, err := http.NewRequest(http.MethodGet, u, nil)
+		if err != nil {
+			return nil, "", err
+		}
+		if rng != "" {
+			req.Header.Set("Range", rng)
+		}
+		resp, err := resolveClient.Do(req)
+		if err != nil {
+			return nil, "", err
+		}
+		loc := resp.Header.Get("Location")
+		if resp.StatusCode >= 300 && resp.StatusCode <= 399 && loc != "" {
+			next, perr := resp.Request.URL.Parse(loc)
+			resp.Body.Close()
+			if perr != nil || (next.Scheme != "http" && next.Scheme != "https") {
+				return nil, "", fmt.Errorf("redirect to disallowed target %q", loc)
+			}
+			u = next.String()
+			continue
+		}
+		return resp, u, nil
+	}
+	return nil, "", fmt.Errorf("too many redirects resolving %s", rawurl)
+}
+
 func fetchOnce(url, part, wantSHA string) int {
+	// A live parallel sidecar takes over before anything else: the
+	// .part may be a sparse preallocation whose size no longer means
+	// "bytes written", so the sequential logic below must not see it.
+	// fetchParallelResume resolves the worker URL itself when the
+	// sidecar predates the url field.
+	if rc, ok := fetchParallelResume(url, part, wantSHA); ok {
+		return rc
+	}
 	var have int64
 	if st, err := os.Stat(part); err == nil {
 		have = st.Size()
 	}
-	req, err := http.NewRequest("GET", url, nil)
+	// Walk redirects Referer-free up front: the terminal response's
+	// body is the download stream itself, so this costs the same
+	// handshakes net/http's loop would have — minus the Referer that
+	// turns SourceForge's /download route into an HTML page.
+	resp, furl, err := openDownload(url, fmt.Sprintf("bytes=%d-", have))
 	if err != nil {
 		fmt.Println(err)
 		return 1
 	}
-	if have > 0 {
-		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", have))
-	}
-	resp, err := httpDL.Do(req)
-	if err != nil {
-		fmt.Println(err)
-		return 1
+	if resp.StatusCode == http.StatusRequestedRangeNotSatisfiable && have == 0 {
+		// bytes=0- unsatisfiable — an empty object or a server that
+		// rejects Range outright; retry plain, the pre-Range shape.
+		resp.Body.Close()
+		resp, furl, err = openDownload(url, "")
+		if err != nil {
+			fmt.Println(err)
+			return 1
+		}
 	}
 	defer resp.Body.Close()
 	// 416 with a staged file means the local .part is already at/past
@@ -154,10 +252,21 @@ func fetchOnce(url, part, wantSHA string) int {
 	// HEAD size probe — Content-Length on this 200 is unreliable
 	// (chunked bodies report -1).
 	if have > 0 && resp.StatusCode != http.StatusPartialContent {
-		if stagedComplete(url, part, wantSHA, have) {
+		if stagedComplete(furl, part, wantSHA, have) {
 			return fetchVerify(part, wantSHA)
 		}
 		have = 0
+	}
+	// 206 + a big enough remainder + parallel enabled: hand the
+	// remainder to range workers. The open stream is dropped — only
+	// headers were consumed, so nothing is lost but one handshake.
+	// Workers range against furl — the resolved endpoint, Referer-free.
+	if resp.StatusCode == http.StatusPartialContent {
+		if total, ok := contentRangeTotal(resp); ok && total > have &&
+			total-have >= parMinSize && parConns() >= 2 {
+			resp.Body.Close()
+			return fetchParallelBegin(furl, part, wantSHA, total, have)
+		}
 	}
 	flag := os.O_CREATE | os.O_WRONLY
 	if have > 0 {
