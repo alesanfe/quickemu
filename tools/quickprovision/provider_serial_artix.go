@@ -109,8 +109,7 @@ func (a *artixBasestrap) driveInstall(ctx context.Context, r *runCtx) error {
 		// in-script net preamble would arrive too late, so the
 		// slirp bring-up rides on the same typed line (pre runs
 		// first). 10.0.2.x is qemu user-net's fixed range.
-		pre: "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; " +
-			"for q in eth0 ens3 enp0s3 enp1s0; do ip link set $q up 2>/dev/null && break; done; " +
+		pre: "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; " + slirpLinkUp +
 			"ip addr add 10.0.2.15/24 dev $q 2>/dev/null; " +
 			"ip route add default via 10.0.2.2 dev $q 2>/dev/null; " +
 			"echo nameserver 10.0.2.3 > /etc/resolv.conf",

@@ -876,7 +876,10 @@ mount -t tmpfs tmp /run 2>/dev/null || true
 mkdir -p /dev/pts /dev/shm
 # slirp user-net is deterministic: guest .15, host .2, dns .3 —
 # no dhcpcd exists to bring the link up in this boot mode.
-for qpif in eth0 ens3 enp0s3 enp1s0; do
+# Interface names are not enumerable ahead of time — QEMU presents
+# ens10/enp0s10 on some profiles and a fixed eth0/ens3 list strands
+# the link DOWN. First non-lo iface that accepts ip link set up.
+for qpif in $(ls /sys/class/net | grep -v '^lo$'); do
 	ip link set "$qpif" up 2>/dev/null && break
 done
 ip addr add 10.0.2.15/24 dev "$qpif" 2>/dev/null || true

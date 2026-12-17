@@ -149,8 +149,7 @@ func (s *solusClone) driveInstall(ctx context.Context, r *runCtx) error {
 		loginHint:  `\[rootfs ~\]#|emergency|login:`,
 		loginReply: "exit\n",
 		prompt:     `sh-[0-9.]+# |(^|\n)# `,
-		pre: "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; " +
-			"for q in eth0 ens3 enp0s3 enp1s0; do ip link set $q up 2>/dev/null && break; done; " +
+		pre: "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; " + slirpLinkUp +
 			"ip addr add 10.0.2.15/24 dev $q 2>/dev/null; " +
 			"ip route add default via 10.0.2.2 dev $q 2>/dev/null; " +
 			"echo nameserver 10.0.2.3 > /etc/resolv.conf",
@@ -320,8 +319,23 @@ fi
 echo "SQ=$SQ"
 [ -n "$SQ" ] && [ -f "$SQ" ] || { echo "${TM}FAILED nosquashfs"; exit 1; }
 
-DISK=/dev/vda
-[ -b "$DISK" ] || DISK=/dev/sda
+# Bare initramfs shells can lack /dev nodes for the target disk
+# (galliumos baytrail: neither vda nor sda existed — the devtmpfs
+# mount silently failed). Probe the usual names, then /sys/block
+# with mknod for whatever devtmpfs never populated.
+DISK=
+for n in vda sda hda nvme0n1 mmcblk0; do
+  [ -b "/dev/$n" ] && { DISK="/dev/$n"; break; }
+done
+if [ -z "$DISK" ]; then
+  for e in /sys/block/*/dev; do
+    n=$(basename "$(dirname "$e")")
+    case "$n" in sr*|loop*|ram*|fd*|zram*|dm-*) continue;; esac
+    [ -b "/dev/$n" ] || mknod "/dev/$n" b $(cat "$e" | tr ':' ' ') 2>/dev/null || true
+    [ -b "/dev/$n" ] && { DISK="/dev/$n"; break; }
+  done
+fi
+[ -n "$DISK" ] || DISK=/dev/vda
 wipefs -a "$DISK" 2>/dev/null || true
 printf 'label: dos\n, ,83,*\n' | sfdisk -f "$DISK"
 blockdev --rereadpt "$DISK" 2>/dev/null || true

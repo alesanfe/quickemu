@@ -187,8 +187,23 @@ fi
 # --- disk: MBR + ext4 root ------------------------------------------
 # grub-pc (i386-pc) is the only bootloader payload in the squashfs —
 # MBR keeps core.img in the post-MBR gap, no ESP/bios_grub needed.
-DISK=/dev/vda
-[ -b "$DISK" ] || DISK=/dev/sda
+# Bare initramfs shells can lack /dev nodes for the target disk
+# (galliumos baytrail: neither vda nor sda existed — the devtmpfs
+# mount silently failed). Probe the usual names, then /sys/block
+# with mknod for whatever devtmpfs never populated.
+DISK=
+for n in vda sda hda nvme0n1 mmcblk0; do
+  [ -b "/dev/$n" ] && { DISK="/dev/$n"; break; }
+done
+if [ -z "$DISK" ]; then
+  for e in /sys/block/*/dev; do
+    n=$(basename "$(dirname "$e")")
+    case "$n" in sr*|loop*|ram*|fd*|zram*|dm-*) continue;; esac
+    [ -b "/dev/$n" ] || mknod "/dev/$n" b $(cat "$e" | tr ':' ' ') 2>/dev/null || true
+    [ -b "/dev/$n" ] && { DISK="/dev/$n"; break; }
+  done
+fi
+[ -n "$DISK" ] || DISK=/dev/vda
 wipefs -a "$DISK" 2>/dev/null || true
 printf 'label: dos\n, ,83,*\n' | sfdisk -f "$DISK"
 blockdev --rereadpt "$DISK" 2>/dev/null || true
@@ -230,9 +245,10 @@ EOF
 echo ` + p.Identity.Hostname + ` > /mnt/dst/etc/hostname
 HOST=` + p.Identity.Hostname + `
 grep -q "$HOST" /mnt/dst/etc/hosts || echo "127.0.1.1 $HOST" >> /mnt/dst/etc/hosts
-cat /proc/sys/kernel/random/uuid > /mnt/dst/etc/machine-id
+__mid=$(cat /proc/sys/kernel/random/uuid | tr -d '-')
+printf '%s\n' "$__mid" > /mnt/dst/etc/machine-id
 chmod 444 /mnt/dst/etc/machine-id
-cat /proc/sys/kernel/random/uuid > /mnt/dst/var/lib/dbus/machine-id
+printf '%s\n' "$__mid" > /mnt/dst/var/lib/dbus/machine-id 2>/dev/null || true
 
 # The squashfs ships one SSH host-key set for every TurnKey 18.x
 # install — regenerate or all clones share host identity.

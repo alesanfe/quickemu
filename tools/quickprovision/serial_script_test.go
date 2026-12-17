@@ -29,18 +29,27 @@ func deadPID(t *testing.T) int {
 
 // The login dance: a getty "login:" with no shell prompt must get
 // the provider's loginReply on the wire BEFORE install.sh — and a
-// multi-line reply (void: user+password) must go out as one write.
-// Pre-fix the branch compared the raw regex text with strings.Contains
-// so "artixiso login:|login:" never matched literally and the reply
-// was never sent — the install hung at the login prompt. (artix moved
-// to the HMP/VGA channel; void-xbps now carries the multi-line case.)
+// credentialed login (void: user then password) goes out as TWO
+// writes: the password only after the getty's Password: prompt,
+// because a "user\npass\n" blob loses the second line to the
+// login→password input flush (Password: idled 60s → "login:
+// timed out"). Pre-fix the branch compared the raw regex text with
+// strings.Contains so "artixiso login:|login:" never matched
+// literally and the reply was never sent — the install hung at the
+// login prompt. (artix moved to the HMP/VGA channel; void-xbps now
+// carries the split-credential case.)
 func TestDriveSerialScriptLoginDance(t *testing.T) {
 	r, c2, ctx := newSerialRun(t, "void-live login:")
 	errCh := make(chan error, 1)
 	go func() { errCh <- (&voidXbps{}).driveInstall(ctx, r) }()
 
-	if got := readSerial(t, c2); got != "root\nvoidlinux\n" {
-		t.Fatalf("login reply %q want %q", got, "root\\nvoidlinux\\n")
+	if got := readSerial(t, c2); got != "root\n" {
+		t.Fatalf("login reply %q want %q", got, "root\\n")
+	}
+	// Getty raises Password: — only then does the password go out.
+	appendSerial(t, r, "Password:")
+	if got := readSerial(t, c2); got != "voidlinux\n" {
+		t.Fatalf("password reply %q want %q", got, "voidlinux\\n")
 	}
 	// Guest accepts credentials and prints its prompt.
 	appendSerial(t, r, "root@void-live ~]#")

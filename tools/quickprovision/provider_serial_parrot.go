@@ -166,8 +166,23 @@ ISO=/run/live/medium
 echo "ISO=$ISO"
 
 # --- disk: GPT, ESP + root ------------------------------------------
-DISK=/dev/vda
-[ -b "$DISK" ] || DISK=/dev/sda
+# Bare initramfs shells can lack /dev nodes for the target disk
+# (galliumos baytrail: neither vda nor sda existed — the devtmpfs
+# mount silently failed). Probe the usual names, then /sys/block
+# with mknod for whatever devtmpfs never populated.
+DISK=
+for n in vda sda hda nvme0n1 mmcblk0; do
+  [ -b "/dev/$n" ] && { DISK="/dev/$n"; break; }
+done
+if [ -z "$DISK" ]; then
+  for e in /sys/block/*/dev; do
+    n=$(basename "$(dirname "$e")")
+    case "$n" in sr*|loop*|ram*|fd*|zram*|dm-*) continue;; esac
+    [ -b "/dev/$n" ] || mknod "/dev/$n" b $(cat "$e" | tr ':' ' ') 2>/dev/null || true
+    [ -b "/dev/$n" ] && { DISK="/dev/$n"; break; }
+  done
+fi
+[ -n "$DISK" ] || DISK=/dev/vda
 wipefs -a "$DISK" 2>/dev/null || true
 parted -s "$DISK" mklabel gpt \
   mkpart ESP fat32 1MiB 513MiB set 1 esp on \
@@ -226,7 +241,8 @@ EOF
 echo ` + p.Identity.Hostname + ` > /mnt/dst/etc/hostname
 HOST=` + p.Identity.Hostname + `
 grep -q "$HOST" /mnt/dst/etc/hosts || echo "127.0.1.1 $HOST" >> /mnt/dst/etc/hosts
-cat /proc/sys/kernel/random/uuid > /mnt/dst/etc/machine-id
+cat /proc/sys/kernel/random/uuid | tr -d '-' > /mnt/dst/etc/machine-id 2>/dev/null || true
+cp /mnt/dst/etc/machine-id /mnt/dst/var/lib/dbus/machine-id 2>/dev/null || true
 
 # serial console survives into the installed system — the image ships
 # no /etc/default/grub, so write a complete one.

@@ -78,8 +78,10 @@ func (v *voidXbps) prepare(r *runCtx) error {
 func (v *voidXbps) driveInstall(ctx context.Context, r *runCtx) error {
 	// void-live login is root/voidlinux — two lines sent as one reply.
 	return driveSerialScript(ctx, r, serialPrompt{
-		loginHint:  `void-live login:|login:`,
-		loginReply: "root\nvoidlinux\n",
+		loginHint:     `void-live login:|login:`,
+		loginReply:    "root\n",
+		passwordHint:  `[Pp]assword:`,
+		passwordReply: "voidlinux\n",
 		// A bare `]#`/`$` alternative matches boot chatter before any
 		// shell exists — the prompt alternative must carry the host
 		// name (flatcar's kernel banner fired `flatcar.*#` live).

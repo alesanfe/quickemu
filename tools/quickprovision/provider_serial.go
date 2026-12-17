@@ -127,13 +127,32 @@ func (a *archPacstrap) driveInstall(ctx context.Context, r *runCtx) error {
 		loginHint: `login:`, loginReply: "root\n", prompt: `root.{0,60}@.{0,60}#|]#`})
 }
 
+// slirpLinkUp is the shared "bring up the guest NIC" preamble for
+// serial-driven installers: QEMU presents ens10/enp0s10 (and worse)
+// on some profiles, so a hardcoded eth0/ens3/enp0s3/enp1s0 list left
+// the link DOWN and the seed fetch timed out before install.sh ever
+// arrived (nobara liveclone). Enumerate /sys/class/net instead —
+// first non-lo iface that accepts `ip link set up` wins, exactly the
+// old fixed-list semantics.
+const slirpLinkUp = "for q in $(ls /sys/class/net | grep -v '^lo$'); do " +
+	"ip link set $q up 2>/dev/null && break; done; "
+
 // serialPrompt configures driveSerialScript's console dance.
 type serialPrompt struct {
 	loginHint  string // regex that identifies a getty login prompt
 	loginReply string // bytes sent at login (may carry a password line)
-	prompt     string // regex for the ready root shell
-	fetch      string // downloader prefix; empty = "curl -sf"
-	pre        string // extra shell run BEFORE the fetch on the same
+	// passwordHint + passwordReply split the credential exchange into
+	// two writes: some gettys flush pending tty input at the
+	// login→password transition, so a "user\npass\n" blob loses the
+	// password line and Password: idles into "login: timed out"
+	// (void-live, real run). When set, after loginReply the driver
+	// waits for passwordHint and sends passwordReply separately.
+	// passwordHint empty = legacy single-blob behaviour.
+	passwordHint  string
+	passwordReply string
+	prompt        string // regex for the ready root shell
+	fetch         string // downloader prefix; empty = "curl -sf"
+	pre           string // extra shell run BEFORE the fetch on the same
 	// line (e.g. DHCP bring-up) — chained with ';' so it stays a
 	// single serial write and the resume echo-check still sees
 	// "install.sh|sh".
@@ -179,7 +198,10 @@ func driveSerialScript(ctx context.Context, r *runCtx, sp serialPrompt) error {
 	timeout := time.Duration(r.p.Automation.InstallTimeoutMin) * time.Minute
 	fetch := sp.fetch
 	if fetch == "" {
-		fetch = "curl -sf"
+		// Minimal live/installer envs ship no curl (gparted-live,
+		// gnulinex): fall back through wget/busybox before declaring
+		// no route. stderr stays out of the script stream.
+		fetch = `sh -c 'curl -sf "$1" || wget -qO- "$1" || busybox wget -qO- "$1"' _`
 	}
 	line := fmt.Sprintf(
 		"%s http://10.0.2.2:%d/install.sh | sh", fetch, r.artPort)
@@ -210,21 +232,8 @@ func driveSerialScript(ctx context.Context, r *runCtx, sp serialPrompt) error {
 	promptRe := regexp.MustCompile(sp.prompt)
 	if b, _ := os.ReadFile(log); loginRe.Match(b) &&
 		!promptRe.Match(b) && sp.loginReply != "" {
-		if err := r.ser.write(sp.loginReply); err != nil {
-			return fmt.Errorf("serial login: %w", err)
-		}
-		if err := r.waitSerialPattern(ctx, sp.prompt, 2*time.Minute); err != nil {
-			// Credentials typed at the exact getty-boundary are flushed
-			// by agetty's vhangup (real KVM: void's root\nvoidlinux\n
-			// vanished wholesale — no echo, no Password: prompt). A
-			// leading \n aborts any partial login first, then the full
-			// reply is replayed once more.
-			if err2 := r.ser.write("\n" + sp.loginReply); err2 != nil {
-				return fmt.Errorf("serial login resend: %w", err2)
-			}
-			if err := r.waitSerialPattern(ctx, sp.prompt, 2*time.Minute); err != nil {
-				return err
-			}
+		if err := answerSerialLogin(ctx, r, sp); err != nil {
+			return err
 		}
 	}
 	// Autologin-user media (NixOS ≥26): the shell is up but owned by an
@@ -265,6 +274,37 @@ func driveSerialScript(ctx context.Context, r *runCtx, sp serialPrompt) error {
 		}
 	}
 	return r.awaitSerialDone(ctx, sp, timeout)
+}
+
+// answerSerialLogin types the login reply then waits for the ready
+// prompt, resending once on miss. When sp.passwordReply is set the
+// password goes as its own write after passwordHint fires — a
+// "user\npass\n" blob loses the password line to the getty's
+// login→password input flush (void-live's Password: idled 60s into
+// "login: timed out"). A leading \n on resend aborts any partial
+// login first, same as the legacy single-blob path.
+func answerSerialLogin(ctx context.Context, r *runCtx, sp serialPrompt) error {
+	attempt := func(prefix string) error {
+		if err := r.ser.write(prefix + sp.loginReply); err != nil {
+			return fmt.Errorf("serial login: %w", err)
+		}
+		if sp.passwordReply != "" &&
+			r.waitSerialPattern(ctx, sp.passwordHint, 30*time.Second) == nil {
+			if err := r.ser.write(sp.passwordReply); err != nil {
+				return fmt.Errorf("serial password: %w", err)
+			}
+		}
+		return r.waitSerialPattern(ctx, sp.prompt, 2*time.Minute)
+	}
+	if err := attempt(""); err != nil {
+		// Credentials typed at the exact getty-boundary are flushed
+		// by agetty's vhangup (real KVM: void's root\n vanished
+		// wholesale — no echo, no Password: prompt).
+		if err2 := attempt("\n"); err2 != nil {
+			return err2
+		}
+	}
+	return nil
 }
 
 // seedFetchGrace is how long the guest gets to pull install.sh after
