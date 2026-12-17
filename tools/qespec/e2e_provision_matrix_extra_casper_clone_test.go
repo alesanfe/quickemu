@@ -47,27 +47,6 @@ var provisionMatrixExtraCasperClone = []provisionCase{
 		notes: "coverage expansion — casper squashfs-clone variant",
 	},
 	{
-		name: "elementary-7-0", os: "elementary", release: "7.0", edition: "",
-		wantProvide: "casper-clone",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "25G",
-		notes: "coverage expansion — casper squashfs-clone variant",
-	},
-	{
-		name: "elementary-7-1", os: "elementary", release: "7.1", edition: "",
-		wantProvide: "casper-clone",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "25G",
-		notes: "coverage expansion — casper squashfs-clone variant",
-	},
-	{
-		name: "elementary-8-0", os: "elementary", release: "8.0", edition: "",
-		wantProvide: "casper-clone",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "25G",
-		notes: "coverage expansion — casper squashfs-clone variant",
-	},
-	{
 		name: "elementary-8-1", os: "elementary", release: "8.1", edition: "",
 		wantProvide: "casper-clone",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},

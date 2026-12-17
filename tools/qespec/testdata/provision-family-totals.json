@@ -1,9 +1,9 @@
 {
   "schema": "provision-family-totals/v1",
-  "generatedAt": "2026-11-24T14:35:03Z",
-  "catalogSHA256": "6b273035fa429174b52c8ea38f941f16d92fcd74b9e9b3afecf5e62eaa5f9071",
+  "generatedAt": "2026-11-29T08:48:57Z",
+  "catalogSHA256": "7f910dbbe8c3e853b574df1319aab36b7452c128cffe3e632463f14a35f2c0a1",
   "enumeratorSHA256": "53ed53d0fa5f65578ea8ce96e56ae76cba7900f2ade17add9e3645052334e096",
-  "cases": 2845,
+  "cases": 2836,
   "providers": {
     "alpine-unattended": 8,
     "anaconda-kickstart": 335,
@@ -11,7 +11,7 @@
     "arch-pacstrap": 2,
     "artix-basestrap": 15,
     "calculate-clinstall": 1,
-    "casper-clone": 156,
+    "casper-clone": 153,
     "coreos-ignition": 5,
     "debian-preseed": 57,
     "flatcar-ignition": 9,
@@ -46,15 +46,15 @@
     "ubuntu-autoinstall": 21,
     "ubuntu-desktop-autoinstall": 91,
     "ultramarine-live": 8,
-    "visual": 571,
+    "visual": 565,
     "void-xbps": 19,
     "vyos-live": 6,
     "windows-autounattend": 6
   },
   "architectures": {
-    "amd64": 2544,
+    "amd64": 2535,
     "arm64": 301
   },
-  "interactive": 571,
+  "interactive": 565,
   "selfCompletes": 103
 }

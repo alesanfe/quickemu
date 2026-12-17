@@ -408,12 +408,6 @@
       "info": "Disk cloning and imaging live system.",
       "name": "Clonezilla"
     },
-    "coreos": {
-      "credentials": "-",
-      "homepage": "https://coreos.com/",
-      "info": "The original container-optimized OS; EOL, preserved final releases.",
-      "name": "Container Linux"
-    },
     "crunchbang++": {
       "credentials": "-",
       "homepage": "https://www.crunchbangplusplus.org/",
