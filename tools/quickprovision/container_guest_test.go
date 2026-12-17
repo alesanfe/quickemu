@@ -112,10 +112,17 @@ pacman -Sy --noconfirm --needed openssh >/dev/null`
 // normalizeGuestFiles' `pgrep -x ntpd` NTP-wait breaks on its first
 // poll instead of burning 20×3s on a container that never runs one.
 func guestScript(spec guestSpec) string {
-	return spec.install + `
-set -e
+	return `set -e
+` + spec.install + `
+# Without these explicit gates a failed package install (or a missing
+# sshd binary) still exits 0: the final "test && start" AND-list is
+# exempt from set -e, leaving a published port that resets every SSH
+# handshake while the caller waits minutes for a guest that can never
+# authenticate.
+command -v sshd >/dev/null 2>&1 || test -x /usr/sbin/sshd
 mkdir -p /run/sshd
 ssh-keygen -A >/dev/null 2>&1
+mkdir -p /etc/ssh
 cat > /etc/ssh/sshd_config <<'SSHD'
 Port 22
 ListenAddress 0.0.0.0
@@ -136,7 +143,10 @@ KEYS
 chmod 755 /qp-fetch-keys
 SSHD_BIN=$(command -v sshd || echo /usr/sbin/sshd)
 cp /bin/sleep /usr/local/bin/ntpd 2>/dev/null && /usr/local/bin/ntpd 3600 &
-$SSHD_BIN -t && $SSHD_BIN
+if ! "$SSHD_BIN" -t; then
+  exit 1
+fi
+"$SSHD_BIN"
 `
 }
 
