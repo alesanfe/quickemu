@@ -178,6 +178,13 @@ func decompressGZ(p string) bool {
 	if err != nil {
 		return false
 	}
+	// Single member only: distro images (e.g. older OpenWrt .img.gz)
+	// ship a gzip stream followed by a few bytes of padding. With
+	// multistream on, the reader tries to parse that tail as a second
+	// member and io.Copy returns a header error — the image is already
+	// fully written but decompressGZ reports failure, so the .gz is
+	// left behind and the conf wires it as an unbootable cdrom.
+	gr.Multistream(false)
 	w, err := os.Create(strings.TrimSuffix(p, ".gz"))
 	if err != nil {
 		return false
