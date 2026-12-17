@@ -379,11 +379,12 @@ func customPipeline(osName, release, edition, dir, arch string) (rc int, hit boo
 		return getMacos(release, dir, arch), true
 	case osName == "ubuntu-server":
 		return getUbuntu(osName, release, dir, arch), true
-	case strings.Contains(osName, "ubuntu") && osName != "ubuntu-cloud" && osName != "ubuntu-touch":
+	case strings.Contains(osName, "ubuntu") && osName != "ubuntu-cloud" && osName != "ubuntu-touch" && osName != "ubuntu-core":
 		// Every *buntu desktop flavour lives on cdimage/releases —
 		// ubuntu-cloud is a qcow2 cloud image resolved by the catalog
-		// scraper, and ubuntu-touch is the UBports PDK disk image,
-		// not a cdimage ISO.
+		// scraper, ubuntu-core a prebuilt .img.xz rootfs, and
+		// ubuntu-touch the UBports PDK disk image; none are cdimage
+		// installer ISOs, so all three fall through to the catalog.
 		return getUbuntu(osName, release, dir, arch), true
 	case osName == "windows" || osName == "windows-server":
 		// For windows, the positional 'edition' is the I18N language.
