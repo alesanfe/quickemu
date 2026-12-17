@@ -368,6 +368,34 @@ func ppmTextEdges(b []byte) int {
 	return rows
 }
 
+// screenBlack reports whether a frame is effectively blank — a hung
+// boot leaves firmware-black (or a lone cursor) while the picker and
+// every recoveryOS GUI carry text/window chrome well past the lit
+// threshold. bootToTerminal uses it to power-cycle a boot that never
+// rendered instead of blind-sweeping menu keys at a black screen.
+func screenBlack(b []byte) bool {
+	w, h, off, ok := ppmInfo(b)
+	if !ok || w < 200 || h < 200 {
+		return true
+	}
+	lit, total := 0, 0
+	for y := 0; y < h; y += 6 {
+		for x := 0; x < w; x += 6 {
+			i := off + (y*w+x)*3
+			if i+2 >= len(b) {
+				continue
+			}
+			// Rec.601 luma scaled ×256 for integer math.
+			lum := int(b[i])*77 + int(b[i+1])*150 + int(b[i+2])*29
+			if lum > 50*256 {
+				lit++
+			}
+			total++
+		}
+	}
+	return total == 0 || float64(lit) < float64(total)*0.005
+}
+
 func abs3(v int) int {
 	if v < 0 {
 		return -v

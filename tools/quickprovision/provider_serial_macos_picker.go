@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -26,6 +27,11 @@ const (
 	macTypeDelay        = 120 * time.Millisecond
 	macMaxRecoveryReset = 2
 	macFirstRebootWait  = 30 * time.Minute
+	// macExpandRebootWait covers the expand path's silent pre-install
+	// phase (pkg curl + pkgutil expand + startosinstall copy) before
+	// the guest's first reboot — verified phases can exceed the
+	// wizard-calibrated 30 min budget.
+	macExpandRebootWait = 90 * time.Minute
 )
 
 // terminalNav is the recovery Utilities-menu path to Terminal proven on
@@ -172,13 +178,15 @@ func (m *macosRecovery) advancePicker(ctx context.Context, r *runCtx,
 
 // bootToTerminal gets from picker to an open Terminal window:
 // advance picker (entry `downs`), settle, wait for stillness, then
-// Utilities-nav with region-change verification.
+// Utilities-nav with region-change verification. It returns the live
+// hmpScreen — a black-screen power-cycle swaps the monitor connection,
+// so callers must adopt the returned value.
 func (m *macosRecovery) bootToTerminal(ctx context.Context, r *runCtx,
-	scr *hmpScreen, deadline time.Time, sig pickerSig, downs int) error {
+	scr *hmpScreen, deadline time.Time, sig pickerSig, downs int) (*hmpScreen, error) {
 	psig := sig
 	for resets := 0; ; resets++ {
 		if err := m.advancePicker(ctx, r, scr, &psig, downs, deadline); err != nil {
-			return err
+			return scr, err
 		}
 		r.e.progress("await-install", "macOS: recovery booting — settling")
 		// Settle window: if the picker dims come back the guest reset
@@ -187,7 +195,7 @@ func (m *macosRecovery) bootToTerminal(ctx context.Context, r *runCtx,
 		reset := false
 		for time.Now().Before(settleDeadline) {
 			if r.qemuDead() {
-				return fmt.Errorf("macOS: guest exited during recovery boot")
+				return scr, fmt.Errorf("macOS: guest exited during recovery boot")
 			}
 			if psig.w > 0 && scr.isPickerProbe(&psig) {
 				reset = true
@@ -197,19 +205,41 @@ func (m *macosRecovery) bootToTerminal(ctx context.Context, r *runCtx,
 		}
 		if reset {
 			if resets >= macMaxRecoveryReset {
-				return fmt.Errorf("macOS: guest kept resetting to picker")
+				return scr, fmt.Errorf("macOS: guest kept resetting to picker")
 			}
 			r.e.progress("await-install",
 				"macOS: reset to picker — re-selecting recovery")
 			continue
 		}
 		m.waitStill(ctx, r, scr, &psig)
+		// A boot that never renders the recovery GUI leaves a black
+		// screen — the nav sweep below would burn every menu candidate
+		// against it (verified live on monterey: 14 blind attempts,
+		// ~11 min, all on a black framebuffer). Power-cycle like a
+		// picker reset, bounded by the same budget.
+		if screenBlack(scr.grab()) {
+			if resets >= macMaxRecoveryReset {
+				scr.saveFrame(filepath.Join(r.artDir, "recovery-black.ppm"))
+				return scr, fmt.Errorf("macOS: recovery boot stayed black "+
+					"after %d resets — see recovery-black.ppm", resets)
+			}
+			r.e.progress("await-install",
+				"macOS: black screen after boot — power-cycling")
+			if err := m.powerCycle(ctx, r, &scr); err != nil {
+				return scr, err
+			}
+			psig = m.calibratePicker(ctx, r, scr, deadline)
+			continue
+		}
 		break
 	}
 
 	r.e.progress("await-install", "macOS: opening Terminal via Utilities")
 	if !macosModernRecoveryNav(r.p.System.Release) {
-		return m.bootToTerminalLegacy(ctx, r, scr, deadline)
+		if err := m.bootToTerminalLegacy(ctx, r, scr, deadline); err != nil {
+			return scr, err
+		}
+		return scr, nil
 	}
 	// A missed nav sequence lands inside the recovery window instead of
 	// the menubar — its ret then opens the highlighted utility (Restore
@@ -233,7 +263,7 @@ func (m *macosRecovery) bootToTerminal(ctx context.Context, r *runCtx,
 		scr.seq(navs[attempt], macKeyDelay)
 		if len(baseline) == 0 {
 			time.Sleep(wait)
-			return nil
+			return scr, nil
 		}
 		opened := false
 		tEnd := time.Now().Add(wait)
@@ -247,7 +277,7 @@ func (m *macosRecovery) bootToTerminal(ctx context.Context, r *runCtx,
 		}
 		if opened {
 			if scr.shellProbe() {
-				return nil
+				return scr, nil
 			}
 			r.e.progress("await-install",
 				"macOS: window opened but no shell — closing stray utility")
@@ -262,7 +292,7 @@ func (m *macosRecovery) bootToTerminal(ctx context.Context, r *runCtx,
 			scr.seq([]string{"esc", "esc"}, macKeyDelay)
 		}
 	}
-	return fmt.Errorf("macOS: Terminal never opened from Utilities menu")
+	return scr, fmt.Errorf("macOS: Terminal never opened from Utilities menu")
 }
 
 // bootToTerminalLegacy sweeps Utilities-menu candidates on pre-Ventura

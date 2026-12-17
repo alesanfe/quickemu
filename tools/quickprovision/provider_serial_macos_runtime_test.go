@@ -114,6 +114,71 @@ func TestSystemDiskWritten(t *testing.T) {
 	}
 }
 
+func TestGuestActive(t *testing.T) {
+	dir := t.TempDir()
+	artDir := filepath.Join(dir, "art")
+	vmDir := filepath.Join(dir, "vm")
+	for _, d := range []string{artDir, vmDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	conf := filepath.Join(vmDir, "vm.conf")
+	if err := os.WriteFile(conf, []byte("guest_os=\"macos\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	disk := filepath.Join(vmDir, "SystemDisk.qcow2")
+	if err := os.WriteFile(disk, make([]byte, 1<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := confSet(conf, map[string]string{"disk_img": "SystemDisk.qcow2"}); err != nil {
+		t.Fatal(err)
+	}
+	r := &runCtx{confPath: conf, vmDir: vmDir, artDir: artDir, vmName: "vm"}
+
+	setAge := func(path string, age time.Duration) {
+		mt := time.Now().Add(-age)
+		if err := os.Chtimes(path, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fresh := 10 * time.Second
+	stale := 200 * time.Second // beyond the 150s liveness window
+	// Age the freshly-written disk so "just created" doesn't read as
+	// live I/O — only the signals under test should drive the result.
+	setAge(disk, stale)
+
+	// Neither signal present → inactive.
+	if r.guestActive() {
+		t.Fatal("no http.log and untouched disk should be inactive")
+	}
+
+	// Fresh seed log (guest polling InstallAssistant.pkg) → active.
+	httpLog := filepath.Join(artDir, "http.log")
+	if err := os.WriteFile(httpLog, []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	setAge(httpLog, fresh)
+	setAge(disk, stale)
+	if !r.guestActive() {
+		t.Fatal("recent seed fetch should report active")
+	}
+
+	// Stale seed log but disk just written (mid-download/expand, when a
+	// single HTTP request leaves http.log quiet) → still active.
+	setAge(httpLog, stale)
+	setAge(disk, fresh)
+	if !r.guestActive() {
+		t.Fatal("recent disk write should report active")
+	}
+
+	// Both stale → inactive (the wedged-restart case the detector wants).
+	setAge(disk, stale)
+	if r.guestActive() {
+		t.Fatal("stale http.log and untouched disk should be inactive")
+	}
+}
+
 func TestQemuDead(t *testing.T) {
 	r := &runCtx{}
 	if r.qemuDead() {
@@ -145,10 +210,73 @@ func TestMacExpandInstallCommand(t *testing.T) {
 		"68.7", "8777", "InstallAssistant.pkg", "pkgutil --expand-full",
 		"eraseDisk APFS MACOS", "startosinstall", "--nointeraction",
 		"10.0.2.2",
+		// QSHB heartbeat keeps the screen moving through the silent
+		// curl+expand phase so waitFirstReboot's still-detector does
+		// not power-cycle mid-download; speed-limit turns a stalled
+		// slirp stream into a retry-loop resume instead of a hang.
+		"QSHB", "--speed-limit", "--speed-time",
+		// recoveryOS leaves wired interfaces unconfigured — the gate
+		// must bring en* up and kick DHCP itself or it waits forever
+		// on a link that was never brought up (the monterey stall).
+		"ipconfig set en", "ifconfig en",
+		// The download/expand/detect chain must stay decoupled: a
+		// completed ia.pkg makes curl -C - resume answer HTTP 416,
+		// and an && chain would then skip pkgutil forever — the live
+		// 50-minute 416 stall that kept startosinstall from ever
+		// launching. "|| true" tolerates the 416, "[ -s ia.pkg ]"
+		// gates expand on the file's presence, and find-locating
+		// startosinstall survives any Payload layout.
+		"|| true", "[ -s /Volumes/MACOS/ia.pkg ]",
+		"-name startosinstall",
 	} {
 		if !strings.Contains(cmd, want) {
 			t.Errorf("macExpandInstallCommand missing %q", want)
 		}
+	}
+}
+
+func TestExpandInstallPathAgreesWithScript(t *testing.T) {
+	// driveInstall picks driveWizardInstall iff expandInstallPath is
+	// false — the predicate must mirror renderInstallScript exactly or
+	// the driver ret-spams a Terminal the classifier reads as the
+	// Language page (the monterey regression this guards).
+	for _, tc := range []struct {
+		release string
+		pkg     bool
+		expand  bool
+	}{
+		{"monterey", true, true}, {"monterey", false, false},
+		{"big-sur", true, true}, {"big-sur", false, false},
+		{"catalina", true, false}, {"catalina", false, false},
+		{"sierra", false, false},
+		{"ventura", true, true}, {"sonoma", false, true},
+		{"sequoia", true, true}, {"tahoe", false, true},
+	} {
+		name := tc.release + map[bool]string{true: "+pkg", false: "-pkg"}[tc.pkg]
+		t.Run(name, func(t *testing.T) {
+			r, _ := macosRunCtx(t)
+			r.p.System.Release = tc.release
+			if tc.pkg {
+				if err := os.WriteFile(filepath.Join(r.vmDir, "InstallAssistant.pkg"), []byte("x"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			conf := filepath.Join(r.vmDir, "vm.conf")
+			if err := os.WriteFile(conf, []byte("disk_size=\"64G\"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			r.confPath = conf
+			m := &macosRecovery{}
+			if got := m.expandInstallPath(r); got != tc.expand {
+				t.Fatalf("expandInstallPath(%s pkg=%v) = %v, want %v",
+					tc.release, tc.pkg, got, tc.expand)
+			}
+			s := m.renderInstallScript(r)
+			if tc.expand != strings.Contains(s, "pkgutil --expand-full") {
+				t.Errorf("script/driver disagree for %s pkg=%v:\n%s",
+					tc.release, tc.pkg, s)
+			}
+		})
 	}
 }
 
@@ -337,6 +465,42 @@ func TestScreenChanged(t *testing.T) {
 	s2.sendkey("a") // flips the peer's frame
 	if !s2.screenChanged(h1, 3*time.Second) {
 		t.Fatal("flipped frame never reported changed")
+	}
+}
+
+func TestScreenBlack(t *testing.T) {
+	// Firmware-black and near-black frames are detected.
+	if !screenBlack(ppmSolid(400, 300, 0)) {
+		t.Fatal("black frame not detected")
+	}
+	if !screenBlack(ppmSolid(400, 300, 6)) {
+		t.Fatal("near-black frame not detected")
+	}
+	// Bright GUI frames (recovery desktop, Terminal) never qualify.
+	if screenBlack(ppmSolid(400, 300, 200)) {
+		t.Fatal("bright frame misread as black")
+	}
+	if screenBlack(ppmNoise(400, 300)) {
+		t.Fatal("textured frame misread as black")
+	}
+	// Sparse text-on-dark (picker chrome) still clears the lit
+	// threshold — ~1.6% lit pixels.
+	sparse := ppmMake(400, 300, func(x, y int) (byte, byte, byte) {
+		if y%40 < 4 && x%50 < 8 {
+			return 240, 240, 240
+		}
+		return 8, 8, 10
+	})
+	if screenBlack(sparse) {
+		t.Fatal("sparse picker text misread as black")
+	}
+	// Undersized or unparseable frames count as black — no usable
+	// signal means the boot cannot be trusted to have rendered.
+	if !screenBlack([]byte("not a ppm")) {
+		t.Fatal("garbage frame should count as black")
+	}
+	if !screenBlack(ppmSolid(50, 50, 200)) {
+		t.Fatal("undersized frame should count as black")
 	}
 }
 

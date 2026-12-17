@@ -134,7 +134,11 @@ func (m *macosRecovery) prepare(r *runCtx) error {
 	// The install needs a separate target: move the recovery image to
 	// img= (ahci.1, emitMacStorage's RecoveryImage slot) and point
 	// disk_img at a fresh SystemDisk.qcow2 the launcher creates at
-	// disk_size. keep_media=1 stops prepareStorage from detaching
+	// disk_size. keep_media=on stops prepareStorage from detaching
+	// installer media — the value must be a confOn boolean ("on"), not
+	// "1": confOn rejects "1", so the old value silently let
+	// prepareStorage strip img= and the guest booted to a black screen
+	// with no RecoveryImage attached (verified live on monterey).
 	// img= on the used disk during the phase-B recovery pass.
 	if confGet(r.confPath, "img") == "" {
 		if cur := confGet(r.confPath, "disk_img"); strings.HasSuffix(cur, "RecoveryImage.img") {
@@ -146,17 +150,14 @@ func (m *macosRecovery) prepare(r *runCtx) error {
 			}
 		}
 	}
-	edits["keep_media"] = "1"
-	// Any release without an OpenCore VirtioNet injection defaults to
-	// vmxnet3, which stock macOS has no driver for — the guest comes
-	// up without a NIC and SSH can never connect. e1000-82545em
-	// (8086:100f) is the NIC real Macs shipped and the only QEMU e1000
-	// model Apple's kext claims natively — on every release from Lion
-	// through Catalina. Verified: with plain e1000 (8086:100e) High
-	// Sierra boots NIC-less.
-	if !macosVirtioNet(r.p.System.Release) {
-		edits["macos_net"] = "e1000-82545em"
-	}
+	edits["keep_media"] = "on"
+	// The OSX-KVM OpenCore ESP this provider boots ships no NIC kext
+	// at all (verified: Kexts/ carries no network driver and the
+	// config's IntelMausi entry is disabled and absent on disk), so
+	// VirtioNet/e1000-82545em is the only model Apple's own kext can
+	// claim — plain e1000 (8086:100e) is claimed by nothing and the
+	// guest comes up NIC-less in RecoveryOS and the installed system.
+	edits["macos_net"] = "e1000-82545em"
 	// RAM floor is release-aware: modern macOS (Big Sur+) stalls or
 	// panics mid-install under 8G, but the legacy installer userlands
 	// run in far less — High Sierra's install+SSH was verified
@@ -201,7 +202,10 @@ func (m *macosRecovery) driveInstall(ctx context.Context, r *runCtx) error {
 	if err != nil {
 		return err
 	}
-	defer scr.close()
+	// Closure form: bootToTerminal can power-cycle and hand back a new
+	// hmpScreen — the deferred close must follow the variable, not the
+	// connection that existed at defer time.
+	defer func() { scr.close() }()
 
 	// The first stable screen IS the OpenCore picker — calibrate its
 	// signature (PPM dims) so later phases can tell picker frames from
@@ -209,15 +213,18 @@ func (m *macosRecovery) driveInstall(ctx context.Context, r *runCtx) error {
 	picker := m.calibratePicker(ctx, r, scr, deadline)
 
 	r.e.progress("await-install", "macOS: waiting for OpenCore picker")
-	if err := m.bootToTerminal(ctx, r, scr, deadline, picker, 0); err != nil {
+	scr, err = m.bootToTerminal(ctx, r, scr, deadline, picker, 0)
+	if err != nil {
 		return err
 	}
 
 	// Pre-Big-Sur installers have no startosinstall — the install is
-	// the InstallAssistant GUI wizard. Share the same Terminal entry
-	// then hand off to the wizard driver, which still converges on the
-	// shared first-reboot/detach/setup tail.
-	if macosWizardInstall(r.p.System.Release) {
+	// the InstallAssistant GUI wizard. IA-era wizard releases with a
+	// provisioned InstallAssistant.pkg take the expand path instead
+	// (renderInstallScript emits macExpandInstallCommand): there is no
+	// GUI to drive, and driveWizard would ret-spam a Terminal it
+	// misclassifies as the Language page (verified live on monterey).
+	if macosWizardInstall(r.p.System.Release) && !m.expandInstallPath(r) {
 		return m.driveWizardInstall(ctx, r, scr, deadline, picker)
 	}
 
@@ -318,6 +325,36 @@ func (r *runCtx) systemDiskWritten() bool {
 	return fi.Size() > 256<<20
 }
 
+// guestActive reports recent guest-side I/O or seed traffic — proof the
+// guest is alive even when the framebuffer reads static. A frozen
+// display (or a dead QSHB heartbeat) parks frameInfo's hash while the
+// installer keeps working; power-cycling on that alone strands a live
+// install — observed live on monterey, where the guest was still
+// polling InstallAssistant.pkg (HTTP 416 retries in http.log) at the
+// moment the still-detector fired. Two cheap signals cover the phases
+// a single check misses: the seed http.log mtime advances on every
+// guest fetch (the pkg retry loop polls it ~once a minute) and the
+// target qcow2's mtime advances while curl streams the pkg and
+// pkgutil expands iax onto the volume — a multi-GB download is ONE
+// HTTP request, so http.log alone would look idle mid-transfer.
+func (r *runCtx) guestActive() bool {
+	const window = 150 * time.Second
+	now := time.Now()
+	if fi, err := os.Stat(filepath.Join(r.artDir, "http.log")); err == nil &&
+		now.Sub(fi.ModTime()) < window {
+		return true
+	}
+	d := confGet(r.confPath, "disk_img")
+	if d == "" {
+		return false
+	}
+	if !filepath.IsAbs(d) {
+		d = filepath.Join(r.vmDir, d)
+	}
+	fi, err := os.Stat(d)
+	return err == nil && now.Sub(fi.ModTime()) < window
+}
+
 // qemuDead reports whether the QEMU process this run spawned is gone —
 // a clean guest exit (shutdown, panic reset with -no-reboot, OOM kill)
 // must abort the wait loops instead of leaving them polling frames of
@@ -336,7 +373,17 @@ func (m *macosRecovery) waitFirstReboot(ctx context.Context, r *runCtx,
 	r.e.progress("await-install",
 		"macOS: installer running — waiting for first reboot")
 	psig := sig
-	inner := time.Now().Add(macFirstRebootWait)
+	// The expand path spends its early minutes off-screen: eraseDisk,
+	// the DHCP gate, a multi-GB InstallAssistant.pkg curl and
+	// pkgutil --expand-full all run inside one silent Terminal before
+	// startosinstall even begins — 30 min is not enough headroom, so
+	// the budget is path-aware (the wizard path reboots sooner after
+	// driveWizard already saw disk writes).
+	budget := macFirstRebootWait
+	if m.expandInstallPath(r) {
+		budget = macExpandRebootWait
+	}
+	inner := time.Now().Add(budget)
 	if deadline.Before(inner) {
 		inner = deadline
 	}
@@ -374,6 +421,14 @@ func (m *macosRecovery) waitFirstReboot(ctx context.Context, r *runCtx,
 						"macOS: install screen still — target disk not written, waiting")
 				}
 				lastChange = time.Now()
+				time.Sleep(macPollInterval)
+				continue
+			}
+			// A still framebuffer is only a wedged restart when the
+			// guest itself has gone quiet — recent seed fetches or disk
+			// writes mean the installer is alive and the display just
+			// froze, so keep waiting instead of power-cycling it.
+			if r.guestActive() {
 				time.Sleep(macPollInterval)
 				continue
 			}
@@ -512,7 +567,7 @@ func (m *macosRecovery) runGuestSetup(ctx context.Context, r *runCtx,
 	if err != nil {
 		return err
 	}
-	defer scr.close()
+	defer func() { scr.close() }()
 
 	sig := m.calibratePicker(ctx, r, scr, deadline)
 	// Two bootable entries now (recovery + installed macOS): try each
@@ -526,7 +581,9 @@ func (m *macosRecovery) runGuestSetup(ctx context.Context, r *runCtx,
 		}
 		r.e.progress("await-install",
 			fmt.Sprintf("macOS: guest setup — trying picker entry %d", pos+1))
-		if err := m.bootToTerminal(ctx, r, scr, deadline, sig, pos); err != nil {
+		var berr error
+		scr, berr = m.bootToTerminal(ctx, r, scr, deadline, sig, pos)
+		if berr != nil {
 			r.e.progress("await-install",
 				"macOS: not recoveryOS — trying next picker entry")
 			if err := m.powerCycle(ctx, r, &scr); err != nil {
@@ -620,25 +677,31 @@ func confDiskSizeGB(confPath string) string {
 	return strconv.FormatFloat(float64(g)*1.073741824, 'f', 1, 64)
 }
 
+// expandInstallPath reports whether qpinst.sh will run the
+// expand+startosinstall command rather than the GUI wizard — true for
+// every IA-era release, and for wizard-listed big-sur/monterey when a
+// full InstallAssistant.pkg is provisioned. renderInstallScript and
+// driveInstall MUST agree on this predicate: a script that expands in
+// Terminal while the driver waits for a wizard GUI dies on the
+// wizLanguage stall guard, and vice versa.
+func (m *macosRecovery) expandInstallPath(r *runCtx) bool {
+	rel := r.p.System.Release
+	if macosWizardInstall(rel) {
+		return macosIAEra(rel) && macPkgProvisioned(r)
+	}
+	return macosIAEra(rel)
+}
+
 // renderInstallScript builds qpinst.sh: the payload watcher plus the
 // release-appropriate install command (wizard vs startosinstall),
 // resolved against the conf's target disk size.
 func (m *macosRecovery) renderInstallScript(r *runCtx) string {
 	diskGB := confDiskSizeGB(r.confPath)
 	cmd := macEraseInstallCommand(diskGB)
-	if macosWizardInstall(r.p.System.Release) {
-		cmd = macWizardInstallCommand(diskGB)
-		// IA-era wizard releases (big-sur, monterey) also carry a full
-		// InstallAssistant.pkg — prefer the offline expand+
-		// startosinstall path: the recovery app is a stub that
-		// phone-homes to Apple and hangs with no route off slirp
-		// (verified live on monterey: blank hung window, zero disk
-		// writes, keys dead).
-		if macosIAEra(r.p.System.Release) && macPkgProvisioned(r) {
-			cmd = macExpandInstallCommand(diskGB, r.artPort)
-		}
-	} else if macosIAEra(r.p.System.Release) {
+	if m.expandInstallPath(r) {
 		cmd = macExpandInstallCommand(diskGB, r.artPort)
+	} else if macosWizardInstall(r.p.System.Release) {
+		cmd = macWizardInstallCommand(diskGB)
 	}
 	return "#!/bin/bash\nset -x\n" + macPayloadWatcher(r.artPort) + "\n" + cmd + "\n"
 }
@@ -730,19 +793,61 @@ func macExpandInstallCommand(sizeGB string, port int) string {
 			`gsub(/\*/,"",s); if(s+0>m){m=s+0; id=$NF}}} END{print id}'); `+
 			`echo "QSCMD disk=$d"; `+
 			`[ -n "$d" ] && diskutil eraseDisk APFS MACOS "$d" && `+
-			`echo "QSCMD erased" && `+
-			`a=""; i=0; `+
+			`echo "QSCMD erased" && a=""; i=0; `+
+			// QSHB heartbeat: the pkg curl and pkgutil expand run
+			// silently for many minutes — without motion on screen
+			// waitFirstReboot's still-detector power-cycles the guest
+			// mid-download (it only spares still screens while the
+			// target disk stays unwritten, and ia.pkg crosses that
+			// threshold almost immediately).
+			`( while :; do echo "QSHB $(date +%%T)"; sleep 30; done ) & `+
 			`while [ -z "$a" ] && [ $i -lt 90 ]; do `+
-			`ifconfig 2>/dev/null | grep -q 'inet 10\.0\.2\.' || `+
-			`{ i=$((i+1)); echo "QSCMD net wait $i"; sleep 60; continue; }; `+
+			// Poll for the lease FIRST and only touch the interfaces
+			// when it is absent. Kicking `ipconfig set … DHCP` on every
+			// pass flaps en0's address immediately before the grep, so
+			// the gate never observes a stable 10.0.2.x and waits forever
+			// on a link that is actually up (observed live: guest held
+			// 10.0.2.15 with working outbound TCP yet never passed the
+			// gate). recoveryOS does not auto-DHCP wired interfaces, so a
+			// missing lease still needs the bring-up — but it runs once
+			// per failed poll, backgrounded so a slow ipconfig cannot
+			// stall the loop, and the sleep gives DHCP time to land
+			// before the next check.
+			`ifconfig 2>/dev/null | grep -q 'inet 10\.0\.2\.' || { `+
+			`i=$((i+1)); echo "QSCMD net wait $i"; `+
+			`for n in 0 1 2 3 4 5; do ifconfig en$n up 2>/dev/null; done; `+
+			`for n in 0 1 2 3 4 5; do ipconfig set en$n DHCP 2>/dev/null & done; `+
+			`sleep 55; continue; }; `+
+			// Locate the app via its startosinstall binary rather than
+			// guessing Payload paths — InstallAssistant.pkg nests
+			// differently across releases and a path-glob miss used to
+			// stall the loop forever.
+			`a=$(find /Volumes/MACOS/iax -name startosinstall `+
+			`-path "*.app/Contents/Resources/*" 2>/dev/null | head -1 `+
+			`| sed 's#/Contents/Resources/startosinstall##'); `+
+			`if [ -z "$a" ]; then `+
 			`rm -rf /Volumes/MACOS/iax; `+
-			`curl -fs -C - -o /Volumes/MACOS/ia.pkg `+
-			`http://10.0.2.2:%d/InstallAssistant.pkg && `+
-			`pkgutil --expand-full /Volumes/MACOS/ia.pkg /Volumes/MACOS/iax && `+
-			`a=$(ls -d "/Volumes/MACOS/iax/"*/Payload/"Install "*.app `+
-			`"/Volumes/MACOS/iax/Install "*.app 2>/dev/null | head -1); `+
+			// speed-limit aborts a stalled slirp stream so the retry
+			// loop resumes it with -C - instead of hanging forever.
+			`curl -fs -C - --speed-limit 1048576 --speed-time 60 `+
+			`-o /Volumes/MACOS/ia.pkg `+
+			`http://10.0.2.2:%d/InstallAssistant.pkg || true; `+
+			// Decouple expand from curl: a completed ia.pkg makes the
+			// resume answer 416, which must not skip the expand — the
+			// old curl && pkgutil && ls chain then re-downloaded
+			// forever without ever re-running pkgutil (observed live:
+			// 50min of 416 retries, startosinstall never launched).
+			`[ -s /Volumes/MACOS/ia.pkg ] && `+
+			`pkgutil --expand-full /Volumes/MACOS/ia.pkg /Volumes/MACOS/iax; `+
+			`a=$(find /Volumes/MACOS/iax -name startosinstall `+
+			`-path "*.app/Contents/Resources/*" 2>/dev/null | head -1 `+
+			`| sed 's#/Contents/Resources/startosinstall##'); `+
+			`fi; `+
 			`[ -z "$a" ] && { i=$((i+1)); echo "QSCMD pkg wait $i"; sleep 60; }; `+
 			`done; `+
+			// The loop is over — ia.pkg (multi-GB) has no further use
+			// and startosinstall needs the room on a ~64 GiB target.
+			`rm -f /Volumes/MACOS/ia.pkg; `+
 			`[ -z "$a" ] && a=$(ls -d "/Install macOS "*.app | head -1); `+
 			`echo "QSCMD app=$a"; `+
 			`"$a/Contents/Resources/startosinstall" --agreetolicense `+
