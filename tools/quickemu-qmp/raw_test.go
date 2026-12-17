@@ -12,14 +12,13 @@ func TestRawMode(t *testing.T) {
 	old := qmpRaw
 	qmpRaw = true
 	defer func() { qmpRaw = old }()
-	sock := fakeQMP(t, map[string]map[string]any{
-		"query-status": {"return": map[string]any{"status": "running"}},
-		"bad-cmd":      {"error": map[string]any{"class": "X", "desc": "y"}},
-	})
+	// Real QEMU answers both legs: a genuine {return:...} for
+	// query-status and a genuine CommandNotFound for a bogus name.
+	sock := realQMPSock(t)
 	if rc := runExecute(sock, `{"execute":"query-status"}`, 5*time.Second); rc != 0 {
 		t.Fatalf("raw ok rc=%d", rc)
 	}
-	if rc := runExecute(sock, `{"execute":"bad-cmd"}`, 5*time.Second); rc != 1 {
+	if rc := runExecute(sock, `{"execute":"definitely-not-a-qmp-command"}`, 5*time.Second); rc != 1 {
 		t.Fatalf("raw err rc=%d", rc)
 	}
 }

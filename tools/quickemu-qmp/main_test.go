@@ -48,19 +48,20 @@ func TestMainPaths(t *testing.T) {
 	if out := runTool(t, "execute"); !strings.Contains(out, "needs --socket and --command") {
 		t.Fatalf("flags %q", out)
 	}
-	// execute over the fake QMP socket → envelope on stdout.
-	sock := fakeQMP(t, map[string]map[string]any{
-		"query-status": {"return": map[string]any{"status": "running"}},
-	})
+	// execute over a real QEMU QMP socket → genuine envelope on
+	// stdout. The paused guest's runstate isn't asserted — only the
+	// v1 contract fields are.
+	sock := realQMPSock(t)
 	out = runTool(t, "execute", "--socket", sock,
 		"--command", `{"execute":"query-status"}`, "--timeout", "3s")
-	if !strings.Contains(out, `"success":true`) && !strings.Contains(out, "running") {
+	if !strings.Contains(out, `"success":true`) {
 		t.Fatalf("execute %q", out)
 	}
-	// execute --raw prints the bare {return:...} line.
+	// execute --raw prints the bare {return:...} line — a real
+	// query-status reply always carries a status field.
 	out = runTool(t, "execute", "--socket", sock,
 		"--command", `{"execute":"query-status"}`, "--raw")
-	if !strings.Contains(out, "running") {
+	if !strings.Contains(out, `"status"`) {
 		t.Fatalf("raw %q", out)
 	}
 	// watch with missing socket → envelope error (exits 1 via emit).
