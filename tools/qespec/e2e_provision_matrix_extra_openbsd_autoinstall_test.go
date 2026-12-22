@@ -408,7 +408,11 @@ var provisionMatrixExtraOpenbsdAutoinstall = []provisionCase{
 		wantProvide: "openbsd-autoinstall",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  60, sshMin: 20,
-		notes: "coverage expansion — openbsd autoinstall variant",
+		// net-dns6: same host-infra gap as the base openbsd case —
+		// the ISP intercepts AAAA and no reachable resolver serves
+		// it (verified live on the 8.0 base case). Not a guest defect.
+		envFail: []string{"net-dns6"},
+		notes:   "coverage expansion — openbsd autoinstall variant",
 	},
 	{
 		name: "openbsd-8-0-arm64", os: "openbsd", release: "8.0", edition: "", arch: "arm64",
