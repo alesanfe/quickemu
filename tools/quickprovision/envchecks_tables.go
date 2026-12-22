@@ -485,7 +485,10 @@ var universalChecks = []envCheck{
 	// but a kernel that already warned or oopsed is not clean.
 	{"kernel-taint",
 		`[ -f /proc/sys/kernel/tainted ] || exit 77; ` +
-			`t=$(cat /proc/sys/kernel/tainted); [ $((t & 672)) -eq 0 ]`},
+			`t=$(cat /proc/sys/kernel/tainted); [ $((t & 672)) -eq 0 ] && exit 0; ` +
+			`printf 'tainted=%s\n' "$t" >&2; ` +
+			`{ sudo -n dmesg 2>/dev/null || dmesg 2>/dev/null; } | grep -iE 'call trace|cut here|warning:|oops|bad page|BUG:' | head -2 >&2; ` +
+			`exit 1`},
 	// Canonical cpu/topology: lscpu reports sockets/cores/threads —
 	// the topology the scheduler and licencing see.
 	{"cpu-topo",
