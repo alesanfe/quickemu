@@ -268,6 +268,15 @@ func renderUbuntuAutoinstall(p *Profile, hash, keysYAML string) string {
 	// .ucf-dist debris — remove packaging leftovers so the sealed
 	// system ships clean (cfg-leftover).
 	sb.WriteString("    - 'find /target/etc -maxdepth 3 \\( -name \"*.dpkg-dist\" -o -name \"*.ucf-dist\" -o -name \"*.dpkg-new\" -o -name \"*.rpmnew\" -o -name \"*.rpmsave\" -o -name \"*.pacnew\" -o -name \"*.pacsave\" \\) -delete'\n")
+	// fw-active: ubuntu-server ships ufw present-but-inactive and the
+	// envcheck battery treats a managed stack left inactive as a
+	// defect — the sealed machine must not ship its firewall off.
+	// ssh is allowed before enable so verification (and the user)
+	// keeps its admin channel; ufw's default denies the rest of
+	// inbound. || true keeps a chroot-time netfilter quirk from
+	// killing the install — the boot-time unit reads ENABLED=yes
+	// regardless, and the envcheck is the honest gate.
+	sb.WriteString("    - 'curtin in-target -- sh -c \"command -v ufw >/dev/null 2>&1 && ufw allow ssh && ufw --force enable || true\"'\n")
 	sb.WriteString("  shutdown: poweroff\n")
 	return sb.String()
 }
