@@ -66,6 +66,20 @@ func TestCounters(t *testing.T) {
 	if n := countSpecs(r); n <= 0 {
 		t.Fatalf("countSpecs %d", n)
 	}
+	// countCatalogOS shells out to bin/quickget — absent on a fresh
+	// checkout until `qedev build` runs. Self-skip like the
+	// QEMU-dependent specs do when their runtime is missing. Windows
+	// builds land as quickget.exe (os/exec resolves it via LookPath,
+	// os.Stat does not), so probe both spellings.
+	built := false
+	for _, bin := range []string{"quickget", "quickget.exe"} {
+		if _, err := os.Stat(filepath.Join(r, "bin", bin)); err == nil {
+			built = true
+		}
+	}
+	if !built {
+		t.Skip("bin/quickget not built — run `qedev build` first")
+	}
 	if n := countCatalogOS(r); n <= 0 {
 		t.Fatalf("countCatalogOS %d", n)
 	}
