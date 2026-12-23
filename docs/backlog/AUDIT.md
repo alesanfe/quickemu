@@ -17,13 +17,13 @@ tracker de ejecución. Prioridades y orden: las fases del propio backlog.
 |---|---|---|
 | QE-01 API/CLI/contratos | **OK/PARCIAL** | Contrato JSON v1 versionado + códigos estables + API REST existen. Faltan dry-run global, cancelación uniforme, paginación |
 | QE-02 Detección de host | PARCIAL | quickreport + detección en launch existen; falta Host Capability Report unificado JSON |
-| QE-03 Ciclo de vida | PARCIAL | launch/proc/qmp/qga cubren mucho; falta estado de salud unificado y autostart |
+| QE-03 Ciclo de vida | OK/PARCIAL | Máquina de estados formal completa + autostart + migración en vivo existen (ver detalle abajo); salud unificada continua: parcial |
 | QE-04 Suspensión | VERIFICAR | pausa QEMU trivial; guardado de estado RAM pendiente casi seguro |
 | QE-05 Perfiles hardware | PARCIAL | quickprovision usa perfiles de provisión; perfiles de hardware reutilizables como tal: verificar |
 | QE-06/07 CPU/RAM | PARCIAL | cores/ram en conf + pinning existe en launch; NUMA/hugepages ausentes |
 | QE-08 Firmware/arranque | OK/PARCIAL | EFI/SecureBoot/TPM/boot_order/boot_esp existen; NVRAM backup: verificar |
-| QE-09 Almacenamiento | PARCIAL | quickemu-ops cubre delete/export transaccionales; resize/convert/compact como comando unificado: verificar |
-| QE-10 Snapshots | OK/PARCIAL | parity con upstream (create/apply/delete/info); falta árbol, retención, validaciones extra |
+| QE-09 Almacenamiento | OK/PARCIAL | resize/resize-commit/compact/disk-check/delete-disk/LUKS rekey existen; convert de formato standalone ausente; subcomando unificado: verificar texto maestro |
+| QE-10 Snapshots | OK | árbol, verify, retención (policy+timer), fork, export, consolidate, memstate, aliases — todo existe; confirmar solo items exactos del maestro |
 | QE-11 Clonación/migración | OK/PARCIAL | clone existe en quickemu-vm junto a delete/export/snapshots/create-disk + archive con hashes; regen MAC/identidad: verificar cobertura |
 | QE-12 Red | OK/PARCIAL | quickemu-net (netns sin root) + registro central de puertos (quickemu-ports); bridge/VLAN/stats: parcial |
 | QE-13/14/15 Display/audio/USB | PARCIAL | launch cubre selectores; enumeración USB y reglas persistentes pendientes |
@@ -57,23 +57,102 @@ tracker de ejecución. Prioridades y orden: las fases del propio backlog.
 | QE-018 paginación | AUSENTE | — |
 | QE-019 filtros | AUSENTE/VERIFICAR | — |
 | QE-020 batch CLI | PARCIAL | quickemu-env orquesta multi-VM; batch genérico: verificar |
-| QE-021 dry-run | OK/PARCIAL | flag global `--dry-run`/`--echo` en quickemu-cli (args_parse.go:125); cobertura por operación no-launch: verificar |
-| QE-022 preview comando QEMU | OK/PARCIAL | `--echo` (alias de dry-run) imprime en vez de ejecutar — verificar que incluye argv QEMU completo |
+| QE-021 dry-run | PARCIAL (confirmado) | `--dry-run`/`--echo` es global como flag pero solo actúa en el path de launch (actDryRun → plan QEMU), `config migrate` y `snapshot-policy` (vía `--dry`). Operaciones mutantes (delete/resize/export/clone/backup/snapshot) NO tienen dry-run — hueco real si el item exige cobertura transversal |
+| QE-022 preview comando QEMU | OK (confirmado) | `actDryRun` (lifecycle.go:394) ejecuta quickemu-launch y vuelca el argv QEMU completo sin arrancar; en `--format json` emite envelope `vm.plan` (execution-plan schema). Documentado en quickemu.1.md:193 |
 | QE-023/024 compatibilidad clientes | PARCIAL | versionado v1 existe; negociación: pendiente |
 | QE-025 OpenAPI/JSON Schema | VERIFICAR | docs/quickemu-api.md extenso; schema formal por confirmar |
 
+## QE-03 ciclo de vida — auditoría por capacidades (2026-12-23, pendiente mapeo a IDs maestros)
+
+Sin el texto del backlog maestro no se pueden fijar los QE-NNN exactos; las
+filas son las capacidades del dominio con evidencia verificada en código.
+**El resumen por épico estaba desactualizado: autostart y buena parte de la
+máquina de estados YA existen.**
+
+| Capacidad | Estado | Evidencia |
+|---|---|---|
+| start/stop/kill/shutdown(ACPI)/powerdown/reset/pause/resume | OK | `dispatchLifecycle` en quickemu-cli/dispatch.go:34 |
+| Máquina de estados formal | OK | state_machine.go — 15 estados, tabla de transiciones, registro persistido `<vm>.state.json`, evento `vm.transition` por salto, reconcile en boot contra pidfile/runtime.json/sockets |
+| Distinción crash vs stop solicitado | OK | reconcileStale (state_machine.go:225) — pidfile stale con estado grabado "stopping" es stop completado; con estado live es crash (SIGKILL/OOM/reboot) |
+| status con ops permitidas + invitado | OK | status.go — state + allowedOps (qelib.AllowedOps, fuente única compartida con la API) + direcciones QGA best-effort |
+| list_vms | OK | status.go actListVMs — dedupe por basename, texto y JSON |
+| autostart | OK — **corrige resumen épico** | quickemu-vm/autostart.go — unidad systemd user con hardening (validVMName, rechazo de chars de control, quoting systemd/desktop). Solo Linux (systemd user) |
+| Wake-on-LAN | OK | quickemu-vm/wol.go, acción `wol` |
+| Migración en vivo | OK | `--migrate <uri>`/`--migrate-blk`/`--migrate-status` (migrate_live.go) |
+| Eventos de ciclo de vida | OK | events.go — `vm.transition` estructurado + acción `events_read` |
+| doctor / verificación de invariantes | OK | doctor.go — vmVerifyInvariants: running/paused exigen pidfile+runtime.json; stopped no debe tener pidfile stale |
+| Healthcheck multi-VM | OK (en orquestación) | quickemu-env `[[healthcheck]]` tcp/ssh/qga-ping con timeout/retries |
+| Estado de salud UNIFICADO por VM | PARCIAL | doctor es bajo demanda y por VM; no hay campo health continuo en `vm.status` ni agregado en API — confirmar alcance exacto contra el item maestro |
+
+## QE-09 almacenamiento — auditoría por capacidades (2026-12-23)
+
+| Capacidad | Estado | Evidencia |
+|---|---|---|
+| resize | OK | opResize (quickemu-vm/main.go:328) — qemu-img resize, VM parada obligatoria, LUKS-aware |
+| resize-commit (merge a backing) | OK | opResizeCommit — rechaza discos sin backing file (NO_BACKING) |
+| compact | OK | opCompact — qemu-img convert + swap atómico, evento `vm.disk-compacted` |
+| disk-check / repair | OK | opDiskCheck — `--output=json` parseado, `--repair` → `-r all`; errores de check son finding (healthy=false), no fallo de transporte |
+| delete-disk / create-disk | OK | opDeleteDisk con pid guard; `create-disk` flag registrado en args_norm.go:83 |
+| LUKS rekey | OK | luks_rekey.go — rotación de master key con copia de recuperación hasta verificar |
+| convert de formato standalone (qcow2↔raw↔vmdk) | AUSENTE probable | no hay comando dedicado; compact convierte al MISMO formato internamente — confirmar si el item maestro lo exige |
+| Comando unificado de disco | VERIFICAR | las ops existen como flags individuales del CLI (`--disk-resize` etc.), no como subcomando `disk` con verbos — depende del texto exacto del item |
+
+## QE-10 snapshots — auditoría por capacidades (2026-12-23)
+
+**El resumen por épico estaba desactualizado: árbol, retención y validaciones
+YA existen.** El dominio es de los más completos del repo.
+
+| Capacidad | Estado | Evidencia |
+|---|---|---|
+| create/apply/delete/list/info (paridad upstream) | OK | dispatchSnapshotDisk + ops de quickemu-vm |
+| Árbol de snapshots | OK — **corrige resumen épico** | snapshotTree (snapshot.go:450) — cadena backing activa, texto y JSON |
+| verify de cadena | OK — **corrige resumen épico** | snapshotVerify (snapshot.go:474) — overlay existe + backing real==padre registrado, detección de ciclos, overlays compartidos, prune de aliases huérfanos |
+| Retención / política | OK — **corrige resumen épico** | snapshot-policy (ops_snapshot_mem.go:162) — spec `snapshot_auto` en conf, períodos con keep, verbos run/status/units, genera timer systemd user, `--dry` |
+| fork/branch | OK | snapshotFork — branch desde snapshot externo y switch; internos rechazados con instrucción |
+| rename/desc/aliases | OK | snapshot-rename, snapshot-desc, snapAliasRead/Write |
+| export (materializar VM standalone) | OK | snapshot-export — disk.qcow2 fresco + conf repunteada; `--linked` conserva overlay; internos rechazados |
+| consolidate | OK | snapshotConsolidate — commit de overlay hoja en su padre |
+| snapshots de memoria (vmstate vivo) | OK | snapmem.go — savevm/loadvm/delvm vía monitor, snapshotIsMem enruta apply/delete |
+| register/unregister de snapshots de monitor | OK | opSnapshotRegister (QE-021 interno) — sidecar para snapshots creados por savevm |
+| Validaciones extra | OK | ciclo de grafo, overlay duplicado, aliases huérfanos, rechazo de padres internos en fork |
+
 ## Huecos críticos transversales (bloquean todo lo demás)
 
-1. **CI muerto** — los workflows heredados testean Bash inexistente; `go.yml`
-   nunca ha corrido. Sin CI, cada merge arriesga regresiones como las 3
-   corregidas el 2026-12-23 (boot_esp/boot_order, ubuntu-core, syscall.Kill).
-   Es la tarea que más valor da por esfuerzo en todo el backlog.
-2. **Health checks del catálogo sin automatizar** (QG-084..096) — el upstream
-   tenía CI semanal de URLs; el fork no lo tiene activo y 299 familias nuevas
-   dependen de scraping frágil.
+1. **CI muerto — CAUSA RAÍZ ENCONTRADA (2026-12-23)**: no son los workflows.
+   GitHub deshabilita Actions automáticamente en forks públicos inactivos:
+   208 runs históricos, **0 desde el 25-oct**, el push de hoy no disparó nada
+   y un dispatch manual responde HTTP 422 *"Actions has been disabled for
+   this repository"*. La API de permisos reporta `enabled:true` pero NO
+   controla este kill-switch — solo se reactiva con el botón de la pestaña
+   **Actions del fork en la web** (click del usuario, 10 segundos).
+   Los workflows actos al pushear YA están migrados a Go — las roturas de
+   octubre corrían versiones antiguas (shellspec/Bash) que ya no existen
+   en master. Bugs reales encontrados y corregidos hoy en los workflows:
+   - `quickprovision-quality.yml`: push filtraba `branches: [main]` — la
+     rama es **master**; el gate de quickprovision nunca hubiera corrido en push
+   - `test-build-quickemu.yml`: instalaba `golang-go` de apt (Go 1.18 en
+     ubuntu-22.04) muy por debajo del suelo 1.25 — ahora usa setup-go 1.25
+   - `hardening.yml`: el bucle govulncheck perdía los fallos de módulos
+     intermedios (rc del último mandado) — ahora acumula y sale con fail
+   - actionlint limpio sobre todo `.github/workflows/` (solo notas de estilo)
+   Pendiente: validación local del gate `qedev check` en WSL y, tras el
+   click de reactivación + push, confirmar la primera corrida verde.
+2. **Health checks del catálogo** (QG-084..096) — la automatización YA EXISTE:
+   `catalog-health.yml` corre `qedev check-catalog` semanal + probe sweep SLO
+   + magic-byte sweep. El bloqueo es el mismo kill-switch del fork, más una
+   limitación de plataforma: **GitHub no ejecuta workflows `schedule` en
+   forks** (y los auto-deshabilita a los 60 días de inactividad aunque se
+   reactiven). Opciones: `workflow_dispatch` manual periódico, runner propio,
+   cron externo que dispare dispatches vía API, o desvincular el fork.
 
 ## Siguiente paso
 
-Completar auditoría item-level de QE-03, QE-09, QE-10 (resto de Fase 1) y
-empezar implementación por los VERIFICAR/AUSENTE de mayor valor de QE-01
-(dry-run QE-021, capabilities QE-010, paginación) una vez confirmados.
+1. Usuario: reactivar Actions en la pestaña Actions del fork (un click) y
+   pushear — la cola local tiene los 6 commits previos + fixes de workflows.
+2. Confirmar la primera corrida verde de `go`/`ci`/`test-build-quickemu`.
+3. Implementación de huecos P0 confirmados de QE-01: dry-run transversal
+   (QE-021), paginación (QE-018), filtros (QE-019).
+4. Mapeo exacto de IDs QE-03/09/10 cuando se disponga del texto maestro —
+   las tablas de capacidades de arriba ya fijan la evidencia.
+5. Decidir estrategia de health checks de catálogo ante la limitación de
+   schedules en forks (QG-084..096).
