@@ -318,12 +318,12 @@ func fileshareArgs(c Conf, dir string) []string {
 			fmt.Printf(" - WebDAV:   On guest: dav://localhost:9843/\n")
 		}
 	}
-	if pub == "" {
-		return nil
-	}
 	// no 9p for windows (Samba via netdev instead); windows-server keeps it.
+	// The primary pair is conditional on PUBLIC resolving, but the extra
+	// [[share]]/share_dirs entries and the smbd echo are not — they emit
+	// regardless (an absent ~/Public must not silently drop user shares).
 	var a []string
-	if osn != "windows" {
+	if pub != "" && osn != "windows" {
 		tag := "Public-" + strings.ToLower(os.Getenv("USER"))
 		if len(tag) > 31 {
 			tag = tag[:31]
