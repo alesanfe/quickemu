@@ -33,6 +33,13 @@ boot_order=""     # QEMU -boot order letters (a/b floppy, c first hard
                   # the museum's Boot-Script metadata, or from the
                   # machine package's own emulator config (.vom-boot)
                   # when the script targets a non-QEMU launcher
+boot_esp=""       # path to a generated mini-ESP image (raw), attached
+                  # read-only as the first boot target (virtio-blk,
+                  # bootindex=0); quickprovision writes it for aarch64
+                  # anaconda installs, where QEMU's -kernel stub boots
+                  # without EFI runtime services and the installer dies
+                  # probing the platform — AAVMF booting the ESP's
+                  # shim+grub restores them
 cpu_cores=""
 disk_img=""
 extra_disks=()   # secondary disks: extra_disks=("data.qcow2" "scratch.img:raw")

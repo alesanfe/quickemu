@@ -84,6 +84,8 @@ var declarativeKeys = map[string]keySpec{
 	"initrd":              {kindPath, nil},
 	"boot_args":           {kindStr, nil},
 	"boot":                {kindEnum, []string{"efi", "legacy"}},
+	"boot_order":          {kindStr, nil},  // QEMU -boot order letters [abcdn]+ — launcher validates strictly
+	"boot_esp":            {kindPath, nil}, // generated mini-ESP image (raw) — first boot target (aarch64 anaconda)
 	"tpm":                 {kindBool, nil},
 	"secureboot":          {kindBool, nil},
 	"gl":                  {kindBool, nil},
