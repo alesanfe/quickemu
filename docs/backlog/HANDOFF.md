@@ -5,29 +5,72 @@ documento. El usuario tiene el backlog maestro completo (1.421 items:
 QE-001..560, QG-001..100, GUI-001..825, INT-001..036) — pedírselo si hace
 falta el texto exacto de algún item; el AUDIT.md ya tiene el estado por épico.
 
-## Estado del programa (2026-12-23)
+## Estado del programa (2026-12-23, segunda sesión)
 
-- Master tiene 5 commits locales sin push: 3 fixes de bugs (boot_esp/boot_order
-  schema+docs, ubuntu-core e2e test, syscall.Kill Windows) + 2 de auditoría.
-- QE-01 auditado item-level: mayoría OK/PARCIAL. AUSENTE claros: paginación
-  (QE-018) y filtros (QE-019), ambos P1. `--dry-run/--echo` existe como flag
-  global en quickemu-cli (args_parse.go:125) — falta verificar cobertura por
-  operación y si `--echo` imprime el argv QEMU completo (QE-022).
+- Master tiene 10+ commits locales sin push: los 6 originales + ci fixes
+  workflows (95e7d2fd) + TestCounters self-skip + aislamiento go.mod
+  (fcda1061, 42 ficheros) + docs auditoría.
+- QE-01 completado: QE-021 dry-run es solo launch+config-migrate+snapshot-policy
+  (PARCIAL confirmado); QE-022 imprime argv QEMU completo (OK); QE-004/025
+  verificados. QE-018 paginación y QE-019 filtros AUSENTES confirmados
+  (sin filter/query/limit/offset en endpoints.go).
+- QE-03/09/10 auditados por capacidades (tablas en AUDIT.md) — los resúmenes
+  de épico estaban DESACTUALIZADOS: autostart, máquina de estados formal,
+  árbol/retención/verify/fork de snapshots YA existen. Falta mapear a IDs
+  exactos del maestro — PEDIR al usuario el texto de QE-03/09/10.
+- CI causa raíz ENCONTRADA: GitHub auto-deshabilitó Actions en el fork por
+  inactividad (HTTP 422 en dispatch, 0 runs desde 25-oct aunque la API de
+  permisos diga enabled:true). NO es fixable por API — el usuario debe hacer
+  click en la pestaña Actions del fork (banner de reactivación). Los workflows
+  YA estaban migrados a Go; los fallos de octubre eran versiones antiguas.
+  Bugs de workflows corregidos hoy (commit 95e7d2fd): branches[main]→master
+  en quickprovision-quality, golang-go 1.18→setup-go en test-build-quickemu,
+  bucle govulncheck que enmascaraba fallos, build antes de check en go.yml.
+- actionlint limpio sobre todos los workflows. Validación WSL del gate
+  COMPLETADA (2026-12-23): build de todos los módulos rc=0 tras el fix de
+  aislamiento. Hallazgos del gate:
+  * PODREDUMBRE DE DATOS qespec (preexistente en HEAD, NO ambiental): 9-10
+    tests de la matriz de provisión fallan por deriva catálogo↔matriz —
+    cuantificado en AUDIT.md sección "Drift catálogo↔matriz". Workstream
+    nuevo bloqueante para CI verde; incluye decisión de producto
+    (prunar openbsd 5.x-6.x/mageia-10 de la matriz vs reañadir al catálogo).
+    Manifest regenerable con QESPEC_WRITE_MANIFEST=1.
+  * TestStartVirtiofsdAndSwtpm: falla en WSL con python3 presente — el stub
+    python que bindea unix socket no completa el poll. Sin virt/swtpm real
+    necesario (usa stubs). Posible flake de timing o bug latente —
+    investigar en CI real (ubuntu-latest) donde el entorno es canonico.
+  * TestLifecycleStartStop (qespec e2e, 90s timeout): VM nunca reacha
+    running en WSL pese a /dev/kvm presente — sospecha de KVM anidado WSL
+    parcialmente funcional. ci.yml instala qemu + habilita KVM en runners;
+    el resultado en CI es el arbitro.
+  * go.yml NO instala qemu/virtiofsd/swtpm — los tests de módulos que los
+    necesitan deben self-skippear alli (convencion del repo). Vigilar el
+    primer run: si alguno no self-skippea, es bug del test.
+- IMPORTANTE al validar: NO exportar GOFLAGS=-mod=vendor para `qedev check`
+  — cmdCheck usa GOWORK=off deliberadamente y la combinación rompe vendor.
+  El flag solo para `go test ./tools/<mod>` directo (workspace mode).
 - NOTA: los IDs `qe<NNN>` en el código/tests son tickets internos del repo,
   NO los IDs QE- del backlog. No confundir.
 
 ## Cola ordenada
 
-1. Auditar item-level QE-03 (ciclo vida), QE-09 (almacenamiento), QE-10
-   (snapshots) — resto de Fase 1. Mismo formato que QE-01 en AUDIT.md.
-2. Verificar cobertura `--dry-run` por operación (quickemu-cli).
-3. **Reactivar CI — hueco crítico transversal**: workflows en
-   `.github/workflows/` heredados del upstream testean Bash inexistente
-   (`test-quickget.yml`, `ci.yml`, `test-build-quickemu.yml` fallan);
-   `go.yml` (debería correr `qedev check`) nunca ha corrido — revisar triggers.
-   Tabla de workflows pretendidos en AGENTS.md sección "CI workflows".
-4. Health checks catálogo QG-084..096 (CI semanal de URLs tipo upstream).
-5. Luego implementar huecos P0 confirmados y seguir fases del backlog.
+1. ~~Auditar QE-03/09/10~~ hecho por capacidades — falta texto maestro para IDs.
+2. ~~Verificar `--dry-run`~~ hecho.
+3. **Reactivar CI** — diagnóstico completo y fixes commiteados; pendiente:
+   (a) click del usuario en la pestaña Actions del fork, (b) push de los
+   commits, (c) observar primer run — qespec fallara por el drift (señal,
+   no ruido), el resto debe quedar verde o iterar con logs reales.
+3b. **Workstream drift qespec** (NUEVO, bloquea CI verde): decision de
+   producto sobre openbsd/mageia -> curacion de matriz -> regeneracion
+   mecanica de manifest (QESPEC_WRITE_MANIFEST=1)/layouts/fichas. Todo
+   cuantificado en AUDIT.md. Estimable en una sesion dedicada.
+4. Health checks catálogo QG-084..096 — la automatización YA EXISTE
+   (catalog-health.yml semanal) pero los workflows `schedule` NO corren en
+   forks (limitación de plataforma + auto-disable a 60 días). Decidir:
+   dispatch manual periódico, cron externo que dispare por API, runner propio,
+   o desvincular el fork (detached). Es decisión del usuario.
+5. Implementar huecos P0 confirmados: paginación (QE-018), filtros (QE-019),
+   dry-run transversal (QE-021) — pedir texto exacto de items al usuario.
 
 ## Entorno y verificación (Windows + WSL)
 
