@@ -46,6 +46,21 @@ falta el texto exacto de algún item; el AUDIT.md ya tiene el estado por épico.
   * go.yml NO instala qemu/virtiofsd/swtpm — los tests de módulos que los
     necesitan deben self-skippear alli (convencion del repo). Vigilar el
     primer run: si alguno no self-skippea, es bug del test.
+  * TestIsoExtractPaths (quickget-vm) — RESUELTO (69fa6b36): el test del
+    fallback isoinfo heredaba PATH con bsdtar/7z (GH runners traen p7zip
+    preinstalado) y la cadena despachaba a bsdtar, que legitimanente
+    rechaza input basura. PATH restringido al stub. Verificado en WSL.
+  * TestRunEndToEndRealGuest (quickprovision, 220s): integracion real
+    docker+qemu+descarga. Self-skips sin docker/qemu — pero GH runners
+    traen docker y ci.yml instala qemu, asi que CORRERA en ci.yml. En WSL
+    falla con rc=1 (sospecha: KVM anidado parcial / RAM capada 8GB).
+    CI real arbitra; si falla alli, investigar con logs.
+  * CONTABILIDAD FINAL gate WSL: build rc=0 todos los modulos; 19/23
+    verdes (todo quickemu-*, quickget-cli/catalog/c, quickreport, qelib,
+    dev). Rojos: qespec (drift datos + 2 e2e env-suspected), quickget-vm
+    (ya fixeado), quickemu-launch (flake bajo carga, pasa aislado),
+    quickprovision (real-guest env). Tras mis fixes, el unico trabajo
+    real pendiente es el drift de qespec.
 - IMPORTANTE al validar: NO exportar GOFLAGS=-mod=vendor para `qedev check`
   — cmdCheck usa GOWORK=off deliberadamente y la combinación rompe vendor.
   El flag solo para `go test ./tools/<mod>` directo (workspace mode).
