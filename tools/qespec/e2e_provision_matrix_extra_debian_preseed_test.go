@@ -13,10 +13,10 @@ package qespec
 var provisionMatrixExtraDebianPreseed = []provisionCase{
 	{
 		name: "astralinux-latest", os: "astralinux", release: "latest", edition: "",
-		wantProvide: "debian-preseed",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30, minDisk: "30G",
-		notes: "coverage expansion — d-i preseed edition variant",
+		wantProvide: "visual",
+		wantSteps:   []string{"launch"},
+		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
+		notes: "installer TUI needs a real display (await-install stalled 1h30m probe-verified) — honest visual launch",
 	},
 	{
 		name: "canaima-8-4-gnome", os: "canaima", release: "8.4", edition: "gnome",
@@ -41,10 +41,10 @@ var provisionMatrixExtraDebianPreseed = []provisionCase{
 	},
 	{
 		name: "canaima-9-0-kde", os: "canaima", release: "9.0", edition: "kde",
-		wantProvide: "debian-preseed",
+		wantProvide: "live-clone",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30, minDisk: "30G",
-		notes: "coverage expansion — d-i preseed edition variant",
+		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "25G",
+		notes: "canaima 9 moved to Fedora live media (no d-i) — squashfs clone like the other 9.x cases",
 	},
 	{
 		name: "debian-10-13-0-netinst", os: "debian", release: "10.13.0", edition: "netinst",

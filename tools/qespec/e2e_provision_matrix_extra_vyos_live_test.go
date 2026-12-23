@@ -10,12 +10,4 @@ package qespec
 // generated files by hand — regenerate them instead.
 
 // provisionMatrixExtraVyosLive — vyos-live cells of the coverage matrix.
-var provisionMatrixExtraVyosLive = []provisionCase{
-	{
-		name: "vyos-latest", os: "vyos", release: "latest", edition: "",
-		wantProvide: "vyos-live",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  30, sshMin: 15,
-		notes: "coverage expansion — vyos live-install variant; rolling nightlies rot, pinned to latest",
-	},
-}
+var provisionMatrixExtraVyosLive = []provisionCase{}

@@ -559,8 +559,6 @@ func VMState(t *testing.T, conf string) string {
 	return ""
 }
 
-
-
 // SpawnRealVM starts a REAL paused qemu-system-x86_64 standing in
 // for the VM's guest: -S halts the CPU at reset, -name process=<name>
 // gives /proc comm the VM name, and a real qcow2 drive inside dir

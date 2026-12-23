@@ -1,95 +1,5 @@
 {
   "cases": {
-    "abora-latest-cosmic": {
-      "edition": "cosmic",
-      "layout": "generic",
-      "os": "abora",
-      "release": "latest"
-    },
-    "abora-latest-gnome": {
-      "edition": "gnome",
-      "layout": "generic",
-      "os": "abora",
-      "release": "latest"
-    },
-    "abora-latest-hyprland": {
-      "edition": "hyprland",
-      "layout": "generic",
-      "os": "abora",
-      "release": "latest"
-    },
-    "abora-latest-kde": {
-      "edition": "kde",
-      "layout": "generic",
-      "os": "abora",
-      "release": "latest"
-    },
-    "abora-latest-other": {
-      "edition": "other",
-      "layout": "generic",
-      "os": "abora",
-      "release": "latest"
-    },
-    "abora-v4-0-cosmic": {
-      "edition": "cosmic",
-      "layout": "generic",
-      "os": "abora",
-      "release": "v4.0"
-    },
-    "abora-v4-0-gnome": {
-      "edition": "gnome",
-      "layout": "generic",
-      "os": "abora",
-      "release": "v4.0"
-    },
-    "abora-v4-0-hyprland": {
-      "edition": "hyprland",
-      "layout": "generic",
-      "os": "abora",
-      "release": "v4.0"
-    },
-    "abora-v4-0-kde": {
-      "edition": "kde",
-      "layout": "generic",
-      "os": "abora",
-      "release": "v4.0"
-    },
-    "abora-v4-0-other": {
-      "edition": "other",
-      "layout": "generic",
-      "os": "abora",
-      "release": "v4.0"
-    },
-    "abora-v4-1-cosmic": {
-      "edition": "cosmic",
-      "layout": "generic",
-      "os": "abora",
-      "release": "v4.1"
-    },
-    "abora-v4-1-gnome": {
-      "edition": "gnome",
-      "layout": "generic",
-      "os": "abora",
-      "release": "v4.1"
-    },
-    "abora-v4-1-hyprland": {
-      "edition": "hyprland",
-      "layout": "generic",
-      "os": "abora",
-      "release": "v4.1"
-    },
-    "abora-v4-1-kde": {
-      "edition": "kde",
-      "layout": "generic",
-      "os": "abora",
-      "release": "v4.1"
-    },
-    "abora-v4-1-other": {
-      "edition": "other",
-      "layout": "generic",
-      "os": "abora",
-      "release": "v4.1"
-    },
     "adelie-1-0-install": {
       "edition": "install",
       "layout": "generic",
@@ -149,12 +59,6 @@
       "layout": "modular",
       "os": "amogos",
       "release": "x64-1.2.0"
-    },
-    "amogos-x64-1-3-0": {
-      "edition": "",
-      "layout": "modular",
-      "os": "amogos",
-      "release": "x64-1.3.0"
     },
     "amogos-x64-1-4-0": {
       "edition": "",
@@ -612,6 +516,24 @@
       "os": "cachyos",
       "release": "latest"
     },
+    "canaima": {
+      "edition": "gnome",
+      "layout": "generic",
+      "os": "canaima",
+      "release": "9.0"
+    },
+    "canaima-9-0-kde": {
+      "edition": "kde",
+      "layout": "generic",
+      "os": "canaima",
+      "release": "9.0"
+    },
+    "canaima-xfce": {
+      "edition": "xfce",
+      "layout": "generic",
+      "os": "canaima",
+      "release": "9.0"
+    },
     "chimeralinux-20250214-base": {
       "edition": "base",
       "layout": "generic",
@@ -834,6 +756,48 @@
       "os": "cuerdos",
       "release": "latest"
     },
+    "debian-10-13-0-cinnamon": {
+      "edition": "cinnamon",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "10.13.0"
+    },
+    "debian-10-13-0-gnome": {
+      "edition": "gnome",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "10.13.0"
+    },
+    "debian-10-13-0-kde": {
+      "edition": "kde",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "10.13.0"
+    },
+    "debian-10-13-0-lxde": {
+      "edition": "lxde",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "10.13.0"
+    },
+    "debian-10-13-0-lxqt": {
+      "edition": "lxqt",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "10.13.0"
+    },
+    "debian-10-13-0-mate": {
+      "edition": "mate",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "10.13.0"
+    },
+    "debian-10-13-0-xfce": {
+      "edition": "xfce",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "10.13.0"
+    },
     "debian-11-11-0-cinnamon": {
       "edition": "cinnamon",
       "layout": "debianlive",
@@ -959,6 +923,48 @@
       "layout": "debianlive",
       "os": "debian",
       "release": "13.7.0"
+    },
+    "debian-9-13-0-cinnamon": {
+      "edition": "cinnamon",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "9.13.0"
+    },
+    "debian-9-13-0-gnome": {
+      "edition": "gnome",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "9.13.0"
+    },
+    "debian-9-13-0-kde": {
+      "edition": "kde",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "9.13.0"
+    },
+    "debian-9-13-0-lxde": {
+      "edition": "lxde",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "9.13.0"
+    },
+    "debian-9-13-0-lxqt": {
+      "edition": "lxqt",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "9.13.0"
+    },
+    "debian-9-13-0-mate": {
+      "edition": "mate",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "9.13.0"
+    },
+    "debian-9-13-0-xfce": {
+      "edition": "xfce",
+      "layout": "debianlive",
+      "os": "debian",
+      "release": "9.13.0"
     },
     "deepin": {
       "edition": "",
@@ -1188,17 +1194,17 @@
       "os": "endeavouros",
       "release": "titan-nova-2026.08.15"
     },
+    "extix-26-11": {
+      "edition": "",
+      "layout": "debianlive",
+      "os": "extix",
+      "release": "26.11"
+    },
     "extix-26-4": {
       "edition": "",
       "layout": "debianlive",
       "os": "extix",
       "release": "26.4"
-    },
-    "extix-26-7": {
-      "edition": "",
-      "layout": "debianlive",
-      "os": "extix",
-      "release": "26.7"
     },
     "extix-26-8": {
       "edition": "",
@@ -1836,18 +1842,6 @@
       "os": "grml",
       "release": "latest"
     },
-    "grommunio-latest-offline": {
-      "edition": "offline",
-      "layout": "generic",
-      "os": "grommunio",
-      "release": "latest"
-    },
-    "grommunio-latest-standard": {
-      "edition": "standard",
-      "layout": "generic",
-      "os": "grommunio",
-      "release": "latest"
-    },
     "guadalinex-1-0-standard": {
       "edition": "standard",
       "layout": "casper",
@@ -2106,12 +2100,6 @@
       "os": "loc-os",
       "release": "23"
     },
-    "loc-os-23-current": {
-      "edition": "current",
-      "layout": "generic",
-      "os": "loc-os",
-      "release": "23"
-    },
     "loc-os-23-kde": {
       "edition": "kde",
       "layout": "generic",
@@ -2142,12 +2130,6 @@
       "os": "loc-os",
       "release": "24"
     },
-    "mageia-10-gnome": {
-      "edition": "GNOME",
-      "layout": "generic",
-      "os": "mageia",
-      "release": "10"
-    },
     "mageia-10-plasma": {
       "edition": "Plasma",
       "layout": "generic",
@@ -2159,18 +2141,6 @@
       "layout": "generic",
       "os": "mageia",
       "release": "10"
-    },
-    "mageia-9-plasma": {
-      "edition": "Plasma",
-      "layout": "generic",
-      "os": "mageia",
-      "release": "9"
-    },
-    "mageia-9-xfce": {
-      "edition": "Xfce",
-      "layout": "generic",
-      "os": "mageia",
-      "release": "9"
     },
     "makulu-latest": {
       "edition": "",
@@ -2520,32 +2490,14 @@
       "os": "openkylin",
       "release": "2.0"
     },
-    "openkylin-2-0-server": {
-      "edition": "server",
-      "layout": "casper",
-      "os": "openkylin",
-      "release": "2.0"
-    },
     "openkylin-2-0-sp1-desktop": {
       "edition": "desktop",
       "layout": "casper",
       "os": "openkylin",
       "release": "2.0-SP1"
     },
-    "openkylin-2-0-sp1-server": {
-      "edition": "server",
-      "layout": "casper",
-      "os": "openkylin",
-      "release": "2.0-SP1"
-    },
     "openkylin-2-0-sp2-desktop": {
       "edition": "desktop",
-      "layout": "casper",
-      "os": "openkylin",
-      "release": "2.0-SP2"
-    },
-    "openkylin-2-0-sp2-server": {
-      "edition": "server",
       "layout": "casper",
       "os": "openkylin",
       "release": "2.0-SP2"
@@ -2880,17 +2832,17 @@
       "os": "pureos",
       "release": "latest"
     },
-    "q4os-6-10-kde": {
+    "q4os-6-11-kde": {
       "edition": "kde",
       "layout": "debianlive",
       "os": "q4os",
-      "release": "6.10"
+      "release": "6.11"
     },
-    "q4os-6-10-trinity": {
+    "q4os-6-11-trinity": {
       "edition": "trinity",
       "layout": "debianlive",
       "os": "q4os",
-      "release": "6.10"
+      "release": "6.11"
     },
     "raspberrypios-desktop-latest": {
       "edition": "",
@@ -2970,6 +2922,12 @@
       "os": "rosa",
       "release": "13.0"
     },
+    "rosa-13-0-server": {
+      "edition": "server",
+      "layout": "generic",
+      "os": "rosa",
+      "release": "13.0"
+    },
     "rosa-13-1-gnome": {
       "edition": "gnome",
       "layout": "generic",
@@ -2978,6 +2936,12 @@
     },
     "rosa-13-1-plasma6": {
       "edition": "plasma6",
+      "layout": "generic",
+      "os": "rosa",
+      "release": "13.1"
+    },
+    "rosa-13-1-server": {
+      "edition": "server",
       "layout": "generic",
       "os": "rosa",
       "release": "13.1"
@@ -3006,6 +2970,12 @@
       "os": "rosa",
       "release": "13.2"
     },
+    "rosa-13-2-server": {
+      "edition": "server",
+      "layout": "generic",
+      "os": "rosa",
+      "release": "13.2"
+    },
     "rosa-13-3-gnome": {
       "edition": "gnome",
       "layout": "generic",
@@ -3030,6 +3000,12 @@
       "os": "rosa",
       "release": "13.3"
     },
+    "rosa-13-3-server": {
+      "edition": "server",
+      "layout": "generic",
+      "os": "rosa",
+      "release": "13.3"
+    },
     "rosa-latest-gnome": {
       "edition": "gnome",
       "layout": "generic",
@@ -3050,6 +3026,12 @@
     },
     "rosa-latest-plasma6": {
       "edition": "plasma6",
+      "layout": "generic",
+      "os": "rosa",
+      "release": "latest"
+    },
+    "rosa-latest-server": {
+      "edition": "server",
       "layout": "generic",
       "os": "rosa",
       "release": "latest"

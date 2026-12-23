@@ -30,7 +30,7 @@
     "ubuntu-desktop-autoinstall": {
       "id": "ubuntu-desktop-autoinstall",
       "families": 7,
-      "cases": 91,
+      "cases": 100,
       "arches": [
         "amd64",
         "arm64"
@@ -80,7 +80,7 @@
     "debian-preseed": {
       "id": "debian-preseed",
       "families": 12,
-      "cases": 51,
+      "cases": 53,
       "arches": [
         "amd64",
         "arm64"
@@ -129,7 +129,7 @@
     "anaconda-kickstart": {
       "id": "anaconda-kickstart",
       "families": 21,
-      "cases": 335,
+      "cases": 330,
       "arches": [
         "amd64",
         "arm64"
@@ -202,8 +202,8 @@
     },
     "mageia-autoinst": {
       "id": "mageia-autoinst",
-      "families": 1,
-      "cases": 1,
+      "families": 0,
+      "cases": 0,
       "arches": [
         "amd64"
       ],
@@ -276,7 +276,7 @@
     "nixos-serial": {
       "id": "nixos-serial",
       "families": 1,
-      "cases": 14,
+      "cases": 29,
       "arches": [
         "amd64",
         "arm64"
@@ -325,7 +325,7 @@
     "openbsd-autoinstall": {
       "id": "openbsd-autoinstall",
       "families": 1,
-      "cases": 59,
+      "cases": 5,
       "arches": [
         "amd64",
         "arm64"
@@ -497,7 +497,7 @@
     "ubiquity-preseed": {
       "id": "ubiquity-preseed",
       "families": 15,
-      "cases": 119,
+      "cases": 110,
       "arches": [
         "amd64"
       ],
@@ -618,7 +618,7 @@
     "netbsd-sets": {
       "id": "netbsd-sets",
       "families": 1,
-      "cases": 11,
+      "cases": 21,
       "arches": [
         "amd64",
         "arm64"
@@ -643,7 +643,7 @@
     "vyos-live": {
       "id": "vyos-live",
       "families": 1,
-      "cases": 6,
+      "cases": 1,
       "arches": [
         "amd64"
       ],
@@ -862,7 +862,7 @@
     "casper-clone": {
       "id": "casper-clone",
       "families": 30,
-      "cases": 156,
+      "cases": 153,
       "arches": [
         "amd64",
         "arm64"
@@ -887,7 +887,7 @@
     "live-clone": {
       "id": "live-clone",
       "families": 113,
-      "cases": 628,
+      "cases": 625,
       "arches": [
         "amd64",
         "arm64"
@@ -1080,7 +1080,7 @@
     "appliance-image": {
       "id": "appliance-image",
       "families": 24,
-      "cases": 104,
+      "cases": 103,
       "arches": [
         "amd64",
         "arm64"
@@ -1105,7 +1105,7 @@
     "visual": {
       "id": "visual",
       "families": 136,
-      "cases": 571,
+      "cases": 563,
       "arches": [
         "amd64",
         "arm64"
@@ -1148,6 +1148,30 @@
       "limitations": [],
       "exception": null,
       "notes": "not an installer — operates on a pre-existing VM; out of the install matrix by design"
+    },
+    "kiwi-raw": {
+      "id": "kiwi-raw",
+      "families": 1,
+      "cases": 2,
+      "arches": [
+        "amd64"
+      ],
+      "lane": "install",
+      "completionKind": "poweroff",
+      "needsSecondBoot": false,
+      "interactive": false,
+      "maxValidationLevel": "L9",
+      "installMethod": "raw-image-bootstrap-ssh",
+      "finalAccess": "ssh",
+      "syntheticTests": true,
+      "realCampaign": {
+        "pass": 0,
+        "runningRetry": 0
+      },
+      "lastRealResult": "untested",
+      "limitations": [],
+      "exception": null,
+      "notes": "KIWI .install.iso appliances: the ISO payload is a complete GPT disk image, not a live rootfs — no installer to drive; serial-console ssh key bootstrap (password auth disabled upstream)."
     }
   }
 }

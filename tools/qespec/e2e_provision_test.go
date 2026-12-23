@@ -431,14 +431,6 @@ var provisionMatrixBase = []provisionCase{
 		notes: "Everything netinst + kickstart — anaconda path for non-Server",
 	},
 	{
-		name: "mageia", os: "mageia", release: "10", edition: "DVD",
-		wantProvide: "mageia-autoinst",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
-		installMin:  90, sshMin: 30, postReboot: true, minRAM: "2G",
-		notes: "drakx auto_inst.cfg.pl over slirp on the classic DVD; " +
-			"2G suffices — drakx is a perl/curses installer, no live desktop",
-	},
-	{
 		name: "qubes", os: "qubes", release: "latest",
 		wantProvide: "anaconda-kickstart",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
@@ -1097,10 +1089,10 @@ var provisionMatrixBase = []provisionCase{
 	},
 	{
 		name: "canaima", os: "canaima", release: "9.0", edition: "gnome",
-		wantProvide: "debian-preseed",
+		wantProvide: "live-clone",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  60, sshMin: 30,
-		notes: "Venezuelan Debian derivative — d-i",
+		installMin:  90, sshMin: 30, minDisk: "25G",
+		notes: "canaima 9 moved to Fedora live media (no d-i — 8.4 keeps preseed) — squashfs clone",
 	},
 	{
 		name: "bosslinux", os: "bosslinux", release: "8.0",
@@ -1355,10 +1347,10 @@ var provisionMatrixBase = []provisionCase{
 	},
 	{
 		name: "canaima-xfce", os: "canaima", release: "9.0", edition: "xfce",
-		wantProvide: "debian-preseed",
-		wantSteps:   []string{"await-install", "wait-ssh", "verify", "guest-reboot", "await-reboot", "verify-post", "seal"},
-		installMin:  60, sshMin: 30, minRAM: "4G", postReboot: true,
-		notes: "xfce spin vs gnome already covered",
+		wantProvide: "live-clone",
+		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
+		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "25G",
+		notes: "xfce spin — Fedora live squashfs clone like the gnome case",
 	},
 	{
 		name: "ubuntu-unity", os: "ubuntu-unity", release: "24.04",

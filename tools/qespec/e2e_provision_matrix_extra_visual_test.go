@@ -19,6 +19,20 @@ var provisionMatrixExtraVisual = []provisionCase{
 		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
 	},
 	{
+		name: "beos-5pe", os: "beos", release: "5pe", edition: "",
+		wantProvide: "visual",
+		wantSteps:   []string{"launch"},
+		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
+		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
+	},
+	{
+		name: "steamos-alchemist", os: "steamos", release: "alchemist", edition: "",
+		wantProvide: "visual",
+		wantSteps:   []string{"launch"},
+		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
+		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
+	},
+	{
 		name: "9front-latest", os: "9front", release: "latest", edition: "",
 		wantProvide: "visual",
 		wantSteps:   []string{"launch"},
@@ -3310,27 +3324,6 @@ var provisionMatrixExtraVisual = []provisionCase{
 	},
 	{
 		name: "redoxos-0-9-0-server", os: "redoxos", release: "0.9.0", edition: "server",
-		wantProvide: "visual",
-		wantSteps:   []string{"launch"},
-		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
-		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
-	},
-	{
-		name: "redoxos-2-4-58-demo", os: "redoxos", release: "2.4.58", edition: "demo",
-		wantProvide: "visual",
-		wantSteps:   []string{"launch"},
-		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
-		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
-	},
-	{
-		name: "redoxos-2-4-58-desktop", os: "redoxos", release: "2.4.58", edition: "desktop",
-		wantProvide: "visual",
-		wantSteps:   []string{"launch"},
-		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
-		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
-	},
-	{
-		name: "redoxos-2-4-58-server", os: "redoxos", release: "2.4.58", edition: "server",
 		wantProvide: "visual",
 		wantSteps:   []string{"launch"},
 		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
