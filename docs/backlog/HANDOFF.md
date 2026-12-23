@@ -5,11 +5,19 @@ documento. El usuario tiene el backlog maestro completo (1.421 items:
 QE-001..560, QG-001..100, GUI-001..825, INT-001..036) — pedírselo si hace
 falta el texto exacto de algún item; el AUDIT.md ya tiene el estado por épico.
 
-## Estado del programa (2026-12-23, segunda sesión)
+## Estado del programa (2026-12-23, tercera sesión — drift qespec RESUELTO)
 
-- Master tiene 10+ commits locales sin push: los 6 originales + ci fixes
-  workflows (95e7d2fd) + TestCounters self-skip + aislamiento go.mod
-  (fcda1061, 42 ficheros) + docs auditoría.
+- Master tiene ~16 commits locales sin push incluyendo la curación integral
+  del drift qespec (20044f55), el suelo de recursos kdeneon (9f5b3130) y
+  el fix de producto de shares extras (4477e952, QEVersion 5.3.1).
+- DRIFT QESPEC CERRADO: 11/11 tests de datos/plan verdes (bijection, layouts,
+  fichas, family coverage, manifest, matrix catalog/inventory/variants,
+  plan matrix 0 mismatches en 2765 casos). Matriz curada: 2765 casos
+  (openbsd viejo prunado siguiendo al catálogo, 4 celdas nuevas añadidas,
+  32 conversiones de provider probe-verificadas, ficha kiwi-raw creada).
+- BUG DE PRODUCTO corregido: share_dirs/[[share]] se tragaban silenciosamente
+  cuando ~/Public no existía en el host (fileshareArgs early-return). CI
+  runners no tienen ~/Public — esto hubiera fallado siempre allí.
 - QE-01 completado: QE-021 dry-run es solo launch+config-migrate+snapshot-policy
   (PARCIAL confirmado); QE-022 imprime argv QEMU completo (OK); QE-004/025
   verificados. QE-018 paginación y QE-019 filtros AUSENTES confirmados
@@ -71,14 +79,13 @@ falta el texto exacto de algún item; el AUDIT.md ya tiene el estado por épico.
 
 1. ~~Auditar QE-03/09/10~~ hecho por capacidades — falta texto maestro para IDs.
 2. ~~Verificar `--dry-run`~~ hecho.
-3. **Reactivar CI** — diagnóstico completo y fixes commiteados; pendiente:
-   (a) click del usuario en la pestaña Actions del fork, (b) push de los
-   commits, (c) observar primer run — qespec fallara por el drift (señal,
-   no ruido), el resto debe quedar verde o iterar con logs reales.
-3b. **Workstream drift qespec** (NUEVO, bloquea CI verde): decision de
-   producto sobre openbsd/mageia -> curacion de matriz -> regeneracion
-   mecanica de manifest (QESPEC_WRITE_MANIFEST=1)/layouts/fichas. Todo
-   cuantificado en AUDIT.md. Estimable en una sesion dedicada.
+3. **Reactivar CI** — UNICO bloqueo restante: (a) click del usuario en la
+   pestaña Actions del fork, (b) push de los commits, (c) observar primer
+   run — qespec debe quedar VERDE (drift curado); los rojos esperables son
+   solo los tests ambientales de integración ya documentados (real-guest
+   docker+qemu, flakes de timing bajo carga). CI arbitra.
+3b. ~~Workstream drift qespec~~ — RESUELTO en sesión 3 (AUDIT.md tiene el
+   detalle completo de la curación).
 4. Health checks catálogo QG-084..096 — la automatización YA EXISTE
    (catalog-health.yml semanal) pero los workflows `schedule` NO corren en
    forks (limitación de plataforma + auto-disable a 60 días). Decidir:

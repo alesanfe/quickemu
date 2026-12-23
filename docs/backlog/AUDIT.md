@@ -163,53 +163,64 @@ YA existen.** El dominio es de los más completos del repo.
    reactiven). Opciones: `workflow_dispatch` manual periódico, runner propio,
    cron externo que dispare dispatches vía API, o desvincular el fork.
 
-## Drift catálogo↔matriz de provisión (workstream nuevo, 2026-12-23)
+## Drift catálogo↔matriz de provisión — RESUELTO (2026-12-23, sesión 3)
 
-Cinco estructuras de datos interdependientes han derivado durante los meses
-sin CI. Los fallos reproducen en checkout limpio — son de datos, no de código:
+Cinco estructuras de datos interdependientes habían derivado durante los meses
+sin CI. Curación completa en commit `20044f55` (13 ficheros, +317/−816) con la
+decisión aplicada de que **el catálogo manda y la matriz le sigue**:
 
-1. **Biyección catálogo↔matriz rota** (`TestCatalogMatrixBijection`):
-   - 4 celdas del catálogo sin caso de provisión: `beos|5pe`, `q4os|6.11|kde`,
-     `q4os|6.11|trinity`, `steamos|alchemist`
-   - 36 casos de matriz sin variante de catálogo: openbsd 5.2→6.8 (×amd64/arm64,
-     el catálogo solo conserva 7.7/8.0), mageia 10 DVD/GNOME
-2. **Manifiesto desincronizado** (`TestProvisionManifestConsistent`) — batches
-   families/full referencian casos fuera de la matriz (aerynos-2026-05-2,
-   kaos-2026-09, tsurugi-26-03, amogos-x64-1-3-0…). Regenerable mecánicamente:
-   `QESPEC_WRITE_MANIFEST=1 go test ./tools/qespec -run Manifest` (el propio
-   test documenta la vía).
-3. **Tabla de layouts live-clone** (`TestLiveCloneLayoutTable`) — casos
-   debian-10.13.0 ×6 sabores ausentes de `testdata/live-clone-layouts.json`.
-4. **Fichas de providers** (`TestProviderFichasComplete`) — conteos
-   documentados obsoletos en 7 providers: live-clone 628→639, netbsd-sets
-   11→21, debian-preseed 51→57, vyos-live 6→2, visual 571→563, casper-clone
-   156→153, appliance-image 104→103.
-5. **Asignación de providers** (`TestProvisionPlanMatrix`) — canaima/canaima-xfce
-   resuelven live-clone pero la matriz espera debian-preseed; rosa-13.x-server
-   espera anaconda-kickstart. Además caso duplicado `amogos-x64-1-5-0`
-   (`TestProvisionMatrixInventory`).
+1. **Biyección restaurada** (`TestCatalogMatrixBijection` verde):
+   - Prunados openbsd 5.2–6.8 ×2 arches (el catálogo solo conserva 7.7/8.0;
+     quedan 4 casos en su fichero) y vaciado el slice de vyos.
+   - Añadidos casos para beos-5pe, q4os-6-11-kde/trinity, steamos-alchemist.
+   - Matriz final: **2765 casos** (era 2836).
+2. **Conversiones de provider verificadas contra `quickprovision plan` real**
+   (las reglas de inferencia en `profile_infer.go` son deliberadas y
+   probe-verificadas; la matriz era la que estaba vieja):
+   - canaima-9-0-kde: debian-preseed→live-clone
+   - astralinux-latest: debian-preseed→visual
+   - abora ×15: live-clone→nixos-serial; kdeneon ×9: ubiquity-preseed→
+     ubuntu-desktop-autoinstall; grommunio ×2: live-clone→kiwi-raw
+   - kdeneon requirió además subir el suelo de recursos (commit `9f5b3130`):
+     el instalador flutter exige minRAM 6G/minDisk 30G (gating coherence).
+3. **Fichas actualizadas** en `provider-inventory.json` (nixos-serial 14→29,
+   ubiquity-preseed 119→110, ubuntu-desktop-autoinstall 91→100, live-clone
+   641→625, visual 562→563, debian-preseed 55→53) y **ficha nueva kiwi-raw**
+   creada (2 casos, lane install, finalAccess ssh).
+4. **Manifest regenerado** (2765 casos, 4 batches) y **live-clone-layouts.json**
+   re-sincronizado (−17 filas abora/grommunio, +canaima → 625 filas).
+5. **Duplicado `amogos-x64-1-5-0` eliminado.**
 
-**Decisión de producto pendiente** (no mecánica): ¿prunar openbsd 5.x-6.x y
-mageia-10 de la matriz (siguiendo al catálogo), o reañadir esas releases al
-catálogo? El patrón histórico del repo es que el catálogo manda y la matriz
-le sigue. Fichas/manifest/layouts son regeneración mecánica posterior.
+Batería final de 11 tests de datos/plan verde: bijection, layouts, fichas
+(complete/lanes/levels), family coverage, manifest, matrix catalog/inventory/
+variants y **`TestProvisionPlanMatrix` — 0 mismatches en los 2765 casos**.
 
-**Causa raíz sistémica**: catálogo es data viva mantenida activamente
-(releases rotan: q4os 6.10→6.11, entradas nuevas 2026 como aerynos/tsurugi);
-los datos del spec suite son estáticos y nadie los arrastró — invisible sin CI.
-Este workstream probablemente ES parte de QE-09/QE-10 del maestro (matriz de
-provisión) — mapear cuando se disponga del texto.
+### Bug de producto descubierto por la curación — fix `4477e952`
+
+`TestAdversarialConfInjection` fallaba porque las shares configuradas
+(`share_dirs`/`[[share]]`) no llegaban al argv QEMU en entornos sin `~/Public`:
+`fileshareArgs` retornaba temprano con la share primaria no resuelta y se
+tragaba las extras — pese a que el diseño las declara independientes. Bug real
+de producto (silencioso, sin warning), invisible en máquinas de desarrollo con
+~/Public presente. Fix en `tools/quickemu-launch/storage.go` + QEVersion 5.3.1;
+suite completo de quickemu-launch verde tras el cambio.
+
+**Causa raíz sistémica** (sigue vigente): el catálogo es data viva mantenida
+activamente; los datos del spec suite son estáticos y nadie los arrastró —
+invisible sin CI. Con CI reactivado, este drift no puede acumularse de nuevo:
+los 11 tests de coherencia fallarán en cuanto catálogo y matriz diverjan.
 
 ## Siguiente paso
 
 1. Usuario: reactivar Actions en la pestaña Actions del fork (un click) y
    pushear — la cola local incluye los fixes de workflows, el fix de
    aislamiento de módulos (`fcda1061`) y los docs de auditoría.
-2. Workstream drift qespec (nuevo, bloquea verde de CI): decisión de
-   producto sobre openbsd/mageia → curación de matriz → regeneración
-   mecánica de manifest/layouts/fichas. Estimable en una sesión dedicada.
-3. Confirmar corridas de `go`/`ci`/`test-build-quickemu` — qespec fallará
-   hasta cerrar (2); el resto debe quedar verde.
+2. ~~Workstream drift qespec~~ — RESUELTO en sesión 3 (ver sección arriba):
+   curación completa commiteada, 11/11 tests de datos/plan verdes, más el
+   fix de producto de shares extras (`4477e952`) que la investigación destapó.
+3. Confirmar corridas de `go`/`ci`/`test-build-quickemu` — qespec debe quedar
+   VERDE ya; los únicos rojos esperables son los tests ambientales de
+   integración documentados (real-guest docker+qemu, flakes bajo carga).
 4. Implementación de huecos P0 confirmados de QE-01: dry-run transversal
    (QE-021), paginación (QE-018), filtros (QE-019).
 5. Mapeo exacto de IDs QE-03/09/10 cuando se disponga del texto maestro —
