@@ -51,14 +51,14 @@ tracker de ejecución. Prioridades y orden: las fases del propio backlog.
 | QE-007 eventos de progreso | PARCIAL | progreso en ops transaccionales; eventos streaming: verificar |
 | QE-008 consultar estado de operación | OK | `op-* status` documentado en error-codes |
 | QE-009 cancelar operaciones | OK | quickemu-ops journal incluye `cancel` (AGENTS.md: new/set/done/fail/status/watch/cancel) |
-| QE-010 consulta de capacidades | PARCIAL | API REST existe; endpoint capabilities: verificar |
+| QE-010 consulta de capacidades | OK | `GET /v1/capabilities` en quickemu-api/endpoints.go (verificado 2026-12-23) |
 | QE-011/012 versiones | PARCIAL | --version en tools; exposición JSON unificada pendiente |
 | QE-013..017 salida JSON por dominio | PARCIAL | API REST cubre VM/cmds; storage/red/catálogo JSON: parcial |
 | QE-018 paginación | AUSENTE | — |
 | QE-019 filtros | AUSENTE/VERIFICAR | — |
 | QE-020 batch CLI | PARCIAL | quickemu-env orquesta multi-VM; batch genérico: verificar |
-| QE-021 dry-run | VERIFICAR | clave para Quickgui; candidato #1 si falta |
-| QE-022 preview comando QEMU | VERIFICAR | launch puede imprimir argv en debug: confirmar exposición |
+| QE-021 dry-run | OK/PARCIAL | flag global `--dry-run`/`--echo` en quickemu-cli (args_parse.go:125); cobertura por operación no-launch: verificar |
+| QE-022 preview comando QEMU | OK/PARCIAL | `--echo` (alias de dry-run) imprime en vez de ejecutar — verificar que incluye argv QEMU completo |
 | QE-023/024 compatibilidad clientes | PARCIAL | versionado v1 existe; negociación: pendiente |
 | QE-025 OpenAPI/JSON Schema | VERIFICAR | docs/quickemu-api.md extenso; schema formal por confirmar |
 
