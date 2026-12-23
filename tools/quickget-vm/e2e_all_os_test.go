@@ -126,10 +126,14 @@ exit 0
 			// qcow2 pipeline resolves through the catalog subprocess —
 			// the ubuntu branch's execCommand stub would no-op it.
 			rc = getOS(e.OS, rel, ed, vmDir, "amd64")
-		case strings.Contains(e.OS, "ubuntu") && e.OS != "ubuntu-touch":
+		case strings.Contains(e.OS, "ubuntu") && e.OS != "ubuntu-touch" && e.OS != "ubuntu-core":
 			// SUMS resolution stubbed; release URLs hardcode ubuntu.com.
-			// ubuntu-touch is the UBports PDK disk image — it takes the
-			// generic catalog pipeline like every other scrape OS.
+			// ubuntu-touch is the UBports PDK disk image and ubuntu-core
+			// a prebuilt .img.xz rootfs — both resolve through the catalog
+			// subprocess like every other scrape OS (production's
+			// customPipeline excludes them for the same reason), so the
+			// execCommand→true stub below — which would no-op that
+			// resolution into an empty url — must not apply to them.
 			// execCommand→true makes the real zsync binary a no-op so
 			// daily-live releases also complete offline.
 			isServer := e.OS == "ubuntu-server"
@@ -258,7 +262,7 @@ exit 0
 					runEd = ""
 				}
 				j := job{e, rel, ed, runEd}
-				if (strings.Contains(e.OS, "ubuntu") && e.OS != "ubuntu-touch") ||
+				if (strings.Contains(e.OS, "ubuntu") && e.OS != "ubuntu-touch" && e.OS != "ubuntu-core") ||
 					e.OS == "macos" || e.OS == "windows" || e.OS == "windows-server" {
 					special = append(special, j)
 				} else {
