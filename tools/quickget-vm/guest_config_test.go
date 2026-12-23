@@ -116,7 +116,13 @@ func TestIsoExtractPaths(t *testing.T) {
 	stub := t.TempDir()
 	os.WriteFile(filepath.Join(stub, "isoinfo"),
 		[]byte("#!/bin/sh\necho DATA\n"), 0o755)
-	t.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// PATH is ONLY the stub dir: hosts with bsdtar/7z
+	// installed (GH runners ship p7zip) would dispatch the fallback
+	// chain to them instead — and real archivers rightly reject the
+	// garbage input, never reaching the isoinfo branch under test.
+	// The stub needs nothing from PATH ('#!/bin/sh' is absolute and
+	// echo is a shell builtin).
+	t.Setenv("PATH", stub)
 	// Non-ISO + stub isoinfo → the fallback path accepts it.
 	out3 := t.TempDir()
 	if !isoExtractBootfiles(bad, out3, "casper") {
@@ -203,7 +209,13 @@ func TestGetOSNoConfAndTweaks(t *testing.T) {
 	stub := t.TempDir()
 	os.WriteFile(filepath.Join(stub, "quickget-catalog"),
 		[]byte("#!/bin/sh\necho 'https://x/img.iso'\n"), 0o755)
-	t.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// PATH is ONLY the stub dir: hosts with bsdtar/7z
+	// installed (GH runners ship p7zip) would dispatch the fallback
+	// chain to them instead — and real archivers rightly reject the
+	// garbage input, never reaching the isoinfo branch under test.
+	// The stub needs nothing from PATH ('#!/bin/sh' is absolute and
+	// echo is a shell builtin).
+	t.Setenv("PATH", stub)
 	old := noConf
 	noConf = true
 	defer func() { noConf = old }()
