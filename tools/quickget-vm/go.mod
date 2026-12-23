@@ -4,7 +4,7 @@ go 1.25.0
 
 require (
 	github.com/bodgit/sevenzip v1.6.5
-	github.com/diskfs/go-diskfs v1.9.4
+	github.com/diskfs/go-diskfs v1.9.4 // indirect
 	github.com/kdomanski/iso9660 v0.4.0
 	github.com/klauspost/compress v1.20.2
 	github.com/simia-tech/crypt v0.5.1
