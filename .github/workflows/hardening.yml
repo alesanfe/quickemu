@@ -42,10 +42,15 @@ jobs:
         # v1.9.0 — v1.1.x crashes building SSA under newer Go toolchains.
         run: go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
       - name: Scan workspace modules
+        # A module failing mid-loop must not be masked by later
+        # modules passing — the step's rc is the last command's, so
+        # accumulate and exit once at the end (coverage.yml pattern).
         run: |
           GOVULNCHECK="$(go env GOPATH)/bin/govulncheck"
+          fail=0
           for d in tools/*/; do
             [ -f "$d/go.mod" ] || continue
             echo "=== $d ==="
-            (cd "$d" && "$GOVULNCHECK" -mode=source ./...)
+            (cd "$d" && "$GOVULNCHECK" -mode=source ./...) || fail=1
           done
+          exit $fail

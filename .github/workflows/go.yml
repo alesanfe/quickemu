@@ -10,6 +10,11 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
         with:
           go-version: '1.25'
+      # Build the bin/ entries first: AGENTS.md documents build as a
+      # prerequisite, and dev-tool tests (countCatalogOS shells out to
+      # bin/quickget) fail on a fresh checkout without them.
+      - name: Build Go tools
+        run: go run ./tools/dev build
       - name: Go quality gate (vet + race + build)
         run: go run ./tools/dev check
       - name: Upload coverage reports
@@ -54,7 +59,9 @@ jobs:
           done
       - name: ${{ matrix.label }} — full quality gate (linux)
         if: startsWith(matrix.os, 'ubuntu')
-        run: go run ./tools/dev check
+        run: |
+          go run ./tools/dev build
+          go run ./tools/dev check
       - name: KVM absent → TCG path exercised
         if: matrix.label == 'linux-amd64-noKVM'
         run: |

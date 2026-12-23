@@ -38,12 +38,19 @@ jobs:
     steps:
     - name: "Checkout 🥡"
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+    # ubuntu-22.04's apt golang-go is Go 1.18 — far below the go 1.25
+    # floor in go.work/qelib. setup-go puts a current toolchain first
+    # on PATH so the manual `go build` in debian/rules uses it.
+    - name: "Setup Go 🐹"
+      uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
+      with:
+        go-version: '1.25'
     - name: "Build & Test .deb 🍥"
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
         sudo apt-get -y update
-        sudo apt-get -y install debhelper devscripts golang-go
+        sudo apt-get -y install debhelper devscripts
         cp -a packaging/debian debian
         # debhelper treats EXECUTABLE debian/* config files as dh-exec
         # programs — normalize so a too-broad +x (e.g. copied from a

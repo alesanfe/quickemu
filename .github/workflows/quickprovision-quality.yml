@@ -11,7 +11,7 @@ on:
       - 'tools/quickprovision/**'
       - '.github/workflows/quickprovision-quality.yml'
   push:
-    branches: [main]
+    branches: [master]
     paths:
       - 'tools/quickprovision/**'
       - '.github/workflows/quickprovision-quality.yml'
