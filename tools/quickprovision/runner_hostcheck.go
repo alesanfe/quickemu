@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -62,7 +61,7 @@ func (r *runCtx) hostCheck(chk VerifyCheck, d time.Duration) (string, int, error
 		if pid <= 0 {
 			return "no pidfile", 1, nil
 		}
-		if err := syscall.Kill(pid, 0); err != nil {
+		if !pidAlive(pid) {
 			return fmt.Sprintf("pid %d dead", pid), 1, nil
 		}
 		// PID reuse: a live pid that isn't qemu means the VM died
