@@ -18,6 +18,7 @@ var dryRunSupportedActions = map[string]bool{
 	"linked_clone_vm":    true,
 	"disk_compact":       true,
 	"disk_convert":       true,
+	"profile_restore":    true,
 	"disk_resize_commit": true,
 	"luks_rekey":         true,
 	"backup_vm":          true,

@@ -263,6 +263,9 @@ func runAllActions() int {
 			// QE-105: export/import are config-home scope too — export
 			// serializes a stored profile, import installs a file.
 			"profile_export": true, "profile_import": true,
+			// QE-172/173/189/191: the audit scans the inventory,
+			// not one VM.
+			"disk_audit": true,
 		}
 		if cli.vmConf == "" && !hostOnly[act] {
 			fmt.Fprintln(os.Stderr, "ERROR! --vm is required for "+act)

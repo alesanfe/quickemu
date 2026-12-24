@@ -146,6 +146,13 @@ non\-zero when the VM is not runnable as configured.
 \f[B]\-\-capabilities\f[R]
 Print the machine\-readable capability descriptor (JSON)
 .TP
+\f[B]\-\-disk\-audit\f[R]
+Inventory\-wide disk analysis: broken backing chains (QE\-172), orphan
+images (QE\-173), disks shared by several VMs (QE\-189) and per\-disk
+actual/virtual sizing with compaction candidates (QE\-191).
+Exit status is non\-zero when broken chains or unreadable images are
+found; sharing and orphans are informational.
+.TP
 \f[B]\-\-format human|json\f[R]
 Output format for \(aq\-\-status\(aq, \(aq\-\-list\-vms\(aq,
 \(aq\-\-snapshot\(aq and \(aq\-\-dry\-run\(aq (default: human)
@@ -477,6 +484,16 @@ Invalid profiles are refused before touching the profile directory.
 Delete a user profile.
 Built\-ins are immutable \(em shadow one by saving a user profile of the
 same name
+.TP
+\f[B]\-\-profile\-diff\f[R]
+Compare the VM hardware keys against its registered profile \(em drift
+rows (conf overrides profile), customizations and inherited defaults,
+with \-\-format json for the vm.profile\-diff envelope.
+.TP
+\f[B]\-\-profile\-restore\f[R]
+Remove drifted hardware keys from the conf so profile defaults apply
+again (conf\-wins merge).
+Honors \-\-dry\-run; style\-preserving.
 .TP
 \f[B]\-\-viewer <viewer>\f[R]
 Choose an alternative SPICE viewer.

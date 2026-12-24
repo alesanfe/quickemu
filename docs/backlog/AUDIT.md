@@ -756,3 +756,27 @@ herencia/comparación P2), QE-06/07 hugepages ✓ (QE-135), QE-01 contratos ✓
 ### Verificación
 
 qespec suite + módulos quickemu-cli/qelib/quickget-cli verdes en WSL.
+
+## Session 10b — QE-110/111/112 perfiles + QE-172/173/189/191 discos
+
+- **QE-110**: quickget --profile escribe profile="x" en el conf generado
+  (rutas download y --create-config), validado contra inyección.
+  Descubrimiento clave: el mecanismo de registro YA existía como clave
+  conf consumida por applyPresets (conf-wins) — lo que faltaba era la
+  escritura automática en creación.
+- **QE-111 --profile-diff**: matriz pura evalProfileDrift, 4 tipos de fila
+  (override=drift, match, conf-only, profile-default). rc 0 siempre —
+  drift es customización legítima, no error.
+- **QE-112 --profile-restore**: borra exactamente las claves drifted
+  (la semántica conf-wins hace que borrar == restaurar), style-preserving
+  (comentarios/orden sobreviven), idempotente, dry-run vía registro
+  QE-021 (encontrado el gate central dryRunSupportedActions).
+- **QE-172/173/189/191 --disk-audit**: backing rotos con VM dueño
+  (rc 1), huérfanos excluyendo miembros de cadena, compartidos detectados
+  también vía backing chains cruzadas (linked clones), candidatos de
+  compactación documentados como estimación honesta (qcow2 no expone
+  clusters liberados por el guest). Arrays JSON nunca null (QE-001).
+  Smokes reales: cadena rota rc=1, intacta rc=0, shared/orphan correctos.
+
+Verificación: módulos cli/qelib/quickget-cli/quickget-vm verdes en WSL,
+qespec gate pendiente de incluir en esta tanda.

@@ -42,6 +42,7 @@ _quickemu() {
         '--monitor-cmd[send monitor command]:cmd:' \
         '--send-keys[send keys]:combo:' '--type[type text]:text:' \
         '--screenshot[save screenshot]:file:_files' \
+        '--disk-audit[inventory-wide disk analysis]' \
         '--disk-compact[reclaim disk space]' '--disk-resize[resize disk]:size:' \
         '--disk-convert[convert disk to another format]:fmt:(qcow2 raw vmdk vdi vhdx qed)' \
         '--disk-resize-commit[commit overlay into backing]' '--resize-commit[alias]' \
@@ -68,6 +69,8 @@ _quickemu() {
         '--profile-list[list hardware profiles]' \
         '--profile-save[save VM hardware as profile]:name:' \
         '--profile-export[export profile to stdout]:name:' \
+        '--profile-diff[show hardware drift vs profile]' \
+        '--profile-restore[restore hardware keys to profile defaults]' \
         '--profile-import[import profile file]:file:_files' \
         '--profile-delete[delete a user profile]:name:' \
         '--disk[unified disk operation]:op:(compact convert resize resize-commit check repair)' \

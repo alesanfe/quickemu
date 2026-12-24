@@ -5,6 +5,25 @@ Versioning follows the structured-contract version in `schemas/v1/`.
 
 ## Unreleased
 
+### Added — profile lifecycle & inventory disk audit (master backlog)
+
+- **QE-110 installation-profile registration**: quickget `--profile
+  <name>` writes `profile="name"` into the generated conf (download
+  and --create-config paths) — the registration drift detection and
+  restore compare against. Validated against conf injection.
+- **QE-111 `--profile-diff`**: per-key comparison of conf hardware vs
+  the registered profile — drift rows (conf wins over profile),
+  customizations, inherited defaults; vm.profile-diff envelope.
+- **QE-112 `--profile-restore`**: strips exactly the drifted keys so
+  profile defaults apply again (the conf-wins merge makes deletion
+  exactly the restore semantic) — style-preserving, idempotent,
+  --dry-run supported through the QE-021 registry.
+- **QE-172/173/189/191 `--disk-audit`**: inventory-wide analysis —
+  broken backing chains with owning VM (rc 1), orphan images,
+  disks shared by several VMs (resize/compact hazard), per-disk
+  actual/virtual sizing with documented compaction-candidate
+  estimates. host.disk-audit envelope; pure classifier unit-tested.
+
 ### Added — host-fit checks, profile portability, unified versions (master backlog)
 
 - **QE-051/053 `--check-host`**: compares a VM conf's requirements

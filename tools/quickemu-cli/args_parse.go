@@ -227,6 +227,12 @@ func parseInfoFlags(p *argParser, a string) bool {
 	case "--profile-import":
 		cli.actions = append(cli.actions, "profile_import")
 		cli.extra["profile-import"] = p.val()
+	case "--disk-audit":
+		cli.actions = append(cli.actions, "disk_audit")
+	case "--profile-diff":
+		cli.actions = append(cli.actions, "profile_diff")
+	case "--profile-restore":
+		cli.actions = append(cli.actions, "profile_restore")
 	case "--profile-delete":
 		cli.extra["profile-delete"] = p.val()
 		cli.actions = append(cli.actions, "profile_delete")

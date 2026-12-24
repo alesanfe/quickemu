@@ -174,3 +174,21 @@ Profile portability (QE-105). Export prints the conf-format body to
 stdout (no envelope in human mode; JSON mode wraps metadata).
 Import validates fail-closed — invalid profiles never reach disk.
 Errors: `PROFILE_NOT_FOUND`, `PROFILE_INVALID`, `INVALID_ARGS`.
+
+## Profile drift — `vm.profile-diff` / `vm.profile-restore`
+
+Diff data: `profile`, `drifted` (count), `rows` of {key, kind
+override|match|conf-only|profile-default, conf, profile}. Always rc 0
+when the comparison runs — drift is legitimate customization, the data
+carries it. Errors: `NO_PROFILE` (no profile registered or unresolvable).
+
+Restore: removes drifted keys so profile defaults apply. Honors
+--dry-run (registered in the QE-021 support table); idempotent — a
+second run restores nothing and succeeds. Data: `restored` key list.
+
+## Disk audit — `host.disk-audit`
+
+Data: `brokenBacking` rows {image, backing, vm}, `orphans` paths,
+`shared` rows {path, vms}, `disks` rows {path, format, virtualSize,
+actualSize, vms, compactionCandidate, error}, `totals`. All arrays are
+never null. rc 1 when broken chains or unreadable images exist.

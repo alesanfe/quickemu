@@ -29,6 +29,9 @@ var (
 	cacheGet   = false
 	offlineGet = false
 	overlayGet = false
+	// profile: QE-110 installation-profile registration — forwarded to
+	// quickget-vm, which writes profile="x" into the generated conf.
+	profile = ""
 )
 
 var _ = globDir // retained for future use
@@ -67,6 +70,7 @@ Arguments:
    --create-config  <os> [path/url] [flags]   : Create VM config for an OS image
    --insecure                                 : Skip SSL certificate verification (or set QUICKGET_INSECURE=1)
    --cloud-init                               : Generate a NoCloud seed.iso for the downloaded VM
+   --profile        <name>                    : Record the hardware profile the VM is installed with
    --unattended                               : Configure unattended install (ubuntu-server)
    --update        <os>                        : Show newest upstream release vs local VMs
    --open-homepage  <os>                      : Open homepage for the OS
@@ -252,6 +256,8 @@ func parseArgs() (string, []string) {
 					fmt.Fprintln(os.Stdout, "ERROR! Unsupported architecture")
 					os.Exit(1)
 				}
+			case "--profile", "-profile":
+				profile = next()
 			case "--minimum-trust", "-minimum-trust":
 				minTrust = strings.ToUpper(next())
 				switch minTrust {

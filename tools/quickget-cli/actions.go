@@ -252,6 +252,9 @@ func getArgs(osName, release, edition string, noConf bool) []string {
 	if overlayGet {
 		args = append(args, "--overlay")
 	}
+	if profile != "" {
+		args = append(args, "--profile", profile)
+	}
 	return args
 }
 
@@ -264,6 +267,9 @@ func actCreateConfig(vmPath, input string) int {
 	}
 	if disableUnattended {
 		args = append(args, "--disable-unattended")
+	}
+	if profile != "" {
+		args = append(args, "--profile", profile)
 	}
 	return runPassthru("quickget-vm", args...)
 }

@@ -281,6 +281,12 @@ func dispatchInfo(act string) func() int {
 		return actProfileList
 	case "profile_save":
 		return actProfileSave
+	case "disk_audit":
+		return actDiskAudit
+	case "profile_diff":
+		return actProfileDiff
+	case "profile_restore":
+		return actProfileRestore
 	case "profile_export":
 		return actProfileExport
 	case "profile_import":

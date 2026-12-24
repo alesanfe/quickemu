@@ -290,6 +290,17 @@ func mkconf(osName, release, edition, imageFile, isoFile, dir, arch, catTags str
 	if isoFile != "" {
 		b.WriteString("fixed_iso=\"" + dir + "/" + isoFile + "\"\n")
 	}
+	// QE-110: record the installation profile when quickget was told
+	// one — the registration drift detection and restore compare
+	// against later. Quotes/newlines would corrupt the conf or inject
+	// extra settings, same contract as the values checked above.
+	if profileFlag != "" {
+		if strings.ContainsAny(profileFlag, "\"\n\r") {
+			fmt.Printf("invalid profile value %q\n", profileFlag)
+			return 1
+		}
+		b.WriteString("profile=\"" + profileFlag + "\"\n")
+	}
 	for _, l := range osTweaks(osName, release, edition) {
 		b.WriteString(l + "\n")
 	}

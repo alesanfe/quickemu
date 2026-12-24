@@ -28,13 +28,13 @@ Actions: --start --dry-run|--echo --status --status-quo --pause --resume
   --spice-console --vnc --publicdir --serial-console --monitor-console
   --hotplug-usb <v:p> --hotplug-disk <f> --hotunplug <id> --persist
   --autostart --shortcut --delete-shortcut --doctor|--check --fix
-  --delete-plan --plan-id <id> --inspect-conf --migrate-conf --stats --check-host
+  --delete-plan --plan-id <id> --inspect-conf --migrate-conf --stats --check-host --disk-audit
 Host: --capabilities --host-info --inventory --vfio-scan --usb-list --events [n]
   --plugins --plugin <n> [args] --op-list --op-status --op-cancel --op-watch
 Conf overrides: --display --viewer --width --height --ssh-port
   --spice-port --access --monitor --serial --keyboard --keyboard-layout
   --mouse --usb-controller --usb-passthrough --sound-card --sound-duplex
-  --public-dir --profile --profile-list --profile-save|--profile-delete|--profile-export|--profile-import <name> --offline --braille --cpu-pinning --fullscreen
+  --public-dir --profile --profile-list --profile-save|--profile-delete|--profile-export|--profile-import <name> --profile-diff --profile-restore --offline --braille --cpu-pinning --fullscreen
   --extra-args --ignore-msrs --ignore-msrs-always --ignore-tsc-warning
   --monitor-telnet-host --monitor-telnet-port --serial-telnet-host
   --serial-telnet-port --ssh-access --format json|text

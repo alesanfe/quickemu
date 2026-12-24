@@ -76,6 +76,12 @@ configuration for `quickemu` to use to build and run
 **--cloud-init**
 :   Generate a NoCloud seed.iso (user-data/meta-data) for the downloaded VM. User: $USER, password: quickemu, plus your ~/.ssh public key when present.
 
+**--profile** *name*
+:   Record the hardware profile the VM is installed with — writes
+    profile="name" into the generated conf, enabling drift detection
+    (quickemu --profile-diff) and restore (--profile-restore) later.
+
+
 **--unattended**
 :   Configure unattended installation (currently ubuntu-server: extracts kernel/initrd, writes autoinstall user-data and a seed.iso; user: $USER, password: quickemu)
 

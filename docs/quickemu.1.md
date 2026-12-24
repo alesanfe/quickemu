@@ -148,6 +148,14 @@ You can also pass optional parameters
 **--capabilities**
 :   Print the machine-readable capability descriptor (JSON)
 
+**--disk-audit**
+:   Inventory-wide disk analysis: broken backing chains (QE-172),
+    orphan images (QE-173), disks shared by several VMs (QE-189) and
+    per-disk actual/virtual sizing with compaction candidates (QE-191).
+    Exit status is non-zero when broken chains or unreadable images
+    are found; sharing and orphans are informational.
+
+
 **--format human|json**
 :   Output format for '--status', '--list-vms', '--snapshot' and '--dry-run'
     (default: human)
@@ -436,6 +444,16 @@ You can also pass optional parameters
 
 **--profile-delete \<name\>**
 :   Delete a user profile. Built-ins are immutable — shadow one by saving a user profile of the same name
+
+**--profile-diff**
+:   Compare the VM hardware keys against its registered profile —
+    drift rows (conf overrides profile), customizations and inherited
+    defaults, with --format json for the vm.profile-diff envelope.
+
+**--profile-restore**
+:   Remove drifted hardware keys from the conf so profile defaults
+    apply again (conf-wins merge). Honors --dry-run; style-preserving.
+
 
 **--viewer \<viewer\>**
 :   Choose an alternative SPICE viewer. @Options: 'spicy' (default),

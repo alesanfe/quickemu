@@ -7,7 +7,7 @@ _quickemu() {
     opts="--access --autostart --batch --backup --backup-incr --backup-incr-list \
 --backup-list --backup-prune --backup-restore --backup-verify --braille \
 --capabilities --check --check-host --clone --cpu-pinning --delete --delete-disk \
---delete-plan --delete-shortcut --delete-vm --disk --disk-compact --disk-check \
+--delete-plan --delete-shortcut --delete-vm --disk --disk-audit --disk-compact --disk-check \
 --disk-convert \
 --disk-repair --disk-resize \
 --disk-resize-commit --display --doctor --dry-run --echo --events --export \
@@ -22,7 +22,7 @@ _quickemu() {
 --op-cancel --op-list --op-status --op-watch --operation-cancel \
 --operation-list --operation-status --operation-watch --ova-export \
 --ova-import --pause --persist \
---plan-id --plugin --plugins --powerdown --profile --profile-delete --profile-export --profile-import --profile-list --profile-save --public-dir \
+--plan-id --plugin --plugins --powerdown --profile --profile-delete --profile-diff --profile-export --profile-import --profile-list --profile-restore --profile-save --public-dir \
 --publicdir --quiesce --reconnect-disks --rename --reset --resize-commit \
 --restart --resume \
 --screenshot --send-keys --serial --serial-console --serial-telnet-host \

@@ -99,7 +99,7 @@ var knownFlags = func() map[string]bool {
 --backup-incr-list --backup-list
 --backup-prune --backup-restore --backup-verify --braille --capabilities
 --check --clone --cpu-pinning --delete --delete-disk --delete-plan
---delete-shortcut --delete-vm --disk --disk-compact --disk-convert --disk-resize --display
+--delete-shortcut --delete-vm --disk --disk-audit --disk-compact --disk-convert --disk-resize --display
 --doctor --dry-run --echo --events --export --external --extra-args
 --ova-export --ova-import
 --extra_args --fix --format --full --full-screen --fullscreen --height
@@ -112,7 +112,7 @@ var knownFlags = func() map[string]bool {
 --move --offline --op-cancel --op-list --op-status --op-watch
 --operation-cancel --operation-list --operation-status --operation-watch
 --powerdown --wol --disk-check --disk-repair --resize-commit
---pause --persist --plan-id --plugin --plugins --profile --profile-delete --profile-export --profile-import --profile-list --profile-save --public-dir
+--pause --persist --plan-id --plugin --plugins --profile --profile-delete --profile-diff --profile-export --profile-import --profile-list --profile-restore --profile-save --public-dir
 --publicdir --rename --reset --restart --resume --screenshot --send-keys
 --serial --serial-console --serial-telnet-host --serial-telnet-port
 --shortcut --shutdown --snapshot --snapshot-apply --snapshot-create

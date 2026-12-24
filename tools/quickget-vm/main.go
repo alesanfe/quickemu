@@ -121,6 +121,13 @@ func runMkconf() {
 // external zsync binary only for .zsync sources (Bash zsync_get).
 var cloudInitFlag, noConf, unattendedFlag bool
 
+// profileFlag: QE-110 — quickget --profile <name> records the hardware
+// profile the VM is installed with (profile="x" in the generated
+// conf). Registration is what makes drift detection (QE-111) and
+// restore (QE-112) possible later; launch resolves it as defaults
+// exactly as if the user had written the key by hand.
+var profileFlag string
+
 // overlayFlag routes downloaded qcow2s through the shared base cache
 // (QE-042); cacheFlag routes downloads through the secure dl cache and
 // offlineFlag forbids network fetches entirely (QE-043).
@@ -192,6 +199,11 @@ func runGet() {
 			}
 		case "--cloud-init":
 			cloudInitFlag = true
+		case "--profile":
+			if i+1 < len(os.Args) {
+				i++
+				profileFlag = os.Args[i]
+			}
 		case "--no-conf":
 			noConf = true
 		case "--unattended":
@@ -232,11 +244,16 @@ func runGet() {
 
 func runCustomconf() {
 	// create_config parity: quickget-vm customconf <vm-path> <input>
-	// [--unattended|--disable-unattended]
+	// [--unattended|--disable-unattended] [--profile <name>]
 	var vmPath, input, flag string
 	pos := []string{}
-	for _, a := range os.Args[2:] {
-		if strings.HasPrefix(a, "--") {
+	args := os.Args[2:]
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--profile" && i+1 < len(args) {
+			i++
+			profileFlag = args[i]
+		} else if strings.HasPrefix(a, "--") {
 			flag = a
 		} else {
 			pos = append(pos, a)
