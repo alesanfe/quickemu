@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -159,33 +160,43 @@ func toolTimeout() time.Duration {
 // Tool runs a sibling quickemu-* binary, capturing stdout for the
 // caller while stderr passes straight through.
 func Tool(name string, env []string, args ...string) (string, error) {
+	out, _, err := ToolBoth(name, env, args...)
+	return out, err
+}
+
+// ToolBoth runs a sibling quickemu-* binary like Tool, additionally
+// capturing stderr into the second return value. stderr still tees
+// through live — Bash subprocess parity is untouched — but JSON-mode
+// callers can lift the child's ERROR! lines into envelope messages
+// instead of reporting whatever progress echo stdout happened to hold.
+func ToolBoth(name string, env []string, args ...string) (string, string, error) {
 	bin, err := FindTool(name)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	cmd := execCommand(bin, args...)
 	if len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
 	}
-	var buf bytes.Buffer
+	var buf, ebuf bytes.Buffer
 	cmd.Stdout = &buf
-	cmd.Stderr = os.Stderr
+	cmd.Stderr = io.MultiWriter(os.Stderr, &ebuf)
 	if d := toolTimeout(); d <= 0 {
 		err = cmd.Run()
-		return buf.String(), err
+		return buf.String(), ebuf.String(), err
 	} else {
 		if err := cmd.Start(); err != nil {
-			return "", err
+			return "", "", err
 		}
 		done := make(chan error, 1)
 		go func() { done <- cmd.Wait() }()
 		select {
 		case err = <-done:
-			return buf.String(), err
+			return buf.String(), ebuf.String(), err
 		case <-time.After(d):
 			cmd.Process.Kill()
 			<-done
-			return buf.String(), fmt.Errorf("%s: timed out after %s", name, d)
+			return buf.String(), ebuf.String(), fmt.Errorf("%s: timed out after %s", name, d)
 		}
 	}
 }

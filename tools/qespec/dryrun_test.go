@@ -226,3 +226,29 @@ func TestLaunchDryRunLeavesNoPersistentState(t *testing.T) {
 		}
 	}
 }
+
+func TestPlanFailureEnvelopeCarriesTheReason(t *testing.T) {
+	// A disk-only VM with no boot media fails the plan. The envelope
+	// error must be the launcher's ERROR! line from stderr — never
+	// the stdout progress echo, which is noise a contract caller
+	// cannot act on ("Looks unused, booting from " with no label).
+	root, conf, _ := dryRunVMLayout(t)
+	opts := dryRunIsolatedOpts(t, root)
+	r := Run(t, "quickemu", opts, "--vm", conf, "--dry-run", "--format", "json")
+	if r.OK() {
+		t.Fatalf("a media-less VM must not plan\n%s", r.Combined())
+	}
+	env := r.JSON(t)
+	errs, _ := env["errors"].([]any)
+	if len(errs) == 0 {
+		t.Fatalf("no errors in envelope: %v", env)
+	}
+	e0, _ := errs[0].(map[string]any)
+	msg, _ := e0["message"].(string)
+	if !strings.Contains(msg, "ERROR!") || !strings.Contains(msg, "boot from") {
+		t.Fatalf("plan_failed message lost the reason: %q", msg)
+	}
+	if strings.Contains(msg, "Looks unused") {
+		t.Fatalf("stdout progress echo leaked into the error message: %q", msg)
+	}
+}

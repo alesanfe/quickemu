@@ -348,7 +348,10 @@ func actLaunch() int {
 		return 1
 	}
 	machineTransition(stStarting, "spawn", "quickemu-cli")
-	out, err := toolEnv("quickemu-launch", overrideEnv(), cli.vmConf, "--run")
+	// stderr tees through either way (human parity); capturing it lets
+	// the JSON failure envelope carry the launcher's ERROR! line
+	// instead of a stdout progress echo.
+	out, serr, err := toolBoth("quickemu-launch", overrideEnv(), cli.vmConf, "--run")
 	if cli.outFmt != "json" {
 		fmt.Print(out)
 	}
@@ -356,11 +359,7 @@ func actLaunch() int {
 	if err != nil {
 		machineTransition(stStopped, "launch-failed", "quickemu-cli")
 		if cli.outFmt == "json" {
-			msg := strings.TrimSpace(out)
-			if msg == "" {
-				msg = err.Error()
-			}
-			emitFail("vm.started", "launch_failed", msg)
+			emitFail("vm.started", "launch_failed", toolErrMsg(serr, out, err))
 		}
 		return 1
 	}
@@ -407,19 +406,23 @@ func planCommand(out string) string {
 }
 
 func actDryRun() int {
-	out, err := toolEnv("quickemu-launch", overrideEnv(), cli.vmConf)
 	if cli.outFmt == "json" {
 		// execution-plan.schema parity: the envelope IS the output —
 		// human plan lines would corrupt the single-envelope contract.
+		// stderr is captured as well: quickemu-launch reports the
+		// failure reason there, and progress echoes alone would be a
+		// nonsense plan_failed message.
+		out, serr, err := toolBoth("quickemu-launch", overrideEnv(), cli.vmConf)
 		if err == nil {
 			emitOK("vm.plan", map[string]any{"vm": vmname(),
 				"command": planCommand(out)})
 		} else {
-			emitFail("vm.plan", "plan_failed", strings.TrimSpace(out))
+			emitFail("vm.plan", "plan_failed", toolErrMsg(serr, out, err))
 		}
-	} else {
-		fmt.Print(out)
+		return rc(err)
 	}
+	out, err := toolEnv("quickemu-launch", overrideEnv(), cli.vmConf)
+	fmt.Print(out)
 	return rc(err)
 }
 

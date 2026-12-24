@@ -22,6 +22,36 @@ func toolEnv(name string, env []string, args ...string) (string, error) {
 	return qelib.Tool(name, env, args...)
 }
 
+// toolBoth: toolEnv variant that also captures the child's stderr.
+// The stream still tees through live; the capture exists so JSON
+// envelopes can report the child's ERROR! lines as the failure
+// message — stdout alone holds progress echoes, not the cause.
+func toolBoth(name string, env []string, args ...string) (string, string, error) {
+	return qelib.ToolBoth(name, env, args...)
+}
+
+// toolErrMsg builds the JSON failure message for a sibling-tool
+// failure: ERROR! lines carry the reason; stdout is the fallback for
+// tools that die without one, the exec error the last resort.
+func toolErrMsg(stderr, stdout string, err error) string {
+	var errs []string
+	for _, l := range strings.Split(stderr, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(l), "ERROR!") {
+			errs = append(errs, strings.TrimSpace(l))
+		}
+	}
+	if len(errs) > 0 {
+		return strings.Join(errs, " ")
+	}
+	if t := strings.TrimSpace(stdout); t != "" {
+		return t
+	}
+	if err != nil {
+		return err.Error()
+	}
+	return "operation failed"
+}
+
 // vmdir: vm_identify parity — the VM state dir is dirname(disk_img)
 // when the conf sets it, else <confdir>/<vmname> (the quickget
 // convention of a per-VM directory beside the conf). Never just the
