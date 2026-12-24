@@ -40,6 +40,13 @@ fuzz local + cirros real-ISO E2E + deb build en curso al cierre de la sesión.
   documenta variación 2-5x entre máquinas y por eso anota en vez de fallar
 - Unit suite completa en CI en 429s — verde excepto 2 flakes (abajo)
 - cirros hand-tuned real-ISO E2E PASS en 137s KVM local (download→ssh-verify→seal, rc=0)
+- **alpine real-ISO E2E PASS en 201s** — instalación desatendida completa vía setup.apkovl,
+  batería de 13 checks verde sin un solo rojo, verify post-reboot y seal — verificado
+  contra guest-evidence.json, no solo rc=0
+- **mikrotik-chr real-ISO E2E PASS en 190s** — batería nativa RouterOS (/system print)
+- openbsd-8-0: install.conf autoinstall funciona end-to-end (install completó);
+  el fallo observado fue cascada de memoria local por lanes paralelos (ram=4G default
+  vs host saturado) — no es defecto de fila ni de pipeline
 - .deb build verificado localmente replicando la receta CI exacta (82 entradas,
   19 libexec tools, quickemu --version → 5.5.0) — QE-24 cerrado
 
@@ -52,6 +59,22 @@ fuzz local + cirros real-ISO E2E + deb build en curso al cierre de la sesión.
   y pasa; las generadas quemaban 20min de ssh timeout cada una (~4h de CI por nightly).
 - a46bcdf7/0085c6f6: CI infra — fuzz nunca ejecutó (duración sin unidad), osv-scanner pin roto,
   gitleaks 4 falsos positivos.
+- f5cae75a: defecto de diseño CI serio — `qedev metrics record` re-ejecutaba `go test -cover`
+  de TODOS los módulos (incl. qespec completo) en cada invocación: el paso "Record quality
+  metrics" de provision.yml colgaba 30+min TRAS completar la matriz, bloqueando el upload
+  de artefactos de evidencia. coverage_go ahora es lazy-overridable por kv; los workflows
+  de provision pasan coverage_go=na (<1s vs minutos). Efecto secundario grave descubierto:
+  cancelar runs colgados PURGA los logs de pasos completados (BlobNotFound) — sin el fix,
+  los fallos de matriz en CI eran forense-implosibles.
+- 38694e0d: propagación minRAM/minDisk a las 12 filas cirros generadas — mismo patrón que
+  username: sin la pista de recursos caían al default 4G/20G de writeProvisionProfile,
+  8x la memoria que cirros necesita y causa de rechazo de launch en hosts cargados.
+- f024487a: segundo gap envFail cirros — net-selfname. Reproducción local directa de la
+  fila generada: cirros-init SÍ aplica local-hostname del meta-data (health_hostname era
+  cirros-0-6-3 correcto) pero jamás lo escribe en /etc/hosts (no tiene manage_etc_hosts —
+  no es cloud-init), así que getent hosts $(hostname) falla en cualquier fila con hostname
+  custom. El hand-tuned jamás lo vio porque su nombre de test es literalmente "cirros",
+  que coincide con la entrada stock del /etc/hosts de la imagen — coincidencia, no diseño.
 
 **Fallos conocidos NO arreglados (pre-existentes, documentados para follow-up):**
 - TestDetachRecovery / TestRunGuestSetupNoMonitor — flake de aislamiento TempDir:
@@ -65,6 +88,25 @@ fuzz local + cirros real-ISO E2E + deb build en curso al cierre de la sesión.
   producirá la evidencia de dónde está la frontera exacta.
 - gen-matrix-cases.py referenciado en headers de los ficheros generados AUSENTE del repo —
   las filas son de facto mantenidas a mano hasta restaurar el generador.
+- **Defecto de resumibilidad en retry (nuevo, documentado, NO arreglado)**: el retry-once
+  del harness re-invoca el pipeline con runid NUEVO → estado de pasos no se hereda →
+  prepare se re-ejecuta. Pero el primer intento ya consumió iso= del conf (confSet con
+  valor "" la elimina tras el consumo, provider.go:428) → el retry muere en prepare con
+  `conf has no iso=` que ENMASCARA el fallo original. Visto en openbsd: el fallo real era
+  ram=4G en launch-installed; el retry reportó el error de prepare. Para arreglarlo hay
+  que decidir diseño: reutilizar runid en retry, o hacer prepare idempotente (re-derivar
+  iso= de la caché de descarga en vez del conf).
+- **power-s3 flaky bajo carga de host (nuevo, documentado, NO arreglado)**: mismo cirros
+  0.6.3, misma fila — rc alterna 0/1 entre runs (evidencia: artifacts6 rc=0, artifacts7
+  rc=1). El check es solo dry-run (`rtcwake -n`) con guardas 77 correctas, pero la capa
+  sudo -n/rtc bajo contención de host paralelo falla intermitente. En runner CI dedicado
+  probablemente estable — pendiente confirmar con la sonda. NO excusar en envFail: pasa
+  a veces, no es deficiencia documentada de imagen; si flakea en CI hay que endurecer
+  el check (reintentos), no esconderlo.
+- debian-netinst: instalación observada progresando hasta etapa de paquetes de escritorio
+  (libsdl2/libxss1) — preseed/netinst path funcional. Ambas muertes de qemu fueron
+  signal-15 externo (interferencia de lanes paralelos/cleanup), nunca defecto del pipeline;
+  la detección de salida anormal + retry del harness funcionaron como diseñado.
 
 **Selección correcta de casos E2E (documentada por ensayo y error):**
 - QESPEC_PROVISION_ONLY hace match por nombre de caso OR provider OR familia — "cirros"

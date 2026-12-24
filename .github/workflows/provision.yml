@@ -77,11 +77,16 @@ jobs:
       - name: Record quality metrics
         if: always()
         run: go run ./tools/dev metrics record coverage_go=na provision_shard='${{ inputs.shard }}' provision_only='${{ inputs.only }}'
+      - name: Artifact slug
+        if: failure()
+        # Artifact names reject '/' — the shard input is "i/n" — so
+        # compute a safe slug in shell (GH expressions have no replace).
+        run: echo "ARTSLUG=$(echo '${{ github.event_name == 'schedule' && 'nightly-smoke' || inputs.shard }}' | tr '/ ' '--')" >> "$GITHUB_ENV"
       - name: Upload provision artifacts (serial/events/state)
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
-          name: provision-artifacts-${{ github.event_name == 'schedule' && 'nightly-smoke' || inputs.shard }}
+          name: provision-artifacts-${{ env.ARTSLUG }}
           path: /tmp/prov-artifacts/
           if-no-files-found: ignore
       - name: Assert no residual QEMU

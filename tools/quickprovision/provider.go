@@ -235,6 +235,14 @@ func commonConfEdits(r *runCtx) map[string]string {
 		// screendump goes over QMP, never this TCP port.
 		"display":       "vnc",
 		"vnc_listen":    freeVNCDisplay(),
+		// viewer=none: the launch path refuses to boot without an
+		// installed GUI viewer (spicy default) unless the conf opts
+		// out — a provisioned guest is automation-driven headless, so
+		// the host needing spice-gtk at all is wrong (and false on a
+		// bare CI runner: launch dies before qemu even starts).
+		// viewer=none emits -display none; the -vnc server above is
+		// independent of the local UI and keeps serving screendumps.
+		"viewer":        "none",
 		"monitor":       "socket",
 		"serial":        "socket",
 		"ram":           r.p.Machine.RAM,

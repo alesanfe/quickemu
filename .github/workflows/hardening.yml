@@ -22,11 +22,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
-      - uses: google/osv-scanner-action@b063649de1d90608953d3544d68935524358a428  # v2.8.1
-        with:
-          scan-args: |-
-            --skip-git
-            -r .
+      # osv-scanner-action v2.x is a reusable-workflow package — its
+      # action.yml carries no top-level runs: at all, so step-level
+      # `uses:` fails with "Top level 'runs:' section is required"
+      # (true for v2.7.0 AND v2.8.1 — the whole v2 line). Run the
+      # upstream binary directly instead: same scanner, same args.
+      - name: Install osv-scanner
+        run: |
+          wget -q https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64 -O /tmp/osv-scanner
+          chmod +x /tmp/osv-scanner
+      # v2 CLI: `scan source` subcommand; git-root scanning is opt-in
+      # there (--include-git-root), so the old --skip-git is simply
+      # the default behaviour and needs no flag.
+      - name: Scan
+        run: /tmp/osv-scanner scan source -r .
   govulncheck:
     # Go call-graph-aware vuln scan — complements osv-scanner by
     # reporting only vulnerabilities reachable from package code.
