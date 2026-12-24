@@ -132,6 +132,32 @@ by `name`, `location` and `key`; cross-VM operation rows are ordered by
 lexical journal filename order. That stable ordering is part of the pagination
 contract.
 
+### Client compatibility negotiation (QE-023/024)
+
+Clients MUST negotiate on `GET /v1/capabilities`, never on version-string
+parsing. The negotiation rules:
+
+1. **Envelope shape**: compare `data.schemaVersion` for equality against
+   the version the client was built for. A mismatch means the envelope
+   contract itself changed — the client must refuse rather than guess.
+   The same const lives in `schemas/v1/response.schema.json` and a drift
+   test pins them together.
+2. **Surface**: treat `data.endpoints` and `data.commands` as the
+   authoritative inventory — an absent endpoint or command is a feature
+   the server does not have, and the client must degrade (hide the
+   affordance), not error. Members of `data.experimental` may change
+   shape without a schema bump.
+3. **Query capabilities**: `data.queries` names the pagination keys and
+   VM filter dimensions the server honors; clients MUST NOT send
+   undocumented query keys and expect them to apply.
+4. **Version strings**: `data.backend` (`quickemu-api/<semver>`) is
+   informational. Semver comparison is a last resort for era-dependent
+   behavior the capability lists cannot express — never the primary
+   mechanism.
+5. **Machine-readable contract**: `GET /v1/openapi.json` serves the
+   OpenAPI document byte-identical to the repository copy; clients can
+   pin its hash in CI to detect contract drift across upgrades.
+
 ### Mutations — POST /v1/vm-cmd/{name}
 
 The VM is carried in the JSON body (`{name}` in the path is accepted

@@ -27,6 +27,10 @@ Versioning follows the structured-contract version in `schemas/v1/`.
   write-free.
 
 ### Added
+- Client compatibility negotiation (QE-023/024): `/v1/capabilities` now
+  exposes `schemaVersion` so API clients can negotiate envelope shape,
+  pinned to `response.schema.json` by drift test; the negotiation rules
+  are documented in `docs/quickemu-api.md`
 - `--usb-list` host USB enumeration for passthrough planning (QE-13/14/15
   residual): vid:pid spellings ready for `usb_devices=(...)`, read from
   Linux sysfs with no lsusb dependency, reasoned `USB_ENUM_UNAVAILABLE`

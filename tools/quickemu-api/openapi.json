@@ -277,6 +277,11 @@
             "type": "string",
             "example": "quickemu-api/5.5.0"
           },
+          "schemaVersion": {
+            "type": "integer",
+            "description": "Envelope contract version — clients compare for equality, pinned to schemas/v1/response.schema.json by drift test",
+            "example": 1
+          },
           "commands": {
             "type": "array",
             "items": {

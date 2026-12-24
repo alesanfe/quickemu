@@ -29,6 +29,12 @@ func handleCapabilities(w http.ResponseWriter, _ *http.Request) {
 	write(w, 200, map[string]any{"data": map[string]any{
 		"api":     "v1",
 		"backend": "quickemu-api/" + qelib.QEVersion,
+		// QE-023/024: client-compat negotiation data. schemaVersion is the
+		// envelope contract (schemas/v1/response.schema.json const) — a
+		// client compares equality, never inequality semantics; the backend
+		// version carries semver for feature-era comparisons only as a
+		// last resort (the endpoints/commands lists are the real surface).
+		"schemaVersion": 1,
 		"commands": []string{
 			"start", "stop", "shutdown", "pause", "resume", "kill", "reset",
 		},
