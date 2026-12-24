@@ -26,6 +26,10 @@ a schema bump.
 | `VM_MUST_BE_STOPPED` | action requires a stopped VM | no — stop first |
 | `NOT_RUNNING` | action requires a running VM | no — start first |
 | `NOT_FOUND` | VM/conf/resource not found | no |
+| `ALREADY_EXISTS` | create target already present — overwrite refused | no — pick another name |
+| `QEMU_IMG_FAILED` | `qemu-img` refused the disk operation | inspect the image first |
+| `UNREADABLE` | file exists but does not parse as its expected type | no — fix the file |
+| `RULE_CONFLICT` | mutation collides with existing state (duplicate attach, conflicting forward rule, missing on remove) | no — inspect first |
 | `NO_CONF` | `--vm` conf missing | no |
 | `NO_DISK` | referenced disk image missing | no |
 | `NO_QEMU_IMG` | `qemu-img` not on PATH | no — install it |

@@ -182,6 +182,22 @@ You can also pass optional parameters
     occupied by foreign processes — severity and remediation per row,
     rc 1 when error-severity findings exist.
 
+**--create-disk** *name:size[:format]*
+:   Create a secondary disk image in the VM directory (QE-174/188).
+    The name must be a bare filename — slashes and spaces are
+    rejected because extra_disks is space-separated; sizes take the
+    qemu-img suffix; format defaults to qcow2 (raw, vmdk, vdi, vhdx
+    accepted — the launcher's own vocabulary). Existing files are never overwritten. Honors
+    --dry-run.
+
+**--attach-disk** *path[:format]* / **--detach-disk** *path*
+:   Add or remove a secondary disk in the conf's extra_disks list,
+    applied at next boot. Attach validates the image parses
+    (qemu-img info; remote URIs pass through), rejects duplicates
+    and the VM's own disk_img. Detach matches by path part and
+    always keeps the image file. Conf mutations are atomic and
+    style-preserving; both honor --dry-run.
+
 
 **--pause**
 :   Pause the running VM (QEMU monitor stop)

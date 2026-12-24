@@ -81,7 +81,7 @@ var subcommandAliases = map[string]bool{
 	"viewer": true, "fullscreen": true, "status-quo": true, "vnc": true,
 	"spice-console": true, "publicdir": true, "serial-console": true,
 	"monitor-console": true, "reconnect-disks": true, "ignore-msrs": true,
-	"ignore-msrs-always": true, "create-disk": true, "disk-resize": true,
+	"ignore-msrs-always": true, "attach-disk": true, "create-disk": true, "detach-disk": true, "disk-resize": true,
 	"disk-resize-commit": true, "backup-verify": true, "backup-restore": true,
 	"luks-rekey":    true,
 	"trash-restore": true, "op-status": true, "operation-status": true,
@@ -112,7 +112,7 @@ var knownFlags = func() map[string]bool {
 --move --offline --op-cancel --op-list --op-status --op-watch
 --operation-cancel --operation-list --operation-status --operation-watch
 --powerdown --wol --disk-check --disk-repair --resize-commit
---pause --persist --plan-id --check-ports --port-forward-add --port-forward-list --port-forward-remove --plugin --plugins --profile --profile-delete --profile-diff --profile-export --profile-import --profile-list --profile-restore --profile-save --public-dir
+--pause --persist --plan-id --attach-disk --check-ports --create-disk --detach-disk --port-forward-add --port-forward-list --port-forward-remove --plugin --plugins --profile --profile-delete --profile-diff --profile-export --profile-import --profile-list --profile-restore --profile-save --public-dir
 --publicdir --rename --reset --restart --resume --screenshot --send-keys
 --serial --serial-console --serial-telnet-host --serial-telnet-port
 --shortcut --shutdown --snapshot --snapshot-apply --snapshot-create

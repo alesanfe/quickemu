@@ -34,7 +34,7 @@ Host: --capabilities --host-info --inventory --vfio-scan --usb-list --events [n]
 Conf overrides: --display --viewer --width --height --ssh-port
   --spice-port --access --monitor --serial --keyboard --keyboard-layout
   --mouse --usb-controller --usb-passthrough --sound-card --sound-duplex
-  --public-dir --profile --profile-list --profile-save|--profile-delete|--profile-export|--profile-import <name> --profile-diff --profile-restore --check-ports --port-forward-list --port-forward-add|--port-forward-remove <rule> --offline --braille --cpu-pinning --fullscreen
+  --public-dir --profile --profile-list --profile-save|--profile-delete|--profile-export|--profile-import <name> --profile-diff --profile-restore --check-ports --create-disk|--attach-disk|--detach-disk <spec> --port-forward-list --port-forward-add|--port-forward-remove <rule> --offline --braille --cpu-pinning --fullscreen
   --extra-args --ignore-msrs --ignore-msrs-always --ignore-tsc-warning
   --monitor-telnet-host --monitor-telnet-port --serial-telnet-host
   --serial-telnet-port --ssh-access --format json|text

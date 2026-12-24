@@ -291,6 +291,12 @@ func dispatchInfo(act string) func() int {
 		return actPortForwardList
 	case "check_ports":
 		return actCheckPorts
+	case "create_disk":
+		return actCreateDisk
+	case "attach_disk":
+		return actAttachDisk
+	case "detach_disk":
+		return actDetachDisk
 	case "port_forward_add":
 		return actPortForwardAdd
 	case "port_forward_remove":

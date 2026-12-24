@@ -1,4 +1,47 @@
-# HANDOFF — estado al cierre de la sesión 9 (2026-12-24)
+# HANDOFF — estado al cierre de la sesión 11 (2026-12-24)
+
+## Publicado en origin/master — sesiones 10 y 11
+
+| Commit | Contenido |
+|---|---|
+| 400bf390 | QE-051/053 `--check-host`, QE-012 qemuVersions, QE-011 quickget `--version` JSON, QE-108 validación de perfiles, QE-105 export/import |
+| b4ffe6b9 | QE-110/111/112 perfil en conf generado + `--profile-diff`/`--profile-restore`; QE-172/173/189/191 `--disk-audit` |
+| 952d422e | Protocolo de recuperación de snapshots end-to-end (repoint atómico, verify pre/post, auto-registro de overlays ghost); QE-361/362 vocabulario agentState (off/absent/active/no-channel/unknown) |
+| 81e6a7de | QE-264/258/256/265 — gramática `/tcp|/udp`, `--port-forward-*`, rangos de puertos persistentes, `--check-ports` |
+| da557ead | QE-174/188 — ciclo de vida de discos secundarios: `--create-disk`/`--attach-disk`/`--detach-disk`; QE-166 verificado ya existente |
+
+### Lo que queda (actualizado)
+
+1. **QE-438 hooks** — única feature grande restante. Diseño conservador ya propuesto
+   (abajo, sección sesión 9): conf keys hook_pre_start/post_start/pre_stop/post_stop,
+   fail-closed en pre_start, warn-only en post. Validar con el usuario.
+2. **QE-24 packaging verify**, **QE-25 registro de capacidades** (vago — interpretar),
+   **QG-084..096 CI scheduling** y **reactivación de CI** — todos necesitan decisión
+   o entorno del usuario, sin cambios desde la sesión 9.
+3. El texto maestro exacto se perdió del historial — los items se implementaron
+   verificando el hueco real contra el código (interpretaciones documentadas en
+   AUDIT.md). Si quedan items por priorizar, pedir al usuario que re-pegue el maestro.
+
+## Lecciones de proceso nuevas (sesiones 10-11)
+
+- Verificar SIEMPRE el estado real del código antes de implementar: el AUDIT
+  declaraba QE-166 ausente existiendo, y snapshots mucho más completos de lo
+  resumido — auditar primero evitó reimplementar.
+- La resolución de rutas de VM ya tiene fuente canónica: `vmdir()` en paths.go
+  (deriva de disk_img). NO duplicarla — un duplicado naive (vmdirOf) creó discos
+  en el directorio equivocado en el primer smoke.
+- El launcher parsea extra_disks locales con split INCONDICIONAL en el último
+  ':' — remotas solo si el tail es formato conocido. splitExtraDisk en el CLI
+  refleja esa realidad exacta; no "mejorarla" o dedup/detach mienten.
+- Tras cambiar comportamiento intencionalmente, buscar tests que pinean el
+  contrato VIEJO en otros ficheros del módulo (los guest tests pineaban
+  "no guest-agent channel" pre-QE-361 en dos sitios distintos).
+- Forzar identidad solo cuando falte: b4ffe6b9 quedó con email equivocado por
+  un -c user.email innecesario. El correcto: alex.0002002@gmail.com.
+
+---
+
+# HANDOFF — estado al cierre de la sesión 9 (2026-12-24) (histórico)
 
 ## Publicado en origin/master (fca10a38) — sesión 9 completa
 

@@ -72,6 +72,9 @@ _quickemu() {
         '--profile-diff[show hardware drift vs profile]' \
         '--port-forward-list[list persistent port forwards]' \
         '--check-ports[diagnose broken port-forward rules]' \
+        '--create-disk[create secondary disk name:size[:format]]:spec:' \
+        '--attach-disk[attach disk to VM path[:format]]:spec:' \
+        '--detach-disk[detach disk from VM]:path:' \
         '--port-forward-add[add persistent port forward host:guest/proto]:rule:' \
         '--port-forward-remove[remove persistent port forward]:rule:' \
         '--profile-restore[restore hardware keys to profile defaults]' \

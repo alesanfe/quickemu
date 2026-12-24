@@ -483,8 +483,11 @@ func TestGuestErrorClassification(t *testing.T) {
 			t.Fatalf("stopped ping rc=%d", rc)
 		}
 	})
-	if !strings.Contains(out, "no guest-agent channel") {
-		t.Fatalf("missing-channel text: %s", out)
+	// QE-361/362: a stopped VM reports guest-off, never channel-
+	// missing — the socket being absent is expected while off, and
+	// the remediation is opposite (boot vs relaunch with qga).
+	if !strings.Contains(out, "the VM is stopped") {
+		t.Fatalf("guest-off text: %s", out)
 	}
 	guestVM(t)
 	// A socket file that accepts but never answers → not-ready.
@@ -555,7 +558,9 @@ func TestGuestFailClassify(t *testing.T) {
 		err  error
 		want string
 	}{
-		{fmt.Errorf("%w", qga.ErrSocketMissing), "no guest-agent channel"},
+		// QE-361/362: the socket-missing text branches on VM state —
+		// in this harness no VM runs, so the guest-off branch wins.
+		{fmt.Errorf("%w", qga.ErrSocketMissing), "the VM is stopped"},
 		{fmt.Errorf("dial: %w", qga.ErrAgentUnreachable), "channel unreachable"},
 		{fmt.Errorf("%w", qga.ErrAgentNotReady), "not responding"},
 		{fmt.Errorf("%w", qga.ErrTimeout), "timed out"},
@@ -604,14 +609,22 @@ func TestGuestCtxAndStatusProbe(t *testing.T) {
 		t.Fatal("guestCtx(0) must apply the default deadline")
 	}
 	cancel()
-	// No VM → no probe; running VM without a socket → no probe.
+	// QE-361/362: guestStatusInfo always returns the agentState
+	// vocabulary — the probe is what must not happen. A stopped VM
+	// yields agentState "off" without dialing; a running VM without
+	// the socket yields "no-channel", again without dialing.
 	mkLayout(t, "si")
-	if guestStatusInfo() != nil {
-		t.Fatal("stopped VM must not probe the agent")
+	out := guestStatusInfo()
+	if out == nil || out["agentState"] != "off" || out["agent"] != false {
+		t.Fatalf("stopped VM must not probe the agent: %+v", out)
+	}
+	if _, probed := out["ipv4"]; probed {
+		t.Fatalf("stopped VM must not collect addresses: %+v", out)
 	}
 	guestVM(t)
-	if guestStatusInfo() != nil {
-		t.Fatal("missing agent socket must not probe")
+	out = guestStatusInfo()
+	if out == nil || out["agentState"] != "no-channel" || out["agent"] != false {
+		t.Fatalf("missing agent socket must not probe: %+v", out)
 	}
 	agentSock(t, qgatest.Static(map[string]any{
 		"guest-info": map[string]any{"version": "1.2.3"},
@@ -619,7 +632,7 @@ func TestGuestCtxAndStatusProbe(t *testing.T) {
 			map[string]any{"name": "eth0", "ip-addresses": []any{
 				map[string]any{"ip-address": "10.2.3.4", "ip-address-type": "ipv4"}}}},
 	}))
-	out := guestStatusInfo()
+	out = guestStatusInfo()
 	if out == nil || out["agent"] != true || out["agentVersion"] != "1.2.3" {
 		t.Fatalf("status probe: %+v", out)
 	}
@@ -642,8 +655,10 @@ func TestGuestCtxAndStatusProbe(t *testing.T) {
 	agentSock(t, func(req map[string]any) qgatest.Reply {
 		return qgatest.Reply{Error: &qgatest.ErrorObj{Class: "X", Desc: "y"}}
 	})
-	if guestStatusInfo() != nil {
-		t.Fatal("all-refused probe must be nil")
+	// Both calls refused → the agent state degrades to absent-in-
+	// running-guest, still without stalling status on a dead agent.
+	if out := guestStatusInfo(); out == nil || out["agent"] != false || out["agentState"] != "absent" {
+		t.Fatalf("all-refused probe: %+v", out)
 	}
 }
 

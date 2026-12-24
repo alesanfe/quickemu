@@ -88,42 +88,10 @@ func actPortForwardList() int {
 	return 0
 }
 
-// rewritePortForwards rewrites the port_forwards value in the conf
-// body — updating the existing line in place (quote style preserved)
-// or appending the key when absent. Returns the new body. Pure for
-// testing.
+// rewritePortForwards rewrites the port_forwards value — thin
+// wrapper over the shared style-preserving key rewrite.
 func rewritePortForwards(body, value string) string {
-	lines := strings.Split(strings.TrimRight(body, "\n"), "\n")
-	done := false
-	for i, l := range lines {
-		k := strings.TrimSpace(strings.SplitN(l, "=", 2)[0])
-		if k != "port_forwards" {
-			continue
-		}
-		// Preserve the quote style the file already uses — and any
-		// trailing comment after the closing quote.
-		trailing := ""
-		if eq := strings.Index(l, "="); eq >= 0 {
-			rest := l[eq+1:]
-			if q := strings.IndexAny(rest, `"'`); q >= 0 {
-				quote := rest[q]
-				if end := strings.IndexByte(rest[q+1:], quote); end >= 0 {
-					trailing = rest[q+1+end+1:]
-				}
-			}
-		}
-		if strings.Contains(l, `'`) && !strings.Contains(l, `"`) {
-			lines[i] = "port_forwards='" + value + "'" + trailing
-		} else {
-			lines[i] = `port_forwards="` + value + `"` + trailing
-		}
-		done = true
-		break
-	}
-	if !done {
-		lines = append(lines, `port_forwards="`+value+`"`)
-	}
-	return strings.Join(lines, "\n") + "\n"
+	return rewriteConfKey(body, "port_forwards", value)
 }
 
 // fwdListToValue canonicalizes rules back into the conf value.

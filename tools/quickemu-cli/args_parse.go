@@ -233,6 +233,15 @@ func parseInfoFlags(p *argParser, a string) bool {
 		cli.actions = append(cli.actions, "port_forward_list")
 	case "--check-ports":
 		cli.actions = append(cli.actions, "check_ports")
+	case "--create-disk":
+		cli.extra["create-disk"] = p.val()
+		cli.actions = append(cli.actions, "create_disk")
+	case "--attach-disk":
+		cli.extra["attach-disk"] = p.val()
+		cli.actions = append(cli.actions, "attach_disk")
+	case "--detach-disk":
+		cli.extra["detach-disk"] = p.val()
+		cli.actions = append(cli.actions, "detach_disk")
 	case "--port-forward-add":
 		cli.extra["port-forward-add"] = p.val()
 		cli.actions = append(cli.actions, "port_forward_add")

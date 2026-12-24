@@ -103,9 +103,9 @@ sigue siendo PARCIAL hasta que la salud QGA sea contractual y continua.
 | resize-commit (merge a backing) | QE-170/QE-171; no hay verbo `commit` literal en el maestro | OK | opResizeCommit — rechaza discos sin backing file (NO_BACKING) |
 | compact | QE-168 | OK | opCompact — qemu-img convert + swap atómico, evento `vm.disk-compacted` |
 | disk-check / repair | QE-169 | OK | opDiskCheck — `--output=json` parseado, `--repair` → `-r all`; errores de check son finding (healthy=false), no fallo de transporte |
-| delete-disk / create-disk | QE-174/QE-188 | OK/PARCIAL | opDeleteDisk con pid guard; `create-disk` flag registrado en args_norm.go. El maestro separa crear secundarios, adjuntar y eliminar con referencias: create/delete existen, attach/detach y referencias completas quedan parciales |
+| delete-disk / create-disk / attach/detach secundarios | QE-174/QE-188 | OK | `--create-disk name:size[:format]` crea en el vmdir canónico (nunca cwd); `--attach-disk path[:format]` valida parseable con qemu-img info (URIs remotas pasan), rechaza duplicados y el disk_img principal; `--detach-disk` casa por parte de path y conserva el fichero. Reescritura de conf atómica style-preserving, dry-run soportado. Interpretación verificada contra el hueco real: `--create-disk` estaba registrado en args_norm pero nunca implementado ("not a supported parameter"); no existía attach/detach de secundarios |
 | LUKS rekey | QE-194 | OK | luks_rekey.go — rotación de master key con copia de recuperación hasta verificar |
-| convert de formato standalone (qcow2↔raw↔vmdk) | QE-166 | AUSENTE confirmado | no hay comando dedicado; compact convierte al MISMO formato internamente |
+| convert de formato standalone (qcow2↔raw↔vmdk) | QE-166 | OK | `--disk-convert` existe (verificado en código esta sesión — la fila previa AUSENTE estaba desactualizada): convierte qcow2↔raw↔vmdk con flatten de backing y actualización de conf |
 | Comando unificado de disco | sin ID directo en el maestro | N/A | las ops existen como flags individuales del CLI (`--disk-resize` etc.); el maestro exige capacidades, no un subcomando `disk` con verbos |
 
 ## QE-10 snapshots — auditoría por capacidades (mapeada a IDs maestros)

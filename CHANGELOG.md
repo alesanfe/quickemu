@@ -5,6 +5,35 @@ Versioning follows the structured-contract version in `schemas/v1/`.
 
 ## Unreleased
 
+### Added — secondary disk lifecycle (QE-174/188, master backlog)
+
+- **`--create-disk name:size[:format]`**: creates a secondary image
+  in the canonical VM dir (the same `vmdir()` resolution the launcher
+  uses — never the caller's cwd). Bare filenames only: slashes and
+  spaces are rejected because `extra_disks` is a space-separated
+  grammar; sizes take the qemu-img suffix; formats qcow2 (default),
+  raw, vmdk, vdi, vhdx — the launcher's own vocabulary.
+  Existing files are never overwritten
+  (ALREADY_EXISTS); missing qemu-img reports NO_QEMU_IMG.
+- **`--attach-disk path[:format]`**: appends a secondary disk to
+  `extra_disks` — validated parseable via `qemu-img info` (remote
+  URIs pass through; the launcher probes those at boot), duplicates
+  rejected, and attaching the VM's own `disk_img` is refused because
+  opening one image twice corrupts it. Conf rewrite is atomic and
+  style-preserving; applies at next boot; `--dry-run` supported.
+- **`--detach-disk path`**: removes the entry (matching by path part,
+  so `data.qcow2` also detaches `data.qcow2:raw`) and always keeps
+  the image file — deletion stays the user's call.
+- Error-code additions in `docs/error-codes.md`: ALREADY_EXISTS,
+  QEMU_IMG_FAILED, UNREADABLE, RULE_CONFLICT.
+
+### Changed — guest-agent error taxonomy follow-up
+
+- Three legacy guest tests pinned pre-QE-361 behavior (socket-missing
+  always meant "no channel"); they now pin the intentional state-aware
+  taxonomy — a stopped VM reports guest-off, and `guestStatusInfo`
+  always carries `agentState` instead of returning nil.
+
 ### Added — port-forward lifecycle & network diagnosis (master backlog)
 
 - **QE-264 per-rule protocol selection**: the `port_forwards` grammar

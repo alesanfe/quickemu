@@ -235,3 +235,25 @@ which die with their owner). Overlapping intervals are rejected
 (RANGE_TAKEN); release needs the exact lo-hi pair (RANGE_NOT_FOUND).
 `list` grows a `ranges` array; `find` never returns a reserved port;
 launch-time allocation (run and plan modes) skips reserved intervals.
+
+## Secondary disks — `vm.create-disk` / `vm.attach-disk` / `vm.detach-disk`
+
+QE-174/188: the `extra_disks` lifecycle. create-disk takes
+`name:size[:format]` — a bare filename (no slashes, no spaces; they
+would break the space-separated conf grammar), a size with the
+qemu-img suffix (K/M/G/T), and qcow2|raw|vmdk|vdi|vhdx format
+(the launcher's own vocabulary)
+(default qcow2). The image lands in the canonical VM dir (the
+vmdir() resolution launch itself uses). Errors: INVALID_ARGS (bad
+spec), ALREADY_EXISTS (overwrite refused), QEMU_IMG_FAILED,
+NO_QEMU_IMG.
+
+attach-disk takes `path[:format]` — an existing image (validated
+parseable via qemu-img info unless it is a remote URI, which the
+launcher itself probes at boot), appends it to extra_disks
+preserving conf style, and rejects attaching the VM's own disk_img
+(opening the image twice corrupts it) or duplicates (RULE_CONFLICT).
+detach-disk matches by path part — `data.qcow2` also detaches
+`data.qcow2:raw` — removes the entry, and always keeps the image
+file (deletion is the user's call). Both honor --dry-run and emit
+`conf`, `key`, `resulting` in the envelope.
