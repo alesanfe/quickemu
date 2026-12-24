@@ -25,7 +25,7 @@ command envelope with `data.dry: true` and operation-specific plan fields:
 | `--delete-disk` | `vm`, `delete[]`; `noop` when no disk exists |
 | `--disk-resize SIZE` | `disk`, `size`, `currentBytes`, `targetBytes`, `luks` |
 | `--export [FILE]` | `vm`, `export`, `members[]`, `memberCount`, `bytes`, `overwrite`, `luksKey` |
-| `--clone NAME` | `vm`, `clone`, `conf`, `mode` (`config-only`/`linked`/`full`), `full`, `sourceDisk`, optional `targetDisk`/`diskBytes` |
+| `--clone NAME` | `vm`, `clone`, `conf`, `mode` (`config-only`/`linked`/`full`), `full`, `sourceDisk`, optional `targetDisk`/`diskBytes`, `macRegenerated` when the source pins NIC identity |
 | `--snapshot-policy` | `create[]`, `delete[]` (the existing policy dry plan) |
 | `--migrate-conf` | rendered TOML or diff (the existing config dry plan) |
 | `--rename NEWNAME` | `vm`, `targetDir`, `targetConf`, `confRewrite` |

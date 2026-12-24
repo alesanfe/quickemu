@@ -170,7 +170,7 @@ You can also pass optional parameters
 :   Save a screenshot via the QEMU monitor. PNG requires ImageMagick or netpbm.
 
 **--clone \\<newname\\>**
-:   Clone this VM (config, firmware vars, TPM state). The disk becomes a qcow2 backing-file overlay; combine with '--full' to copy it instead.
+:   Clone this VM (config, firmware vars, TPM state). The disk becomes a qcow2 backing-file overlay; combine with '--full' to copy it instead. An explicit 'macaddr'/'mac_addr'/'extra_macs' in the source conf is regenerated for the clone — two guests must never answer the same network address — so pin a specific one in the clone's conf afterwards if needed.
 
 **--full**
 :   With '--clone', copy the disk fully instead of using a backing file

@@ -178,6 +178,10 @@ PNG requires ImageMagick or netpbm.
 Clone this VM (config, firmware vars, TPM state).
 The disk becomes a qcow2 backing\-file overlay; combine with
 \(aq\-\-full\(aq to copy it instead.
+An explicit \(aqmacaddr\(aq/\(aqmac_addr\(aq/\(aqextra_macs\(aq in the
+source conf is regenerated for the clone \(em two guests must never
+answer the same network address \(em so pin a specific one in the
+clone\(aqs conf afterwards if needed.
 .TP
 \f[B]\-\-full\f[R]
 With \(aq\-\-clone\(aq, copy the disk fully instead of using a backing

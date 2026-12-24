@@ -24,7 +24,7 @@ tracker de ejecución. Prioridades y orden: las fases del propio backlog.
 | QE-08 Firmware/arranque | OK/PARCIAL | EFI/SecureBoot/TPM/boot_order/boot_esp existen; NVRAM backup: verificar |
 | QE-09 Almacenamiento | OK/PARCIAL | resize/resize-commit/compact/disk-check/delete-disk/LUKS rekey existen + convert de formato standalone implementado (sesión 8, `--disk-convert` con plan dry-run y rechazo LUKS/exists/noop fail-closed); subcomando unificado: verificar texto maestro |
 | QE-10 Snapshots | OK | árbol, verify, retención (policy+timer), fork, export, consolidate, memstate, aliases — todo existe; confirmar solo items exactos del maestro |
-| QE-11 Clonación/migración | OK/PARCIAL | clone existe en quickemu-vm junto a delete/export/snapshots/create-disk + archive con hashes; regen MAC/identidad: verificar cobertura |
+| QE-11 Clonación/migración | OK/PARCIAL | clone existe en quickemu-vm + regen MAC/identidad implementado (sesión 8: macaddr/mac_addr/extra_macs se regeneran en el clone con OUI 52:54:00, fuente intacta, plan dry-run lo reporta); uuid/serial no existen como claves conf — la identidad a nivel conf es solo MAC |
 | QE-12 Red | OK/PARCIAL | quickemu-net (netns sin root) + registro central de puertos (quickemu-ports); bridge/VLAN/stats: parcial |
 | QE-13/14/15 Display/audio/USB | PARCIAL | launch cubre selectores; enumeración USB y reglas persistentes pendientes |
 | QE-16 Compartición/QGA | PARCIAL | virtiofs/9p/webdav/samba en launch + quickemu-qga existe; gestión multi-carpeta pendiente |

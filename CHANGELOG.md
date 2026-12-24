@@ -65,6 +65,13 @@ Versioning follows the structured-contract version in `schemas/v1/`.
   journal is confirmed `cancelled` with an `OPERATION_CANCELLED` error
   envelope. Terminal journal states are one-way, so a completion that
   races the cancellation can never be silently flipped back
+- Clone network identity regeneration (QE-11): clones no longer inherit
+  an explicit `macaddr`/`mac_addr`/`extra_macs` byte-identical — two
+  guests answering the same address on one segment was the collision
+  cloning exists to avoid. Fresh 52:54:00 QEMU-OUI addresses are
+  generated for the clone only (the source conf is never mutated), the
+  dry-run plan reports `macRegenerated`, and the human output points
+  the user at the clone's conf for pinning a specific one
 - Standalone disk format conversion (QE-09): `quickemu --disk-convert
   <fmt>` converts the primary disk to qcow2/raw/vmdk/vdi/vhdx/qed as a
   new file beside the untouched original, repointing the conf only

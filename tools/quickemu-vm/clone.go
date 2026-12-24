@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/rand"
 	"fmt"
 	"os"
 	"os/exec"
@@ -51,9 +52,16 @@ func cloneVm(dir, name string, full bool, into string) int {
 	}
 	// Copy the config, rewriting references to the old VM directory.
 	if conf != "" {
+		macNote := false
+		if b, err := os.ReadFile(conf); err == nil {
+			macNote = cloneConfHasMAC(string(b))
+		}
 		if err := cloneConf(conf, newConf, vmname, name); err != nil {
 			rollback()
 			die("CLONE_FAILED", err.Error())
+		}
+		if macNote {
+			info(" - Clone network identity regenerated (macaddr/extra_macs) — edit " + name + ".conf to pin a specific one.")
 		}
 	}
 	disk := confDisk(dir)
@@ -119,6 +127,11 @@ func cloneVmDry(dir, name string, full bool, newDir, newConf, vmname string) int
 		"full":       full,
 		"sourceDisk": disk,
 	}
+	if conf := vmConfPath(dir); conf != "" {
+		if b, err := os.ReadFile(conf); err == nil && cloneConfHasMAC(string(b)) {
+			data["macRegenerated"] = true
+		}
+	}
 	if targetDisk != "" {
 		data["targetDisk"] = targetDisk
 		data["diskBytes"] = diskBytes
@@ -132,19 +145,91 @@ func cloneVmDry(dir, name string, full bool, newDir, newConf, vmname string) int
 	default:
 		lines = append(lines, " - disk would use the source image as a backing file: "+disk)
 	}
+	if data["macRegenerated"] == true {
+		lines = append(lines, " - explicit macaddr/extra_macs would be regenerated for the clone's own identity")
+	}
 	lines = append(lines, " - no destination files were created")
 	return dryOK(data, lines...)
 }
 
 // cloneConf copies the conf, rewriting "<src>/" path references to the
-// clone's name.
+// clone's name and regenerating any explicit NIC identity — QE-11: a
+// clone is a distinct machine, and a byte-inherited macaddr/extra_macs
+// means two guests answering the same address on one network segment.
+// Regeneration keeps the user's intent (a stable per-VM MAC) without
+// the collision; the user can always pin a specific one afterwards.
 func cloneConf(conf, newConf, vmname, name string) error {
 	b, err := os.ReadFile(conf)
 	if err != nil {
 		return err
 	}
-	b = []byte(strings.ReplaceAll(string(b), vmname+"/", name+"/"))
-	return os.WriteFile(newConf, b, 0644)
+	body := strings.ReplaceAll(string(b), vmname+"/", name+"/")
+	body = regenCloneMACs(body)
+	return os.WriteFile(newConf, []byte(body), 0644)
+}
+
+// cloneConfHasMAC reports whether the conf carries any explicit NIC
+// identity key — the dry plan surfaces the regeneration before it
+// happens.
+func cloneConfHasMAC(body string) bool {
+	for _, l := range strings.Split(body, "\n") {
+		kv := strings.SplitN(l, "=", 2)
+		if len(kv) != 2 {
+			continue
+		}
+		switch strings.TrimSpace(kv[0]) {
+		case "macaddr", "mac_addr", "extra_macs":
+			if strings.Trim(strings.TrimSpace(kv[1]), `\"' `) != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// newMAC: 52:54:00 QEMU/KVM OUI + crypto-random tail — the same
+// convention virt-manager applies so clone identities are visually
+// recognizable as hypervisor-local.
+func newMAC() string {
+	var b [3]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		// crypto/rand failure is a host-level emergency anywhere else
+		// too; a time-seeded fallback here would only hide it.
+		panic("crypto/rand unavailable: " + err.Error())
+	}
+	return fmt.Sprintf("52:54:00:%02x:%02x:%02x", b[0], b[1], b[2])
+}
+
+// regenCloneMACs rewrites macaddr/mac_addr/extra_macs values in conf
+// text with fresh addresses. Line-oriented like the other conf
+// rewrites: keys keep their exact spelling, values canonicalize to
+// double quotes.
+func regenCloneMACs(body string) string {
+	lines := strings.Split(body, "\n")
+	for i, l := range lines {
+		kv := strings.SplitN(l, "=", 2)
+		if len(kv) != 2 {
+			continue
+		}
+		switch strings.TrimSpace(kv[0]) {
+		case "macaddr", "mac_addr":
+			lines[i] = strings.TrimSpace(kv[0]) + "=\"" + newMAC() + "\""
+		case "extra_macs":
+			v := strings.Trim(strings.TrimSpace(kv[1]), `\"'`)
+			v = strings.TrimPrefix(v, "(")
+			v = strings.TrimSuffix(v, ")")
+			var out []string
+			for _, f := range strings.Fields(v) {
+				if f = strings.Trim(f, `\"'`); f != "" {
+					out = append(out, newMAC())
+				}
+			}
+			if len(out) > 0 {
+				lines[i] = "extra_macs=\"" + strings.Join(out, " ") + "\""
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // cloneDirFiles copies every non-runtime entry of dir into newDir —
