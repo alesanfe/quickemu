@@ -285,6 +285,24 @@ func ppmInfo(b []byte) (w, h, off int, ok bool) {
 		w, h = fields[0], fields[1]
 		off = pos + 1 // single whitespace after maxval
 		if off > 0 && off+3 <= len(b) {
+			// Clamp h to the rows the payload actually holds — the
+			// header is attacker/fuzzer-controlled input and a
+			// declared megapixel frame over a truncated buffer would
+			// otherwise size every scan loop downstream (the w×h
+			// iteration space is what hangs, not the indexing).
+			// Division-first ordering cannot overflow; frames too
+			// truncated degrade to h=0 and every caller's dimension
+			// gate rejects them cheaply. Real screendumps are
+			// complete, so honest frames are unaffected.
+			if w > 0 && h > 0 {
+				avail := len(b) - off
+				if avail < 0 {
+					avail = 0
+				}
+				if realH := avail / 3 / w; h > realH {
+					h = realH
+				}
+			}
 			return w, h, off, true
 		}
 	}
@@ -313,7 +331,7 @@ func regionChanged(before, after []byte) bool {
 			i := boff + (y*aw+x)*3
 			j := aoff + (y*aw+x)*3
 			if i+2 >= len(before) || j+2 >= len(after) {
-				continue
+				break
 			}
 			d := 0
 			for k := 0; k < 3; k++ {
@@ -352,7 +370,7 @@ func ppmTextEdges(b []byte) int {
 			i := off + (y*w+x)*3
 			j := off + (y*w+x-1)*3
 			if i+2 >= len(b) || j+2 >= len(b) {
-				continue
+				break
 			}
 			d := abs3(int(b[i])-int(b[j])) +
 				abs3(int(b[i+1])-int(b[j+1])) +
@@ -383,7 +401,7 @@ func screenBlack(b []byte) bool {
 		for x := 0; x < w; x += 6 {
 			i := off + (y*w+x)*3
 			if i+2 >= len(b) {
-				continue
+				break
 			}
 			// Rec.601 luma scaled ×256 for integer math.
 			lum := int(b[i])*77 + int(b[i+1])*150 + int(b[i+2])*29

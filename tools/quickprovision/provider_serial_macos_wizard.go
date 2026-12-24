@@ -148,7 +148,7 @@ func countListRows(b []byte, w, h int) int {
 			i := off + (y*w+x)*3
 			j := off + (y*w+x-1)*3
 			if i+2 >= len(b) || j+2 >= len(b) {
-				continue
+				break
 			}
 			d := abs3(int(b[i])-int(b[j])) +
 				abs3(int(b[i+1])-int(b[j+1])) +
