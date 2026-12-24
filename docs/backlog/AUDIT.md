@@ -18,7 +18,7 @@ tracker de ejecución. Prioridades y orden: las fases del propio backlog.
 | QE-01 API/CLI/contratos | **OK/PARCIAL** | Contrato JSON v1 versionado + códigos estables + API REST existen. QE-018/019 implementados en API v1, QE-021 cubre toda la superficie de mutaciones de filesystem (incl. familia snapshot completa) con rechazo fail-closed solo para operaciones live-guest/runtime, QE-009 cancelación uniforme real y QE-020 batch genérico CLI+API implementados. Quedan pendientes QE-011/012 (versiones JSON unificadas), QE-013..017 parciales y QE-023/024/025 (negociación/OpenAPI) |
 | QE-02 Detección de host | **OK** (sesión 7) | Host Capability Report con razones implementado en `--host-info` (features matrix + accel + detecciones nuevas); QE-051/053 (P1) quedan como follow-up |
 | QE-03 Ciclo de vida | OK/PARCIAL | Máquina de estados formal completa + autostart + migración en vivo existen (ver detalle abajo); salud unificada continua: parcial |
-| QE-04 Suspensión | VERIFICAR | pausa QEMU trivial; guardado de estado RAM pendiente casi seguro |
+| QE-04 Suspensión | **OK** (verificado sesión 8) | guardado de estado RAM implementado: doSuspend vía QMP stop+migrate a fichero .state.gz con fallback monitor HMP humano, doResume relanza con -incoming; pidfile limpio; tests TestSuspendHappyPath/TestResumeSuspendedLaunchesIncoming verdes |
 | QE-05 Perfiles hardware | PARCIAL | quickprovision usa perfiles de provisión; perfiles de hardware reutilizables como tal: verificar |
 | QE-06/07 CPU/RAM | PARCIAL | cores/ram en conf + pinning existe en launch; NUMA/hugepages ausentes |
 | QE-08 Firmware/arranque | OK/PARCIAL | EFI/SecureBoot/TPM/boot_order/boot_esp existen; NVRAM backup: verificar |
