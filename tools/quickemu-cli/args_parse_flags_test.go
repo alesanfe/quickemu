@@ -25,7 +25,8 @@ func resetCLI(t *testing.T) {
 		snapshotLinked, memFlag      bool
 		quiesceFlag                  bool
 		snapshotDesc, policyVerb     string
-		statusQuoFlag                bool
+		statusQuoFlag, dryRunFlag    bool
+		guest                        guestState
 		ssh                          sshState
 	}
 	old := saved{
@@ -37,7 +38,7 @@ func resetCLI(t *testing.T) {
 		snapshotLinked: cli.snapshotLinked, memFlag: cli.memFlag,
 		quiesceFlag: cli.quiesceFlag, snapshotDesc: cli.snapshotDesc,
 		policyVerb: cli.policyVerb, statusQuoFlag: cli.statusQuoFlag,
-		ssh: cli.ssh,
+		dryRunFlag: cli.dryRunFlag, guest: cli.guest, ssh: cli.ssh,
 	}
 	cli.vmConf, cli.outFmt = "", "text"
 	cli.actions, cli.shortcutOpts = nil, nil
@@ -47,6 +48,8 @@ func resetCLI(t *testing.T) {
 	cli.snapshotDest, cli.snapshotDesc, cli.policyVerb = "", "", ""
 	cli.snapshotLinked, cli.memFlag, cli.quiesceFlag = false, false, false
 	cli.statusQuoFlag = false
+	cli.dryRunFlag = false
+	cli.guest = guestState{}
 	cli.ssh = sshState{}
 	t.Cleanup(func() {
 		cli.vmConf, cli.outFmt = old.vmConf, old.outFmt
@@ -59,6 +62,8 @@ func resetCLI(t *testing.T) {
 		cli.snapshotLinked, cli.memFlag, cli.quiesceFlag =
 			old.snapshotLinked, old.memFlag, old.quiesceFlag
 		cli.statusQuoFlag = old.statusQuoFlag
+		cli.dryRunFlag = old.dryRunFlag
+		cli.guest = old.guest
 		cli.ssh = old.ssh
 	})
 }

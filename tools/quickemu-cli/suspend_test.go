@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -33,6 +32,7 @@ esac
 exit 0`
 	launch := `#!/bin/sh
 if [ -n "$QE_LAUNCH_CONF" ]; then cat "$1" > "$QE_LAUNCH_CONF" 2>/dev/null; fi
+if [ -n "$QE_LAUNCH_OVERRIDES" ]; then printf '%s' "$QE_CONF_OVERRIDES" > "$QE_LAUNCH_OVERRIDES" 2>/dev/null; fi
 echo "launch stub $@"
 exit 0`
 	for n, s := range map[string]string{
@@ -97,14 +97,15 @@ func TestResumeSuspendedLaunchesIncoming(t *testing.T) {
 	if !suspendedState() {
 		t.Fatal("fixture must read as suspended")
 	}
-	cap := filepath.Join(vd, "cap.conf")
-	t.Setenv("QE_LAUNCH_CONF", cap)
+	cap := filepath.Join(vd, "launch-overrides.json")
+	t.Setenv("QE_LAUNCH_OVERRIDES", cap)
 	if rc := actResumeSuspended(); rc != 0 {
 		t.Fatalf("resume rc=%d", rc)
 	}
 	b, err := os.ReadFile(cap)
-	if err != nil || !strings.Contains(string(b), `resume_from="`+img+`"`) {
-		t.Fatalf("launch conf missing resume_from: %q", b)
+	var over map[string]string
+	if err != nil || json.Unmarshal(b, &over) != nil || over["resume_from"] != img {
+		t.Fatalf("launch overrides missing resume_from: %v %q", err, b)
 	}
 	// The image is single-use — a stale copy resumed over a modified
 	// disk is silent corruption.

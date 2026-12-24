@@ -262,7 +262,7 @@ func TestVsockEmitAndRegistry(t *testing.T) {
 	if !strings.HasSuffix(reg, "vsock-cids") {
 		t.Fatalf("registry must be the ports sibling: %s", reg)
 	}
-	c := Conf{"vsock": "auto", "_vmname": "vm"}
+	c := Conf{"vsock": "auto", "_vmname": "vm", "_run": "1"}
 	a := vsockArgs(c)
 	if len(a) != 2 || !strings.HasPrefix(a[1], "vhost-vsock-pci,guest-cid=") {
 		t.Fatalf("vsock emit %v", a)
@@ -277,7 +277,7 @@ func TestVsockEmitAndRegistry(t *testing.T) {
 		t.Fatalf("cid %d must be reserved", n)
 	}
 	// Next auto-allocation must skip the taken CID.
-	c2 := Conf{"vsock": "auto", "_vmname": "vm2"}
+	c2 := Conf{"vsock": "auto", "_vmname": "vm2", "_run": "1"}
 	_ = vsockArgs(c2)
 	var n2 int
 	fmt.Sscanf(c2["_vsock_cid"], "%d", &n2)
@@ -285,7 +285,7 @@ func TestVsockEmitAndRegistry(t *testing.T) {
 		t.Fatalf("double allocation: %d", n2)
 	}
 	// Explicit CID emits verbatim.
-	c3 := Conf{"vsock": "42", "_vmname": "vm3"}
+	c3 := Conf{"vsock": "42", "_vmname": "vm3", "_run": "1"}
 	a = vsockArgs(c3)
 	if !has(a, "guest-cid=42") {
 		t.Fatalf("explicit cid %v", a)
@@ -297,6 +297,18 @@ func TestVsockEmitAndRegistry(t *testing.T) {
 	// vsock=off → nothing.
 	if vsockArgs(Conf{"vsock": "off"}) != nil {
 		t.Fatal("vsock=off must emit nothing")
+	}
+}
+
+func TestVsockPlanModeDoesNotReserve(t *testing.T) {
+	regEnv(t) // isolates QE_PORT_REGISTRY; cidRegistry sits beside it
+	c := Conf{"vsock": "auto", "_vmname": "vm", "_run": ""}
+	a := vsockArgs(c)
+	if len(a) != 2 || c["_vsock_cid"] == "" {
+		t.Fatalf("plan mode must still resolve a CID: %v", a)
+	}
+	if _, err := os.Stat(cidRegistry()); !os.IsNotExist(err) {
+		t.Fatalf("plan mode created the CID registry: %v", err)
 	}
 }
 

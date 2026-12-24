@@ -35,6 +35,10 @@ func run() int {
 			outputJSON = true
 			args = append(args[:i], args[i+1:]...)
 			i--
+		} else if args[i] == "--dry-run" {
+			dryRun = true
+			args = append(args[:i], args[i+1:]...)
+			i--
 		}
 	}
 	if len(args) < 2 {
@@ -56,6 +60,9 @@ func run() int {
 	}[op]
 	if opCmd == "" {
 		opCmd = "vm." + op
+	}
+	if dryRun && dryRunUnsupported(op, args) {
+		die("DRY_RUN_UNSUPPORTED", op+" does not support dry-run")
 	}
 	if f, ok := vmOps[op]; ok {
 		return f(dir, args)
@@ -337,10 +344,36 @@ func opResize(dir string, args []string) int {
 		return 1
 	}
 	argv := []string{"resize"}
+	luks := false
+	var imgArgs []string
 	if s := luksImgArgs(disk); s != nil {
+		luks = true
+		imgArgs = s
 		argv = append(argv, s...)
 	} else {
 		argv = append(argv, disk)
+	}
+	if dryRun {
+		if _, err := exec.LookPath("qemu-img"); err != nil {
+			die("NO_QEMU_IMG", "qemu-img not found on PATH")
+		}
+		current, format, err := qemuDiskVirtualSize(disk, imgArgs)
+		if err != nil {
+			die("VERIFY_FAILED", "cannot inspect "+disk+" before resize: "+err.Error())
+		}
+		target, err := parseQemuResizeSizeForHost(args[2], current)
+		if err != nil {
+			die("INVALID_ARGS", err.Error())
+		}
+		if format == "qcow2" && target%512 != 0 {
+			die("INVALID_ARGS", "qcow2 resize sizes must be a multiple of 512 bytes")
+		}
+		return dryOK(map[string]any{
+			"disk": disk, "size": args[2], "luks": luks,
+			"currentBytes": current, "targetBytes": target,
+		},
+			" - Would resize "+disk+" to "+args[2]+".",
+			"             No disk bytes or metadata were changed.")
 	}
 	if err := execCommand("qemu-img", append(argv, args[2])...).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "ERROR! Failed to resize "+disk+".")
@@ -551,7 +584,7 @@ func opSnapshotRegister(dir string, args []string) int {
 }
 
 func opSnapshotPolicy(dir string, args []string) int {
-	verb, dry := "run", false
+	verb, dry := "run", dryRun
 	for _, a := range args[2:] {
 		if a == "--dry" {
 			dry = true

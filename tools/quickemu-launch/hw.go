@@ -337,7 +337,7 @@ func planPorts(c Conf, t OsTuning) {
 		return // none/bridge/passt have no user-netdev forwards
 	}
 	fwd := ""
-	if p := firstFreePort(c.get("ssh_port", ""), 22220, 22319, c["_vmname"]); p != "" {
+	if p := firstFreePortMode(c.get("ssh_port", ""), 22220, 22319, c["_vmname"], c["_run"] == "1", c); p != "" {
 		// ssh_access picks the bind address (local→loopback,
 		// remote→wildcard, otherwise a specific interface IP).
 		addr, sshHost := "127.0.0.1", "localhost"
@@ -396,6 +396,19 @@ func planPorts(c Conf, t OsTuning) {
 // layout) — registerTapFd returns the child-side number so the
 // -netdev tap,fd=N arg lines up with the spawn's ExtraFiles order.
 func qenetTap(c Conf, nm, id string, vid int) string {
+	if c["_run"] != "1" {
+		// A tap fd is execution state: requesting one allocates host TAP
+		// plumbing, and the real path may even auto-provision the managed
+		// network. Plan mode therefore emits the same fd numbering QEMU
+		// would receive without contacting the qenet agent. The printed
+		// invocation is a plan, not an executable command with live fds.
+		n := 0
+		for c["_tapplan_"+strconv.Itoa(n)] != "" {
+			n++
+		}
+		c["_tapplan_"+strconv.Itoa(n)] = "1"
+		return "tap,fd=" + strconv.Itoa(3+n) + ",id=" + id
+	}
 	tap := func() (int, error) {
 		if vid > 0 {
 			return qelib.NetTapFdVlan(nm, vid)
@@ -688,29 +701,54 @@ func qemuVersionShort(arch string) int {
 // touching real sockets.
 var netListen = net.Listen
 
-// firstFreePort: returns p if set, else the first free TCP port in
-// [lo,hi] — the ssh/SPICE callers of get_port parity: the pick runs
-// under the registry lock, skips reservations owned by live VMs and
-// records its own so concurrent instances cannot double-allocate.
-// vmname lands in the reservation record (pid ts instance vm).
+// firstFreePort returns p if set, else picks the first free TCP port
+// in [lo,hi]. Direct unit callers keep the historical reserving
+// behavior; production launch paths use firstFreePortMode with _run.
 func firstFreePort(p string, lo, hi int, vmname string) string {
+	return firstFreePortMode(p, lo, hi, vmname, true)
+}
+
+// firstFreePortMode implements the ssh/SPICE get_port parity. Run mode
+// takes the registry lock, skips reservations owned by live VMs and
+// records its own so concurrent instances cannot double-allocate.
+// Plan mode makes the same point-in-time choice without creating or
+// mutating the registry (QE-021).
+func firstFreePortMode(p string, lo, hi int, vmname string, reserve bool, plan ...Conf) string {
 	if p != "" {
 		return p
 	}
-	if !portRegistryLock() {
-		fmt.Fprintln(os.Stderr, "ERROR! Could not acquire the port allocation lock.")
-		return ""
+	var planConf Conf
+	if len(plan) > 0 {
+		planConf = plan[0]
 	}
-	defer portRegistryUnlock()
-	for port := lo; port <= hi; port++ {
-		if portRegistryTaken(port) {
-			continue
+	if !reserve {
+		for port := lo; port <= hi; port++ {
+			if registryTakenReadOnly(portRegistry(), port) || planPortClaimed(planConf, port) {
+				continue
+			}
+			ln, err := netListen("tcp", fmt.Sprintf(":%d", port))
+			if err == nil {
+				ln.Close()
+				claimPlanPort(planConf, port)
+				return fmt.Sprint(port)
+			}
 		}
-		ln, err := netListen("tcp", fmt.Sprintf(":%d", port))
-		if err == nil {
-			ln.Close()
-			portRegistryReserve(port, os.Getpid(), "", vmname)
-			return fmt.Sprint(port)
+	} else {
+		if !portRegistryLock() {
+			fmt.Fprintln(os.Stderr, "ERROR! Could not acquire the port allocation lock.")
+			return ""
+		}
+		defer portRegistryUnlock()
+		for port := lo; port <= hi; port++ {
+			if portRegistryTaken(port) {
+				continue
+			}
+			ln, err := netListen("tcp", fmt.Sprintf(":%d", port))
+			if err == nil {
+				ln.Close()
+				portRegistryReserve(port, os.Getpid(), "", vmname)
+				return fmt.Sprint(port)
+			}
 		}
 	}
 	fmt.Fprintf(os.Stderr, "ERROR! No free host port in range %d-%d.\n", lo, hi)

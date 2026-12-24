@@ -5,9 +5,23 @@ documento. El usuario tiene el backlog maestro completo (1.421 items:
 QE-001..560, QG-001..100, GUI-001..825, INT-001..036) — pedírselo si hace
 falta el texto exacto de algún item; el AUDIT.md ya tiene el estado por épico.
 
-## Estado del programa (2026-12-23, tercera sesión — drift qespec RESUELTO)
+## Estado del programa (2026-12-23, cuarta sesión — QE-018/019/021 implementados)
 
-- Master tiene ~16 commits locales sin push incluyendo la curación integral
+- QE-018 (paginación), QE-019 (filtros) y QE-021 (dry-run transversal) están
+  implementados, verificados y commiteados en este cambio con QEVersion
+  5.4.0, junto con docs/contrato/esquema/tests. Ver sección "Sesión 4" de
+  AUDIT.md, que registra la verificación final pre-commit: gate verde en 22
+  módulos con rojo único ambiental (`quickprovision` real-guest, sin diff) y
+  `quickget-vm` verde aislado tras un deadlock ambiental del go tool.
+- QEVersion sube a 5.4.0 en este cambio: añade superficie nueva de API/CLI
+  sin romper compatibilidad de las formas legacy (minor).
+- La revisión final endureció QE-021: el plan de arranque en seco ya no
+  materializa `<vmdir>`, sockets, reservas de puertos/CID, TLS ni TAPs/redes
+  qenet; tampoco detiene un virtiofsd existente al evaluar fallback 9p. Además
+  los overrides CLI viajan como JSON interno en `QE_CONF_OVERRIDES` en vez de
+  un `.<vm>.cli.conf` transitorio. Es un cambio interno de todos los arranques
+  y está cubierto por tests de launcher/CLI más contrato qespec.
+- Master tiene 17 commits locales sin push incluyendo la curación integral
   del drift qespec (20044f55), el suelo de recursos kdeneon (9f5b3130) y
   el fix de producto de shares extras (4477e952, QEVersion 5.3.1).
 - DRIFT QESPEC CERRADO: 11/11 tests de datos/plan verdes (bijection, layouts,
@@ -18,14 +32,13 @@ falta el texto exacto de algún item; el AUDIT.md ya tiene el estado por épico.
 - BUG DE PRODUCTO corregido: share_dirs/[[share]] se tragaban silenciosamente
   cuando ~/Public no existía en el host (fileshareArgs early-return). CI
   runners no tienen ~/Public — esto hubiera fallado siempre allí.
-- QE-01 completado: QE-021 dry-run es solo launch+config-migrate+snapshot-policy
-  (PARCIAL confirmado); QE-022 imprime argv QEMU completo (OK); QE-004/025
-  verificados. QE-018 paginación y QE-019 filtros AUSENTES confirmados
-  (sin filter/query/limit/offset en endpoints.go).
-- QE-03/09/10 auditados por capacidades (tablas en AUDIT.md) — los resúmenes
-  de épico estaban DESACTUALIZADOS: autostart, máquina de estados formal,
-  árbol/retención/verify/fork de snapshots YA existen. Falta mapear a IDs
-  exactos del maestro — PEDIR al usuario el texto de QE-03/09/10.
+- QE-01: QE-022 imprime argv QEMU completo (OK); QE-004/025 verificados.
+  Los huecos QE-018/QE-019/QE-021 estaban confirmados ausentes y ahora están
+  implementados en el árbol de trabajo (pendiente commit/verificación).
+- QE-03/09/10 auditados por capacidades (tablas en AUDIT.md) y ya mapeados
+  a IDs exactos del backlog maestro en sesión 4. Los resúmenes de épico
+  estaban DESACTUALIZADOS: autostart, máquina de estados formal, árbol,
+  retención, verify y fork de snapshots YA existen.
 - CI causa raíz ENCONTRADA: GitHub auto-deshabilitó Actions en el fork por
   inactividad (HTTP 422 en dispatch, 0 runs desde 25-oct aunque la API de
   permisos diga enabled:true). NO es fixable por API — el usuario debe hacer
@@ -61,8 +74,17 @@ falta el texto exacto de algún item; el AUDIT.md ya tiene el estado por épico.
   * TestRunEndToEndRealGuest (quickprovision, 220s): integracion real
     docker+qemu+descarga. Self-skips sin docker/qemu — pero GH runners
     traen docker y ci.yml instala qemu, asi que CORRERA en ci.yml. En WSL
-    falla con rc=1 (sospecha: KVM anidado parcial / RAM capada 8GB).
+    falla con rc=1/timeout (sospecha: KVM anidado parcial / RAM capada 8GB).
     CI real arbitra; si falla alli, investigar con logs.
+  * quickemu-api TestEndpoints/TestVMCmdValidation: NO herméticos si encuentran
+    un quickemu-launch instalado antes en PATH; pueden arrancar QEMU reales en
+    SPICE 5930/5931 y envenenar una pasada posterior de qespec. Verificado en
+    sesión 4. Apagar esas VMs desechables tras el test o aislar el harness en
+    un commit futuro; no es regression del trabajo QE-018/019/021.
+  * quickemu-net TestDHCPLeaseLive: falla también aislado en WSL porque la
+    sonda manda un único DHCPDISCOVER justo tras crear el TAP; dnsmasq queda
+    bound pero la oferta nunca llega. Parece race/entorno de namespace WSL,
+    no diff de sesión 4. Investigar retry de la sonda o harness en sesión aparte.
   * CONTABILIDAD FINAL gate WSL: build rc=0 todos los modulos; 19/23
     verdes (todo quickemu-*, quickget-cli/catalog/c, quickreport, qelib,
     dev). Rojos: qespec (drift datos + 2 e2e env-suspected), quickget-vm
@@ -77,22 +99,21 @@ falta el texto exacto de algún item; el AUDIT.md ya tiene el estado por épico.
 
 ## Cola ordenada
 
-1. ~~Auditar QE-03/09/10~~ hecho por capacidades — falta texto maestro para IDs.
-2. ~~Verificar `--dry-run`~~ hecho.
-3. **Reactivar CI** — UNICO bloqueo restante: (a) click del usuario en la
+1. ~~Cerrar el cambio de QE-018/019/021~~ — HECHO: auditoría estática del
+   diff completa, verificación final en copia byte-exacta y commit con
+   QEVersion 5.4.0 (contabilidad en AUDIT.md, sección "Sesión 4").
+2. **Reactivar CI** — bloqueo de plataforma: (a) click del usuario en la
    pestaña Actions del fork, (b) push de los commits, (c) observar primer
    run — qespec debe quedar VERDE (drift curado); los rojos esperables son
    solo los tests ambientales de integración ya documentados (real-guest
    docker+qemu, flakes de timing bajo carga). CI arbitra.
-3b. ~~Workstream drift qespec~~ — RESUELTO en sesión 3 (AUDIT.md tiene el
-   detalle completo de la curación).
-4. Health checks catálogo QG-084..096 — la automatización YA EXISTE
+3. Health checks catálogo QG-084..096 — la automatización YA EXISTE
    (catalog-health.yml semanal) pero los workflows `schedule` NO corren en
    forks (limitación de plataforma + auto-disable a 60 días). Decidir:
    dispatch manual periódico, cron externo que dispare por API, runner propio,
    o desvincular el fork (detached). Es decisión del usuario.
-5. Implementar huecos P0 confirmados: paginación (QE-018), filtros (QE-019),
-   dry-run transversal (QE-021) — pedir texto exacto de items al usuario.
+4. Continuar la fase 1 del backlog maestro tras commitear QE-018/019/021,
+   priorizando huecos P0 auditados de backend antes que ampliaciones P1/P2.
 
 ## Entorno y verificación (Windows + WSL)
 

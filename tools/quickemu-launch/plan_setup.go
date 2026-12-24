@@ -16,7 +16,7 @@ import (
 
 func loadPlan() *launchPlan {
 	confPath := os.Args[1]
-	conf := applyPresets(parseConf(confPath))
+	conf := applyPresets(consumeEnvOverrides(parseConf(confPath)))
 	conf["_vmdir"] = vmDir(conf, confPath)
 	conf["_vmname"] = cliName(strings.TrimSuffix(filepath.Base(confPath), filepath.Ext(confPath)))
 	// display_param_check (commands.sh): braille->sdl+xhci, platform
@@ -45,23 +45,24 @@ func loadPlan() *launchPlan {
 	p := &launchPlan{confPath: confPath, conf: conf}
 	p.dir = filepath.Dir(confPath)
 	p.vmdir = conf["_vmdir"]
-	if err := os.MkdirAll(p.vmdir, 0o755); err != nil {
-		fmt.Fprintf(os.Stderr, "ERROR! Cannot create VM dir %s: %v\n", p.vmdir, err)
-		os.Exit(1)
-	}
-	resolvePublic(conf)
-
-	// The virtiofsd spawn itself happens at the start_virtiofsd
-	// position in the configure sequence (after storageEcho) — linux
-	// guest + resolved PUBLIC + no ISO + daemon available.
+	// The virtiofsd/swtpm spawns happen at their configure-sequence
+	// positions: run mode creates the state scaffolding and starts the
+	// daemons so the sockets exist when QEMU launches; plan mode only
+	// resolves the paths it prints and must leave the filesystem as it
+	// found it (QE-021 dry-run purity).
 	p.runMode = len(os.Args) > 2 && os.Args[2] == "--run"
-	// swtpm decision mirrors virtiofsd (configure_tpm): spawn the daemon
-	// before arg assembly on --run so the socket exists when the chardev
-	// is emitted (swtpm_socket_ready). Plan mode always emits.
 	conf["_run"] = ""
 	if p.runMode {
 		conf["_run"] = "1"
 	}
+	if p.runMode {
+		if err := os.MkdirAll(p.vmdir, 0o755); err != nil {
+			fmt.Fprintf(os.Stderr, "ERROR! Cannot create VM dir %s: %v\n", p.vmdir, err)
+			os.Exit(1)
+		}
+	}
+	resolvePublic(conf)
+
 	p.vmname = cliName(strings.TrimSuffix(filepath.Base(confPath), filepath.Ext(confPath)))
 	p.osName = strings.ToLower(conf.get("guest_os", "linux"))
 	p.arch = conf.get("arch", "x86_64")
@@ -69,12 +70,15 @@ func loadPlan() *launchPlan {
 	// path under the unix sun_path limit no matter how long the VM
 	// name or deep the workdir (<vm>-agent.sock overflowed it). The
 	// vm sidecar lets socket-only readers attribute the dir when
-	// basename(dir) != vm name.
-	if err := os.MkdirAll(filepath.Join(p.vmdir, qelib.SockSubdir), 0o700); err != nil {
-		fmt.Fprintf(os.Stderr, "ERROR! Cannot create socket dir %s: %v\n", p.vmdir, err)
-		os.Exit(1)
+	// basename(dir) != vm name. Both are launch state, so plan mode
+	// neither creates the directory nor writes the sidecar.
+	if p.runMode {
+		if err := os.MkdirAll(filepath.Join(p.vmdir, qelib.SockSubdir), 0o700); err != nil {
+			fmt.Fprintf(os.Stderr, "ERROR! Cannot create socket dir %s: %v\n", p.vmdir, err)
+			os.Exit(1)
+		}
+		os.WriteFile(filepath.Join(p.vmdir, qelib.SockSubdir, "vm"), []byte(p.vmname+"\n"), 0o600)
 	}
-	os.WriteFile(filepath.Join(p.vmdir, qelib.SockSubdir, "vm"), []byte(p.vmname+"\n"), 0o600)
 	p.sockPreflight()
 	return p
 }

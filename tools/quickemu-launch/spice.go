@@ -37,17 +37,18 @@ func spicePortsExhausted() {
 // the VM's identity stable.
 func spiceTLSDir(dir string) string { return filepath.Join(dir, "tls") }
 
-func ensureSpiceTLS(dir, vmname string) error {
-	required := []string{"ca-cert.pem", "server-cert.pem", "server-key.pem"}
-	complete := true
-	for _, f := range required {
+func spiceTLSComplete(dir string) bool {
+	for _, f := range []string{"ca-cert.pem", "server-cert.pem", "server-key.pem"} {
 		st, err := os.Stat(filepath.Join(dir, f))
 		if err != nil || st.Size() == 0 {
-			complete = false
-			break
+			return false
 		}
 	}
-	if complete {
+	return true
+}
+
+func ensureSpiceTLS(dir, vmname string) error {
+	if spiceTLSComplete(dir) {
 		return nil
 	}
 	ssl, err := exec.LookPath("openssl")
@@ -116,9 +117,19 @@ func spiceTLSSuffix(c Conf, dir, vmname string) (opts, caFile string) {
 		return "", ""
 	}
 	tlsDir := spiceTLSDir(dir)
-	if err := ensureSpiceTLS(tlsDir, vmname); err != nil {
-		fmt.Printf(" - ERROR!    spice_tls=on but TLS material cannot be prepared: %v\n", err)
-		os.Exit(1)
+	if c["_run"] == "1" {
+		if err := ensureSpiceTLS(tlsDir, vmname); err != nil {
+			fmt.Printf(" - ERROR!    spice_tls=on but TLS material cannot be prepared: %v\n", err)
+			os.Exit(1)
+		}
+	} else if !spiceTLSComplete(tlsDir) {
+		// Plan mode validates that the material can be produced, but the
+		// CA/key/cert files themselves are launch state and must not be
+		// written by a dry-run.
+		if _, err := exec.LookPath("openssl"); err != nil {
+			fmt.Printf(" - ERROR!    spice_tls=on but TLS material cannot be prepared: openssl not found — install it or unset spice_tls\n")
+			os.Exit(1)
+		}
 	}
 	chans := []string{"main", "display", "inputs", "cursor",
 		"playback", "record", "smartcard", "usbredir"}
@@ -167,7 +178,7 @@ func spiceArgs(c Conf, dir, vmname, osName string) []string {
 				if addr == "remote" {
 					addr = ""
 				}
-				port := firstFreePort(c.get("spice_port", ""), 5930, 5939, vmname)
+				port := firstFreePortMode(c.get("spice_port", ""), 5930, 5939, vmname, c["_run"] == "1", c)
 				if port == "" {
 					spicePortsExhausted()
 				}
@@ -191,7 +202,7 @@ func spiceArgs(c Conf, dir, vmname, osName string) []string {
 			default:
 				addr = access
 			}
-			port := firstFreePort(c.get("spice_port", ""), 5930, 5939, vmname)
+			port := firstFreePortMode(c.get("spice_port", ""), 5930, 5939, vmname, c["_run"] == "1", c)
 			if port == "" {
 				spicePortsExhausted()
 			}

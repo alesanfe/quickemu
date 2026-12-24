@@ -139,7 +139,7 @@ func actGuestIP() int {
 		if err != nil {
 			return guestEmitErr("vm.ip", "ip", err)
 		}
-		if cli.guest.ip.iface == "" {
+		if cli.guest.ip.iface == "" && !cli.dryRunFlag {
 			ipCacheWrite(v4, v6)
 		}
 	}

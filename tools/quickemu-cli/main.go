@@ -61,6 +61,15 @@ func main() {
 		if cli.statusQuoFlag {
 			// `--status-quo` alone means "save state to conf" — write
 			// the CLI overrides back; never boot.
+			if cli.dryRunFlag {
+				msg := "status-quo does not support --dry-run; no changes were executed"
+				if jsonRequested() {
+					emitFail("vm.status-quo", "DRY_RUN_UNSUPPORTED", msg)
+				} else {
+					fmt.Println("ERROR! " + msg)
+				}
+				os.Exit(1)
+			}
 			os.Exit(actStatusQuo())
 		}
 		if cli.dryRunFlag {
@@ -118,6 +127,17 @@ func fixupVMConf() {
 // child's own envelope doesn't concatenate; the run reports a single
 // composite envelope afterwards.
 func runActions() int {
+	// Composite JSON runs capture per-action stdout so the invocation can
+	// still end in one envelope. Validate dry-run support before entering
+	// that capture: otherwise the unsupported action's typed rejection is
+	// swallowed and re-emitted as the generic composite action_failed.
+	if cli.dryRunFlag {
+		for _, act := range cli.actions {
+			if !dryRunActionAllowed(act) {
+				return rejectDryRunAction(act)
+			}
+		}
+	}
 	if cli.outFmt == "json" && len(cli.actions) > 1 {
 		name := compositeEmitName(cli.actions)
 		out, rcv := captureStdout(runAllActions)
@@ -184,7 +204,13 @@ func captureStdout(fn func() int) (string, int) {
 }
 
 func runAllActions() int {
-	runtimeCleanup()
+	// Dry-run validates and reports plans only. The cleanup/reconcile
+	// pass itself reaps stale runtime artifacts and writes machine
+	// transitions, so it is part of the real execution path, not of a
+	// no-write validation run.
+	if !cli.dryRunFlag {
+		runtimeCleanup()
+	}
 	rcv := 0
 	for _, act := range cli.actions {
 		if act == "start" {
@@ -193,6 +219,10 @@ func runAllActions() int {
 			} else {
 				rcv = actLaunch()
 			}
+			continue
+		}
+		if cli.dryRunFlag && !dryRunActionAllowed(act) {
+			rcv = rejectDryRunAction(act)
 			continue
 		}
 		// Host-level cli.actions do not need --vm (early-action parity:
@@ -230,23 +260,29 @@ func runAllActions() int {
 			"vm_stats": true,
 		}
 		if fn := dispatch(act); fn != nil {
-			if locked[act] && !vmLockAcquireOp(act) {
+			takeExclusive := locked[act] && !cli.dryRunFlag
+			takeShared := shared[act] && !locked[act] && !cli.dryRunFlag
+			if takeExclusive && !vmLockAcquireOp(act) {
 				rcv = 1
 				continue
 			}
-			if shared[act] && !locked[act] && !vmLockAcquireShared(act) {
+			if takeShared && !vmLockAcquireShared(act) {
 				rcv = 1
 				continue
 			}
 			// QE-104: structured JSONL action records — start/done|fail
 			// per dispatch, independent of the human output stream.
-			qlogActionStart(act)
+			if !cli.dryRunFlag {
+				qlogActionStart(act)
+			}
 			r := fn()
-			qlogActionDone(act, r)
-			if locked[act] {
+			if !cli.dryRunFlag {
+				qlogActionDone(act, r)
+			}
+			if takeExclusive {
 				vmLockRelease()
 			}
-			if shared[act] && !locked[act] {
+			if takeShared {
 				vmLockReleaseShared()
 			}
 			if r != 0 {

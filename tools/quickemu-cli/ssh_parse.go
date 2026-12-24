@@ -128,6 +128,8 @@ func sshShared(tail []string) []string {
 			return rest
 		case "--vm":
 			cli.vmConf = val()
+		case "--dry-run", "--echo":
+			cli.dryRunFlag = true
 		case "--format":
 			f := val()
 			if f != "json" && f != "human" && f != "text" {
@@ -199,6 +201,8 @@ func sshParseConfig(tail []string) {
 		switch a {
 		case "--vm":
 			cli.vmConf = val()
+		case "--dry-run", "--echo":
+			cli.dryRunFlag = true
 		case "--format":
 			f := val()
 			if f != "json" && f != "human" && f != "text" {

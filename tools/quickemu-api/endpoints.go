@@ -37,15 +37,31 @@ func handleCapabilities(w http.ResponseWriter, _ *http.Request) {
 			"/v1/capabilities", "/v1/health",
 		},
 		"experimental": []string{"stats", "events"},
+		"queries": map[string]any{
+			"pagination": []string{"limit", "offset"},
+			"vmFilters":  []string{"state", "os", "guest_os", "location"},
+		},
 	}})
 }
 
 // handleOps: GET /v1/ops — the cross-VM operation journal (QE-080).
-func handleOps(w http.ResponseWriter, _ *http.Request) {
+func handleOps(w http.ResponseWriter, r *http.Request) {
 	ops := allOps()
 	out := make([]*opRec, 0, len(ops))
 	out = append(out, ops...)
-	write(w, 200, map[string]any{"data": map[string]any{"operations": out}})
+	data := map[string]any{"operations": out}
+	q := r.URL.Query()
+	if queryActive(q, "limit", "offset") {
+		page, err := parsePageParams(q)
+		if err != nil {
+			writeInvalidArgument(w, err.Error())
+			return
+		}
+		out, pagination := paginateSlice(out, page)
+		data["operations"] = out
+		data["pagination"] = pagination
+	}
+	write(w, 200, map[string]any{"data": data})
 }
 
 // handleOpByID: GET /v1/ops/<id> — one operation's record.

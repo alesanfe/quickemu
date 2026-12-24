@@ -38,6 +38,15 @@ func actConfig(args []string) int {
 		}
 		return runConfigTool(a...)
 	case "set":
+		if dry {
+			msg := "config set does not support --dry-run; no changes were executed"
+			if jsonRequested() {
+				emitFail("vm.config-set", "DRY_RUN_UNSUPPORTED", msg)
+			} else {
+				fmt.Println("ERROR! " + msg)
+			}
+			return 1
+		}
 		if len(positional) < 2 {
 			fmt.Fprintln(os.Stderr, "usage: quickemu config set [--vm x.conf] <key> <value> [--history n]")
 			return 2
@@ -75,7 +84,7 @@ func parseConfigArgs(rest []string, file string, dry bool) (string, bool, string
 				i++
 				file = rest[i]
 			}
-		case "--dry-run":
+		case "--dry-run", "--echo":
 			dry = true
 		case "--history":
 			if i+1 < len(rest) {

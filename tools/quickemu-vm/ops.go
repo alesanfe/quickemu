@@ -150,7 +150,9 @@ func deleteDisk(dir, pidFile string) int {
 	if c := vmConfPath(dir); c != "" {
 		name = strings.TrimSuffix(filepath.Base(c), ".conf")
 	}
-	info("Deleting " + name + " virtual hard disk")
+	if !dryRun {
+		info("Deleting " + name + " virtual hard disk")
+	}
 	// vm_running VMDIR VMNAME — the pidfile lives inside the VM dir.
 	running := vmRunningDir(dir, name)
 	if !running && pidFile != "" {
@@ -164,12 +166,39 @@ func deleteDisk(dir, pidFile string) int {
 	disk := confDisk(dir)
 	// [ -e "${disk_img}" ] — unset or missing takes the NOTE path.
 	if disk == "" {
+		if dryRun {
+			return dryOK(map[string]any{"vm": name, "noop": true, "delete": []string{}},
+				" - no disk image configured. No filesystem entries would be removed.")
+		}
 		info(" - " + disk + " not found. Doing nothing.")
 		return 0
 	}
 	if _, err := os.Stat(disk); err != nil {
+		if dryRun {
+			return dryOK(map[string]any{"vm": name, "noop": true, "delete": []string{}},
+				" - "+disk+" not found. No filesystem entries would be removed.")
+		}
 		info(" - " + disk + " not found. Doing nothing.")
 		return 0
+	}
+	if dryRun {
+		targets := []string{disk}
+		for _, f := range glob(dir, "OVMF_VARS*.fd") {
+			targets = append(targets, f)
+		}
+		if vars := filepath.Join(dir, name+"-vars.fd"); fileExists(vars) {
+			targets = append(targets, vars)
+		}
+		if validVMName(name) {
+			if shortcut := filepath.Join(qelib.XDGData(), "applications", name+".desktop"); fileExists(shortcut) {
+				targets = append(targets, shortcut)
+			}
+		}
+		lines := []string{"Deleting " + name + " virtual hard disk (dry run)"}
+		for _, target := range targets {
+			lines = append(lines, " - would remove "+target)
+		}
+		return dryOK(map[string]any{"vm": name, "delete": targets}, lines...)
 	}
 	os.Remove(disk)
 	// Remove any EFI vars, but not for macOS (Bash removes them

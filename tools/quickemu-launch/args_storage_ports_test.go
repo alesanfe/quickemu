@@ -4,11 +4,13 @@ package main
 import (
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alesanfe/quickemu/tools/qelib/qetest"
 )
@@ -383,6 +385,55 @@ func TestFileshareVhostFSProbe(t *testing.T) {
 	}
 }
 
+func TestFileshareFallbackDoesNotStopDaemonInPlanMode(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("renamed-sleep comm probe is linux-specific")
+	}
+	dir, pub, stub := t.TempDir(), t.TempDir(), t.TempDir()
+	os.WriteFile(filepath.Join(stub, "qemu-system-x86_64"),
+		[]byte("#!/bin/sh\necho 'name \"e1000\", bus PCI'\n"), 0o755)
+	t.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("USER", "qe")
+
+	bin := filepath.Join(dir, "virtiofsd")
+	data, err := os.ReadFile("/bin/sleep")
+	if err != nil {
+		t.Skip("/bin/sleep unavailable")
+	}
+	if err := os.WriteFile(bin, data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(bin, "60")
+	if err := cmd.Start(); err != nil {
+		t.Skip("spawn: " + err.Error())
+	}
+	defer cmd.Process.Kill()
+	waitCh := make(chan error, 1)
+	go func() { waitCh <- cmd.Wait() }()
+	pidfile := filepath.Join(dir, "vm.virtiofsd-pid")
+	if err := os.WriteFile(pidfile, []byte(strconv.Itoa(cmd.Process.Pid)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	c := Conf{"_public": pub, "_virtiofsd": "1", "_vmdir": dir,
+		"_vmname": "vm", "guest_os": "linux"}
+	fileshareArgs(c, dir)
+	select {
+	case err := <-waitCh:
+		t.Fatalf("plan-mode fallback stopped the existing daemon: %v", err)
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	c["_virtiofsd"] = "1"
+	c["_run"] = "1"
+	fileshareArgs(c, dir)
+	select {
+	case <-waitCh:
+	case <-time.After(3 * time.Second):
+		t.Fatal("run-mode fallback did not stop the daemon it owns")
+	}
+}
+
 // configure_usb_passthrough: a vid:pid lsusb cannot resolve is dropped
 // from the passthrough list (the accessible/permission paths need a
 // real /dev/bus/usb node, so they stay untestable here).
@@ -692,6 +743,25 @@ func TestQenetArg(t *testing.T) {
 		if nm != c.name || vid != c.vid {
 			t.Fatalf("qenetArg(%q) = (%q,%d) want (%q,%d)", c.in, nm, vid, c.name, c.vid)
 		}
+	}
+}
+
+func TestQenetTapPlanDoesNotAllocateOrProvision(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", xdg)
+	c := Conf{"_run": ""}
+	if got := qenetTap(c, "missing", "nic", 0); got != "tap,fd=3,id=nic" {
+		t.Fatalf("first planned qenet tap: %q", got)
+	}
+	if got := qenetTap(c, "missing", "nic1", 20); got != "tap,fd=4,id=nic1" {
+		t.Fatalf("second planned qenet tap: %q", got)
+	}
+	if c["_tapfd_0"] != "" {
+		t.Fatalf("plan mode recorded a live tap fd: %v", c)
+	}
+	ents, err := os.ReadDir(xdg)
+	if err != nil || len(ents) != 0 {
+		t.Fatalf("plan mode touched managed-network state: entries=%v err=%v", ents, err)
 	}
 }
 

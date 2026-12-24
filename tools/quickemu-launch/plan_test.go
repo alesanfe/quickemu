@@ -107,6 +107,37 @@ func TestValidateAndParse(t *testing.T) {
 	}
 }
 
+func TestApplyEnvOverrides(t *testing.T) {
+	c := Conf{"ram": "1G"}
+	t.Setenv("QE_CONF_OVERRIDES", `{"ram":"2G","display":"none","bad-key":"x","quote":"a\"b"}`)
+	got := applyEnvOverrides(c)
+	if got["ram"] != "2G" || got["display"] != "none" {
+		t.Fatalf("overrides not applied: %v", got)
+	}
+	if _, bad := got["bad-key"]; bad {
+		t.Fatalf("invalid key accepted: %v", got)
+	}
+	if _, bad := got["quote"]; bad {
+		t.Fatalf("quote/control value accepted: %v", got)
+	}
+	t.Setenv("QE_CONF_OVERRIDES", "not-json")
+	got = applyEnvOverrides(Conf{"ram": "1G"})
+	if got["ram"] != "1G" {
+		t.Fatalf("malformed JSON altered conf: %v", got)
+	}
+}
+
+func TestConsumeEnvOverridesScrubsTransport(t *testing.T) {
+	t.Setenv("QE_CONF_OVERRIDES", `{"ram":"2G"}`)
+	c := consumeEnvOverrides(Conf{"ram": "1G"})
+	if c["ram"] != "2G" {
+		t.Fatalf("override not merged: %v", c)
+	}
+	if _, present := os.LookupEnv("QE_CONF_OVERRIDES"); present {
+		t.Fatal("internal override transport leaked in the launcher environment")
+	}
+}
+
 func TestHostProbes(t *testing.T) {
 	_ = hostSMT()
 	_ = hostHasKVM()

@@ -2,8 +2,8 @@
 // privileges for user, socket and mcast netdevs, so every env net
 // lands on the QEMU command line via the conf `extra_args` escape
 // hatch — the least invasive mechanism: nothing rewrites the user's
-// .conf; `quickemu --vm x.conf --start --extra_args "<args>"` merges
-// it through applyOverrides into a throwaway conf. (extra_args is
+// .conf; `quickemu --vm x.conf --start --extra_args "<args>"` carries
+// it through the CLI's QE_CONF_OVERRIDES JSON transport. (extra_args is
 // word-split by the launcher, so every emitted fragment is
 // whitespace-free — share paths are validated accordingly.)
 //

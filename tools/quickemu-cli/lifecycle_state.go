@@ -215,7 +215,9 @@ func instanceVerify() (string, int) {
 	if !vmProcOwned(pid) {
 		return "foreign-process", 0
 	}
-	fingerprintAugment(pid)
+	if !cli.dryRunFlag {
+		fingerprintAugment(pid)
+	}
 	return "alive", pid
 }
 

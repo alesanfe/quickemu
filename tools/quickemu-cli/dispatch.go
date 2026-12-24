@@ -87,7 +87,9 @@ func dispatchAdmin(act string) func() int {
 		return func() int {
 			// QE-003: deleting is a machine state — a delete that
 			// dies mid-way reconciles back instead of lying "stopped".
-			machineTransition(stDeleting, "delete", "quickemu-cli")
+			if !cli.dryRunFlag {
+				machineTransition(stDeleting, "delete", "quickemu-cli")
+			}
 			a := []string{"delete", vmdir()}
 			if cli.trashFlag {
 				a = append(a, "--trash")
@@ -96,10 +98,12 @@ func dispatchAdmin(act string) func() int {
 				a = append(a, "--plan-id="+cli.extra["plan-id"])
 			}
 			r := vmOp(a[0], a[1:]...)()
-			if r != 0 {
-				machineTransition(stError, "delete-failed", "quickemu-cli")
-			} else {
-				machineTransitionF(stStopped, "deleted", "quickemu-cli", true)
+			if !cli.dryRunFlag {
+				if r != 0 {
+					machineTransition(stError, "delete-failed", "quickemu-cli")
+				} else {
+					machineTransitionF(stStopped, "deleted", "quickemu-cli", true)
+				}
 			}
 			return r
 		}
@@ -331,23 +335,29 @@ func dispatchViewers(act string) func() int {
 // Reuses the delete path but emits `vm.trash` (the GUI's command name)
 // instead of `vm.delete`.
 func actTrashVm() int {
-	machineTransition(stDeleting, "delete", "quickemu-cli")
+	if !cli.dryRunFlag {
+		machineTransition(stDeleting, "delete", "quickemu-cli")
+	}
 	a := []string{"delete", vmdir(), "--trash"}
 	if cli.extra["plan-id"] != "" {
 		a = append(a, "--plan-id="+cli.extra["plan-id"])
 	}
 	if cli.outFmt != "json" {
 		r := vmOp(a[0], a[1:]...)()
-		if r != 0 {
-			machineTransition(stError, "delete-failed", "quickemu-cli")
-		} else {
-			machineTransitionF(stStopped, "deleted", "quickemu-cli", true)
+		if !cli.dryRunFlag {
+			if r != 0 {
+				machineTransition(stError, "delete-failed", "quickemu-cli")
+			} else {
+				machineTransitionF(stStopped, "deleted", "quickemu-cli", true)
+			}
 		}
 		return r
 	}
 	out, r := captureStdout(vmOp(a[0], a[1:]...))
 	if r != 0 {
-		machineTransition(stError, "delete-failed", "quickemu-cli")
+		if !cli.dryRunFlag {
+			machineTransition(stError, "delete-failed", "quickemu-cli")
+		}
 		msg := strings.TrimSpace(out)
 		if msg == "" {
 			msg = "delete failed"
@@ -355,8 +365,13 @@ func actTrashVm() int {
 		emitFail("vm.trash", "delete_failed", msg)
 		return r
 	}
-	machineTransitionF(stStopped, "deleted", "quickemu-cli", true)
-	data := map[string]any{"vm": vmname(), "trashed": true}
+	if !cli.dryRunFlag {
+		machineTransitionF(stStopped, "deleted", "quickemu-cli", true)
+	}
+	data := map[string]any{"vm": vmname()}
+	if !cli.dryRunFlag {
+		data["trashed"] = true
+	}
 	var env map[string]any
 	if json.Unmarshal([]byte(out), &env) == nil {
 		if d, ok := env["data"].(map[string]any); ok {

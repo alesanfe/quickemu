@@ -2,6 +2,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -205,30 +206,35 @@ func TestLaunchDryRunSpice(t *testing.T) {
 	}
 }
 
-func TestApplyOverridesAndStats(t *testing.T) {
+func decodeOverrideEnv(t *testing.T) map[string]string {
+	t.Helper()
+	env := overrideEnv()
+	if len(env) != 1 || !strings.HasPrefix(env[0], "QE_CONF_OVERRIDES=") {
+		t.Fatalf("override env: %v", env)
+	}
+	var over map[string]string
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(env[0], "QE_CONF_OVERRIDES=")), &over); err != nil {
+		t.Fatalf("override env is not JSON: %v", err)
+	}
+	return over
+}
+
+func TestOverrideEnv(t *testing.T) {
 	stubTools(t)
-	vd := withConf(t, "guest_os=\"linux\"\nram=\"2G\"\n")
+	withConf(t, "guest_os=\"linux\"\nram=\"2G\"\n")
 	old := cli.confOpts
 	cli.confOpts = map[string]string{"ram": "4G", "newkey": "v"}
 	defer func() { cli.confOpts = old }()
-	ov := applyOverrides()
-	if ov == cli.vmConf {
-		t.Fatal("no override file")
-	}
-	b, _ := os.ReadFile(ov)
-	if !strings.Contains(string(b), `ram="4G"`) || !strings.Contains(string(b), `newkey="v"`) {
-		t.Fatalf("override conf: %s", b)
+	over := decodeOverrideEnv(t)
+	if over["ram"] != "4G" || over["newkey"] != "v" {
+		t.Fatalf("override map: %v", over)
 	}
 	cli.confOpts = nil
-	if applyOverrides() != cli.vmConf {
-		t.Fatal("empty overrides should return cli.vmConf")
+	if env := overrideEnv(); len(env) != 1 || env[0] != "QE_CONF_OVERRIDES=" {
+		t.Fatalf("empty overrides should scrub the inherited env: %v", env)
 	}
-	_ = vd
 }
 
-// An override value is written verbatim as key="v" — a " or newline in
-// it injects cli.extra conf lines (disk_img="/etc/passwd") that the launcher
-// then honours. Reject the value instead of corrupting the merge conf.
 // actListVMs rewrote the global cli.vmConf to whatever conf it scanned
 // last — a following --status/--stop on the SAME command line then
 // acted on the wrong VM. The listing must not leak its scratch path.
@@ -294,7 +300,10 @@ func TestPluginNameTraversal(t *testing.T) {
 	}
 }
 
-func TestApplyOverridesRejectsInjection(t *testing.T) {
+// Override values cross into the launcher as one JSON object. Quotes and
+// control characters are still rejected so every consumer observes the
+// same constrained value domain the historical merge file produced.
+func TestOverrideEnvRejectsInjection(t *testing.T) {
 	stubTools(t)
 	withConf(t, "guest_os=\"linux\"\n")
 	old := cli.confOpts
@@ -303,13 +312,12 @@ func TestApplyOverridesRejectsInjection(t *testing.T) {
 		"width": `800"\ndisk_img="/etc/passwd`,
 	}
 	defer func() { cli.confOpts = old }()
-	ov := applyOverrides()
-	b, _ := os.ReadFile(ov)
-	if strings.Contains(string(b), "disk_img") {
-		t.Fatalf("override injected a conf line:\n%s", b)
+	over := decodeOverrideEnv(t)
+	if _, bad := over["width"]; bad {
+		t.Fatalf("quote/control override survived: %v", over)
 	}
-	if !strings.Contains(string(b), `ram="4G"`) {
-		t.Fatalf("legit override lost:\n%s", b)
+	if over["ram"] != "4G" {
+		t.Fatalf("legit override lost: %v", over)
 	}
 }
 

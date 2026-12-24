@@ -38,6 +38,9 @@ func cloneVm(dir, name string, full bool, into string) int {
 	// live disk backs a mutating base and the conf rewrite races the
 	// running instance.
 	vmStoppedOrDie(dir, "cloning")
+	if dryRun {
+		return cloneVmDry(dir, name, full, newDir, newConf, vmname)
+	}
 	if err := os.MkdirAll(newDir, 0755); err != nil {
 		die("CLONE_FAILED", err.Error())
 	}
@@ -80,6 +83,57 @@ func cloneVm(dir, name string, full bool, into string) int {
 	vmEvent(dir, vmname, "vm.cloned", map[string]any{"clone": name})
 	okMap(map[string]any{"clone": newDir})
 	return 0
+}
+
+// cloneVmDry validates the clone's externally visible preconditions and
+// reports the identity/data operations without creating the destination.
+func cloneVmDry(dir, name string, full bool, newDir, newConf, vmname string) int {
+	disk := confDisk(dir)
+	mode := "config-only"
+	var diskBytes int64
+	targetDisk := ""
+	if st, err := os.Stat(disk); err == nil {
+		luks := luksImgArgs(disk) != nil
+		if luks && !full {
+			die("CLONE_FAILED", "linked clone of a LUKS-encrypted disk is not supported — rerun with --full for a byte-identical encrypted copy")
+		}
+		// cloneDisk probes qemu-img before choosing the copy path, so the
+		// dry precondition must match even though a full LUKS clone is
+		// conceptually just a byte copy of ciphertext.
+		if _, err := exec.LookPath("qemu-img"); err != nil {
+			die("NO_QEMU_IMG", "qemu-img not found on PATH")
+		}
+		diskBytes = st.Size()
+		targetDisk = filepath.Join(newDir, filepath.Base(disk))
+		if full {
+			mode = "full"
+		} else {
+			mode = "linked"
+		}
+	}
+	data := map[string]any{
+		"vm":         vmname,
+		"clone":      newDir,
+		"conf":       newConf,
+		"mode":       mode,
+		"full":       full,
+		"sourceDisk": disk,
+	}
+	if targetDisk != "" {
+		data["targetDisk"] = targetDisk
+		data["diskBytes"] = diskBytes
+	}
+	lines := []string{" - Would clone " + vmname + " to " + name + " (" + mode + ")"}
+	switch mode {
+	case "config-only":
+		lines = append(lines, " - no source disk image found; only configuration and non-runtime files would be copied")
+	case "full":
+		lines = append(lines, " - disk would be copied independently to "+targetDisk)
+	default:
+		lines = append(lines, " - disk would use the source image as a backing file: "+disk)
+	}
+	lines = append(lines, " - no destination files were created")
+	return dryOK(data, lines...)
 }
 
 // cloneConf copies the conf, rewriting "<src>/" path references to the

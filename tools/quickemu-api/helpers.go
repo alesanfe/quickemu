@@ -150,6 +150,9 @@ func collectVMs() []vmEnt {
 		}
 		dir, _ := e["dir"].(string)
 		rec, _ := e["state"].(string)
+		if degraded, stale := qelib.InventoryStale(k, e); stale {
+			rec = degraded
+		}
 		ls, _ := e["lastSeen"].(string)
 		if i, ok := seen[name]; ok {
 			out[i].Recorded, out[i].LastSeen = rec, ls

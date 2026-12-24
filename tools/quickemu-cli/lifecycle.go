@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -347,7 +348,7 @@ func actLaunch() int {
 		return 1
 	}
 	machineTransition(stStarting, "spawn", "quickemu-cli")
-	out, err := tool("quickemu-launch", applyOverrides(), "--run")
+	out, err := toolEnv("quickemu-launch", overrideEnv(), cli.vmConf, "--run")
 	if cli.outFmt != "json" {
 		fmt.Print(out)
 	}
@@ -391,15 +392,28 @@ func actLaunch() int {
 	return 0
 }
 
+// planCommand extracts the QEMU invocation from the launcher's human
+// plan output. The argv is always the final non-empty stdout line; the
+// preceding lines are progress/diagnostic echoes, not part of the
+// command contract carried by vm.plan JSON.
+func planCommand(out string) string {
+	lines := strings.Split(out, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if line := strings.TrimSpace(lines[i]); line != "" {
+			return line
+		}
+	}
+	return ""
+}
+
 func actDryRun() int {
-	conf := applyOverrides()
-	out, err := tool("quickemu-launch", conf)
+	out, err := toolEnv("quickemu-launch", overrideEnv(), cli.vmConf)
 	if cli.outFmt == "json" {
 		// execution-plan.schema parity: the envelope IS the output —
 		// human plan lines would corrupt the single-envelope contract.
 		if err == nil {
 			emitOK("vm.plan", map[string]any{"vm": vmname(),
-				"command": strings.TrimSpace(out)})
+				"command": planCommand(out)})
 		} else {
 			emitFail("vm.plan", "plan_failed", strings.TrimSpace(out))
 		}
@@ -409,46 +423,34 @@ func actDryRun() int {
 	return rc(err)
 }
 
-// applyOverrides writes CLI conf overrides into a temp conf alongside
-// the original (Bash exports them as env vars; quickemu-launch reads
-// only the file, so overrides are materialised there).
-func applyOverrides() string {
+// overrideEnv carries CLI conf overrides to quickemu-launch as a JSON
+// object. The launcher is an internal sibling binary, so this transport
+// replaces the historical .<vm>.cli.conf merge file: even a transient
+// derivative config would violate dry-run no-write purity, and removing
+// it after the fact left a crash window.
+func overrideEnv() []string {
+	// Even an empty value must be explicit: quickemu-launch otherwise
+	// inherits a stray QE_CONF_OVERRIDES from the caller's environment
+	// and applies invisible overrides to a launch that requested none.
 	if len(cli.confOpts) == 0 {
-		return cli.vmConf
+		return []string{"QE_CONF_OVERRIDES="}
 	}
-	b, _ := os.ReadFile(cli.vmConf)
-	c := string(b)
+	over := map[string]string{}
 	for k, v := range cli.confOpts {
-		// The value lands verbatim inside key="v" — a quote or control
-		// char injects cli.extra conf lines the launcher then honours.
-		if strings.ContainsAny(v, "\"\n\r") || strings.IndexFunc(v, unicode.IsControl) >= 0 {
-			fmt.Fprintf(os.Stderr, "WARNING: --%s value contains quote/control characters — ignored\n", k)
+		if strings.ContainsRune(v, '"') || strings.IndexFunc(v, unicode.IsControl) >= 0 {
+			fmt.Fprintf(os.Stderr, "WARNING: --%s value contains quote/control characters - ignored\n", k)
 			continue
 		}
-		kv := k + `="` + v + `"`
-		if strings.Contains(c, k+"=") {
-			lines := strings.Split(c, "\n")
-			for i, l := range lines {
-				if strings.HasPrefix(l, k+"=") {
-					lines[i] = kv
-				}
-			}
-			c = strings.Join(lines, "\n")
-		} else {
-			c += kv + "\n"
-		}
+		over[k] = v
 	}
-	// The override conf must land NEXT TO the original (conf_parse.go's
-	// cliName doc): the launcher resolves relative conf values against
-	// filepath.Dir(confPath). Inside vmdir() every quickget-style path
-	// (iso="vm/vm.iso") re-anchors to the VM dir and doubles —
-	// vm/vm/vm.iso — while the fallback above keeps the user's conf.
-	tmp := filepath.Join(filepath.Dir(cli.vmConf), "."+vmname()+".cli.conf")
-	if err := os.WriteFile(tmp, []byte(c), 0644); err != nil {
-		fmt.Fprintf(os.Stderr, "WARNING: override conf write failed (%v) — launching without overrides\n", err)
-		return cli.vmConf
+	if len(over) == 0 {
+		return []string{"QE_CONF_OVERRIDES="}
 	}
-	return tmp
+	b, err := json.Marshal(over)
+	if err != nil {
+		return []string{"QE_CONF_OVERRIDES="}
+	}
+	return []string{"QE_CONF_OVERRIDES=" + string(b)}
 }
 
 // reportAlreadyRunning: a second `quickemu --vm x.conf` never spawns a

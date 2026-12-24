@@ -25,7 +25,7 @@ func TestSpiceTLSSuffixEmitsX509Dir(t *testing.T) {
 	dir := t.TempDir()
 	calls := stubExec(t)
 	opts, ca := spiceTLSSuffix(
-		Conf{"spice_tls": "on"}, dir, "vm1")
+		Conf{"spice_tls": "on", "_run": "1"}, dir, "vm1")
 	if !strings.Contains(opts, "x509-dir=") {
 		t.Fatalf("TLS opts missing x509-dir: %q", opts)
 	}
@@ -75,13 +75,32 @@ func TestSpiceTLSKeepsExistingMaterial(t *testing.T) {
 	}
 }
 
+func TestSpiceTLSPlanModeDoesNotWriteMaterial(t *testing.T) {
+	if _, err := exec.LookPath("openssl"); err != nil {
+		t.Skip("openssl absent")
+	}
+	dir := t.TempDir()
+	calls := stubExec(t)
+	opts, _ := spiceTLSSuffix(
+		Conf{"spice_tls": "on", "_run": ""}, dir, "vm-plan")
+	if !strings.Contains(opts, "x509-dir=") {
+		t.Fatalf("plan TLS opts missing x509-dir: %q", opts)
+	}
+	if len(*calls) != 0 {
+		t.Fatalf("plan mode must not run openssl: %v", *calls)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "tls")); !os.IsNotExist(err) {
+		t.Fatalf("plan mode wrote TLS material under %s", dir)
+	}
+}
+
 func TestSpiceArgsTLSOnlyOnTCP(t *testing.T) {
 	dir := t.TempDir()
 	calls := stubExec(t)
 	// Remote access → x509-dir + tls-channel in the -spice string.
 	sp := spiceArgs(Conf{
 		"display": "spice", "access": "remote", "spice_tls": "on",
-		"_vmdir": dir, "_vmname": "vm",
+		"_vmdir": dir, "_vmname": "vm", "_run": "1",
 	}, dir, "vm", "linux")
 	found := false
 	for i, tok := range sp {

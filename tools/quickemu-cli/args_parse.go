@@ -35,6 +35,29 @@ func (p *argParser) peek() string {
 	return ""
 }
 
+// optVal consumes an optional positional value only when the next token
+// is not another flag. This keeps trailing global modifiers such as
+// --dry-run from being swallowed as a filename/verb by optional-argument
+// actions — a parsing bug with destructive consequences.
+func (p *argParser) optVal() string {
+	if p.i+1 < len(p.args) && !strings.HasPrefix(p.args[p.i+1], "-") {
+		return p.val()
+	}
+	return ""
+}
+
+// hasDryRunToken reports the transversal no-write modifiers. It is used
+// only for immediate-exit actions whose tail cannot be parsed as normal
+// global flags before dispatch.
+func hasDryRunToken(args []string) bool {
+	for _, a := range args {
+		if a == "--dry-run" || a == "--echo" {
+			return true
+		}
+	}
+	return false
+}
+
 // scOpt accumulates the flag verbatim into the shortcut Exec line
 // (SHORTCUT_OPTIONS parity).
 func (p *argParser) scOpt() { cli.shortcutOpts = append(cli.shortcutOpts, p.args[p.i]) }
@@ -129,6 +152,20 @@ func parseMetaFlags(p *argParser, a string) bool {
 	case "--full":
 		cli.extra["full"] = "1"
 	case "--plugin":
+		// --plugin executes immediately and passes its tail through to the
+		// plugin, so a later --dry-run never reaches the normal global
+		// parser. Treat the ambiguous token as a global safety modifier:
+		// executing a plugin mutation because the user put the flag last
+		// would violate fail-closed dry-run semantics.
+		if cli.dryRunFlag || hasDryRunToken(p.args[p.i+1:]) {
+			msg := "plugin does not support --dry-run; no changes were executed"
+			if jsonRequested() {
+				emitFail("vm.plugin", "DRY_RUN_UNSUPPORTED", msg)
+			} else {
+				fmt.Println("ERROR! " + msg)
+			}
+			os.Exit(1)
+		}
 		os.Exit(actPlugin(p.val(), p.args[p.i+1:]))
 	case "--fix":
 		cli.doctorFix = true
@@ -188,7 +225,7 @@ func parseInfoFlags(p *argParser, a string) bool {
 func parseBackupFlags(p *argParser, a string) bool {
 	switch a {
 	case "--export":
-		cli.extra["export"] = p.val()
+		cli.extra["export"] = p.optVal()
 		cli.actions = append(cli.actions, "export_vm")
 	case "--ova-export":
 		cli.extra["ova-export"] = p.val()
@@ -206,7 +243,7 @@ func parseBackupFlags(p *argParser, a string) bool {
 		cli.extra["backup-restore"] = p.val()
 		cli.actions = append(cli.actions, "backup_restore")
 	case "--backup-prune":
-		k := p.val()
+		k := p.optVal()
 		if k == "" {
 			k = "5"
 		}
@@ -317,7 +354,7 @@ func parseSnapshotFlags(p *argParser, a string) bool {
 	case "--snapshot-desc":
 		cli.snapshotDesc = p.val()
 	case "--snapshot-policy":
-		cli.policyVerb = p.val()
+		cli.policyVerb = p.optVal()
 		if cli.policyVerb == "" {
 			cli.policyVerb = "run"
 		}
@@ -464,10 +501,7 @@ func parseMonitorFlags(p *argParser, a string) bool {
 		cli.extra["type"] = p.val()
 		cli.actions = append(cli.actions, "type_text")
 	case "--screenshot":
-		cli.extra["screenshot"] = ""
-		if p.i+1 < len(p.args) && !strings.HasPrefix(p.args[p.i+1], "-") {
-			cli.extra["screenshot"] = p.val()
-		}
+		cli.extra["screenshot"] = p.optVal()
 		cli.actions = append(cli.actions, "screenshot_vm")
 	case "--spice-console":
 		cli.actions = append(cli.actions, "spice_console")

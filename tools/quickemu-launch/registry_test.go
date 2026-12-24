@@ -96,6 +96,56 @@ func TestRegistryLockTimeout(t *testing.T) {
 	}
 }
 
+func TestPlanPortScansDoNotMutateRegistry(t *testing.T) {
+	reg := regEnv(t)
+	if p := firstFreePortMode("", 22220, 22229, "vm", false); p == "" {
+		t.Fatal("plan firstFreePortMode found no port")
+	}
+	if p := getPortMode(22900, 9, os.Getpid(), "vm", false); p <= 0 {
+		t.Fatalf("plan getPortMode found no port: %d", p)
+	}
+	if _, err := os.Stat(reg); !os.IsNotExist(err) {
+		t.Fatalf("plan scans created the port registry: %v", err)
+	}
+}
+
+func TestPlanPortScansDoNotDoubleAllocateWithinOnePlan(t *testing.T) {
+	regEnv(t)
+	oldListen := netListen
+	netListen = func(_, _ string) (net.Listener, error) {
+		return net.Listen("tcp", "127.0.0.1:0")
+	}
+	defer func() { netListen = oldListen }()
+	c := Conf{}
+	first := firstFreePortMode("", 22220, 22229, "vm", false, c)
+	second := firstFreePortMode("", 22220, 22229, "vm", false, c)
+	if first == "" || second == "" || first == second {
+		t.Fatalf("plan port probes double-allocated: first=%q second=%q", first, second)
+	}
+}
+
+// The read-only scan treats a dead owner reservation as free but
+// leaves reaping to a real launch - even corrective cleanup is a write.
+func TestPlanPortScanLeavesStaleRecordInPlace(t *testing.T) {
+	reg := regEnv(t)
+	os.MkdirAll(reg, 0o755)
+	dead := filepath.Join(reg, "22220")
+	os.WriteFile(dead, []byte("1073741824 1 i vm-b\n"), 0o644)
+	// Stub the TCP probe so host port state cannot make the scan skip
+	// 22220 for reasons unrelated to the stale registry record.
+	oldListen := netListen
+	netListen = func(_, _ string) (net.Listener, error) {
+		return net.Listen("tcp", "127.0.0.1:0")
+	}
+	defer func() { netListen = oldListen }()
+	if p := firstFreePortMode("", 22220, 22229, "vm", false); p != "22220" {
+		t.Fatalf("dead reservation must not block the plan pick: %q", p)
+	}
+	if _, err := os.Stat(dead); err != nil {
+		t.Fatalf("plan scan reaped the stale reservation: %v", err)
+	}
+}
+
 // get_port reservations are global: a port taken via getPort must be
 // skipped by firstFreePort's scan, and a fully-reserved range reads
 // as exhausted.

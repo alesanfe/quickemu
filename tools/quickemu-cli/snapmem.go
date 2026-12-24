@@ -210,7 +210,7 @@ func actSnapshotMemApply() int {
 		return fail("bad_state", "cannot boot from the current state.")
 	}
 	cli.confOpts["loadvm"] = tag
-	out, err := tool("quickemu-launch", applyOverrides(), "--run")
+	out, err := toolEnv("quickemu-launch", overrideEnv(), cli.vmConf, "--run")
 	if cli.outFmt != "json" {
 		fmt.Print(out)
 	}

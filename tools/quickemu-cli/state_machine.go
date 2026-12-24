@@ -154,6 +154,9 @@ func machineTransition(to, cause, actor string) bool {
 // lands back on the pre-state on success — or "error" on failure —
 // so an interrupted op never masquerades as a clean stopped VM.
 func machineOpWrap(state, op string, fn func() int) int {
+	if cli.dryRunFlag {
+		return fn()
+	}
 	prev := ""
 	if r := machineState(); r != nil {
 		prev = r.State

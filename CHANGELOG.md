@@ -21,8 +21,21 @@ Versioning follows the structured-contract version in `schemas/v1/`.
   (Emit/EmitOK/Fail), `NormArgs`, EPERM-aware `Alive` and
   `FindTool`/`Tool` sibling resolution — now used by every tool,
   replacing six ad-hoc envelope/arg-normalization copies.
+- CLI launch overrides now cross into `quickemu-launch` as a constrained
+  JSON environment payload instead of a transient `.<vm>.cli.conf` merge
+  file, removing the crash-window artifact and keeping dry-run launches
+  write-free.
 
 ### Added
+- v1 API pagination (`limit`/`offset`, bounded at 1000) for VM and
+  operation listings, plus opt-in VM filters by state, guest OS and
+  location; query-less `/v1/vms` responses keep the legacy registry shape
+- Transversal `--dry-run` validation for destructive VM operations:
+  no-write plans for delete/trash, delete-disk, resize, export, clone,
+  snapshot-policy and migrate-conf, with unsupported mutations failing
+  closed as `DRY_RUN_UNSUPPORTED`; QEMU launch plans probe ports/vsock CIDs
+  without writing reservations, VM/socket scaffolding, SPICE TLS material,
+  managed-network TAPs or derivative CLI configs
 - SECURITY.md, CODE_OF_CONDUCT.md, threat-model, supported-platforms,
   error-codes, adapter-contract docs (QE-09/04/03 governance)
 - `quickget --minimum-trust <A-E>` — enforce source integrity policy

@@ -123,8 +123,17 @@ Create a systemd user unit to autostart this VM at login.
 \f[B]\-\-usb\-passthrough <vid:pid>\f[R]
 Pass a host USB device to the guest (e.g. 046d:c52b).
 .TP
-\f[B]\-\-dry\-run\f[R]
-Print the QEMU command line without starting the VM.
+\f[B]\-\-dry\-run\f[R], \f[B]\-\-echo\f[R]
+\-\-echo is the long-standing alias for \-\-dry\-run. Print the QEMU
+command line without starting the VM. Port and vsock\-CID
+choices in that launch plan are probes only: no reservations, VM/socket
+scaffolding, SPICE TLS material, managed\-network TAPs or derivative CLI
+override configuration is written. When combined with \-\-delete\-vm, bare \-\-trash,
+\-\-delete\-disk, \-\-disk\-resize, \-\-export, \-\-clone,
+\-\-snapshot\-policy or \-\-migrate\-conf, validate the operation and
+print its plan without modifying files, locks, journals or VM state.
+Mutating operations without a dry\-run plan fail closed with
+DRY_RUN_UNSUPPORTED.
 .TP
 \f[B]\-\-snapshot apply <tag>\f[R]
 Apply/restore a snapshot.

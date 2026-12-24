@@ -28,11 +28,18 @@
    "type": "object",
    "required": [
     "applicationVersion",
+    "dryRunOperations",
     "capabilities"
    ],
    "properties": {
     "applicationVersion": {
      "type": "string"
+    },
+    "dryRunOperations": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
     },
     "capabilities": {
      "type": "object"

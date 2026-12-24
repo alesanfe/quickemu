@@ -90,9 +90,21 @@ func actMigrateConf() int {
 	out := strings.TrimSuffix(cli.vmConf, ".conf") + ".toml"
 	if cli.dryRunFlag {
 		if _, err := os.Stat(out); err == nil {
-			t, _ := tool("quickemu-toml", "from-conf", "--file", cli.vmConf)
+			t, terr := tool("quickemu-toml", "from-conf", "--file", cli.vmConf)
+			if cli.outFmt == "json" {
+				if terr != nil {
+					emitFail("vm.migrate-conf", "CONVERT_FAILED", terr.Error())
+					return 1
+				}
+				emitOK("vm.migrate-conf", map[string]any{
+					"conf": cli.vmConf, "toml": t, "existing": out, "dryRun": true, "dry": true})
+				return 0
+			}
 			fmt.Println("Diff (existing " + out + " vs regenerated):")
 			fmt.Print(t)
+			if terr != nil {
+				return 1
+			}
 		} else {
 			t, terr := tool("quickemu-toml", "from-conf", "--file", cli.vmConf)
 			if cli.outFmt == "json" {
@@ -101,7 +113,7 @@ func actMigrateConf() int {
 					return 1
 				}
 				emitOK("vm.migrate-conf", map[string]any{
-					"conf": cli.vmConf, "toml": t, "dryRun": true})
+					"conf": cli.vmConf, "toml": t, "dryRun": true, "dry": true})
 				return 0
 			}
 			fmt.Print(t)

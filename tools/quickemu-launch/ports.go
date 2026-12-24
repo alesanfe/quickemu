@@ -95,7 +95,34 @@ func registryTaken(reg string, key int) bool {
 	return false
 }
 
+// registryTakenReadOnly is the dry-run observer form of registryTaken:
+// dead or malformed reservations count as free exactly like the mutating
+// scan, but nothing is reaped and the registry itself is never created.
+func registryTakenReadOnly(reg string, key int) bool {
+	b, err := os.ReadFile(filepath.Join(reg, fmt.Sprint(key)))
+	if err != nil {
+		return false
+	}
+	pid := 0
+	st := ""
+	fmt.Sscanf(string(b), "%d %*d %*s %*s %s", &pid, &st)
+	return pid > 0 && qelib.Alive(pid) && (st == "" || procStartTime(pid) == st)
+}
+
 func portRegistryTaken(port int) bool { return registryTaken(portRegistry(), port) }
+
+// planPortClaimed/claimPlanPort keep one in-memory allocation order for
+// a dry-run launch. The registry remains untouched, but two port probes
+// in the same plan must not independently report the same free port.
+func planPortClaimed(c Conf, port int) bool {
+	return c != nil && c["_planport_"+strconv.Itoa(port)] != ""
+}
+
+func claimPlanPort(c Conf, port int) {
+	if c != nil {
+		c["_planport_"+strconv.Itoa(port)] = "1"
+	}
+}
 
 // registryReserve records key -> "pid ts instance vm" in reg.
 func registryReserve(reg string, key, vmPid int, instance, vmname string) {
@@ -139,28 +166,57 @@ func registryRelease(reg string, owner int) {
 
 func portRegistryRelease(owner int) { registryRelease(portRegistry(), owner) }
 
-// getPort: get_port(start,range) parity — lock, skip taken, probe a
-// TCP connect to 127.0.0.1 (refused = free), reserve, unlock.
+// getPort: get_port(start,range) parity with run-mode reservation.
+// Direct unit callers keep the historical reserving behavior; the
+// launcher uses getPortMode with its real mode.
+func getPort(start, rng, vmPid int, vmname string) int {
+	return getPortMode(start, rng, vmPid, vmname, true)
+}
+
+// getPortMode probes a TCP connect to 127.0.0.1 (refused = free) and,
+// in run mode, serializes the pick under the registry lock and records
+// the reservation. Plan mode performs the same point-in-time validation
+// without creating the registry, taking its lock or writing a lease.
 // Returns 0 when the range is exhausted (caller prints the Bash
 // PORT_BUSY message).
-func getPort(start, rng, vmPid int, vmname string) int {
-	if !portRegistryLock() {
-		fmt.Fprintln(os.Stderr, "ERROR! Could not acquire the port allocation lock.")
-		return -1 // LOCK_TIMEOUT
+func getPortMode(start, rng, vmPid int, vmname string, reserve bool, plan ...Conf) int {
+	var planConf Conf
+	if len(plan) > 0 {
+		planConf = plan[0]
 	}
-	defer portRegistryUnlock()
-	for p := start; p <= start+rng; p++ {
-		if portRegistryTaken(p) {
-			continue
+	if !reserve {
+		for p := start; p <= start+rng; p++ {
+			if registryTakenReadOnly(portRegistry(), p) || planPortClaimed(planConf, p) {
+				continue
+			}
+			c, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(p),
+				300*time.Millisecond)
+			if err == nil {
+				c.Close()
+				continue
+			}
+			claimPlanPort(planConf, p)
+			return p
 		}
-		c, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(p),
-			300*time.Millisecond)
-		if err == nil {
-			c.Close()
-			continue
+	} else {
+		if !portRegistryLock() {
+			fmt.Fprintln(os.Stderr, "ERROR! Could not acquire the port allocation lock.")
+			return -1 // LOCK_TIMEOUT
 		}
-		portRegistryReserve(p, vmPid, "", vmname)
-		return p
+		defer portRegistryUnlock()
+		for p := start; p <= start+rng; p++ {
+			if portRegistryTaken(p) {
+				continue
+			}
+			c, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(p),
+				300*time.Millisecond)
+			if err == nil {
+				c.Close()
+				continue
+			}
+			portRegistryReserve(p, vmPid, "", vmname)
+			return p
+		}
 	}
 	fmt.Fprintf(os.Stderr, "ERROR! No free host port in range %d-%d.\n",
 		start, start+rng)
@@ -223,7 +279,7 @@ func telnetChan(args []string, conf Conf, vmdir, vmname string, runMode bool,
 	if start <= 0 {
 		start = defPort
 	}
-	port := getPort(start, 9, os.Getpid(), vmname)
+	port := getPortMode(start, 9, os.Getpid(), vmname, runMode, conf)
 	if port <= 0 {
 		fmt.Printf("%sAll %s ports have been exhausted.\n", label, exhaust)
 		return args

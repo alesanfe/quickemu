@@ -108,9 +108,15 @@ func snapMetaRead(dir string) []snapMeta {
 	var arr []snapMeta
 	if err := json.Unmarshal(b, &arr); err != nil {
 		// Corrupt metadata must not silently reset the snapshot
-		// registry — preserve the bytes for manual recovery.
-		os.WriteFile(snapMetaFile(dir)+".corrupt", b, 0o600)
-		fmt.Fprintf(os.Stderr, "WARNING: snapshots.json corrupt (%v) — saved to .corrupt\n", err)
+		// registry — preserve the bytes for manual recovery. Dry-run is
+		// strictly no-write, so the preservation copy is reported but not
+		// created there.
+		if dryRun {
+			fmt.Fprintf(os.Stderr, "WARNING: snapshots.json corrupt (%v) — preservation copy not written in dry-run\n", err)
+		} else {
+			os.WriteFile(snapMetaFile(dir)+".corrupt", b, 0o600)
+			fmt.Fprintf(os.Stderr, "WARNING: snapshots.json corrupt (%v) — saved to .corrupt\n", err)
+		}
 		return nil
 	}
 	return arr
@@ -543,26 +549,43 @@ func snapshotVerify(dir string) int {
 			live[n] = true
 		}
 	}
+	wouldPrune := []string{}
 	if m := snapAliasRead(dir); m != nil {
 		var orphans []string
 		for tag, alias := range m {
 			if !live[tag] {
 				orphans = append(orphans, fmt.Sprintf("%s→%s", tag, alias))
-				delete(m, tag)
+				if !dryRun {
+					delete(m, tag)
+				}
 			}
 		}
 		if len(orphans) > 0 {
 			sort.Strings(orphans)
-			if err := snapAliasWrite(dir, m); err != nil {
-				fmt.Fprintf(os.Stderr, "WARNING: could not write snapshot aliases: %v\n", err)
+			if dryRun {
+				wouldPrune = orphans
+			} else {
+				if err := snapAliasWrite(dir, m); err != nil {
+					fmt.Fprintf(os.Stderr, "WARNING: could not write snapshot aliases: %v\n", err)
+				}
+				fmt.Fprintf(os.Stderr, " - NOTE! Pruned %d orphan snapshot alias(es): %s\n",
+					len(orphans), strings.Join(orphans, ", "))
 			}
-			fmt.Fprintf(os.Stderr, " - NOTE! Pruned %d orphan snapshot alias(es): %s\n",
-				len(orphans), strings.Join(orphans, ", "))
 		}
 	}
 	if rc == 0 {
+		data := map[string]any{"verified": true}
+		lines := []string{" - Snapshot chain verified."}
+		if len(wouldPrune) > 0 {
+			data["wouldPruneAliases"] = wouldPrune
+			lines = append(lines, fmt.Sprintf(" - NOTE! Would prune %d orphan snapshot alias(es): %s",
+				len(wouldPrune), strings.Join(wouldPrune, ", ")))
+		}
+		if dryRun {
+			return dryOK(data, lines...)
+		}
 		info(" - Snapshot chain verified.")
-		okMap(map[string]any{"verified": true})
+		okMap(data)
 	}
 	return rc
 }

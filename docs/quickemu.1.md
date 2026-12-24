@@ -190,8 +190,16 @@ You can also pass optional parameters
 **--usb-passthrough \\<vid:pid\\>**
 :   Pass a host USB device to the guest (e.g. 046d:c52b)
 
-**--dry-run**
-:   Print the QEMU command line without starting the VM
+**--dry-run**, **--echo**
+:   `--echo` is the long-standing alias for `--dry-run`. Print the QEMU
+    command line without starting the VM. Port and vsock-CID
+    choices in that launch plan are probes only: no reservations, VM/socket
+    scaffolding, SPICE TLS material, managed-network TAPs or derivative CLI
+    override configuration is written. When combined with `--delete-vm`, bare `--trash`,
+    `--delete-disk`, `--disk-resize`, `--export`, `--clone`,
+    `--snapshot-policy` or `--migrate-conf`, validate the operation and print
+    its plan without modifying files, locks, journals or VM state. Mutating
+    operations without a dry-run plan fail closed with DRY_RUN_UNSUPPORTED.
 
 **--offline**
 :   Override all network settings and start the VM offline
@@ -1042,7 +1050,7 @@ Arguments
   --doctor                          : Check the VM config against host capabilities
   --autostart                       : Create a systemd user unit to autostart this VM
   --usb-passthrough <vid:pid>       : Pass a USB device to the guest
-  --dry-run                         : Print the QEMU command line without starting
+  --dry-run, --echo                 : Print the QEMU/operation plan without changing state
   --offline                         : Override all network settings and start the VM offline
   --shortcut                        : Create a desktop shortcut
   --snapshot apply <tag>            : Apply/restore a snapshot.

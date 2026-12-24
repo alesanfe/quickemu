@@ -34,6 +34,10 @@ func unameFields(flags string) string { return qelib.UnameFields(flags) }
 func actCapabilities() int {
 	emitOK("capabilities", map[string]any{
 		"applicationVersion": qeVersion,
+		"dryRunOperations": []string{
+			"start", "delete-vm", "trash", "delete-disk", "disk-resize", "export", "clone",
+			"snapshot-policy", "migrate-conf",
+		},
 		"capabilities": map[string]bool{
 			"structuredCatalog": true, "structuredStatus": true, "listVms": true,
 			"snapshots": true, "structuredSnapshots": true, "monitorCommands": true,

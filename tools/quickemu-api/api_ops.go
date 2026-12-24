@@ -57,13 +57,18 @@ func exclusiveOpType(t string) bool {
 	return false
 }
 
-// opsDirs lists every journal dir the API watches — one per known VM// opsDirs lists every journal dir the API watches — one per known VM
+// opsDirs lists every journal dir the API watches — one per known VM
 // (the on-disk vms/ layout plus inventory-recorded dirs).
 func opsDirs() map[string]string {
 	out := map[string]string{}
-	for _, e := range collectVMs() {
-		if e.Dir != "" {
-			out[e.Dir] = e.Name
+	for _, row := range vmRowsCollected(readVMRegistry()) {
+		name, _ := row["name"].(string)
+		dir, _ := row["location"].(string)
+		if dir == "" {
+			dir, _ = row["dir"].(string)
+		}
+		if dir != "" {
+			out[dir] = name
 		}
 	}
 	return out
@@ -103,7 +108,13 @@ func allOps() []*opRec {
 		if out[i].StartedAt != out[j].StartedAt {
 			return out[i].StartedAt < out[j].StartedAt
 		}
-		return out[i].OperationID < out[j].OperationID
+		if out[i].OperationID != out[j].OperationID {
+			return out[i].OperationID < out[j].OperationID
+		}
+		// Journal ids are normally unique, but the API also reads copied or
+		// hand-written journals. The file path is the final tie-break so the
+		// ordering contract behind offset pagination stays total and stable.
+		return out[i].File < out[j].File
 	})
 	return out
 }

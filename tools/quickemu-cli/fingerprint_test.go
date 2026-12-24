@@ -209,6 +209,26 @@ func TestFingerprintAugmentRecords(t *testing.T) {
 	}
 }
 
+func TestFingerprintAugmentSkippedInDryRun(t *testing.T) {
+	dir := setupStateVM(t)
+	cmd := realVMProc(t, dir, "vm1")
+	pid := cmd.Process.Pid
+	os.WriteFile(filepath.Join(dir, "vm1.pid"),
+		[]byte(strconv.Itoa(pid)), 0644)
+	writeRuntimeFull(t, dir, "vm1", pid, procStartTimeJ(pid),
+		"", "", "", "", "")
+	withDryRunMode(t)
+	if st, _ := instanceVerify(); st != "alive" {
+		t.Fatalf("dry-run verify -> %q", st)
+	}
+	m := readRuntime(t, dir, "vm1")
+	for _, k := range []string{"exe", "argsHash", "configPath", "vmId"} {
+		if m[k] != nil {
+			t.Fatalf("dry-run augmented runtime.json with %s: %v", k, m)
+		}
+	}
+}
+
 // TestFingerprintTamperedState: hand-edited runtime.json fields that
 // disagree with /proc are rejections, not warnings — the state file
 // is evidence, not authority.

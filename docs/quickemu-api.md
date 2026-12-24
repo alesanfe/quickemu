@@ -34,11 +34,14 @@ Rules:
 ## Envelope
 
 Every response is JSON. Success payloads live under `data`; failures
-under `errors[]` with a machine-readable `code`:
+under `errors[]` with a machine-readable `code`. Endpoints migrated to
+the QE-080 canonical envelope also carry top-level `ok` and a singular
+`error` object while retaining `errors[]` for compatibility:
 
 ```json
 {"data": { ... }}
-{"errors": [{"code": "NOT_FOUND"}]}
+{"ok": false, "error": {"code": "INVALID_ARGUMENT", "message": "..."},
+ "errors": [{"code": "INVALID_ARGUMENT", "message": "..."}]}
 ```
 
 Observed codes: `INVALID_ARGUMENT`, `NOT_FOUND`, `UNAUTHORIZED`,
@@ -49,13 +52,13 @@ Observed codes: `INVALID_ARGUMENT`, `NOT_FOUND`, `UNAUTHORIZED`,
 | Method & path | Auth | Description |
 |---|---|---|
 | `GET /v1/health` | no | Liveness: `{"data":{"ok":true}}` |
-| `GET /v1/vms` | yes | List of VMs discovered in `--data-dir` |
+| `GET /v1/vms` | yes | List of VMs discovered in `--data-dir`; queryable/filterable (below) |
 | `GET /v1/vm/{name}/state` | yes | Live state of one VM |
-| `GET /v1/vm/{name}/ops` | yes | Operation journal entries for the VM |
+| `GET /v1/vm/{name}/ops` | yes | Operation journal entries for the VM; `limit`/`offset` pagination |
 | `GET /v1/vm/{name}/stats` | yes | Per-VM stats (QE-083 shape) |
 | `GET /v1/vm/{name}/events?since=N` | yes | JSONL event log; `since` resumes a cursor |
 | `GET /v1/stats` | yes | Host-side structured stats |
-| `GET /v1/ops` | yes | Cross-VM operation journal |
+| `GET /v1/ops` | yes | Cross-VM operation journal; `limit`/`offset` pagination |
 | `GET /v1/ops/{id}` | yes | One operation record |
 | `GET /v1/capabilities` | yes | Endpoint list + schema info for feature detection |
 | `POST /v1/vm-cmd/{name}` | token | Run a whitelisted mutating op (below) |
@@ -63,6 +66,68 @@ Observed codes: `INVALID_ARGUMENT`, `NOT_FOUND`, `UNAUTHORIZED`,
 
 `{name}` is a VM name (the `.conf` basename). Path-traversal and glob
 metacharacters are rejected with `INVALID_ARGUMENT`.
+
+### Pagination and VM filters
+
+`limit` and `offset` paginate large result sets. `limit` must be an
+integer from 1 to 1000; `offset` must be a non-negative integer. Invalid
+values return `400 INVALID_ARGUMENT`. `offset` may be used alone; the
+metadata then echoes `limit: 0` to mean no explicit page-size cap.
+Pagination metadata counts the filtered rows before the page window:
+
+```json
+{
+  "pagination": {
+    "total": 137,
+    "offset": 20,
+    "limit": 20,
+    "returned": 20,
+    "hasMore": true
+  }
+}
+```
+
+`GET /v1/ops` and `GET /v1/vm/{name}/ops` keep their legacy response
+shape when no pagination key is present. With `limit` or `offset`, the
+same `operations` array is accompanied by `pagination`.
+
+`GET /v1/vms` is backwards-compatible in the same way: a query-less
+request returns the raw registry object. A request using any documented
+query key returns normalized rows instead:
+
+```json
+{
+  "data": {
+    "vms": [{"name": "alpine", "state": "running", "guest_os": "linux", "location": "/vms/alpine"}],
+    "pagination": {"total": 1, "offset": 0, "limit": 20, "returned": 1, "hasMore": false},
+    "filters": {"state": ["running"], "os": [], "location": ""}
+  }
+}
+```
+
+Supported VM filters:
+
+| Query key | Semantics |
+|---|---|
+| `state` | exact state, case-insensitive; repeat or comma-separate values for OR |
+| `os` / `guest_os` | exact guest OS family, case-insensitive; repeat or comma-separate values for OR |
+| `location` | case-insensitive filesystem-location fragment |
+
+Different filter dimensions combine with AND; multiple values inside one
+dimension combine with OR. `os` and `guest_os` are aliases of the same
+guest-OS dimension, so values supplied through either key join that OR set.
+`total` is the number of rows after filtering
+and before pagination. `/v1/capabilities` advertises these keys under
+`data.queries`.
+
+The normalized row view is the API's merged disk+registry inventory, so
+it can include disk-only VMs that the legacy registry response omits.
+Rows preserve distinct instances even when two pools use the same VM
+name: `key` and `location` disambiguate them. Inventory rows are ordered
+by `name`, `location` and `key`; cross-VM operation rows are ordered by
+`startedAt`, `operationId` and journal path, while per-VM operation rows keep
+lexical journal filename order. That stable ordering is part of the pagination
+contract.
 
 ### Mutations — POST /v1/vm-cmd/{name}
 

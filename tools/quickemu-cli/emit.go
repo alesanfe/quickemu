@@ -57,10 +57,13 @@ func jsonRequested() bool {
 // reqCmd: the v1 command name a fail envelope should carry when the
 // run dies before dispatch — derived from the requested action so the
 // caller's command-match still resolves (default: a start attempt).
+func actionReqCmd(act string) string {
+	return "vm." + strings.ReplaceAll(strings.TrimSuffix(act, "_vm"), "_", "-")
+}
+
 func reqCmd() string {
 	if len(cli.actions) == 0 {
 		return "vm.started"
 	}
-	return "vm." + strings.ReplaceAll(
-		strings.TrimSuffix(cli.actions[0], "_vm"), "_", "-")
+	return actionReqCmd(cli.actions[0])
 }

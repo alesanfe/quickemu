@@ -202,12 +202,35 @@ func cidRegistry() string {
 }
 
 // planVsock resolves the guest CID during the configure phase (echo
-// placement next to the port forwards) and records the reservation so
-// concurrent launches never hand out the same CID twice. vsock=auto
-// scans 3..65535 — CIDs 0-2 are reserved (hypervisor/host).
+// placement next to the port forwards). Run mode records the
+// reservation so concurrent launches never hand out the same CID twice;
+// plan mode only observes live reservations and leaves the registry
+// untouched (QE-021). vsock=auto scans 3..65535 — CIDs 0-2 are
+// reserved (hypervisor/host).
 func planVsock(c Conf) {
 	v := c.get("vsock", "")
 	if v == "" || v == "off" {
+		return
+	}
+	if c["_run"] != "1" {
+		if v != "auto" {
+			n, _ := strconv.Atoi(v)
+			if registryTakenReadOnly(cidRegistry(), n) {
+				fmt.Printf(" - WARNING!  vsock guest-cid %d is already reserved by a live VM.\n", n)
+			}
+			c["_vsock_cid"] = v
+			fmt.Printf(" - vsock:    guest-cid %s\n", v)
+			return
+		}
+		for cid := 3; cid < 65536; cid++ {
+			if registryTakenReadOnly(cidRegistry(), cid) {
+				continue
+			}
+			c["_vsock_cid"] = fmt.Sprint(cid)
+			fmt.Printf(" - vsock:    guest-cid %d (auto)\n", cid)
+			return
+		}
+		fmt.Fprintln(os.Stderr, "ERROR! No free vsock guest CID (3-65535).")
 		return
 	}
 	if !registryLock(cidRegistry()) {

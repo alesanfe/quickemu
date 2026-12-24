@@ -227,6 +227,8 @@ func guestSharedFlags(args []string) []string {
 			} else {
 				guestFlagErr("--vm needs a conf path.")
 			}
+		case "--dry-run", "--echo":
+			cli.dryRunFlag = true
 		case "--format":
 			if i+1 < len(args) {
 				i++
@@ -275,6 +277,8 @@ func guestParseExec(tail []string) {
 		switch a {
 		case "--vm":
 			cli.vmConf = val()
+		case "--dry-run", "--echo":
+			cli.dryRunFlag = true
 		case "--format":
 			f := val()
 			if f != "json" && f != "human" && f != "text" {
@@ -321,6 +325,8 @@ func guestParseXfer(tail []string, push bool) {
 		switch a {
 		case "--vm":
 			cli.vmConf = val()
+		case "--dry-run", "--echo":
+			cli.dryRunFlag = true
 		case "--format":
 			f := val()
 			if f != "json" && f != "human" && f != "text" {
@@ -373,6 +379,8 @@ func guestParsePower(tail []string) {
 		switch a {
 		case "--vm":
 			cli.vmConf = val()
+		case "--dry-run", "--echo":
+			cli.dryRunFlag = true
 		case "--format":
 			f := val()
 			if f != "json" && f != "human" && f != "text" {
@@ -410,6 +418,8 @@ func guestParseFreeze(tail []string) {
 		switch a {
 		case "--vm":
 			cli.vmConf = val()
+		case "--dry-run", "--echo":
+			cli.dryRunFlag = true
 		case "--format":
 			fm := val()
 			if fm != "json" && fm != "human" && fm != "text" {
@@ -458,6 +468,8 @@ func guestParseIP(tail []string) {
 		switch a {
 		case "--vm":
 			cli.vmConf = val()
+		case "--dry-run", "--echo":
+			cli.dryRunFlag = true
 		case "--format":
 			f := val()
 			if f != "json" && f != "human" && f != "text" {

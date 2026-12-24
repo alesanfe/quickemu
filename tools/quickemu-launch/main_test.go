@@ -149,6 +149,37 @@ func TestDryRunArgAssembly(t *testing.T) {
 	}
 }
 
+func TestDryRunLeavesLaunchStateUntouched(t *testing.T) {
+	dir := t.TempDir()
+	conf := filepath.Join(dir, "vm.conf")
+	body := "guest_os=\"linux\"\n" +
+		"disk_img=\"vm/disk.qcow2\"\n" +
+		"iso=\"vm/stub.iso\"\n" +
+		"ram=\"256M\"\n" +
+		"display=\"none\"\n" +
+		"boot=\"efi\"\n" +
+		"secureboot=\"true\"\n" +
+		"vsock=\"auto\"\n"
+	if err := os.WriteFile(conf, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reg := filepath.Join(t.TempDir(), "ports")
+	out, rc := launch(t, []string{"QE_PORT_REGISTRY=" + reg}, conf, "--dry-run")
+	if rc != 0 {
+		t.Fatalf("dry-run rc=%d out=%s", rc, out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "vm")); !os.IsNotExist(err) {
+		t.Errorf("dry-run created the VM directory: %v", err)
+	}
+	if _, err := os.Stat(reg); !os.IsNotExist(err) {
+		t.Errorf("dry-run created the port registry: %v", err)
+	}
+	cidReg := filepath.Join(filepath.Dir(reg), "vsock-cids")
+	if _, err := os.Stat(cidReg); !os.IsNotExist(err) {
+		t.Errorf("dry-run created the vsock CID registry: %v", err)
+	}
+}
+
 func TestDryRunVariants(t *testing.T) {
 	// spice + usb passthrough + windows guest + tpm + iso + floppy.
 	conf := richConf(t, `display="spice"

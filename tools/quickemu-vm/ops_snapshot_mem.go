@@ -251,6 +251,12 @@ ExecStart=/usr/bin/quickemu --vm ` + conf + ` --snapshot-policy
 // -c on the offline disk) and prunes buckets past their keep.
 func snapPolicyRun(dir string, periods []snapPeriod, disk string, dry bool) int {
 	if len(periods) == 0 {
+		if dry {
+			return dryOK(map[string]any{
+				"policy": "off", "created": 0, "pruned": 0,
+				"create": []string{}, "delete": []string{},
+			}, "Snapshot policy: off — nothing to do.")
+		}
 		info("Snapshot policy: off — nothing to do.")
 		okMap(map[string]any{"policy": "off", "created": 0, "pruned": 0})
 		return 0
@@ -290,7 +296,13 @@ func snapPolicyRun(dir string, periods []snapPeriod, disk string, dry bool) int 
 		}
 	}
 	if dry {
-		fmt.Printf(" - Plan: create %v, delete %v\n", create, del)
+		if create == nil {
+			create = []string{}
+		}
+		if del == nil {
+			del = []string{}
+		}
+		infof(" - Plan: create %v, delete %v\n", create, del)
 		okMap(map[string]any{"dry": true, "create": create, "delete": del})
 		return 0
 	}

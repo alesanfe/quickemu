@@ -41,6 +41,7 @@ esac
 exit 0`
 	launch := `#!/bin/sh
 if [ -n "$QE_LAUNCH_CONF" ]; then cat "$1" > "$QE_LAUNCH_CONF" 2>/dev/null; fi
+if [ -n "$QE_LAUNCH_OVERRIDES" ]; then printf '%s' "$QE_CONF_OVERRIDES" > "$QE_LAUNCH_OVERRIDES" 2>/dev/null; fi
 echo "launch stub $@"
 exit 0`
 	for n, s := range map[string]string{
@@ -154,16 +155,16 @@ func TestSnapshotMemApplyStopped(t *testing.T) {
 	vd := withConf(t, "")
 	t.Setenv("QE_VM_CALLS", filepath.Join(vd, "vm-calls.log"))
 	machineTransition(stStopped, "test", "t")
-	cap := filepath.Join(vd, "cap.conf")
-	t.Setenv("QE_LAUNCH_CONF", cap)
+	cap := filepath.Join(vd, "launch-overrides.json")
+	t.Setenv("QE_LAUNCH_OVERRIDES", cap)
 	snapMemReset(t)
 	cli.snapshotTag = "m1"
 	if rc := actSnapshotMemApply(); rc != 0 {
 		t.Fatalf("apply rc=%d", rc)
 	}
 	b, err := os.ReadFile(cap)
-	if err != nil || !strings.Contains(string(b), `loadvm="m1"`) {
-		t.Fatalf("launch conf missing loadvm: %v %q", err, b)
+	if err != nil || !strings.Contains(string(b), `"loadvm":"m1"`) {
+		t.Fatalf("launch overrides missing loadvm: %v %q", err, b)
 	}
 	if r := machineState(); r == nil || r.State != stRunning {
 		t.Fatalf("state = %+v", r)

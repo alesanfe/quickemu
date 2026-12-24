@@ -55,6 +55,41 @@ func runDelete(dir string, rest []string) {
 			die(code, fmt.Sprintf("delete plan is stale (expected %s, got %s); regenerate with --delete-plan", planID, shown))
 		}
 	}
+	if dryRun {
+		dirExists := false
+		if st, err := os.Stat(dir); err == nil && st.IsDir() {
+			dirExists = true
+		}
+		data := map[string]any{"vm": name, "trash": useTrash}
+		lines := []string{"Deleting " + name + " completely (dry run)"}
+		if !dirExists {
+			data["noop"] = true
+			data["delete"] = []string{}
+			data["planId"] = deletePlanID(name, []string{})
+			lines = append(lines, " - "+dir+" not found. No filesystem entries would be removed.")
+			dryOK(data, lines...)
+			return
+		}
+		items := deletePlanItems(dir)
+		data["delete"] = items
+		data["planId"] = deletePlanID(name, items)
+		if dependents := deletePlanDependents(dir); len(dependents) > 0 {
+			data["dependents"] = dependents
+			for _, dep := range dependents {
+				lines = append(lines, " - backing-chain dependent: "+dep)
+			}
+		}
+		for _, item := range items {
+			lines = append(lines, " - would remove "+item)
+		}
+		if useTrash {
+			lines = append(lines, " - entries would move to the Quickemu trash")
+		} else {
+			lines = append(lines, " - entries would be permanently deleted")
+		}
+		dryOK(data, lines...)
+		return
+	}
 	info("Deleting " + name + " completely")
 	if st, err := os.Stat(dir); err == nil && st.IsDir() {
 		if useTrash {

@@ -15,7 +15,7 @@ tracker de ejecución. Prioridades y orden: las fases del propio backlog.
 
 | Épico | Estado global | Notas |
 |---|---|---|
-| QE-01 API/CLI/contratos | **OK/PARCIAL** | Contrato JSON v1 versionado + códigos estables + API REST existen. Faltan dry-run global, cancelación uniforme, paginación |
+| QE-01 API/CLI/contratos | **OK/PARCIAL** | Contrato JSON v1 versionado + códigos estables + API REST existen. QE-018/019 implementados en API v1 y QE-021 tiene planes dry-run para las mutaciones destructivas principales con rechazo fail-closed del resto. Siguen pendientes cancelación uniforme, batch genérico y cobertura dry-run de todas las mutaciones |
 | QE-02 Detección de host | PARCIAL | quickreport + detección en launch existen; falta Host Capability Report unificado JSON |
 | QE-03 Ciclo de vida | OK/PARCIAL | Máquina de estados formal completa + autostart + migración en vivo existen (ver detalle abajo); salud unificada continua: parcial |
 | QE-04 Suspensión | VERIFICAR | pausa QEMU trivial; guardado de estado RAM pendiente casi seguro |
@@ -54,67 +54,80 @@ tracker de ejecución. Prioridades y orden: las fases del propio backlog.
 | QE-010 consulta de capacidades | OK | `GET /v1/capabilities` en quickemu-api/endpoints.go (verificado 2026-12-23) |
 | QE-011/012 versiones | PARCIAL | --version en tools; exposición JSON unificada pendiente |
 | QE-013..017 salida JSON por dominio | PARCIAL | API REST cubre VM/cmds; storage/red/catálogo JSON: parcial |
-| QE-018 paginación | AUSENTE | — |
-| QE-019 filtros | AUSENTE/VERIFICAR | — |
+| QE-018 paginación | OK (API v1) | `limit`/`offset` en `/v1/vms`, `/v1/ops` y `/v1/vm/{name}/ops`; máximo 1000, metadata `total/returned/hasMore`, compatibilidad legacy sin query. Tests: quickemu-api/query_test.go |
+| QE-019 filtros | OK (API v1) | `/v1/vms` filtra por `state` (valores repetidos/coma, OR), `os`/`guest_os` y `location`; dimensiones combinadas AND. Inventario degradado en memoria para filas stale. Tests: quickemu-api/query_test.go |
 | QE-020 batch CLI | PARCIAL | quickemu-env orquesta multi-VM; batch genérico: verificar |
-| QE-021 dry-run | PARCIAL (confirmado) | `--dry-run`/`--echo` es global como flag pero solo actúa en el path de launch (actDryRun → plan QEMU), `config migrate` y `snapshot-policy` (vía `--dry`). Operaciones mutantes (delete/resize/export/clone/backup/snapshot) NO tienen dry-run — hueco real si el item exige cobertura transversal |
+| QE-021 dry-run | OK/PARCIAL | `--dry-run` conserva el plan QEMU sin acción y ahora produce planes sin escritura para delete-vm/trash/delete-disk/disk-resize/export/clone, además de snapshot-policy/migrate-conf. La semántica es transversal: en dry-run no se crean locks, journals ni transiciones, y las mutaciones sin plan explícito fallan cerrado con `DRY_RUN_UNSUPPORTED`. El launch plan tampoco escribe scaffolding `<vmdir>/.s`, reservas de puertos/CID ni TLS, y los overrides CLI viajan en memoria por `QE_CONF_OVERRIDES`. PARCIAL porque rename/move/backup/import/snapshot mutantes/compact/rekey/hotplug aún no tienen planes propios. Tests: quickemu-vm/dryrun_test.go, quickemu-cli/dryrun_test.go, qespec/dryrun_test.go |
 | QE-022 preview comando QEMU | OK (confirmado) | `actDryRun` (lifecycle.go:394) ejecuta quickemu-launch y vuelca el argv QEMU completo sin arrancar; en `--format json` emite envelope `vm.plan` (execution-plan schema). Documentado en quickemu.1.md:193 |
 | QE-023/024 compatibilidad clientes | PARCIAL | versionado v1 existe; negociación: pendiente |
 | QE-025 OpenAPI/JSON Schema | PARCIAL | JSON Schema formal SÍ para el contrato CLI: schemas/v1/ tiene 11 schemas (capabilities, catalog, error, execution-plan, vm-status…). Sin spec OpenAPI para la API REST (solo docs/quickemu-api.md en prosa) |
 
-## QE-03 ciclo de vida — auditoría por capacidades (2026-12-23, pendiente mapeo a IDs maestros)
+## QE-03 ciclo de vida — auditoría por capacidades (mapeada a IDs maestros)
 
-Sin el texto del backlog maestro no se pueden fijar los QE-NNN exactos; las
-filas son las capacidades del dominio con evidencia verificada en código.
+Las filas son las capacidades auditadas en código, ahora casadas con los
+QE-NNN exactos del backlog maestro. Cuando una capacidad del repo no tiene
+un item homólogo directo se indica explícitamente en vez de forzar el mapeo.
 **El resumen por épico estaba desactualizado: autostart y buena parte de la
 máquina de estados YA existen.**
 
-| Capacidad | Estado | Evidencia |
-|---|---|---|
-| start/stop/kill/shutdown(ACPI)/powerdown/reset/pause/resume | OK | `dispatchLifecycle` en quickemu-cli/dispatch.go:34 |
-| Máquina de estados formal | OK | state_machine.go — 15 estados, tabla de transiciones, registro persistido `<vm>.state.json`, evento `vm.transition` por salto, reconcile en boot contra pidfile/runtime.json/sockets |
-| Distinción crash vs stop solicitado | OK | reconcileStale (state_machine.go:225) — pidfile stale con estado grabado "stopping" es stop completado; con estado live es crash (SIGKILL/OOM/reboot) |
-| status con ops permitidas + invitado | OK | status.go — state + allowedOps (qelib.AllowedOps, fuente única compartida con la API) + direcciones QGA best-effort |
-| list_vms | OK | status.go actListVMs — dedupe por basename, texto y JSON |
-| autostart | OK — **corrige resumen épico** | quickemu-vm/autostart.go — unidad systemd user con hardening (validVMName, rechazo de chars de control, quoting systemd/desktop). Solo Linux (systemd user) |
-| Wake-on-LAN | OK | quickemu-vm/wol.go, acción `wol` |
-| Migración en vivo | OK | `--migrate <uri>`/`--migrate-blk`/`--migrate-status` (migrate_live.go) |
-| Eventos de ciclo de vida | OK | events.go — `vm.transition` estructurado + acción `events_read` |
-| doctor / verificación de invariantes | OK | doctor.go — vmVerifyInvariants: running/paused exigen pidfile+runtime.json; stopped no debe tener pidfile stale |
-| Healthcheck multi-VM | OK (en orquestación) | quickemu-env `[[healthcheck]]` tcp/ssh/qga-ping con timeout/retries |
-| Estado de salud UNIFICADO por VM | PARCIAL | doctor es bajo demanda y por VM; no hay campo health continuo en `vm.status` ni agregado en API — confirmar alcance exacto contra el item maestro |
+| Capacidad | IDs maestros | Estado | Evidencia |
+|---|---|---|---|
+| start/stop/kill/shutdown(ACPI)/powerdown/reset | QE-055, QE-056, QE-057, QE-058 | OK | `dispatchLifecycle` en quickemu-cli/dispatch.go:34. pause/resume existen en la misma dispatch, pero son pausa QEMU y se contabilizan mejor en QE-085/086, no como suspensión completa del invitado |
+| Máquina de estados formal | QE-060, QE-061, QE-076 | OK/PARCIAL | state_machine.go — 15 estados, tabla de transiciones, registro persistido `<vm>.state.json`, evento `vm.transition` por salto, reconcile en boot contra pidfile/runtime.json/sockets. No hay estado literal `blocked`; error/stale/recovering cubren parte de esa semántica |
+| Distinción crash vs stop solicitado | QE-061, QE-064, QE-076 | OK | reconcileStale (state_machine.go:225) — pidfile stale con estado grabado "stopping" es stop completado; con estado live es crash (SIGKILL/OOM/reboot) |
+| status con ops permitidas + invitado | QE-059, QE-062, QE-069, QE-084 | PARCIAL | status.go — state + allowedOps (qelib.AllowedOps, fuente única compartida con la API) + direcciones QGA best-effort. Proceso vivo y huésped operativo siguen siendo señales separadas; no hay salud unificada continua |
+| list_vms | sin ID QE-03 directo; apoya QE-069 y QE-019 | OK | status.go actListVMs — dedupe por basename, texto y JSON |
+| autostart | QE-080 | OK — **corrige resumen épico** | quickemu-vm/autostart.go — unidad systemd user con hardening (validVMName, rechazo de chars de control, quoting systemd/desktop). Solo Linux (systemd user) |
+| Wake-on-LAN | sin ID directo en QE-03 | OK | quickemu-vm/wol.go, acción `wol` |
+| Migración en vivo | QE-234 (QE-11, no QE-03) | OK | `--migrate <uri>`/`--migrate-blk`/`--migrate-status` (migrate_live.go) |
+| Eventos de ciclo de vida | QE-007 (QE-01); apoya QE-060/061 | OK | events.go — `vm.transition` estructurado + acción `events_read` |
+| doctor / verificación de invariantes | QE-063, QE-064, QE-065, QE-074, QE-084 | PARCIAL | doctor.go — vmVerifyInvariants: running/paused exigen pidfile+runtime.json; stopped no debe tener pidfile stale. Detecta parte de huérfanos/locks, no un diagnóstico completo de arranque |
+| Healthcheck multi-VM | QE-084 | PARCIAL | quickemu-env `[[healthcheck]]` tcp/ssh/qga-ping con timeout/retries; alcance de orquestación, no salud nativa persistente por VM |
+| Estado de salud UNIFICADO por VM | QE-084 | PARCIAL | doctor es bajo demanda y por VM; no hay campo health continuo en `vm.status` ni agregado en API |
 
-## QE-09 almacenamiento — auditoría por capacidades (2026-12-23)
+IDs QE-03 no representados como filas independientes: QE-054 queda cubierto
+por el flujo quickget/conf más que por un verbo `create` del CLI de runtime;
+QE-066/067/068 tienen base en viewers/QMP/QGA (PARCIAL); QE-070/071/072/074
+están en status/runtime/ports/inspect-conf (OK/PARCIAL); QE-073 y QE-075 son
+PARCIAL por falta de introspección completa del hardware vivo y de recuperación
+específica de VMs bloqueadas; QE-077/078 están cubiertos por locks y journal de
+operaciones (OK); QE-079 y QE-081 son AUSENTES; QE-082/083 existen como modos
+headless/sin visor (OK). La diferencia QE-062 proceso-vivo vs invitado-operativo
+sigue siendo PARCIAL hasta que la salud QGA sea contractual y continua.
 
-| Capacidad | Estado | Evidencia |
-|---|---|---|
-| resize | OK | opResize (quickemu-vm/main.go:328) — qemu-img resize, VM parada obligatoria, LUKS-aware |
-| resize-commit (merge a backing) | OK | opResizeCommit — rechaza discos sin backing file (NO_BACKING) |
-| compact | OK | opCompact — qemu-img convert + swap atómico, evento `vm.disk-compacted` |
-| disk-check / repair | OK | opDiskCheck — `--output=json` parseado, `--repair` → `-r all`; errores de check son finding (healthy=false), no fallo de transporte |
-| delete-disk / create-disk | OK | opDeleteDisk con pid guard; `create-disk` flag registrado en args_norm.go:83 |
-| LUKS rekey | OK | luks_rekey.go — rotación de master key con copia de recuperación hasta verificar |
-| convert de formato standalone (qcow2↔raw↔vmdk) | AUSENTE probable | no hay comando dedicado; compact convierte al MISMO formato internamente — confirmar si el item maestro lo exige |
-| Comando unificado de disco | VERIFICAR | las ops existen como flags individuales del CLI (`--disk-resize` etc.), no como subcomando `disk` con verbos — depende del texto exacto del item |
+## QE-09 almacenamiento — auditoría por capacidades (mapeada a IDs maestros)
 
-## QE-10 snapshots — auditoría por capacidades (2026-12-23)
+| Capacidad | IDs maestros | Estado | Evidencia |
+|---|---|---|---|
+| resize | QE-165 | OK | opResize (quickemu-vm/main.go) — qemu-img resize, VM parada obligatoria, LUKS-aware; dry-run QE-021 valida tamaño/crecimiento sin modificar la imagen |
+| resize-commit (merge a backing) | QE-170/QE-171; no hay verbo `commit` literal en el maestro | OK | opResizeCommit — rechaza discos sin backing file (NO_BACKING) |
+| compact | QE-168 | OK | opCompact — qemu-img convert + swap atómico, evento `vm.disk-compacted` |
+| disk-check / repair | QE-169 | OK | opDiskCheck — `--output=json` parseado, `--repair` → `-r all`; errores de check son finding (healthy=false), no fallo de transporte |
+| delete-disk / create-disk | QE-174/QE-188 | OK/PARCIAL | opDeleteDisk con pid guard; `create-disk` flag registrado en args_norm.go. El maestro separa crear secundarios, adjuntar y eliminar con referencias: create/delete existen, attach/detach y referencias completas quedan parciales |
+| LUKS rekey | QE-194 | OK | luks_rekey.go — rotación de master key con copia de recuperación hasta verificar |
+| convert de formato standalone (qcow2↔raw↔vmdk) | QE-166 | AUSENTE confirmado | no hay comando dedicado; compact convierte al MISMO formato internamente |
+| Comando unificado de disco | sin ID directo en el maestro | N/A | las ops existen como flags individuales del CLI (`--disk-resize` etc.); el maestro exige capacidades, no un subcomando `disk` con verbos |
+
+## QE-10 snapshots — auditoría por capacidades (mapeada a IDs maestros)
 
 **El resumen por épico estaba desactualizado: árbol, retención y validaciones
-YA existen.** El dominio es de los más completos del repo.
+YA existen.** El dominio es de los más completos del repo. Las capacidades sin
+item homólogo directo se marcan como extensiones del repo en vez de forzar un
+mapeo incorrecto.
 
-| Capacidad | Estado | Evidencia |
-|---|---|---|
-| create/apply/delete/list/info (paridad upstream) | OK | dispatchSnapshotDisk + ops de quickemu-vm |
-| Árbol de snapshots | OK — **corrige resumen épico** | snapshotTree (snapshot.go:450) — cadena backing activa, texto y JSON |
-| verify de cadena | OK — **corrige resumen épico** | snapshotVerify (snapshot.go:474) — overlay existe + backing real==padre registrado, detección de ciclos, overlays compartidos, prune de aliases huérfanos |
-| Retención / política | OK — **corrige resumen épico** | snapshot-policy (ops_snapshot_mem.go:162) — spec `snapshot_auto` en conf, períodos con keep, verbos run/status/units, genera timer systemd user, `--dry` |
-| fork/branch | OK | snapshotFork — branch desde snapshot externo y switch; internos rechazados con instrucción |
-| rename/desc/aliases | OK | snapshot-rename, snapshot-desc, snapAliasRead/Write |
-| export (materializar VM standalone) | OK | snapshot-export — disk.qcow2 fresco + conf repunteada; `--linked` conserva overlay; internos rechazados |
-| consolidate | OK | snapshotConsolidate — commit de overlay hoja en su padre |
-| snapshots de memoria (vmstate vivo) | OK | snapmem.go — savevm/loadvm/delvm vía monitor, snapshotIsMem enruta apply/delete |
-| register/unregister de snapshots de monitor | OK | opSnapshotRegister (QE-021 interno) — sidecar para snapshots creados por savevm |
-| Validaciones extra | OK | ciclo de grafo, overlay duplicado, aliases huérfanos, rechazo de padres internos en fork |
+| Capacidad | IDs maestros | Estado | Evidencia |
+|---|---|---|---|
+| create/apply/delete/list/info (paridad upstream) | QE-196 | OK | dispatchSnapshotDisk + ops de quickemu-vm |
+| Árbol de snapshots | QE-205; apoya QE-204 | OK — **corrige resumen épico** | snapshotTree (snapshot.go:450) — cadena backing activa, texto y JSON |
+| verify de cadena | QE-206, QE-198 | OK — **corrige resumen épico** | snapshotVerify (snapshot.go:474) — overlay existe + backing real==padre registrado, detección de ciclos, overlays compartidos, prune de aliases huérfanos |
+| Retención / política | QE-209 | OK — **corrige resumen épico** | snapshot-policy (ops_snapshot_mem.go:162) — spec `snapshot_auto` en conf, períodos con keep, verbos run/status/units, genera timer systemd user, `--dry` |
+| fork/branch | sin ID directo; extensión sobre QE-204/QE-205 | OK | snapshotFork — branch desde snapshot externo y switch; internos rechazados con instrucción |
+| rename/desc/aliases | QE-200/QE-201 | OK | snapshot-rename, snapshot-desc, snapAliasRead/Write |
+| export (materializar VM standalone) | QE-215 | OK | snapshot-export — disk.qcow2 fresco + conf repunteada; `--linked` conserva overlay; internos rechazados |
+| consolidate | sin ID literal; apoya QE-204/QE-218 | OK | snapshotConsolidate — commit de overlay hoja en su padre |
+| snapshots de memoria (vmstate vivo) | QE-087/QE-088 (QE-04) | OK/PARCIAL | snapmem.go — savevm/loadvm/delvm vía monitor, snapshotIsMem enruta apply/delete. Compatibilidad/validación de estados guardados pertenece a QE-04, no a QE-10 |
+| register/unregister de snapshots de monitor | apoya QE-200 | OK | opSnapshotRegister — sidecar para snapshots creados por savevm |
+| Validaciones extra | QE-197, QE-198, QE-199, QE-206, QE-207, QE-212, QE-213, QE-214, QE-218 | OK/PARCIAL | ciclo de grafo, overlay duplicado, aliases huérfanos, rechazo de padres internos en fork. La recuperación de restauraciones interrumpidas y la verificación post-restore no forman todavía un protocolo único end-to-end |
 
 ## Huecos críticos transversales (bloquean todo lo demás)
 
@@ -210,6 +223,148 @@ activamente; los datos del spec suite son estáticos y nadie los arrastró —
 invisible sin CI. Con CI reactivado, este drift no puede acumularse de nuevo:
 los 11 tests de coherencia fallarán en cuanto catálogo y matriz diverjan.
 
+## Sesión 4 — QE-018/QE-019/QE-021 implementados en árbol de trabajo
+
+Estado: verificación cerrada sobre copia byte-exacta del árbol final; el
+commit de este cambio cierra la entrega con QEVersion 5.4.0. Cambios
+principales:
+
+- **QE-018 (paginación P1)** — `/v1/vms` y `/v1/ops` aceptan `limit`
+  (1..1000) y `offset`; las páginas añaden `data.pagination` con total
+  previo a la ventana, offset/limit efectivos, filas devueltas y `hasMore`.
+  La forma legacy de `/v1/vms` sin parámetros se conserva exactamente para
+  no romper consumidores existentes (QE-023).
+- **QE-019 (filtros P1)** — `/v1/vms` acepta filtros combinables y
+  case-insensitive por `state`, `os`/`guest_os` y `location` (listas
+  separadas por comas; `location` es coincidencia parcial de ruta). Las
+  consultas filtradas/paginadas devuelven una lista homogénea.
+- **QE-021 (dry-run P0)** — validación transversal `--dry-run` con política
+  fail-closed. Hay planes explícitos sin escritura para `delete-vm`/`trash`,
+  `delete-disk`, `disk-resize`, `export` y `clone`; las mutaciones aún no
+  cubiertas terminan en `DRY_RUN_UNSUPPORTED` antes de ejecutarse. La CLI no
+  ejecuta transiciones de estado, locks, journal ni cleanup cuando valida, y
+  `quickemu-vm` reporta los artefactos que crearía/modificaría. El contrato
+  declara la cobertura y `--capabilities` la anuncia como metadata
+  consumible (`dryRunOperations`, validada por esquema).
+- **QE-03/QE-09/QE-10** — mapeo exacto de IDs del backlog maestro aplicado
+  arriba, sustituyendo los rangos provisionales de la sesión anterior.
+
+Notas de corrección incorporadas durante la revisión propia:
+
+- `resize --dry-run` reproduce la gramática de tamaños del `qemu-img`
+  presente en el host, con versionado explícito de los cambios de QEMU:
+  hex con sufijo escalar aceptado antes de 8.0 y rechazado desde 8.0,
+  fracciones sin cabeza entera (`.5K`) y redondeo/underflow modernos desde
+  8.1. Conserva las reglas comunes (sufijos binarios, fracciones de byte
+  solo con escala, crecimiento relativo y desbordamiento int64); cualquier
+  reducción se rechaza porque quickemu no pasa `--shrink`. Dos entradas
+  patológicas de QEMU <8.1 (underflow de fracción o cola decimal que redondea
+  exactamente a 1.0) se rechazan deliberadamente en vez de copiar bugs
+  reconocidos upstream que podían reinterpretar el tamaño final.
+- `/v1/vms` filtra mediante el mismo inventario degradado que ya usaba el
+  camino legacy, evitando inconsistencias ante registros parciales. La vista
+  estructurada conserva instancias homónimas en locations distintas (la
+  deduplicación por nombre habría roto el filtro `location`), ordena por
+  `name/location/key` para paginación estable y alimenta también el descubrimiento
+  de journals globales de `/v1/ops`. Los errores de validación nuevos de
+  paginación usan el envelope canónico de la API (`ok:false` + `error`,
+  manteniendo `errors[]` heredado).
+- `snapshot-verify --dry-run` sigue reportando corrupción, pero no aplica la
+  poda de aliases ni crea la copia de preservación `.corrupt` (esa copia es
+  una reparación; en seco queda como acción potencial).
+- Las consultas de invitado/conexión realmente read-only (`guest-ping`,
+  `guest-info`, `guest-ip` y `ssh-config`) se permiten en dry-run; la caché
+  de `guest-ip` se suprime y acciones como `ssh-forget` o `guest-exec`
+  siguen fallando cerrado por mutar estado. La verificación de procesos
+  tampoco rellena fingerprints en `runtime.json` durante dry-run.
+- La auditoría final de pureza detectó que el plan histórico de arranque
+  aún materializaba estado persistente. En dry-run ya no crea `<vmdir>` ni
+  `<vmdir>/.s` ni su sidecar, no escribe reservas de puertos/vsock-CID
+  y no genera material TLS de SPICE; reservas, daemons auxiliares y sembrado
+  EFI quedan confinados a `--run`. Las sondas de puertos mantienen en memoria
+  las asignaciones ya mostradas para que el plano no duplique un puerto, y
+  `network="qenet"` imprime el fd lógico que QEMU recibiría sin crear la red
+  gestionada ni pedir TAPs reales al agente. `tools/quickemu-launch` tiene
+  tests directos de esas invariantes.
+- El canal de overrides de la CLI dejó de materializar `.<vm>.cli.conf`:
+  `quickemu-cli` serializa `cli.confOpts` como JSON en `QE_CONF_OVERRIDES`
+  y `quickemu-launch` lo fusiona en memoria con la misma validación de
+  claves/valores. La variable heredada se limpia explícitamente cuando no
+  hay overrides para que una variable externa no altere arranques sin
+  flags. Esto cambia el transporte interno de todos los arranques, no solo
+  dry-run, y elimina la ventana de crash que dejaba el conf derivado.
+- La política transversal valida la cola completa de acciones antes del
+  dispatch compuesto, de modo que un `DRY_RUN_UNSUPPORTED` conserva su
+  envelope tipado en vez de degradarse a `action_failed`. `--plugin`
+  rechaza conservadoramente cualquier `--dry-run`/`--echo` que aparezca en
+  su cola (el plugin se ejecutaba durante el propio parseo y de otro modo
+  podía eludir la salvaguarda por orden de argumentos), `config set` falla
+  cerrado, y los valores posicionales opcionales ya no tragan un flag
+  posterior como filename/cuenta/verbo.
+- La cobertura de contrato público qespec (`tools/qespec/dryrun_test.go`)
+  verifica end-to-end que delete/export no crean locks, journals, logs ni
+  artefactos de estado, que `--export --dry-run` no traga el flag como
+  filename opcional, que rename falla antes de dispatch y que el plan de
+  arranque aplica el override `--ssh-port` sin dejar `<vmdir>`, registro de
+  puertos/CID ni `.<vm>.cli.conf`, incluido un arranque EFI/SecureBoot que
+  no siembra `*-vars.fd`.
+- `virtiofs` en modo plano ya no detiene un daemon existente al hacer fallback
+  a 9p: parar el daemon pertenece al arranque real que lo acaba de lanzar, no
+  a una validación sin escritura. El parseo de `.conf` usado por los filtros
+  acepta el mismo espaciado alrededor de `=` que `confMap`, y `/v1/ops` tiene
+  un desempate total (`startedAt` → `operationId` → ruta de journal) para que
+  `offset` sea reproducible incluso con journals copiados o escritos a mano.
+
+Verificación de la sesión 4 en WSL (sobre copia limpia sincronizada):
+
+- Verdes focalizados: `quickemu-cli`, `quickemu-vm`, `quickemu-launch`,
+  `quickemu-api` y los cinco contratos públicos qespec de dry-run. La suite
+  completa de `quickemu-launch` también está verde tras el test nuevo de
+  virtiofs/9p.
+- En el gate completo `qedev check` quedaron verdes todos los módulos
+  quickemu/qespec relevantes: `quickemu-api`, `quickemu-cli`, `quickemu-launch`,
+  `quickemu-vm` y `qespec` completo (125,6 s, incluido el lifecycle real).
+- El gate global no quedó verde por dos fallos no introducidos por este cambio:
+  `quickemu-net` `TestDHCPLeaseLive` nunca recibió DHCPOFFER (la sonda emite un
+  único DHCPDISCOVER inmediatamente tras crear el TAP; la carrera también se
+  reproduce aislado) y `quickprovision` agotó sus 10 minutos esperando SSH del
+  invitado real en WSL, fallo ambiental ya documentado para real-guest
+  docker+qemu. Estos módulos no tienen diff en este cambio.
+- Higiene de tests pendiente fuera de alcance: `TestEndpoints` y
+  `TestVMCmdValidation` de `quickemu-api` no stubbean `quickemu-launch` y
+  pueden arrancar QEMU reales contra 127.0.0.1:5930/5931 usando un launcher
+  instalado en `~/.local`. Hay que aislarlos en una sesión separada; mientras
+  tanto, cualquier QEMU desechable creado por esos tests debe apagarse antes
+  de reejecutar qespec.
+
+Verificación final pre-commit (copia WSL `~/qe-verify-final`, rsync
+byte-exacto del árbol Windows: sha256 de archivos clave coincidente y
+`rsync --dry-run` vacío):
+
+- Build de todos los módulos rc=0 y suites focalizadas verdes:
+  `quickemu-api` (2,1 s), `quickemu-cli` (19,7 s), `quickemu-vm` (11,7 s),
+  `quickemu-launch` (50,9 s) y los cinco contratos públicos qespec de
+  dry-run.
+- Gate completo `qedev check` sobre esa copia exacta: 22 módulos verdes,
+  incluidos `qespec` completo (100,3 s), `quickemu-cli` (77,0 s),
+  `quickemu-vm` (187,7 s), `quickemu-launch` (81,2 s), `quickemu-api` y —en
+  esta pasada— `quickemu-net` (la carrera DHCP de `TestDHCPLeaseLive` es
+  intermitente). Rojo único: `quickprovision` `TestRunEndToEnd`, que agotó
+  los 600 s esperando SSH del invitado real — el fallo ambiental documentado
+  en un módulo sin diff.
+- Incidencia ambiental adicional fuera del diff: la invocación del gate de
+  `quickget-vm` quedó deadlockeada dentro del propio go tool (el binario de
+  test había terminado; proceso sin hijos, sin sockets y sin actividad de
+  syscalls durante >10 min, hubo que matarlo). El módulo pasó aislado en
+  129,4 s con `-count=1`; tampoco tiene diff en este cambio.
+- Auditoría estática del diff completo cerrada archivo a archivo sin
+  defectos pendientes: política fail-closed, propagación `--dry-run` a
+  quickemu-vm sin crear locks, supresión de escrituras incidentales,
+  transporte `QE_CONF_OVERRIDES` consumido una sola vez y desinfectado del
+  entorno, gramática qemu-img version-aware, ordenación total de
+  paginación y envelope canónico 400/`INVALID_ARGUMENT` coherentes con
+  `docs/quickemu-api.md` y `docs/cli/contract.md`.
+
 ## Siguiente paso
 
 1. Usuario: reactivar Actions en la pestaña Actions del fork (un click) y
@@ -221,9 +376,12 @@ los 11 tests de coherencia fallarán en cuanto catálogo y matriz diverjan.
 3. Confirmar corridas de `go`/`ci`/`test-build-quickemu` — qespec debe quedar
    VERDE ya; los únicos rojos esperables son los tests ambientales de
    integración documentados (real-guest docker+qemu, flakes bajo carga).
-4. Implementación de huecos P0 confirmados de QE-01: dry-run transversal
-   (QE-021), paginación (QE-018), filtros (QE-019).
-5. Mapeo exacto de IDs QE-03/09/10 cuando se disponga del texto maestro —
-   las tablas de capacidades de arriba ya fijan la evidencia.
+4. ~~Implementación de huecos P0 confirmados de QE-01: dry-run transversal
+   (QE-021), paginación (QE-018), filtros (QE-019)~~ — IMPLEMENTADO en sesión
+   4 y CERRADO con la verificación final pre-commit registrada arriba (gate
+   verde salvo `quickprovision` real-guest ambiental; commit con QEVersion
+   5.4.0).
+5. ~~Mapeo exacto de IDs QE-03/09/10 cuando se disponga del texto maestro~~
+   — RESUELTO en sesión 4 con el backlog maestro proporcionado por el usuario.
 6. Decidir estrategia de health checks de catálogo ante la limitación de
-   schedules en forks (QG-084..096).
+   schedules en forks (QG-084..096) — sigue siendo una decisión del usuario.

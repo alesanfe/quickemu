@@ -32,6 +32,9 @@ func isRuntimeArtifact(name string) bool {
 // user passed (QE_VMCONF), not <dir>.conf: a conf may live inside or
 // beside the VM dir (Bash resolves it after its pushd into VMPATH).
 func exportVm(dir, out string) int {
+	if dryRun {
+		return exportVmDry(dir, out)
+	}
 	name, parent := resolveExportConf(dir)
 	// op_new "export" — created before the running check, exactly like
 	// Bash (a die there leaves the op "running" for op_recover).
@@ -63,6 +66,69 @@ func exportVm(dir, out string) int {
 	infof(" - Exported %s to %s (operation %s)\n", name, out, opTag(opID))
 	okMap(map[string]any{"export": out})
 	return 0
+}
+
+// exportVmDry validates the same preconditions as exportVm and reports
+// the archive members without creating the op journal or output file.
+func exportVmDry(dir, out string) int {
+	name, parent := resolveExportConf(dir)
+	vmStoppedOrDie(dir, "exporting")
+	members := collectExportMembers(parent, name)
+	if out == "" {
+		out = name + ".quickvm.tar.gz"
+	}
+	if dirPart := filepath.Dir(out); dirPart != "." {
+		if st, err := os.Stat(dirPart); err != nil || !st.IsDir() {
+			die("EXPORT_FAILED", "export destination directory "+dirPart+" does not exist")
+		}
+	}
+	if st, err := os.Stat(out); err == nil && st.IsDir() {
+		die("EXPORT_FAILED", "export destination "+out+" is a directory")
+	}
+	var total int64
+	missing := []string{}
+	luksKey := false
+	for _, m := range members {
+		if strings.HasSuffix(m, ".key") {
+			luksKey = true
+		}
+		path := filepath.Join(parent, filepath.FromSlash(m))
+		st, err := os.Stat(path)
+		if err != nil {
+			missing = append(missing, m)
+			continue
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			die("EXPORT_FAILED", "export member is not readable: "+m)
+		}
+		f.Close()
+		total += st.Size()
+	}
+	if len(missing) > 0 {
+		die("EXPORT_FAILED", "export member disappeared: "+missing[0])
+	}
+	overwrite := fileExists(out)
+	data := map[string]any{
+		"vm":          name,
+		"export":      out,
+		"members":     members,
+		"memberCount": len(members),
+		"bytes":       total,
+		"overwrite":   overwrite,
+		"luksKey":     luksKey,
+	}
+	lines := []string{
+		" - Would export " + name + " to " + out,
+		fmt.Sprintf(" - %d members (%d bytes before compression) would be archived", len(members), total),
+	}
+	if overwrite {
+		lines = append(lines, " - existing archive would be overwritten")
+	}
+	if luksKey {
+		lines = append(lines, " - WARNING! archive would contain a LUKS key file")
+	}
+	return dryOK(data, lines...)
 }
 
 func vmVersion() string { return qelib.QEVersion }

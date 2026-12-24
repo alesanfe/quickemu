@@ -35,17 +35,25 @@ func vmOpEmit(print bool, sub string, rest ...string) func() int {
 		// QE-002 lock split: mutating subs take the exclusive lock,
 		// read-only subs the shared one — either way the lock error
 		// names the holding operation.
-		if vmLockedOps[sub] && !vmLockAcquireOp(sub) {
+		// A dry-run must not even create lock directories: validation is
+		// a point-in-time plan, while locks belong to real execution.
+		takeExclusive := vmLockedOps[sub] && !cli.dryRunFlag
+		takeShared := vmSharedOps[sub] && !cli.dryRunFlag
+		if takeExclusive && !vmLockAcquireOp(sub) {
 			return 1
 		}
-		if vmSharedOps[sub] && !vmLockAcquireShared(sub) {
+		if takeShared && !vmLockAcquireShared(sub) {
 			return 1
 		}
-		out, err := tool("quickemu-vm", append([]string{sub}, rest...)...)
-		if vmLockedOps[sub] {
+		argv := append([]string{sub}, rest...)
+		if cli.dryRunFlag {
+			argv = append(argv, "--dry-run")
+		}
+		out, err := tool("quickemu-vm", argv...)
+		if takeExclusive {
 			vmLockRelease()
 		}
-		if vmSharedOps[sub] {
+		if takeShared {
 			vmLockReleaseShared()
 		}
 		if print {

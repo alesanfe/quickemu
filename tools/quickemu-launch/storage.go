@@ -343,8 +343,13 @@ func fileshareArgs(c Conf, dir string) []string {
 		} else {
 			if c["_virtiofsd"] == "1" {
 				// QEMU lacks the device — warn, stop the daemon, fall to 9p.
+				// Plan mode never started that daemon: an existing pidfile can
+				// belong to a live launch, so dry-run must not treat it as a
+				// cleanup target.
 				fmt.Printf(" - WARNING! QEMU does not support vhost-user-fs-pci; falling back to 9p.\n")
-				stopDaemon(c["_vmdir"], c["_vmname"], "virtiofsd")
+				if c["_run"] == "1" {
+					stopDaemon(c["_vmdir"], c["_vmname"], "virtiofsd")
+				}
 				c["_virtiofsd"] = ""
 			}
 			switch osn {

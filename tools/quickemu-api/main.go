@@ -301,7 +301,7 @@ func newMux() *http.ServeMux {
 		case "state":
 			handleVMState(w, vm)
 		case "ops":
-			handleVMOps(w, vm)
+			handleVMOps(w, r, vm)
 		case "stats":
 			vmStatsHandler(w, vm)
 		case "events":
@@ -370,29 +370,34 @@ func vmCmd(vm, cmd string) (string, error) {
 // degrade like a missing one — null would serialise as data:null and
 // read as a protocol value.
 func handleVMs(w http.ResponseWriter, r *http.Request) {
-	b, err := os.ReadFile(filepath.Join(dataDir, "vms.json"))
+	// Legacy contract: a query-less GET returns the registry object
+	// verbatim. Pagination/filtering opt in through documented query keys
+	// and receive a row array plus metadata instead.
+	v := readVMRegistry()
+	q := r.URL.Query()
+	if !queryActive(q, "limit", "offset", "state", "os", "guest_os", "location") {
+		write(w, 200, map[string]any{"data": v})
+		return
+	}
+	page, err := parsePageParams(q)
 	if err != nil {
-		write(w, 200, map[string]any{"data": map[string]any{}})
+		writeInvalidArgument(w, err.Error())
 		return
 	}
-	var v any
-	if err := json.Unmarshal(b, &v); err != nil {
-		write(w, 200, map[string]any{"data": map[string]any{}})
-		return
-	}
-	// Rows claiming a live state under a dead pid are terminal
-	// garbage — degrade to the honest word without writing (the
-	// API never writes; launch/reaper prune the file itself).
-	if m, ok := v.(map[string]any); ok {
-		for k, e := range m {
-			if row, ok := e.(map[string]any); ok {
-				if st, bad := qelib.InventoryStale(k, row); bad {
-					row["state"] = st
-				}
-			}
-		}
-	}
-	write(w, 200, map[string]any{"data": v})
+	states := filterValues(q, "state")
+	oses := filterValues(q, "os", "guest_os")
+	location := strings.TrimSpace(q.Get("location"))
+	rows := filterVMRows(vmRowsCollected(v), states, oses, location)
+	rows, pagination := paginateSlice(rows, page)
+	write(w, 200, map[string]any{"data": map[string]any{
+		"vms":        rows,
+		"pagination": pagination,
+		"filters": map[string]any{
+			"state":    states,
+			"os":       oses,
+			"location": location,
+		},
+	}})
 }
 
 // handleVMState: runtime.json alone is not proof — a hard host crash
@@ -415,7 +420,7 @@ func handleVMState(w http.ResponseWriter, vm string) {
 }
 
 // handleVMOps: the VM's op journal files, newest-format JSON each.
-func handleVMOps(w http.ResponseWriter, vm string) {
+func handleVMOps(w http.ResponseWriter, r *http.Request, vm string) {
 	ents, _ := filepath.Glob(filepath.Join(dataDir, "vms", vm, "ops", "*.json"))
 	ops := make([]any, 0, len(ents))
 	for _, e := range ents {
@@ -425,7 +430,19 @@ func handleVMOps(w http.ResponseWriter, vm string) {
 			ops = append(ops, v)
 		}
 	}
-	write(w, 200, map[string]any{"data": map[string]any{"operations": ops}})
+	data := map[string]any{"operations": ops}
+	q := r.URL.Query()
+	if queryActive(q, "limit", "offset") {
+		page, err := parsePageParams(q)
+		if err != nil {
+			writeInvalidArgument(w, err.Error())
+			return
+		}
+		ops, pagination := paginateSlice(ops, page)
+		data["operations"] = ops
+		data["pagination"] = pagination
+	}
+	write(w, 200, map[string]any{"data": data})
 }
 
 // safeCmds: whitelisted mutating ops proxied to the CLI (the process

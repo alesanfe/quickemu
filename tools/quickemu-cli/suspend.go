@@ -224,7 +224,7 @@ func resumeCompatible() error {
 
 // actResumeSuspended: resume_vm's suspended branch — cold-boot QEMU
 // with -incoming reading the saved image. cli.confOpts["resume_from"]
-// rides the normal applyOverrides channel into the launch conf.
+// rides the normal overrideEnv channel into the launch conf.
 func actResumeSuspended() int {
 	fail := func(code, msg string) int {
 		if cli.outFmt == "json" {
@@ -242,7 +242,7 @@ func actResumeSuspended() int {
 		return fail("bad_state", "cannot resume from the current state.")
 	}
 	cli.confOpts["resume_from"] = img
-	out, err := tool("quickemu-launch", applyOverrides(), "--run")
+	out, err := toolEnv("quickemu-launch", overrideEnv(), cli.vmConf, "--run")
 	if cli.outFmt != "json" {
 		fmt.Print(out)
 	}
