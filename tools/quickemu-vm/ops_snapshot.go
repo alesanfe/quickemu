@@ -87,12 +87,22 @@ func runSnapshotOp(op, dir string, args []string) int {
 				"snapshot-delete": "from"}[op], disk)
 		return 1
 	}
+	// Post-operation verification: qemu-img exiting zero is not proof
+	// the disk is consistent — re-parse the image instead of letting
+	// the user discover corruption at next boot.
+	verified := false
+	if _, verr := execCommand("qemu-img", "info", "-U", disk).Output(); verr == nil {
+		verified = true
+	} else {
+		fmt.Fprintf(os.Stderr, " - ERROR! post-operation verification failed: qemu-img cannot parse %s — run 'qemu-img check %s' and consider restoring a backup.\n", disk, disk)
+		return 1
+	}
 	fmt.Printf(" - %s snapshot '%s' %s %s\n",
 		map[string]string{"snapshot-create": "Created", "snapshot-apply": "Applied",
 			"snapshot-delete": "Deleted"}[op],
 		tag, map[string]string{"snapshot-create": "for", "snapshot-apply": "to",
 			"snapshot-delete": "from"}[op], disk)
-	okMap(map[string]any{"snapshot": tag, "op": op})
+	okMap(map[string]any{"snapshot": tag, "op": op, "verified": verified})
 	return 0
 }
 

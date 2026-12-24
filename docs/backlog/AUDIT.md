@@ -780,3 +780,27 @@ qespec suite + módulos quickemu-cli/qelib/quickget-cli verdes en WSL.
 
 Verificación: módulos cli/qelib/quickget-cli/quickget-vm verdes en WSL,
 qespec gate pendiente de incluir en esta tanda.
+
+## Session 10c — protocolo de restauración snapshots + QE-361/362 agente
+
+- **Cierre del hueco documentado QE-10** ("recuperación de restauraciones
+  interrumpidas y verificación post-restore no forman protocolo end-to-end"):
+  - Prevención: repointDiskImg ahora atómico (tmp+fsync+rename) — el modo
+    de corrupción conf-rota-por-kill eliminado; create-external reordenado
+    (registro ANTES del repoint) para que toda interrupción caiga en
+    estado recuperable.
+  - Verificación: apply pre-verifica la cadena destino (rechaza cambiar
+    a backing roto — smoke: base eliminada → rc 1, conf intacta) y
+    post-verifica la mutación releyendo el conf (verified en envelope);
+    apply interno re-parsea la imagen tras qemu-img.
+  - Recuperación: snapshot-verify detecta tip missing/unreadable/broken
+    con guía exacta de recuperación nombrando ramas intactas (smoke real),
+    auto-recupera overlays activos no registrados reconstruyendo el
+    padre del header qcow2 (smoke: ghost registrado correctamente),
+    reporta imágenes huérfanas informativamente.
+- **QE-361/362**: qelib.AgentStateForProbe — vocabulario cerrado
+  off|active|absent|no-channel|unknown en qelib (fuente única patrón
+  HealthForState). vm.status JSON siempre lleva guest.agentState; el
+  probe se salta en estados indecidibles (paused ya no cuelga --status
+  4.5s); errores de verbos guest-* distinguen off de canal ausente.
+  Matriz pura pineada en tests (17 filas). Schema vm-status documentado.

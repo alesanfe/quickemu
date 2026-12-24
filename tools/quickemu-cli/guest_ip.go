@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/alesanfe/quickemu/tools/qelib"
 	"github.com/alesanfe/quickemu/tools/quickemu-qga"
 	"net"
 	"os"
@@ -169,30 +170,44 @@ func actGuestIP() int {
 	return 0
 }
 
-// guestStatusInfo: the status --json integration — when the VM runs
-// and the agent answers quickly, embed the guest's addresses (QE-016).
-// Best-effort: a missing/hung agent must never stall --status.
+// guestStatusInfo: the status --json integration — embed the guest
+// agent state and, when the agent answers quickly, the guest's
+// addresses (QE-016). QE-361/362: the agentState closed vocabulary
+// always rides along so consumers distinguish guest-off (nothing to
+// fix) from agent-absent-in-running-guest (install qemu-guest-agent)
+// without reverse-engineering missing keys. Best-effort: the probe
+// only runs when the state is decidable, so a stopped or paused VM
+// never stalls --status.
 func guestStatusInfo() map[string]any {
 	st, _ := state()
-	if st != "running" && st != "paused" {
-		return nil
+	sockPresent := false
+	if fi, err := os.Stat(qgaSock()); err == nil && fi.Mode()&os.ModeSocket != 0 {
+		sockPresent = true
 	}
-	if fi, err := os.Stat(qgaSock()); err != nil || fi.Mode()&os.ModeSocket == 0 {
-		return nil
+	out := map[string]any{
+		"agentState": qelib.AgentStateForProbe(st, sockPresent, false),
+		"agent":      false,
+	}
+	if !qelib.AgentProbeWorthwhile(st) || !sockPresent {
+		return out
 	}
 	cl, err := qga.Dial(qgaSock(), 1500*time.Millisecond)
 	if err != nil {
-		return nil
+		return out
 	}
 	defer cl.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	gi, gerr := cl.Info(ctx)
 	v4, v6, nerr := guestIPs(ctx, cl)
-	if gerr != nil && nerr != nil {
-		return nil
+	answered := gerr == nil || nerr == nil
+	out["agentState"] = qelib.AgentStateForProbe(st, sockPresent, answered)
+	if !answered {
+		return out
 	}
-	out := map[string]any{"agent": gerr == nil, "ipv4": v4, "ipv6": v6}
+	out["agent"] = gerr == nil
+	out["ipv4"] = v4
+	out["ipv6"] = v6
 	if gerr == nil {
 		out["agentVersion"] = gi.Version
 	}

@@ -197,9 +197,10 @@ func snapshotCreateExternal(dir, tag, desc, confPath string) int {
 		fmt.Fprintf(os.Stderr, "ERROR! qemu-img failed to create %s.\n", overlay)
 		return 1
 	}
-	// Repoint the conf's disk_img at the overlay. Bash replaces the raw
-	// conf value (often a relative path), not the resolved absolute one.
-	repointDiskImg(dir, confPath, overlay)
+	// Registry BEFORE the conf repoint: an interruption between the
+	// two leaves a registered overlay the conf does not use (simply
+	// re-apply) instead of an unregistered active overlay (the state
+	// snapshot-verify's recovery path exists for).
 	arr := snapMetaRead(dir)
 	arr = append(arr, snapMeta{
 		ID:        fmt.Sprintf("snap-%s-%d", time.Now().UTC().Format("20060102150405"), os.Getpid()),
@@ -212,6 +213,12 @@ func snapshotCreateExternal(dir, tag, desc, confPath string) int {
 	})
 	if err := snapMetaWrite(dir, arr); err != nil {
 		fmt.Fprintf(os.Stderr, "ERROR! snapshot registry: %v\n", err)
+		return 1
+	}
+	// Repoint the conf's disk_img at the overlay. Bash replaces the raw
+	// conf value (often a relative path), not the resolved absolute one.
+	if err := repointDiskImg(dir, confPath, overlay); err != nil {
+		fmt.Fprintf(os.Stderr, "ERROR! conf repoint failed: %v — the snapshot is registered; switch onto it with 'snapshot apply %s'.\n", err, tag)
 		return 1
 	}
 	// qe_event "vm.snapshot-external"
@@ -235,27 +242,31 @@ func snapMetaFind(dir, tag string) *snapMeta {
 
 // repointDiskImg: write disk_img="<file>" into the conf, replacing
 // the recorded raw value — shared by fork/apply-external/create-external.
-func repointDiskImg(dir, confPath, file string) {
+// The write is atomic (tmp+fsync+rename): a kill mid-restore must never
+// tear the conf — that was the interrupted-restore corruption mode.
+// Returns nil when the conf now carries the new value (or nothing
+// needed changing); callers verify post-state regardless.
+func repointDiskImg(dir, confPath, file string) error {
 	if confPath == "" {
-		return
+		return fmt.Errorf("no conf path")
 	}
 	raw := confGet(dir, "disk_img")
 	if raw == "" {
-		return
+		return fmt.Errorf("no disk_img in conf")
 	}
 	b, err := os.ReadFile(confPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "WARNING: conf repoint failed: %v\n", err)
-		return
+		return fmt.Errorf("conf repoint read: %w", err)
 	}
 	old := `disk_img="` + raw + `"`
 	if !strings.Contains(string(b), old) {
-		return
+		return fmt.Errorf("disk_img value not found verbatim in conf")
 	}
 	nc := strings.Replace(string(b), old, `disk_img="`+file+`"`, 1)
-	if err := os.WriteFile(confPath, []byte(nc), 0o644); err != nil {
-		fmt.Fprintf(os.Stderr, "WARNING: conf repoint failed: %v — disk_img still points at the parent\n", err)
+	if err := atomicWriteFile(confPath, []byte(nc), 0o644); err != nil {
+		return fmt.Errorf("conf repoint write: %w", err)
 	}
+	return nil
 }
 
 // snapshotApplyExternal: SNAP-04 branch switch — repoint disk_img at
@@ -286,6 +297,13 @@ func snapshotApplyExternal(dir, tag, confPath string) int {
 	if c := vmConfPath(dir); c != "" {
 		name = strings.TrimSuffix(filepath.Base(c), ".conf")
 	}
+	// Pre-verify: never switch the VM onto a broken chain — the user
+	// would discover the corruption at next boot. The repair path is
+	// snapshot-verify plus applying an intact branch.
+	if brk := chainBreakReason(node.File); brk != "" {
+		fmt.Fprintf(os.Stderr, "ERROR! snapshot '%s' chain broken: %s — run 'snapshot verify' and apply an intact branch.\n", tag, brk)
+		return 1
+	}
 	if dryRun {
 		return dryOK(map[string]any{
 			"applied": tag, "file": node.File, "was": cur,
@@ -293,11 +311,20 @@ func snapshotApplyExternal(dir, tag, confPath string) int {
 			" - Would switch to branch '"+tag+"': disk_img "+cur+" -> "+node.File,
 			" - the previous tip would stay registered; the conf was not modified")
 	}
-	repointDiskImg(dir, confPath, node.File)
+	if err := repointDiskImg(dir, confPath, node.File); err != nil {
+		fmt.Fprintf(os.Stderr, "ERROR! conf repoint failed: %v — disk_img still points at the previous tip.\n", err)
+		return 1
+	}
+	// Post-verify: the restore protocol does not trust the write —
+	// re-read the conf and confirm the mutation actually landed.
+	if got := confGet(dir, "disk_img"); got != node.File {
+		fmt.Fprintf(os.Stderr, "ERROR! post-restore verification failed: conf disk_img reads %q, expected %q.\n", got, node.File)
+		return 1
+	}
 	vmEvent(dir, name, "vm.snapshot-apply",
 		map[string]any{"tag": tag, "file": node.File, "was": cur})
 	infof(" - Switched to branch '%s' (%s); previous tip %s untouched.\n", tag, node.File, cur)
-	okMap(map[string]any{"applied": tag, "file": node.File, "was": cur})
+	okMap(map[string]any{"applied": tag, "file": node.File, "was": cur, "verified": true})
 	return 0
 }
 
@@ -368,7 +395,10 @@ func snapshotFork(dir, parentTag, newTag, confPath string) int {
 		fmt.Fprintf(os.Stderr, "ERROR! snapshot registry: %v\n", err)
 		return 1
 	}
-	repointDiskImg(dir, confPath, overlay)
+	if err := repointDiskImg(dir, confPath, overlay); err != nil {
+		fmt.Fprintf(os.Stderr, "ERROR! conf repoint failed: %v — the fork is registered; switch onto it with 'snapshot apply %s'.\n", err, newTag)
+		return 1
+	}
 	vmEvent(dir, name, "vm.snapshot-fork",
 		map[string]any{"tag": newTag, "parent": parentTag, "file": overlay})
 	infof(" - Forked branch '%s' off '%s' -> %s (now active).\n", newTag, parentTag, overlay)
@@ -624,6 +654,106 @@ func snapshotVerify(dir string) int {
 			}
 		}
 	}
+	// Interrupted-restore detection: where does the conf tip point
+	// right now? A restore killed mid-flight leaves the tip missing,
+	// unreadable, on a broken chain, or on an overlay the registry
+	// never recorded (create-external killed before registration in
+	// older versions). Each state has a distinct recovery.
+	confTip := confDisk(dir)
+	var tipRecovery []string
+	if confTip != "" {
+		_, statErr := os.Stat(confTip)
+		backing, parseErr := backingOf(confTip)
+		chainBrk := ""
+		parseable := parseErr == nil
+		if parseable {
+			chainBrk = chainBreakReason(confTip)
+		}
+		registered := !tipRegistrationNeeded(arr, confTip, backing)
+		state := classifyTip(statErr == nil, parseable, chainBrk, registered)
+		switch state {
+		case tipMissing:
+			fmt.Fprintf(os.Stderr, "ERROR! conf disk_img %s does not exist — interrupted restore or manual deletion.\n", confTip)
+			rc = 1
+		case tipUnreadable:
+			fmt.Fprintf(os.Stderr, "ERROR! conf disk_img %s is unreadable — qemu-img cannot parse it; corruption suspected.\n", confTip)
+			rc = 1
+		case tipBrokenChain:
+			fmt.Fprintf(os.Stderr, "ERROR! conf disk_img chain broken: %s.\n", chainBrk)
+			rc = 1
+		case tipUnregistered:
+			// Recoverable: the qcow2 header carries the parent — the
+			// registration is fully reconstructable, same spirit as
+			// the orphan-alias prune above.
+			parent := resolveBacking(confTip, backing)
+			tag := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(confTip), filepath.Base(dir)+"-"), ".qcow2")
+			if tag == "" || tag == filepath.Base(confTip) {
+				tag = "recovered-" + strings.TrimSuffix(filepath.Base(confTip), ".qcow2")
+			}
+			if snapMetaFind(dir, tag) != nil {
+				tag = tag + "-recovered"
+			}
+			if dryRun {
+				fmt.Fprintf(os.Stderr, " - NOTE! active overlay %s is unregistered — would recover registration as '%s' (parent %s).\n", confTip, tag, parent)
+				tipRecovery = append(tipRecovery, tag)
+			} else {
+				arr = append(arr, snapMeta{
+					ID:        fmt.Sprintf("snap-recovered-%d", os.Getpid()),
+					Tag:       tag,
+					File:      confTip,
+					Parent:    parent,
+					Desc:      "recovered by snapshot verify — active overlay was unregistered",
+					Type:      "external",
+					CreatedAt: time.Now().UTC().Format("2006-01-02T15:04:05Z"),
+				})
+				if err := snapMetaWrite(dir, arr); err != nil {
+					fmt.Fprintf(os.Stderr, "ERROR! could not write recovered registration: %v\n", err)
+					rc = 1
+				} else {
+					fmt.Fprintf(os.Stderr, " - NOTE! recovered registration of active overlay %s as '%s' (parent %s).\n", confTip, tag, parent)
+				}
+			}
+		}
+		if state == tipMissing || state == tipUnreadable || state == tipBrokenChain {
+			// Recovery guidance: list registered branches whose chain
+			// is intact — applying any of them is the supported repair.
+			var intact []string
+			for _, s := range arr {
+				if chainBreakReason(s.File) == "" {
+					intact = append(intact, s.Tag)
+				}
+			}
+			if len(intact) > 0 {
+				sort.Strings(intact)
+				fmt.Fprintf(os.Stderr, " - Recovery: apply an intact branch — quickemu --vm <conf> --snapshot-apply <%s>\n", strings.Join(intact, "|"))
+			} else {
+				fmt.Fprintf(os.Stderr, " - Recovery: no intact registered branch — restore the disk from backup.\n")
+			}
+		}
+	}
+	// Orphan scan: image files no conf, registry entry or backing
+	// chain references — dead weight from interrupted creates or
+	// manual surgery. Informational: deletion is the user's call.
+	var orphanImgs []string
+	if confTip != "" {
+		ref := referencedImageSet(dir, arr, confTip)
+		var present []string
+		for _, p := range dirImageFiles(dir) {
+			if abs, err := filepath.Abs(p); err == nil {
+				present = append(present, abs)
+			}
+		}
+		refAbs := map[string]bool{}
+		for k := range ref {
+			if abs, err := filepath.Abs(k); err == nil {
+				refAbs[abs] = true
+			}
+		}
+		orphanImgs = classifyOrphanImages(present, refAbs)
+		for _, o := range orphanImgs {
+			fmt.Fprintf(os.Stderr, " - NOTE! orphan image %s — referenced by no conf, registry entry or chain; inspect with qemu-img info and delete manually if unwanted.\n", o)
+		}
+	}
 	if rc == 0 {
 		data := map[string]any{"verified": true}
 		lines := []string{" - Snapshot chain verified."}
@@ -631,6 +761,12 @@ func snapshotVerify(dir string) int {
 			data["wouldPruneAliases"] = wouldPrune
 			lines = append(lines, fmt.Sprintf(" - NOTE! Would prune %d orphan snapshot alias(es): %s",
 				len(wouldPrune), strings.Join(wouldPrune, ", ")))
+		}
+		if len(tipRecovery) > 0 {
+			data["wouldRecoverTip"] = tipRecovery
+		}
+		if len(orphanImgs) > 0 {
+			data["orphanImages"] = orphanImgs
 		}
 		if dryRun {
 			return dryOK(data, lines...)

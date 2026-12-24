@@ -102,7 +102,13 @@ func guestFail(verb string, err error) int {
 	var ae *qga.AgentError
 	switch {
 	case errors.Is(err, qga.ErrSocketMissing):
-		fmt.Printf(" - %s: no guest-agent channel — the VM is not running or was launched without one (qga=off).\n", verb)
+		// QE-361/362: never conflate guest-off with agent-absent —
+		// the remediation is opposite (boot vs install the agent).
+		if st, _ := state(); st != "running" && st != "paused" {
+			fmt.Printf(" - %s: the VM is %s — the guest agent only answers while running.\n", verb, st)
+		} else {
+			fmt.Printf(" - %s: no guest-agent channel — the VM was launched without one (qga=off); relaunch with the channel enabled.\n", verb)
+		}
 	case errors.Is(err, qga.ErrAgentUnreachable):
 		fmt.Printf(" - %s: guest-agent channel unreachable: %v\n", verb, err)
 	case errors.Is(err, qga.ErrAgentNotReady):

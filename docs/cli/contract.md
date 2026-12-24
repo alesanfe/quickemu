@@ -192,3 +192,23 @@ Data: `brokenBacking` rows {image, backing, vm}, `orphans` paths,
 `shared` rows {path, vms}, `disks` rows {path, format, virtualSize,
 actualSize, vms, compactionCandidate, error}, `totals`. All arrays are
 never null. rc 1 when broken chains or unreadable images exist.
+
+## Guest agent state — `guest.agentState` in vm.status
+
+QE-361/362 closed vocabulary, always present in the vm.status JSON
+data.guest object: `off` (VM not running — nothing to fix), `active`
+(agent answers), `absent` (running VM, channel present, no answer —
+install/start qemu-guest-agent), `no-channel` (launched without the
+agent channel), `unknown` (paused/transitional — undecidable; probing
+is skipped so --status never stalls). The legacy `agent` boolean and
+ipv4/ipv6/agentVersion keys ride along only when the probe answers.
+
+## Snapshot restore protocol — vm.snapshot-apply / vm.snapshot-verify
+
+Apply paths refuse switching onto a broken backing chain (pre-verify),
+mutate the conf atomically, and re-read the post-state — `verified:
+true` in the envelope. Verify detects interrupted-restore debris:
+missing/unreadable/broken conf tip (rc 1, with the intact branches
+that recover the VM), unregistered active overlays (registration
+auto-recovered from the qcow2 backing pointer), and orphan image
+files (informational — deletion is the user's call).

@@ -5,6 +5,29 @@ Versioning follows the structured-contract version in `schemas/v1/`.
 
 ## Unreleased
 
+### Added — snapshot restore protocol & guest-agent state vocabulary (master backlog)
+
+- **Interrupted-restore recovery + post-restore verification** (QE-10
+  audit gap, closes QE-207/208/218 rows): conf mutations are now atomic
+  (tmp+fsync+rename — a kill mid-restore can no longer tear the conf);
+  snapshot-create/fork write the registry BEFORE repointing the conf
+  so any interruption lands in a recoverable state; apply paths
+  pre-verify the target chain (refusing to switch onto broken backing)
+  and post-verify the mutation with `verified` in the envelope;
+  `snapshot-verify` detects the states an interrupted restore leaves —
+  missing/unreadable/broken-chain conf tip with exact recovery guidance
+  naming intact branches, auto-recovers unregistered active overlays
+  (the qcow2 header carries the parent), and reports orphan image files
+  no conf, registry entry or chain references.
+- **QE-361/362 guest-agent state vocabulary**: `qelib.AgentStateForProbe`
+  — closed enum `off|active|absent|no-channel|unknown` ending the
+  conflation of guest-off (nothing to fix) with agent-absent in a
+  running guest (install qemu-guest-agent). `vm.status` JSON always
+  carries `guest.agentState`; probing is skipped for undecidable
+  states (a paused VM no longer stalls --status for seconds);
+  guest-* verb errors now say plainly whether the VM is off or the
+  channel missing. Schema vm-status documents the field.
+
 ### Added — profile lifecycle & inventory disk audit (master backlog)
 
 - **QE-110 installation-profile registration**: quickget `--profile

@@ -87,6 +87,14 @@ You can also pass optional parameters
 **--status**
 :   Show whether the VM is running, paused, stale or stopped
 
+    The JSON data carries guest.agentState (QE-361/362 closed
+    vocabulary): off — VM not running; active — agent answers;
+    absent — running VM with no agent answer (install
+    qemu-guest-agent); no-channel — launched without the channel;
+    unknown — paused/transitional. Probing is skipped when
+    undecidable, so a paused VM never stalls the status call.
+
+
 **--host-info**
 :   Print the machine-readable host inventory in the JSON envelope:
     kernel, arch, CPU (vendor, model, cores, threads, virtualization
@@ -276,7 +284,10 @@ You can also pass optional parameters
 :   Create a desktop shortcut
 
 **--snapshot apply \<tag\>**
-:   Apply/restore a snapshot.
+:   Apply/restore a snapshot. External-branch applies pre-verify the
+    target backing chain (a broken chain refuses with rc 1 instead of
+    corrupting the next boot), mutate the conf atomically and re-read
+    the post-state — the JSON envelope carries verified: true.
 
 **--snapshot create \<tag\>**
 :   Create a snapshot.

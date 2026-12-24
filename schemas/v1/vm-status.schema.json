@@ -70,6 +70,43 @@
           "items": {
             "type": "string"
           }
+        },
+        "health": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "broken",
+            "transitional",
+            "unknown"
+          ]
+        },
+        "guest": {
+          "type": "object",
+          "properties": {
+            "agentState": {
+              "type": "string",
+              "enum": [
+                "off",
+                "active",
+                "absent",
+                "no-channel",
+                "unknown"
+              ],
+              "description": "QE-361/362 closed vocabulary: off = VM not running (nothing to fix); active = agent answers; absent = running VM, channel present, no answer (install/start qemu-guest-agent); no-channel = launched without the agent channel; unknown = undecidable (paused/transitional)"
+            },
+            "agent": {
+              "type": "boolean"
+            },
+            "agentVersion": {
+              "type": "string"
+            },
+            "ipv4": {
+              "type": "array"
+            },
+            "ipv6": {
+              "type": "array"
+            }
+          }
         }
       }
     },

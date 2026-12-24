@@ -76,6 +76,14 @@ Hard reset the VM via the monitor (system_reset)
 .TP
 \f[B]\-\-status\f[R]
 Show whether the VM is running, paused, stale or stopped
+.RS
+The JSON data carries guest.agentState (QE\-361/362 closed vocabulary):
+off \(em VM not running; active \(em agent answers; absent \(em running
+VM with no agent answer (install qemu\-guest\-agent); no\-channel \(em
+launched without the channel; unknown \(em paused/transitional.
+Probing is skipped when undecidable, so a paused VM never stalls the
+status call.
+.RE
 .TP
 \f[B]\-\-host\-info\f[R]
 Print the machine\-readable host inventory in the JSON envelope: kernel,
@@ -303,6 +311,10 @@ Create a desktop shortcut
 .TP
 \f[B]\-\-snapshot apply <tag>\f[R]
 Apply/restore a snapshot.
+External\-branch applies pre\-verify the target backing chain (a broken
+chain refuses with rc 1 instead of corrupting the next boot), mutate the
+conf atomically and re\-read the post\-state \(em the JSON envelope
+carries verified: true.
 .TP
 \f[B]\-\-snapshot create <tag>\f[R]
 Create a snapshot.
