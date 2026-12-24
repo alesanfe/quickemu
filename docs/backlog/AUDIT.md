@@ -572,3 +572,17 @@ Verificación WSL (copia byte-exacta):
   actions/setup-go y esos workflows fallarían igualmente en GitHub real.
   Fix separado: repin a `924ae3a1cded613372ab5595356fb5720e22ba16` (v6,
   el que go.yml ya usaba y act ejecutó con éxito).
+- Re-run de `ci.yml` con el repin (commit 5b6f162c): **el fallo original
+  desaparece** — setup-go resuelve, build corre, 12 steps verdes hasta
+  muy avanzado el job. Dos fallos residuales ambientales de contenedor:
+  (1) el paso "Enable KVM" ejecuta `udevadm` donde no hay demonio udev
+  y cascada-skipea toda la suite de specs — contradecía su propio
+  comentario de no-op; endurecido con guardia `[ -e /dev/kvm ]` en
+  ci.yml y provision-deep.yml (commit b720dd40), lo que además habilita
+  la fidelidad de act; (2) "Record spec stats" falló en cascada por la
+  ausencia del report — se resuelve con (1). El step "Assert no residual
+  processes" pasó dentro del contenedor.
+- Follow-up de higiene cerrado (commit 4e499be9): TestEndpoints/
+  TestVMCmdValidation de quickemu-api ya no pueden arrancar QEMU reales
+  — PATH vacío vía isolateTools, contrato 200-con-error-envelope
+  inalterado, suite verde con cero procesos QEMU antes/después.
