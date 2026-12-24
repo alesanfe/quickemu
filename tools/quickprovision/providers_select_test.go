@@ -383,7 +383,7 @@ func TestProviderMetaNew(t *testing.T) {
 	}
 	a := &anacondaKickstart{}
 	if !a.needsSecondBoot() || a.interactive() ||
-		a.completion().kind != completePoweroff || len(a.dropConfKeys()) != 5 {
+		a.completion().kind != completePoweroff || len(a.dropConfKeys()) != 6 {
 		t.Fatal("kickstart meta")
 	}
 	s := &opensuseAutoyast{}

@@ -20,6 +20,7 @@ var knownConfKeys = map[string]bool{
 	"fixed_iso": true, "seed": true, "extra_args": true,
 	"unattended": true, "answer": true, "config_drive": true,
 	"img": true, "keep_media": true, "unattended_iso": true,
+	"boot_esp": true,
 }
 
 func TestProviderContractUniform(t *testing.T) {

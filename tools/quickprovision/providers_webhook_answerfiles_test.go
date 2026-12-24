@@ -284,6 +284,9 @@ func TestProxmoxAnswerTOML(t *testing.T) {
 	if err != nil {
 		t.Skip("python3 not installed — TOML check unavailable")
 	}
+	if err := exec.Command(py, "-c", "import tomllib").Run(); err != nil {
+		t.Skip("python3 lacks tomllib (needs >= 3.11) — TOML check unavailable")
+	}
 	var p Profile
 	p.Identity.Username = "dev"
 	p.Locale.Lang = "es_ES.UTF-8"
