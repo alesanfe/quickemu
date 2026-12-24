@@ -102,16 +102,49 @@ falta el texto exacto de algún item; el AUDIT.md ya tiene el estado por épico.
 1. ~~Cerrar el cambio de QE-018/019/021~~ — HECHO: auditoría estática del
    diff completa, verificación final en copia byte-exacta y commit con
    QEVersion 5.4.0 (contabilidad en AUDIT.md, sección "Sesión 4").
-2. **Reactivar CI** — bloqueo de plataforma: (a) click del usuario en la
-   pestaña Actions del fork, (b) push de los commits, (c) observar primer
-   run — qespec debe quedar VERDE (drift curado); los rojos esperables son
-   solo los tests ambientales de integración ya documentados (real-guest
-   docker+qemu, flakes de timing bajo carga). CI arbitra.
-3. Health checks catálogo QG-084..096 — la automatización YA EXISTE
-   (catalog-health.yml semanal) pero los workflows `schedule` NO corren en
-   forks (limitación de plataforma + auto-disable a 60 días). Decidir:
-   dispatch manual periódico, cron externo que dispare por API, runner propio,
-   o desvincular el fork (detached). Es decisión del usuario.
+2. **Reactivar CI** — bloqueo de plataforma CONFIRMADO por sonda API
+   (2026-12-24): `POST .../dispatches` devuelve 422 "Actions has been
+   disabled for this repository" pese a `permissions enabled:true` y los 19
+   workflows en estado `active` (ese estado por workflow NO refleja el
+   interstitial del fork). El disable repo-wide es real: un push del 23-dic
+   a la rama campaign con `on:[push]` no produjo ningún run. Vías:
+   (a) click del usuario en la pestaña Actions del fork — el botón POSTea a
+   `/{owner}/{repo}/actions/enable` con cookie de sesión web + token CSRF,
+   endpoint NO alcanzable con PAT: no existe vía REST pura (sondeado:
+   `PUT .../workflows/{id}/enable` y re-assert de `actions/permissions` se
+   aceptan con 204 pero NO levantan el disable);
+   (b) escape hatch documentado en github/docs#15761 (tchebb, 2023): pushes
+   que tocan `.github/workflows/` han desestimado el interstitial
+   silenciosamente — el push pendiente incluye `95e7d2fd` (fixes de
+   workflows), así que empujar y observar cuesta cero: si en ~1 minuto no
+   hay runs, click y fallback. Tras el click los push events pasados NO se
+   re-ejecutan: lanzar `gh workflow run` o un push vacío para cubrirlos;
+   (c) automatización de navegador para el click si el usuario lo autoriza.
+   Tras reactivar: qespec debe quedar VERDE (drift curado); los rojos
+   esperables son solo los tests ambientales ya documentados.
+3. Health checks catálogo QG-084..096 — evidencia nueva (2026-12-24): en
+   este fork jamás ha corrido un schedule (0 runs con `event=schedule` en
+   dos meses pese a estado `active`), coherente con la política GitHub de
+   deshabilitar schedules en forks por defecto. Hechos clave para decidir:
+   `workflow_dispatch` NUNCA se auto-deshabilita por la regla de 60 días, y
+   los schedules en forks sí pueden llegar a correr una vez Actions está
+   habilitado y el workflow no quedó en `disabled_fork` (verificable tras
+   reactivar con `gh workflow list --all`; `gh workflow enable` sí opera a
+   nivel por-workflow vía API). Opciones ordenadas:
+   (a) reactivar Actions + `gh workflow enable` por workflow y dejar que el
+       cron semanal existente corra — coste cero; riesgo: regla de 60 días
+       de inactividad (mitigada por pushes regulares) y drops bajo carga;
+   (b) programador EXTERNO que dispare `workflow_dispatch` semanalmente
+       (Windows Task Scheduler o cron WSL con el gh ya autenticado):
+       inmune a la regla de 60 días y a la semántica de schedules en
+       forks — la espina dorsal más estable a largo plazo;
+   (c) workflow keepalive dentro del repo (patrón gneiss15/KeepActionsAlive:
+       `actions: write` + enable API por workflow) como seguro anti
+       auto-disable — solo útil una vez el ciclo arranca;
+   (d) ejecución puramente local del sweep (`go run ./tools/dev
+       check-catalog --probe`) en WSL/Docker con Task Scheduler — cero
+       dependencia de GitHub, pero pierde la trazabilidad en la UI del repo.
+   Recomendación del análisis: (a)+(b) combinadas. Es decisión del usuario.
 4. Continuar la fase 1 del backlog maestro tras commitear QE-018/019/021,
    priorizando huecos P0 auditados de backend antes que ampliaciones P1/P2.
 
