@@ -129,8 +129,11 @@ func parseMetaFlags(p *argParser, a string) bool {
 		usage()
 		os.Exit(0)
 	case "--version":
-		fmt.Println(qeVersion)
-		os.Exit(0)
+		// QE-011/012: deferred to the post-parse early action so
+		// `--format json` applies in either argument order — an
+		// immediate exit here would freeze the output shape at
+		// parse position.
+		cli.versionFlag = true
 	case "--vm":
 		cli.vmConf = p.val()
 	case "--format":

@@ -52,7 +52,7 @@ tracker de ejecución. Prioridades y orden: las fases del propio backlog.
 | QE-008 consultar estado de operación | OK | `op-* status` documentado en error-codes |
 | QE-009 cancelar operaciones | OK (sesión 6) | implementación real en sesión 6: la fila antigua era fachada — existía el verbo pero los workers journalizados no registraban pid ni atrapaban SIGTERM |
 | QE-010 consulta de capacidades | OK | `GET /v1/capabilities` en quickemu-api/endpoints.go (verificado 2026-12-23) |
-| QE-011/012 versiones | PARCIAL | --version en tools; exposición JSON unificada pendiente |
+| QE-011/012 versiones | **OK** (sesión 9) | `--version` format-aware en cualquier orden de args: humano bare-string (compat scripts), `--format json` envelope v1 `cli.version` con version/schemaVersion/tool; quickget queda fuera por contrato UX distinto (banner interactivo) |
 | QE-013..017 salida JSON por dominio | PARCIAL | API REST cubre VM/cmds; storage/red/catálogo JSON: parcial |
 | QE-018 paginación | OK (API v1) | `limit`/`offset` en `/v1/vms`, `/v1/ops` y `/v1/vm/{name}/ops`; máximo 1000, metadata `total/returned/hasMore`, compatibilidad legacy sin query. Tests: quickemu-api/query_test.go |
 | QE-019 filtros | OK (API v1) | `/v1/vms` filtra por `state` (valores repetidos/coma, OR), `os`/`guest_os` y `location`; dimensiones combinadas AND. Inventario degradado en memoria para filas stale. Tests: quickemu-api/query_test.go |

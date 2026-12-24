@@ -36,6 +36,22 @@ func main() {
 		os.Exit(runBatch(b))
 	}
 	parseArgs(os.Args[1:])
+	// QE-011/012 unified version exposure: human mode keeps the bare
+	// string scripts parse; JSON mode emits the v1 envelope with the
+	// schema version alongside — one shape across every quickemu tool.
+	if cli.versionFlag {
+		if cli.outFmt == "json" {
+			emitOK("cli.version", map[string]any{
+				"tool":               "quickemu",
+				"version":            qeVersion,
+				"schemaVersion":      1,
+				"capabilitiesSchema": 1,
+			})
+		} else {
+			fmt.Println(qeVersion)
+		}
+		os.Exit(0)
+	}
 	// commands.sh param-checks: resolution/access/network validation on
 	// the merged CLI overrides — errors before any action runs.
 	if errs := qelib.ParamCheckConf(cli.confOpts); len(errs) > 0 {

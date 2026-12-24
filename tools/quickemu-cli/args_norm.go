@@ -30,6 +30,7 @@ type cliCtx struct {
 	snapshotDesc   string            // --snapshot-desc <text>
 	policyVerb     string            // --snapshot-policy <run|status|units>
 	dryRunFlag     bool              // --dry-run/--echo
+	versionFlag    bool              // --version: deferred so --format json applies regardless of order
 	guest          guestState        // guest-* verb options
 	ssh            sshState          // ssh/scp/sftp verb options
 	confCache      *confCache        // confKV memo

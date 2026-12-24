@@ -2,6 +2,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net"
 	"os"
 	"path/filepath"
@@ -447,5 +448,40 @@ func TestVMIdentityRejectsRecycledQemuPid(t *testing.T) {
 	if vmPidAlive() {
 		t.Fatal("recycled qemu-looking pid accepted as this VM — " +
 			"stop --force would SIGKILL a foreign process")
+	}
+}
+
+// QE-011/012: --version is format-aware in either argument order, and
+// human mode keeps the bare string scripts parse.
+func TestVersionJSONUnified(t *testing.T) {
+	stubTools(t)
+	// Bare version: unchanged bare string, no envelope noise.
+	out, rc := runMain(t, "--version")
+	if rc != 0 {
+		t.Fatalf("rc=%d out=%s", rc, out)
+	}
+	if strings.Contains(out, "{") || strings.Contains(out, "schemaVersion") {
+		t.Fatalf("human version must stay bare: %s", out)
+	}
+	// JSON in either order: same envelope.
+	for _, args := range [][]string{
+		{"--version", "--format", "json"},
+		{"--format", "json", "--version"},
+	} {
+		out, rc = runMain(t, args...)
+		if rc != 0 {
+			t.Fatalf("%v rc=%d out=%s", args, rc, out)
+		}
+		var env map[string]any
+		if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &env); err != nil {
+			t.Fatalf("%v not one envelope: %v — %s", args, err, out)
+		}
+		if env["success"] != true || env["command"] != "cli.version" {
+			t.Fatalf("%v envelope wrong: %v", args, env)
+		}
+		data := env["data"].(map[string]any)
+		if data["version"] == "" || data["schemaVersion"] != float64(1) || data["tool"] != "quickemu" {
+			t.Fatalf("%v data wrong: %v", args, data)
+		}
 	}
 }

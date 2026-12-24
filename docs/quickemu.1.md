@@ -489,7 +489,7 @@ You can also pass optional parameters
 :   Pass additional arguments to qemu
 
 **--version**
-:   Print version
+:   Print version. With '--format json' (either argument order) emits the v1 envelope 'cli.version' carrying version/schemaVersion/tool; human mode keeps the bare version string
 
 # EXAMPLES
 

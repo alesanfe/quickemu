@@ -65,6 +65,12 @@ Versioning follows the structured-contract version in `schemas/v1/`.
   journal is confirmed `cancelled` with an `OPERATION_CANCELLED` error
   envelope. Terminal journal states are one-way, so a completion that
   races the cancellation can never be silently flipped back
+- Unified JSON version exposure (QE-011/012): `--version` is now
+  format-aware in either argument order — human mode keeps the bare
+  version string scripts parse, `--format json` emits the v1 envelope
+  `cli.version` with `version`/`schemaVersion`/`tool` keys. The
+  immediate-exit-during-parse behavior would have frozen the output
+  shape at argument position; the flag is now a deferred early action
 - Unified disk subcommand (QE-09 follow-up): `--disk <op>` follows the
   `--snapshot` grammar for every disk verb — `compact`, `convert <fmt>`,
   `resize <sz>`, `resize-commit`, `check`, `repair`. A pure alias layer
