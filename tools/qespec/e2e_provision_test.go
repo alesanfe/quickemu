@@ -118,10 +118,17 @@ var envFailByOS = map[string][]string{
 	// --no-check-certificate but has no working TLS backend — the
 	// image carries no usable TLS client at all, a documented gap
 	// "not fixable in provision" (see the hand-tuned cirros case).
+	// net-selfname: cirros-init applies local-hostname from the
+	// meta-data but never writes it into /etc/hosts (no
+	// manage_etc_hosts equivalent — cirros-init is not cloud-init),
+	// so any row whose profile hostname differs from the built-in
+	// default "cirros" cannot self-resolve; the stock /etc/hosts
+	// only names cirros. Also unfixable in provision: cirros-init
+	// runs no user-data scripts that could repair it.
 	// Family-level so generated coverage rows inherit it: they
 	// cannot carry per-case envFail, which is exactly what this
 	// registry exists for.
-	"cirros": {"net-https"},
+	"cirros": {"net-https", "net-selfname"},
 }
 
 // envFailForCase returns the envChecks ids excused for a case: its
