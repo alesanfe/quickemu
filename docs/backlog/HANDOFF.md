@@ -5,7 +5,38 @@ documento. El usuario tiene el backlog maestro completo (1.421 items:
 QE-001..560, QG-001..100, GUI-001..825, INT-001..036) — pedírselo si hace
 falta el texto exacto de algún item; el AUDIT.md ya tiene el estado por épico.
 
-## Estado del programa (séptima sesión — QE-02 host caps + QE-020 batch)
+## Estado del programa (octava sesión — QE-09/11/05/06-07 + push a origin)
+
+- **Push realizado**: master publicado en origin (fork alesanfe/quickemu)
+  hasta f7414387 — 37 commits incluyendo el bump a 5.5.0 (e4632088).
+- QE-09 convert + subcomando unificado: `--disk-convert <fmt>` conservador
+  (fichero nuevo, original intacto, conf repunta tras éxito; LUKS/backing
+  flattening/exists/noop fail-closed) y `--disk <op>` alias puro estilo
+  --snapshot (equivalencia parse-level pineada en tests).
+- QE-11 regen MAC en clones: macaddr/mac_addr/extra_macs se regeneran
+  con OUI 52:54:00 + crypto/rand; fuente intacta, plan dry-run reporta
+  macRegenerated. uuid/serial no existen como claves conf.
+- QE-05 perfiles de usuario: `$XDG_CONFIG_HOME/quickemu/profiles/<name>.conf`
+  key=value plano; --profile-save captura whitelist hardware (nunca
+  disk/iso/runtime), --profile-list/--profile-delete; resolución
+  user-shadows-builtin vía qelib.ProfileResolve compartida por launch+CLI.
+- QE-06/07 hugepages: conf `hugepages=true|/path` con validación fatal
+  razonada (platform/mount/pool con comandos exactos de provisioning);
+  memory-backend ownership unificado en memoryBackendArgs componiendo
+  con virtiofs (shape /dev/shm,share=on legacy preservada byte-exacta);
+  fila hugepages en capability report. NUMA evaluado-descartado
+  (documentado en AUDIT — no aporta a guests de escritorio).
+- QE-04/QE-08 cerrados como verificados (suspend/resume ya existía
+  completo; NVRAM viaja en backup/export porque .fd no es runtime-artifact).
+- Lecciones: heredoc python corrompe `
+` en cadenas Go (la cadena
+  JSON→bash→python consume un nivel de escape — usar edit tool para
+  código con escapes); quickemu-launch tests no compilan en Windows
+  (syscall.Kill posix-only, preexistente) — la verificación es siempre
+  WSL; bin/quickemu resuelve herramientas stale si no se reconstruye
+  con `go run ./tools/dev build` tras rsync.
+
+## Estado anterior (séptima sesión — QE-02 host caps + QE-020 batch)
 
 - QE-02 implementado (commit 7e8d2af4): Host Capability Report con
   razones en `--host-info` — matriz `features` con `available`/`reason`/
