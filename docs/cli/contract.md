@@ -212,3 +212,26 @@ missing/unreadable/broken conf tip (rc 1, with the intact branches
 that recover the VM), unregistered active overlays (registration
 auto-recovered from the qcow2 backing pointer), and orphan image
 files (informational — deletion is the user's call).
+
+## Port forwards — `vm.port-forward-list/add/remove` / `vm.check-ports`
+
+Rules are `host:guest[/tcp|/udp]` (bare = both, QE-264). add/remove
+mutate the conf atomically and style-preservingly; errors:
+INVALID_ARGS (bad rule), RULE_CONFLICT (overlap or missing on
+remove), MALFORMED_RULES (conf carries tokens the launcher ignores).
+Both honor --dry-run via the QE-021 registry.
+
+check-ports is read-only. Findings carry severity (error|warn), kind
+(inert-network|malformed|self-collision|cross-vm-collision|
+host-occupied), rule, detail, remedy. rc 1 when any error-severity
+finding exists; cross-VM collisions are warn (both VMs stopped is a
+legal state). Occupation is not probed while the VM runs — it
+legitimately holds its own binds.
+
+## Port range reservations — `ports.reserve-range` / `ports.release-range`
+
+Ranges are pidless and persistent (unlike per-port reservations,
+which die with their owner). Overlapping intervals are rejected
+(RANGE_TAKEN); release needs the exact lo-hi pair (RANGE_NOT_FOUND).
+`list` grows a `ranges` array; `find` never returns a reserved port;
+launch-time allocation (run and plan modes) skips reserved intervals.

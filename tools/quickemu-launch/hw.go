@@ -370,12 +370,20 @@ func planPorts(c Conf, t OsTuning) {
 	if pfs := strings.Fields(c.get("port_forwards", "")); len(pfs) > 0 {
 		fmt.Println(" - PORTS:    Port forwards requested:")
 		for _, pf := range pfs {
-			kv := strings.SplitN(pf, ":", 2)
-			if len(kv) == 2 {
-				fmt.Printf("              - %s => %s\n", kv[0], kv[1])
-				fwd += ",hostfwd=tcp::" + qemuOptEsc(kv[0]) + "-:" + qemuOptEsc(kv[1]) +
-					",hostfwd=udp::" + qemuOptEsc(kv[0]) + "-:" + qemuOptEsc(kv[1])
+			rule, err := parseFwdRule(pf)
+			if err != nil {
+				// Loud rather than silent: a malformed token means the
+				// user expects a forward that does not exist — the old
+				// silent skip was undiagnosable (QE-265).
+				fmt.Fprintf(os.Stderr, " - WARNING! ignoring malformed port forward %s\n", err)
+				continue
 			}
+			proto := ""
+			if rule.Proto != "both" {
+				proto = "/" + rule.Proto
+			}
+			fmt.Printf("              - %d => %d%s\n", rule.Host, rule.Guest, proto)
+			fwd += hostfwdFragments(rule)
 		}
 	}
 	// configure_file_sharing appends smb= to NET for every mode —
@@ -722,8 +730,9 @@ func firstFreePortMode(p string, lo, hi int, vmname string, reserve bool, plan .
 		planConf = plan[0]
 	}
 	if !reserve {
+		rs := qelib.ReadPortRanges(portRegistry())
 		for port := lo; port <= hi; port++ {
-			if registryTakenReadOnly(portRegistry(), port) || planPortClaimed(planConf, port) {
+			if qelib.PortInRanges(rs, port) || registryTakenReadOnly(portRegistry(), port) || planPortClaimed(planConf, port) {
 				continue
 			}
 			ln, err := netListen("tcp", fmt.Sprintf(":%d", port))
@@ -739,8 +748,9 @@ func firstFreePortMode(p string, lo, hi int, vmname string, reserve bool, plan .
 			return ""
 		}
 		defer portRegistryUnlock()
+		rs := qelib.ReadPortRanges(portRegistry())
 		for port := lo; port <= hi; port++ {
-			if portRegistryTaken(port) {
+			if qelib.PortInRanges(rs, port) || portRegistryTaken(port) {
 				continue
 			}
 			ln, err := netListen("tcp", fmt.Sprintf(":%d", port))

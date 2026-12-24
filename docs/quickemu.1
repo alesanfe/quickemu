@@ -165,6 +165,21 @@ found; sharing and orphans are informational.
 Output format for \(aq\-\-status\(aq, \(aq\-\-list\-vms\(aq,
 \(aq\-\-snapshot\(aq and \(aq\-\-dry\-run\(aq (default: human)
 .TP
+\f[B]\-\-port\-forward\-list\f[R] / \f[B]\-\-port\-forward\-add\f[R] \f[I]rule\f[R] / \f[B]\-\-port\-forward\-remove\f[R] \f[I]rule\f[R]
+Manage persistent port forwards in the conf (QE\-258).
+Rules are host:guest[/tcp|/udp] \(em a bare pair forwards both
+protocols.
+Overlapping\-protocol collisions on one host port are rejected;
+mutations are atomic, style\-preserving and apply at next boot.
+add/remove honor \-\-dry\-run.
+.TP
+\f[B]\-\-check\-ports\f[R]
+Diagnose broken port\-forward rules (QE\-265): inert rules on network
+modes that never render them, malformed tokens, same\-conf and cross\-VM
+host\-port collisions, and host ports occupied by foreign processes \(em
+severity and remediation per row, rc 1 when error\-severity findings
+exist.
+.TP
 \f[B]\-\-pause\f[R]
 Pause the running VM (QEMU monitor stop)
 .TP

@@ -168,6 +168,21 @@ You can also pass optional parameters
 :   Output format for '--status', '--list-vms', '--snapshot' and '--dry-run'
     (default: human)
 
+**--port-forward-list** / **--port-forward-add** *rule* / **--port-forward-remove** *rule*
+:   Manage persistent port forwards in the conf (QE-258). Rules are
+    host:guest[/tcp|/udp] — a bare pair forwards both protocols.
+    Overlapping-protocol collisions on one host port are rejected;
+    mutations are atomic, style-preserving and apply at next boot.
+    add/remove honor --dry-run.
+
+**--check-ports**
+:   Diagnose broken port-forward rules (QE-265): inert rules on
+    network modes that never render them, malformed tokens,
+    same-conf and cross-VM host-port collisions, and host ports
+    occupied by foreign processes — severity and remediation per row,
+    rc 1 when error-severity findings exist.
+
+
 **--pause**
 :   Pause the running VM (QEMU monitor stop)
 

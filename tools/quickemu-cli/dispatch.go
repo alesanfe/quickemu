@@ -287,6 +287,14 @@ func dispatchInfo(act string) func() int {
 		return actProfileDiff
 	case "profile_restore":
 		return actProfileRestore
+	case "port_forward_list":
+		return actPortForwardList
+	case "check_ports":
+		return actCheckPorts
+	case "port_forward_add":
+		return actPortForwardAdd
+	case "port_forward_remove":
+		return actPortForwardRemove
 	case "profile_export":
 		return actProfileExport
 	case "profile_import":

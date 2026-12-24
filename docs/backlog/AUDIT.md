@@ -804,3 +804,39 @@ qespec gate pendiente de incluir en esta tanda.
   probe se salta en estados indecidibles (paused ya no cuelga --status
   4.5s); errores de verbos guest-* distinguen off de canal ausente.
   Matriz pura pineada en tests (17 filas). Schema vm-status documentado.
+
+## Session 10d — QE-256/258/264/265 red y forwarding
+
+Interpretación documentada (texto maestro no conservado en el historial;
+glosas verificadas contra el código real antes de implementar):
+
+- **QE-264 protocolo por regla**: el hueco real era que TODO forward
+  emitía tcp+udp indiscriminadamente — un servicio udp-only secuestraba
+  el puerto tcp (fuente de colisiones). Gramática host:guest[/proto] en
+  qelib (fuente única launcher+CLI), retrocompatible byte-exacta;
+  tokens malformados ahora avisan en launch en vez de desaparecer.
+- **QE-258 persistencia de forwarding**: el hueco real era la ausencia
+  de superficie de gestión — port_forwards solo se tocaba editando el
+  conf a mano, sin validación. Verbos list/add/remove con validación
+  compartida, rechazo de colisión de protocolos solapados (tcp+udp en
+  mismo puerto sigue legal — verificado en smoke), escritura atómica
+  que preserva comillas y comentarios trailing. Sin hotplug runtime:
+  forwards son estado de user-netdev en arranque; mutación runtime
+  semi-persistente sería la confusión que el item existe para evitar.
+- **QE-256 reserva de rangos**: el hueco real — reservas por puerto
+  mueren con el proceso dueño (pid fingerprint); imposible reservar
+  persistentemente un intervalo para servicios del usuario. Ranges
+  pidless con nombre en <registry>/ranges (formato en qelib), overlap
+  rechazado, release exacto, honrado por launch en modo run Y plan
+  (test pineado) y por find del propio registry.
+- **QE-265 diagnóstico de reglas rotas**: --check-ports con 5 kinds —
+  inert-network (footgun silencioso: port_forwards en modo bridge/
+  none/passt/qenet jamás se renderiza), malformed, self-collision,
+  cross-vm-collision (warn), host-occupied. rc 1 con errores.
+  Smokes reales: ocupación extranjera detectada con bind real rc=1,
+  baseline limpio rc=0, los 4 kinds activados en vivo.
+
+Hallazgo de proceso: los heredocs python con 
+ dentro de strings Go
+corrompen literales (newline in string) — portranges.go necesitó
+reparación; preferir write/edit tooling para ficheros con escapes.

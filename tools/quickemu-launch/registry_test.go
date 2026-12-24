@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
 func regEnv(t *testing.T) string {
@@ -164,4 +166,42 @@ func TestFirstFreePortSkipsRegistryTaken(t *testing.T) {
 		t.Fatalf("firstFreePort must skip registry-taken port: %q", p)
 	}
 	portRegistryRelease(me)
+}
+
+// QE-256: persistent range reservations — the allocation scan must
+// never hand out a port inside a reserved interval, in either mode.
+func TestFirstFreePortHonorsRangeReservations(t *testing.T) {
+	regEnv(t)
+	oldListen := netListen
+	netListen = func(_, _ string) (net.Listener, error) {
+		return net.Listen("tcp", "127.0.0.1:0")
+	}
+	defer func() { netListen = oldListen }()
+	// Reserve 22220-22224 persistently (pidless — no live process
+	// backs it, which is exactly what makes it a range reservation).
+	if err := qelib.WritePortRanges(portRegistry(), []qelib.PortRange{
+		{Lo: 22220, Hi: 22224, Owner: "infra"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Run mode: the pick must skip the whole interval.
+	if p := firstFreePort("", 22220, 22229, "vm"); p != "22225" {
+		t.Fatalf("run-mode pick must skip the reserved range: %q", p)
+	}
+	// The run-mode pick reserved 22225 for this process — release it
+	// so the plan-mode assertion observes the range exclusion alone.
+	portRegistryRelease(os.Getpid())
+	// Plan mode: same exclusion without touching the registry.
+	if p := firstFreePortMode("", 22220, 22229, "vm", false); p != "22225" {
+		t.Fatalf("plan-mode pick must skip the reserved range: %q", p)
+	}
+	// A range swallowing the whole scan window reads as exhausted.
+	if err := qelib.WritePortRanges(portRegistry(), []qelib.PortRange{
+		{Lo: 22220, Hi: 22229, Owner: "infra"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if p := firstFreePortMode("", 22220, 22229, "vm", false); p != "" {
+		t.Fatalf("fully reserved window must exhaust: %q", p)
+	}
 }

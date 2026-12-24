@@ -19,6 +19,8 @@ var dryRunSupportedActions = map[string]bool{
 	"disk_compact":       true,
 	"disk_convert":       true,
 	"profile_restore":    true,
+	"port_forward_add":   true,
+	"port_forward_remove": true,
 	"disk_resize_commit": true,
 	"luks_rekey":         true,
 	"backup_vm":          true,

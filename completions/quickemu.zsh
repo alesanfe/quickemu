@@ -70,6 +70,10 @@ _quickemu() {
         '--profile-save[save VM hardware as profile]:name:' \
         '--profile-export[export profile to stdout]:name:' \
         '--profile-diff[show hardware drift vs profile]' \
+        '--port-forward-list[list persistent port forwards]' \
+        '--check-ports[diagnose broken port-forward rules]' \
+        '--port-forward-add[add persistent port forward host:guest/proto]:rule:' \
+        '--port-forward-remove[remove persistent port forward]:rule:' \
         '--profile-restore[restore hardware keys to profile defaults]' \
         '--profile-import[import profile file]:file:_files' \
         '--profile-delete[delete a user profile]:name:' \

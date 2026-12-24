@@ -5,6 +5,36 @@ Versioning follows the structured-contract version in `schemas/v1/`.
 
 ## Unreleased
 
+### Added — port-forward lifecycle & network diagnosis (master backlog)
+
+- **QE-264 per-rule protocol selection**: the `port_forwards` grammar
+  now accepts `host:guest/tcp` and `host:guest/udp` — udp-only services
+  no longer grab the TCP port too (a collision source), tcp-only stops
+  claiming udp. Bare `host:guest` keeps emitting both, byte-compatible.
+  The grammar lives in qelib (shared by launcher and CLI — one
+  definition of a valid rule); malformed tokens now warn loudly at
+  launch instead of vanishing silently.
+- **QE-258 persistent forward management**: `--port-forward-list` /
+  `--port-forward-add host:guest[/proto]` / `--port-forward-remove` —
+  validated against the shared grammar, overlapping-protocol collisions
+  on one host port rejected up front (tcp+udp coexistence on one port
+  stays legal), conf mutations atomic and style-preserving (quote
+  style and trailing comments survive), `--dry-run` supported. Applies
+  at next boot — no half-persistent runtime mutation.
+- **QE-256 persistent range reservations**: quickemu-ports grows
+  `reserve-range`/`release-range` — named, pidless, persistent port
+  intervals (`<registry>/ranges`, atomic, overlap-rejected) that
+  launch-time allocation never hands out, in run and plan modes.
+  `find` skips them, `list` reports them. The format lives in qelib.
+- **QE-265 `--check-ports`**: broken-rule diagnosis with severity and
+  remediation per row — inert rules (port_forwards on a network mode
+  that never renders them: bridge/passt/none/qenet), malformed tokens,
+  same-conf protocol collisions, cross-VM host-port collisions
+  (warn — both VMs cannot run it at once), host ports occupied by
+  foreign processes (skipped while the VM itself runs, since it
+  legitimately holds its own binds). rc 1 when errors exist;
+  vm.check-ports envelope.
+
 ### Added — snapshot restore protocol & guest-agent state vocabulary (master backlog)
 
 - **Interrupted-restore recovery + post-restore verification** (QE-10

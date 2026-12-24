@@ -99,16 +99,16 @@ func main() { os.Exit(run()) }
 func run() int {
 	os.Args = qelib.NormArgs(os.Args)
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: quickemu-ports <reserve|release|list|check|find> --registry <dir> [--port N] [--pid P] [--instance I] [--lo N --hi N] [--start-time S]")
+		fmt.Fprintln(os.Stderr, "usage: quickemu-ports <reserve|release|reserve-range|release-range|list|check|find> --registry <dir> [--port N] [--pid P] [--instance I] [--lo N --hi N] [--start-time S]")
 		return 2
 	}
 	sub := os.Args[1]
-	var reg, port, pidS, inst, proto, bind, lease, startTime string
+	var reg, port, pidS, inst, proto, bind, lease, startTime, note string
 	var lo, hi int
 	strFlags := map[string]*string{
 		"--registry": &reg, "--port": &port, "--pid": &pidS,
 		"--instance": &inst, "--proto": &proto, "--bind": &bind,
-		"--lease": &lease, "--start-time": &startTime,
+		"--lease": &lease, "--start-time": &startTime, "--note": &note,
 	}
 	intFlags := map[string]*int{"--lo": &lo, "--hi": &hi}
 	for i := 2; i+1 < len(os.Args); i += 2 {
@@ -138,6 +138,10 @@ func run() int {
 	switch sub {
 	case "reserve":
 		return opReserve(reg, port, pidS, inst, lease, startTime)
+	case "reserve-range":
+		return opReserveRange(reg, lo, hi, inst, note)
+	case "release-range":
+		return opReleaseRange(reg, lo, hi)
 	case "release":
 		return opRelease(reg, port)
 	case "check":
@@ -234,7 +238,11 @@ func opFind(reg, bind, proto string, lo, hi int) int {
 	if lo < 1 || hi > 65535 || lo > hi {
 		return die("BAD_ARGS", "find needs --lo/--hi as a valid port range")
 	}
+	rs := readRanges(reg)
 	for p := lo; p <= hi; p++ {
+		if portInRanges(rs, p) {
+			continue
+		}
 		f := filepath.Join(reg, strconv.Itoa(p))
 		if _, err := os.Stat(f); err == nil {
 			continue
@@ -277,7 +285,15 @@ func opList(reg string, ents []os.DirEntry) int {
 				"port": e.Name(), "owner": strings.TrimSpace(string(b))})
 		}
 	}
-	return ok(map[string]any{"reservations": parts})
+	ranges := []map[string]any{}
+	for _, r := range readRanges(reg) {
+		row := map[string]any{"lo": r.Lo, "hi": r.Hi, "owner": r.Owner}
+		if r.Note != "" {
+			row["note"] = r.Note
+		}
+		ranges = append(ranges, row)
+	}
+	return ok(map[string]any{"reservations": parts, "ranges": ranges})
 }
 
 func isNum(s string) bool {
