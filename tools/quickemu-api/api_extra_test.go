@@ -145,6 +145,7 @@ func TestVMSubresourceEdges(t *testing.T) {
 // ---------- /v1/vm-cmd body validation ----------
 
 func TestVMCmdValidation(t *testing.T) {
+	isolateTools(t)
 	withDataDir(t)
 	oldTok := tokens
 	tokens = nil

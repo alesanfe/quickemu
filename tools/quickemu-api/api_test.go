@@ -64,7 +64,17 @@ func TestAuth(t *testing.T) {
 	}
 }
 
+// isolateTools guarantees no backend binary can ever resolve: with PATH
+// pointing at an empty dir, qelib.FindTool fails fast and vmCmd becomes
+// a no-op error — otherwise a host that happens to ship quickemu-launch
+// on PATH would boot a real QEMU out of a unit test.
+func isolateTools(t *testing.T) {
+	t.Helper()
+	t.Setenv("PATH", t.TempDir())
+}
+
 func TestEndpoints(t *testing.T) {
+	isolateTools(t)
 	dir := t.TempDir()
 	old := dataDir
 	dataDir = dir
