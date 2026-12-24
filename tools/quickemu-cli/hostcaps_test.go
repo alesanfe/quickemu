@@ -28,6 +28,7 @@ func fullLinuxFacts() hostFacts {
 		ovmf: true, ovmfSecboot: true, aavmf: true,
 		dri: true, x11: true, pipewire: true,
 		devNetTun: true, ipBin: true, slirp: true,
+		hugetlbfsMounted: true, hugepagesFree: 512, hugepageSizeKb: 2048,
 	}
 }
 
@@ -182,5 +183,36 @@ func TestParseCpuinfoArm(t *testing.T) {
 	parseCpuinfo(body, &f)
 	if f.cpuVirt != "" {
 		t.Fatalf("arm virt misparse = %q", f.cpuVirt)
+	}
+}
+
+// The hugepages row ladder: platform → mount → empty pool — each rung
+// names a different fix, exactly the QE-02 contract.
+func TestEvalHugepagesLadder(t *testing.T) {
+	base := fullLinuxFacts()
+	if f := feat(evalFeatures(base), "hugepages"); !f.Available {
+		t.Fatalf("full host must have hugepages available: %+v", f)
+	} else if f.Detail == "" {
+		t.Fatal("available hugepages must detail the pool shape")
+	}
+
+	noMount := base
+	noMount.hugetlbfsMounted = false
+	if f := feat(evalFeatures(noMount), "hugepages"); f.Reason != "no_hugetlbfs_mount" {
+		t.Fatalf("missing mount rung: %+v", f)
+	} else if !strings.Contains(f.HowTo, "nr_hugepages") {
+		t.Fatalf("howTo must carry the provisioning command: %s", f.HowTo)
+	}
+
+	emptyPool := base
+	emptyPool.hugepagesFree = 0
+	if f := feat(evalFeatures(emptyPool), "hugepages"); f.Reason != "pool_not_provisioned" {
+		t.Fatalf("empty pool rung: %+v", f)
+	}
+
+	mac := base
+	mac.goos = "darwin"
+	if f := feat(evalFeatures(mac), "hugepages"); f.Reason != "linux_only" {
+		t.Fatalf("darwin rung: %+v", f)
 	}
 }

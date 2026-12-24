@@ -334,9 +334,10 @@ func fileshareArgs(c Conf, dir string) []string {
 		if c["_virtiofsd"] == "1" && qemuHasVhostFS(c) {
 			sock := qelib.SockBind(dotdir(c["_vmdir"]), qelib.SockVirtiofsd)
 			fmt.Printf(" - virtiofs: On guest: sudo mount -t virtiofs %s ~/%s\n", tag, filepath.Base(pub))
+			// The memory backend + numa wiring moved to memoryBackendArgs
+			// (hw_hugepages.go) — the single owner that also re-points
+			// mem-path when hugepages backing is configured.
 			a = []string{
-				"-object", "memory-backend-file,id=mem,size=" + qemuOptEsc(c.get("ram", "4G")) + ",mem-path=/dev/shm,share=on",
-				"-numa", "node,memdev=mem",
 				"-chardev", "socket,id=char0,path=" + qemuOptEsc(sock),
 				"-device", "vhost-user-fs-pci,queue-size=1024,chardev=char0,tag=" + qemuOptEsc(tag),
 			}

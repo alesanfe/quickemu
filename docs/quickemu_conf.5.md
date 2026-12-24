@@ -123,6 +123,10 @@ mouse="tablet"
 
 # --- CPU / memory / accelerator tuning ---
 balloon=""        # true: attach virtio-balloon for memory ballooning
+hugepages=""      # true: back guest RAM with hugepages from the first hugetlbfs
+                  #   mount (usually /dev/hugepages); or an explicit mount path.
+                  #   Linux only — the pool must be provisioned beforehand:
+                  #   echo <count> | sudo tee /proc/sys/vm/nr_hugepages
 cpu_pinning=""    # host core mapping, e.g. "0-3" or "0,2,4,6" (Linux only)
 iothreads=""      # virtio-blk iothread count (max 64)
 mq=""             # virtio-net multiqueue queue count

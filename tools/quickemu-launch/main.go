@@ -43,26 +43,27 @@ func warnTelnetExposure(kind, host string) {
 // the same order vm_boot resolves them; the arg slices are configure_*
 // outputs the emit phase appends in vm_boot order.
 type launchPlan struct {
-	confPath   string
-	conf       Conf
-	dir        string
-	vmdir      string
-	vmname     string
-	osName     string
-	arch       string
-	runMode    bool
-	accel      string
-	hypervisor string
-	baseModel  string
-	machine    string
-	t          OsTuning
-	cpuA       []string
-	ramA       []string
-	biosA      []string
-	displayA   []string
-	audioA     []string
-	spiceA     []string
-	shareA     []string
+	confPath    string
+	conf        Conf
+	dir         string
+	vmdir       string
+	vmname      string
+	osName      string
+	arch        string
+	runMode     bool
+	accel       string
+	hypervisor  string
+	baseModel   string
+	machine     string
+	t           OsTuning
+	cpuA        []string
+	ramA        []string
+	biosA       []string
+	displayA    []string
+	audioA      []string
+	spiceA      []string
+	shareA      []string
+	memBackendA []string
 }
 
 func main() {

@@ -14,6 +14,7 @@ package main
 // of disappearing.
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -70,6 +71,10 @@ type hostFacts struct {
 
 	devNetTun bool
 	ipBin     bool
+
+	hugetlbfsMounted bool // a hugetlbfs mount exists in /proc/mounts
+	hugepagesFree    int  // HugePages_Free from /proc/meminfo
+	hugepageSizeKb   int  // Hugepagesize from /proc/meminfo
 }
 
 // featureReport is one row of the capability matrix. Reason is a
@@ -190,6 +195,20 @@ func probeMemory(f *hostFacts) {
 		}
 		if v, ok := strings.CutPrefix(l, "MemAvailable:"); ok {
 			parseKbField(v, &f.memAvailKb)
+		}
+		if v, ok := strings.CutPrefix(l, "HugePages_Free:"); ok {
+			fmt.Sscanf(strings.TrimSpace(v), "%d", &f.hugepagesFree)
+		}
+		if v, ok := strings.CutPrefix(l, "Hugepagesize:"); ok {
+			parseKbField(v, &f.hugepageSizeKb)
+		}
+	}
+	if m, err := os.ReadFile("/proc/mounts"); err == nil {
+		for _, l := range strings.Split(string(m), "\n") {
+			if flds := strings.Fields(l); len(flds) >= 3 && flds[2] == "hugetlbfs" {
+				f.hugetlbfsMounted = true
+				break
+			}
 		}
 	}
 }
@@ -349,6 +368,22 @@ func evalFeatures(f hostFacts) map[string]featureReport {
 	} else {
 		feats["arm64Guests"] = featureReport{Reason: "qemu_aarch64_missing",
 			HowTo: "install qemu-system-aarch64"}
+	}
+
+	// hugepages (QE-06/07) — the ladder: platform, mount, pool.
+	switch {
+	case f.goos != "linux":
+		feats["hugepages"] = featureReport{Reason: "linux_only",
+			HowTo: "hugetlbfs is a Linux host feature"}
+	case !f.hugetlbfsMounted:
+		feats["hugepages"] = featureReport{Reason: "no_hugetlbfs_mount",
+			HowTo: "provision and mount: echo <count> | sudo tee /proc/sys/vm/nr_hugepages && sudo mkdir -p /dev/hugepages && sudo mount -t hugetlbfs none /dev/hugepages"}
+	case f.hugepagesFree == 0:
+		feats["hugepages"] = featureReport{Reason: "pool_not_provisioned",
+			HowTo: "the hugetlbfs mount exists but the pool is empty — echo <count> | sudo tee /proc/sys/vm/nr_hugepages"}
+	default:
+		feats["hugepages"] = featureReport{Available: true,
+			Detail: strconv.Itoa(f.hugepagesFree) + " free pages of " + strconv.Itoa(f.hugepageSizeKb) + " kB"}
 	}
 
 	// USB passthrough (QE-321/323).

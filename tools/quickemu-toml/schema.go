@@ -121,6 +121,7 @@ var declarativeKeys = map[string]keySpec{
 	// [extra] — same drift family as the CLI flag registries. Kinds
 	// mirror quickemu-launch/validate.go exactly.
 	"balloon":           {kindBool, nil},
+	"hugepages":         {kindStr, nil},
 	"iothreads":         {kindInt, nil}, // launcher range-checks 1-64
 	"mq":                {kindStr, nil}, // off|auto|<1-64>
 	"nested":            {kindBool, nil},

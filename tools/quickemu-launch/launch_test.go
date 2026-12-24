@@ -124,11 +124,17 @@ func TestFileshareVirtiofs(t *testing.T) {
 	}
 	a := fileshareArgs(c, "/vms/x")
 	joined := strings.Join(a, " ")
-	if !strings.Contains(joined, "memory-backend-file") || !strings.Contains(joined, "vhost-user-fs-pci") {
+	if !strings.Contains(joined, "vhost-user-fs-pci") {
 		t.Fatalf("virtiofs stack missing: %s", joined)
 	}
-	if !strings.Contains(joined, "size=8G") {
-		t.Fatalf("memfd size should mirror RAM: %s", joined)
+	// The memory backend has a single owner since QE-06/07 —
+	// memoryBackendArgs, composed here exactly like the plan does.
+	mb := strings.Join(memoryBackendArgs(c), " ")
+	if !strings.Contains(mb, "memory-backend-file") || !strings.Contains(mb, "share=on") {
+		t.Fatalf("virtiofs memory backend missing: %s", mb)
+	}
+	if !strings.Contains(mb, "size=8G") {
+		t.Fatalf("backend size should mirror RAM: %s", mb)
 	}
 	// 9p fallback when virtiofsd flag is not set
 	c["_virtiofsd"] = ""

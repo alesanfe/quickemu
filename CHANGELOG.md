@@ -65,6 +65,19 @@ Versioning follows the structured-contract version in `schemas/v1/`.
   journal is confirmed `cancelled` with an `OPERATION_CANCELLED` error
   envelope. Terminal journal states are one-way, so a completion that
   races the cancellation can never be silently flipped back
+- Hugepages-backed guest memory (QE-06/07): conf key `hugepages="true"`
+  (first hugetlbfs mount, usually /dev/hugepages) or `hugepages="/path"`
+  (explicit mount). Validation is reasoned and fatal before spawn —
+  platform (Linux-only), mount type (must be hugetlbfs, never silent
+  pagecache fallback), and pool sizing with the exact provisioning
+  command (`echo N | sudo tee /proc/sys/vm/nr_hugepages`). The memory
+  backend now has a single owner (`memoryBackendArgs`): virtiofs keeps
+  its byte-identical `/dev/shm,share=on` shape when hugepages is off,
+  and the two compose into one backend when both are active. The host
+  capability report gains the `hugepages` row with the platform →
+  mount → empty-pool reason ladder. NUMA topology exposure evaluated
+  and deliberately not implemented: desktop guests gain nothing the
+  hypervisor doesn't already schedule around
 - User-defined hardware profiles (QE-05): `--profile-save <name>`
   captures the current VM's hardware shape (ram/cpu/video/network/tpm/
   … — never disk/iso paths or runtime knobs) into

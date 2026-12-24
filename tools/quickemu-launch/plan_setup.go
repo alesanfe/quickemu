@@ -272,6 +272,13 @@ func (p *launchPlan) configure() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	// hugepages validation sits with the memory sizing context: mount,
+	// platform and pool sizing are fatal here with the provisioning
+	// command in the message — never a mmap failure deep inside spawn.
+	if err := hugepagesCheck(conf); err != nil {
+		fmt.Fprintln(os.Stderr, "ERROR! "+err.Error())
+		os.Exit(1)
+	}
 	p.ramA = ramArgs(conf, osName, p.confPath)
 	p.checkTSC()
 	// configure_bios fatal checks: macOS firmware/bootloader presence +
@@ -296,6 +303,9 @@ func (p *launchPlan) configure() {
 	planPorts(conf, p.t) // -ssh:/-PORTS: echoes + resolve _fwd
 	planVsock(conf)      // vsock CID reservation (registry sibling of ports)
 	p.spiceA = spiceArgs(conf, p.vmdir, p.vmname, osName)
+	// The memory backend resolves at share time — every fact it needs
+	// (_public, _virtiofsd, vhost-fs support, hugepages) is final here.
+	p.memBackendA = memoryBackendArgs(conf)
 	p.shareA = fileshareArgs(conf, p.dir)
 	// configure_usb + configure_tpm close the Bash configure sequence.
 	// swtpm mirrors virtiofsd: spawn before emit on --run so the socket
