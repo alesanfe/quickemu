@@ -53,11 +53,11 @@ Observed codes: `INVALID_ARGUMENT`, `NOT_FOUND`, `UNAUTHORIZED`,
 |---|---|---|
 | `GET /v1/health` | no | Liveness: `{"data":{"ok":true}}` |
 | `GET /v1/vms` | yes | List of VMs discovered in `--data-dir`; queryable/filterable (below) |
-| `GET /v1/vm/{name}/state` | yes | Live state of one VM |
+| `GET /v1/vm/{name}/state` | yes | Live state of one VM, with the unified `health` rollup (QE-084) |
 | `GET /v1/vm/{name}/ops` | yes | Operation journal entries for the VM; `limit`/`offset` pagination |
 | `GET /v1/vm/{name}/stats` | yes | Per-VM stats (QE-083 shape) |
 | `GET /v1/vm/{name}/events?since=N` | yes | JSONL event log; `since` resumes a cursor |
-| `GET /v1/stats` | yes | Host-side structured stats |
+| `GET /v1/stats` | yes | Host-side structured stats incl. the `vms_health` fleet aggregate |
 | `GET /v1/ops` | yes | Cross-VM operation journal; `limit`/`offset` pagination |
 | `GET /v1/ops/{id}` | yes | One operation record |
 | `DELETE /v1/ops/{id}` | yes | Cancel the operation (uniform cancellation: SIGTERM to the registered worker, rollback of partial output, journal confirmed `cancelled`); 409 when already terminal |
@@ -131,6 +131,23 @@ by `name`, `location` and `key`; cross-VM operation rows are ordered by
 `startedAt`, `operationId` and journal path, while per-VM operation rows keep
 lexical journal filename order. That stable ordering is part of the pagination
 contract.
+
+### Unified health rollup (QE-084)
+
+Per-VM state responses and CLI `vm.status` envelopes carry a `health`
+field, and `/v1/stats` aggregates the fleet under `vms_health`. The
+vocabulary is closed — consumers switch on these four values only,
+never on the lifecycle-state list:
+
+| Value | Meaning |
+|---|---|
+| `ok` | Evidence coherent with the recorded state — nothing needs attention (covers deliberately-inactive states like stopped/archived) |
+| `broken` | Contradictory evidence needing intervention: stale pidfile debris, crash landings, error records |
+| `transitional` | Mid-transition — the next poll decides |
+| `unknown` | Unrecognized or undecidable state — the forward-compatible default, so newer state words never read as healthy |
+
+The mapping lives in `qelib.HealthForState` — the single source both
+the CLI and this API consume, so the two surfaces cannot drift.
 
 ### Client compatibility negotiation (QE-023/024)
 

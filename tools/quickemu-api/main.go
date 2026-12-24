@@ -418,9 +418,14 @@ func handleVMs(w http.ResponseWriter, r *http.Request) {
 // handleVMState: runtime.json alone is not proof — a hard host crash
 // leaves it behind; report stopped for a dead owner.
 func handleVMState(w http.ResponseWriter, vm string) {
+	stateOf := func(st string) map[string]any {
+		// QE-084: the health rollup rides alongside the state — same
+		// qelib mapping the CLI reports, so neither surface can drift.
+		return map[string]any{"state": st, "health": qelib.HealthForState(st)}
+	}
 	b, err := os.ReadFile(filepath.Join(dataDir, "vms", vm, vm+".runtime.json"))
 	if err != nil {
-		write(w, 200, map[string]any{"data": map[string]any{"state": "stopped"}})
+		write(w, 200, map[string]any{"data": stateOf("stopped")})
 		return
 	}
 	var v struct {
@@ -428,10 +433,12 @@ func handleVMState(w http.ResponseWriter, vm string) {
 	}
 	json.Unmarshal(b, &v)
 	if v.Pid <= 0 || !qelib.Alive(v.Pid) {
-		write(w, 200, map[string]any{"data": map[string]any{"state": "stopped"}})
+		write(w, 200, map[string]any{"data": stateOf("stopped")})
 		return
 	}
-	write(w, 200, map[string]any{"data": map[string]any{"state": "running", "runtime": json.RawMessage(b)}})
+	d := stateOf("running")
+	d["runtime"] = json.RawMessage(b)
+	write(w, 200, map[string]any{"data": d})
 }
 
 // handleVMOps: the VM's op journal files, newest-format JSON each.

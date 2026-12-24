@@ -27,6 +27,11 @@ Versioning follows the structured-contract version in `schemas/v1/`.
   write-free.
 
 ### Added
+- Unified per-VM health rollup (QE-084): closed-vocabulary `health`
+  field (ok/broken/transitional/unknown) in CLI `vm.status` JSON and
+  `GET /v1/vm/{name}/state`, plus the `vms_health` fleet aggregate in
+  `/v1/stats` — one shared mapping in `qelib.HealthForState` so CLI and
+  API cannot drift
 - Client compatibility negotiation (QE-023/024): `/v1/capabilities` now
   exposes `schemaVersion` so API clients can negotiate envelope shape,
   pinned to `response.schema.json` by drift test; the negotiation rules

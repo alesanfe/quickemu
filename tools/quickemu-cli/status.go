@@ -24,7 +24,10 @@ func actStatus() int {
 			p = pid
 		}
 		d := map[string]any{"name": vmname(), "state": st,
-			"pid": p, "allowedOps": allowedOps(st)}
+			"pid": p, "allowedOps": allowedOps(st),
+			// QE-084: unified health rollup — the closed vocabulary
+			// consumers switch on without tracking lifecycle states.
+			"health": qelib.HealthForState(st)}
 		// QE-016: guest-agent addresses ride along in the JSON
 		// status when the agent is reachable (best-effort, never
 		// stalls a stopped/agentless VM).

@@ -288,11 +288,16 @@ func hostStats() map[string]any {
 	tot, avail := memInfo()
 	l1, l5, l15 := loadAvg()
 	running := 0
+	// QE-084: fleet health aggregate — the same qelib rollup the per-VM
+	// surfaces report, so a dashboard red-count means exactly what a
+	// per-VM "broken" means.
+	health := map[string]int{"ok": 0, "broken": 0, "transitional": 0, "unknown": 0}
 	for _, e := range collectVMs() {
 		ev := probeVM(e.Dir, e.Name, e.Recorded)
 		if ev.Alive {
 			running++
 		}
+		health[qelib.HealthForState(ev.State)]++
 	}
 	freeKB, freeOK := statfsAvailKB(dataDir)
 	usedPct := 0.0
@@ -308,6 +313,7 @@ func hostStats() map[string]any {
 		"uptime_s":         int64(procUptimeS()),
 		"vms_total":        len(collectVMs()),
 		"vms_running":      running,
+		"vms_health":       health,
 		"data_dir_free_kb": freeKB,
 		"data_dir_free_ok": freeOK,
 	}
