@@ -8,8 +8,8 @@
 | b4ffe6b9 | QE-110/111/112 perfil en conf generado + `--profile-diff`/`--profile-restore`; QE-172/173/189/191 `--disk-audit` |
 | 952d422e | Protocolo de recuperación de snapshots end-to-end (repoint atómico, verify pre/post, auto-registro de overlays ghost); QE-361/362 vocabulario agentState (off/absent/active/no-channel/unknown) |
 | 81e6a7de | QE-264/258/256/265 — gramática `/tcp|/udp`, `--port-forward-*`, rangos de puertos persistentes, `--check-ports` |
-| da557ead | QE-174/188 — ciclo de vida de discos secundarios: `--create-disk`/`--attach-disk`/`--detach-disk`; QE-166 verificado ya existente |
-| 7c1b0346 | QE-438 hooks de ciclo de vida: pre_start fail-closed pre-configure, post_start, pre_stop warn-only, post_stop universal en reaper + QE_NO_HOOKS — QE-21 Automatización cerrado |
+| 4c59ace3 | QE-174/188 — ciclo de vida de discos secundarios: `--create-disk`/`--attach-disk`/`--detach-disk`; QE-166 verificado ya existente |
+| 74349a18 | QE-438 hooks de ciclo de vida: pre_start fail-closed pre-configure, post_start, pre_stop warn-only, post_stop universal en reaper + QE_NO_HOOKS — QE-21 Automatización cerrado |
 
 ### Lo que queda (actualizado)
 
