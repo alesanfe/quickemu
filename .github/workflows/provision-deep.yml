@@ -64,6 +64,9 @@ jobs:
           QESPEC_PROVISION_DIR: /tmp/prov-artifacts
           QESPEC_PROVISION_FAMILY: ${{ inputs.family == 'true' && '1' || '' }}
           QESPEC_PROVISION_BATCH: ${{ inputs.batch }}
+          # Same nested-virt host truth as provision.yml — see the
+          # comment there.
+          QESPEC_PROVISION_ENVFAIL_EXTRA: clocksource
         run: |
           ROTFILE=.github/provision-weekly-rotation.txt
           N=$(grep -vE '^\s*(#|$)' "$ROTFILE" | wc -l)

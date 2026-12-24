@@ -132,9 +132,21 @@ var envFailByOS = map[string][]string{
 }
 
 // envFailForCase returns the envChecks ids excused for a case: its
-// own envFail unioned with any family-level envFailByOS entries.
+// own envFail unioned with any family-level envFailByOS entries and
+// the host-environment extras in QESPEC_PROVISION_ENVFAIL_EXTRA
+// (comma-separated). The env var exists for gaps that are properties
+// of the HOST the matrix runs on, not of any guest: e.g. CI runners
+// are themselves cloud VMs, so nested KVM exposes a TSC the guest
+// kernel marks unstable (clocksource) no matter which OS installs —
+// excusing per-case would be wrong everywhere at once, yet the check
+// stays meaningful on bare-metal-ish hosts and must not weaken.
 func envFailForCase(tc provisionCase) []string {
-	fam := envFailByOS[tc.os]
+	fam := append([]string{}, envFailByOS[tc.os]...)
+	for _, id := range strings.Split(os.Getenv("QESPEC_PROVISION_ENVFAIL_EXTRA"), ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			fam = append(fam, id)
+		}
+	}
 	if len(tc.envFail) == 0 {
 		return fam
 	}

@@ -61,6 +61,11 @@ jobs:
           QESPEC_PROVISION_SHARD: ${{ github.event_name == 'schedule' && '1/1' || inputs.shard }}
           QESPEC_PROVISION_ONLY: ${{ github.event_name == 'schedule' && 'cirros,alpine,debian-netinst,ubuntu-server,openbsd,mikrotik-chr' || inputs.only }}
           QESPEC_PROVISION_DIR: /tmp/prov-artifacts
+          # GH runners are themselves cloud VMs: nested KVM exposes a
+          # TSC the guest kernel marks unstable regardless of which OS
+          # installs — a host-infrastructure truth, not a guest defect.
+          # Evidence still records the check; it just doesn't gate here.
+          QESPEC_PROVISION_ENVFAIL_EXTRA: clocksource
         run: |
           # Nightly stratification (E2E backlog): the smoke canary
           # stays constant, and one rotating deep case per weekday

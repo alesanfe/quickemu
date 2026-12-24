@@ -107,6 +107,16 @@ fuzz local + cirros real-ISO E2E + deb build en curso al cierre de la sesión.
   (libsdl2/libxss1) — preseed/netinst path funcional. Ambas muertes de qemu fueron
   signal-15 externo (interferencia de lanes paralelos/cleanup), nunca defecto del pipeline;
   la detección de salida anormal + retry del harness funcionaron como diseñado.
+- **Vulnerabilidades de deps reales (osv-scanner ya funciona y las reporta) — follow-up
+  dedicado, NO trivial**: x/crypto 0.46.0 (GO-2026-6303/6354/6355, fix ≥0.56.0),
+  x/sys 0.43.0 (fix ≥0.44.0), x/text 0.14.0 (fix ≥0.41.0), brotli 1.2.2 (fix 1.2.7).
+  Trampa descubierta: incluso x/crypto v0.56.0 (el MÍNIMO que fija) declara go 1.26.0
+  en su go.mod — el repo pinea go 1.25.0 en go.work y CI setup-go '1.25'. Fijar crypto
+  implica decidir el bump de toolchain repo-wide (go.work + CI + devshell). sys/text/brotli
+  sí son compatibles con go1.25 y podrían fijarse independientemente; se revirtió todo
+  para no dejar estado inconsistente a medianoche. Alternativa honesta si crypto no es
+  alcanzable: govulncheck (call-graph) puede probarlo y osv-scanner admite ignores
+  justificados en osv-scanner.toml.
 
 **Selección correcta de casos E2E (documentada por ensayo y error):**
 - QESPEC_PROVISION_ONLY hace match por nombre de caso OR provider OR familia — "cirros"
