@@ -5,7 +5,52 @@ documento. El usuario tiene el backlog maestro completo (1.421 items:
 QE-001..560, QG-001..100, GUI-001..825, INT-001..036) — pedírselo si hace
 falta el texto exacto de algún item; el AUDIT.md ya tiene el estado por épico.
 
-## Estado del programa (2026-12-23, cuarta sesión — QE-018/019/021 implementados)
+## Estado del programa (2026-12-24, quinta sesión — QE-021 completado)
+
+- QE-021 queda COMPLETO: planes dry-run sin escritura para toda la
+  superficie de mutaciones de filesystem de quickemu-vm, incluida la
+  familia snapshot completa (internos/externos/vmstate `--memory`).
+  Fail-closed solo para operaciones inherentemente live-guest (hotplug,
+  monitor, backup incremental QMP, guest-agent, migración, consolas),
+  `config set`, `operation cancel` y `disk-check --repair`.
+  Detalles y defectos corregidos en AUDIT.md sección "Sesión 5"
+  (incluye un bug preexistente de validación leaf-only en
+  `snapshot consolidate` y un bypass de escritura en sidecar legacy).
+- Verificación final REGISTRADA en AUDIT.md: 21 módulos verdes en el gate
+  race completo (copia WSL byte-exacta), `quickget-vm` verde aislado tras
+  la recurrencia del deadlock ambiental del go tool, `quickprovision` rojo
+  por causas ajenas al diff (ver abajo el follow-up nuevo).
+- QEVersion se mantiene en 5.4.0: misma entrega de feature aún sin
+  publicar; el CHANGELOG Unreleased la describe completa.
+- CI local ya es posible y está probado: `act` v0.2.99 en WSL
+  (~/.local/bin/act), imagen catthehacker/ubuntu:act-22.04 descargada,
+  Docker operativo, smoke test end-to-end verde (checkout + steps en
+  contenedor) y red/node confirmados para setup-go. Los workflows son
+  envolturas finas sobre qedev; el gate nativo WSL sigue siendo la
+  verificación primaria (los tests qemu-dependientes se auto-skippean
+  dentro del contenedor act — el gate nativo es estrictamente más fuerte).
+
+### Lecciones de proceso de verificación (sesión 5)
+
+- El rsync `--delete` de la copia WSL ELIMINA el `bin/` construido en
+  Linux (el árbol Windows no lo lleva). Sin `bin/quickemu` los e2e de
+  quickprovision cascada-fallan con `quickemu: not on PATH`. Si se quiere
+  e2e real de provision: `go run ./tools/dev build` en la copia DESPUÉS
+  del rsync, o excluir bin/ del delete.
+- El deadlock del go tool en quickget-vm es recurrente en WSL (firma:
+  test binary terminado, go tool en futex_do_wait sin hijos). Procedimiento:
+  matar el proceso go, el gate continúa, y reverificar el módulo aislado
+  con `-race -count=1` (~130 s, verde en ambas ocasiones).
+
+### Follow-up nuevo (preexistente, no de QE-021)
+
+- quickprovision: `a157bfb1` añadió `boot_esp` a `dropConfKeys` sin
+  actualizar `TestProviderContractUniform` (knownConfKeys) ni
+  `TestProviderMetaNew` (count 5→6) — rojo determinista que CI cazaría.
+  Además `TestProxmoxAnswerTOML` depende de python ≥ 3.11 (tomllib) sin
+  skip honesto. Fix pequeño separado pendiente (test-data + skip).
+
+### Sesión 4 (2026-12-23 — QE-018/019/021 implementados)
 
 - QE-018 (paginación), QE-019 (filtros) y QE-021 (dry-run transversal) están
   implementados, verificados y commiteados en este cambio con QEVersion
@@ -145,8 +190,14 @@ falta el texto exacto de algún item; el AUDIT.md ya tiene el estado por épico.
        check-catalog --probe`) en WSL/Docker con Task Scheduler — cero
        dependencia de GitHub, pero pierde la trazabilidad en la UI del repo.
    Recomendación del análisis: (a)+(b) combinadas. Es decisión del usuario.
-4. Continuar la fase 1 del backlog maestro tras commitear QE-018/019/021,
-   priorizando huecos P0 auditados de backend antes que ampliaciones P1/P2.
+4. Continuar la fase 1 del backlog maestro — QE-021 cerrado en sesión 5;
+   siguientes huecos P0 de backend según el tracker de AUDIT.md
+   (cancelación uniforme QE-01, batch genérico QE-020, Host Capability
+   Report QE-02…). Priorizar huecos P0 auditados antes que P1/P2.
+5. Follow-ups registrados fuera de alcance: aislar TestEndpoints/
+   TestVMCmdValidation de quickemu-api para que no arranquen QEMU reales;
+   `--resize-commit` existe como flag pero le falta entrada propia en
+   quickemu.1.md (hoy solo aparece en la sección dry-run).
 
 ## Entorno y verificación (Windows + WSL)
 

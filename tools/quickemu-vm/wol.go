@@ -61,6 +61,17 @@ func opWol(dir string, _ []string) int {
 			}
 		}
 	}
+	if dryRun {
+		data := map[string]any{
+			"mac": mac, "broadcast": bcast, "iface": iface,
+		}
+		lines := []string{
+			" - Would send a Wake-on-LAN magic packet for " + mac + " to " + bcast + " (UDP port 9)",
+			" - the guest wakes only if it suspended with WoL enabled — the VM does not start from poweroff",
+			" - no packet was sent",
+		}
+		return dryOK(data, lines...)
+	}
 	conn, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.ParseIP(bcast), Port: 9})
 	if err != nil {
 		fmt.Printf(" - Wake-on-LAN: cannot open UDP to %s: %v\n", bcast, err)

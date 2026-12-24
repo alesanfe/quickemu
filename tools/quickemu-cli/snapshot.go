@@ -17,7 +17,9 @@ func actSnapshotCmd() int {
 		r := vmOp("snapshot-apply", vmdir(), cli.snapshotTag)()
 		// The trailing info print is human context only — in json mode
 		// stdout must carry the op's single envelope, nothing else.
-		if cli.outFmt != "json" {
+		// Dry-run plans stand alone: the info dump would describe the
+		// unchanged current state, muddying the "nothing happened" plan.
+		if cli.outFmt != "json" && !cli.dryRunFlag {
 			vmOp("snapshot-info", vmdir())()
 		}
 		return r
@@ -35,7 +37,7 @@ func actSnapshotCmd() int {
 			}
 		}
 		r := vmOp(args[0], args[1:]...)()
-		if cli.outFmt != "json" {
+		if cli.outFmt != "json" && !cli.dryRunFlag {
 			vmOp("snapshot-info", vmdir())()
 		}
 		return r
@@ -57,7 +59,7 @@ func actSnapshotCmd() int {
 		return vmOp("snapshot-verify", vmdir())()
 	case "consolidate":
 		r := vmOp("snapshot-consolidate", vmdir(), cli.snapshotTag)()
-		if cli.outFmt != "json" {
+		if cli.outFmt != "json" && !cli.dryRunFlag {
 			vmOp("snapshot-tree", vmdir())()
 		}
 		return r
@@ -66,7 +68,7 @@ func actSnapshotCmd() int {
 			return actSnapshotMemDelete()
 		}
 		r := vmOp("snapshot-delete", vmdir(), cli.snapshotTag)()
-		if cli.outFmt != "json" {
+		if cli.outFmt != "json" && !cli.dryRunFlag {
 			vmOp("snapshot-info", vmdir())()
 		}
 		return r

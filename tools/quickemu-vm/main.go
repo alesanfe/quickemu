@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
 func main() { os.Exit(run()) }
@@ -299,6 +301,20 @@ func opShortcutDelete(dir string, _ []string) int {
 	if conf := vmConfPath(dir); conf != "" {
 		name = strings.TrimSuffix(filepath.Base(conf), ".conf")
 	}
+	if dryRun {
+		file := filepath.Join(qelib.XDGData(), "applications", name+".desktop")
+		exists := validVMName(name) && fileExists(file)
+		data := map[string]any{"vm": name, "shortcut": file, "exists": exists}
+		lines := []string{}
+		if exists {
+			lines = append(lines, " - Would remove desktop shortcut "+file)
+		} else {
+			lines = append(lines, " - No desktop shortcut for "+name+"; nothing would be removed")
+			data["noop"] = true
+		}
+		lines = append(lines, " - nothing was removed")
+		return dryOK(data, lines...)
+	}
 	shortcutDelete(name)
 	info(" - Shortcut removed for " + name)
 	okMap(map[string]any{"shortcutDeleted": name})
@@ -438,6 +454,33 @@ func opResizeCommit(dir string, _ []string) int {
 		fmt.Fprintf(os.Stderr, "ERROR! %s not found.\n", disk)
 		return 1
 	}
+	if dryRun {
+		if _, err := exec.LookPath("qemu-img"); err != nil {
+			die("NO_QEMU_IMG", "qemu-img not found on PATH")
+		}
+		// The real path tolerates a failed probe and lets qemu-img
+		// commit fail with its own error; the planner instead requires
+		// the inspection because the backing file is part of the plan.
+		out, err := execCommand("qemu-img", "info", "--output=json", disk).Output()
+		if err != nil {
+			die("VERIFY_FAILED", "cannot inspect "+disk+" before commit: "+err.Error())
+		}
+		backing := ""
+		var qi struct {
+			BackingFilename string `json:"backing-filename"`
+		}
+		if err := json.Unmarshal(out, &qi); err == nil {
+			backing = qi.BackingFilename
+		}
+		if backing == "" {
+			die("NO_BACKING", disk+" has no backing file to commit.")
+		}
+		return dryOK(map[string]any{
+			"disk": disk, "backingFile": backing,
+		},
+			" - Would commit "+disk+" into its backing file "+backing+".",
+			"             No disk bytes or metadata were changed.")
+	}
 	if out, err := execCommand("qemu-img", "info", "--output=json", disk).Output(); err == nil {
 		var qi struct {
 			BackingFilename string `json:"backing-filename"`
@@ -472,6 +515,20 @@ func opCompact(dir string, _ []string) int {
 		fmt_ = "qcow2"
 	}
 	out := disk + ".compact"
+	if dryRun {
+		if _, err := exec.LookPath("qemu-img"); err != nil {
+			die("NO_QEMU_IMG", "qemu-img not found on PATH")
+		}
+		var sz int64
+		if st, err := os.Stat(disk); err == nil {
+			sz = st.Size()
+		}
+		return dryOK(map[string]any{
+			"disk": disk, "format": fmt_, "currentBytes": sz, "tempFile": out,
+		},
+			" - Would compact "+disk+" via qemu-img convert ("+fmt_+") and atomically replace the original.",
+			"             No disk bytes or metadata were changed.")
+	}
 	if err := execCommand("qemu-img", "convert", "-O", fmt_, disk, out).Run(); err != nil {
 		os.Remove(out)
 		fmt.Fprintln(os.Stderr, "ERROR! Failed to compact "+disk+".")
@@ -556,6 +613,16 @@ func opLinkedClone(_ string, args []string) int {
 	if _, err := os.Stat(args[2]); err != nil {
 		fmt.Fprintf(os.Stderr, "ERROR! source not found: %s\n", args[2])
 		return 1
+	}
+	if dryRun {
+		if _, err := exec.LookPath("qemu-img"); err != nil {
+			die("NO_QEMU_IMG", "qemu-img not found on PATH")
+		}
+		return dryOK(map[string]any{
+			"source": args[2], "linkedClone": args[3], "overwrite": fileExists(args[3]),
+		},
+			" - Would create linked clone "+args[3]+" backed by "+args[2]+" (qcow2).",
+			"             No image was created.")
 	}
 	cmd := execCommand("qemu-img", "create", "-f", "qcow2", "-b", args[2], "-F", "qcow2", args[3])
 	if out, err := cmd.CombinedOutput(); err != nil {

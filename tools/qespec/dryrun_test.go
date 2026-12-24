@@ -132,26 +132,40 @@ func TestExportDryRunOptionalValueLeavesFilesystemUntouched(t *testing.T) {
 }
 
 func TestUnsupportedMutationDryRunFailsBeforeDispatch(t *testing.T) {
+	// Device hotplug is the permanent fail-closed fixture: the mutation
+	// IS the live monitor command, so it can never grow a no-write plan.
 	root, conf, vm := dryRunVMLayout(t)
 	r := Run(t, "quickemu", dryRunIsolatedOpts(t, root),
-		"--vm", conf, "--rename", "renamed", "--dry-run", "--format", "json")
+		"--vm", conf, "--hotplug-usb", "1234:5678", "--dry-run", "--format", "json")
 	if r.OK() {
 		t.Fatalf("unsupported mutation dry-run succeeded:\n%s", r.Combined())
 	}
 	env := r.Envelope(t)
-	if env["command"] != "vm.rename" || env["success"] != false {
-		t.Fatalf("rename rejection envelope: %v", env)
+	if env["command"] != "vm.hotplug" || env["success"] != false {
+		t.Fatalf("hotplug rejection envelope: %v", env)
 	}
 	errs := env["errors"].([]any)
 	if len(errs) == 0 || errs[0].(map[string]any)["code"] != "DRY_RUN_UNSUPPORTED" {
 		t.Fatalf("expected DRY_RUN_UNSUPPORTED: %v", env)
 	}
-	for _, p := range []string{
-		filepath.Join(root, "renamed"), filepath.Join(root, "renamed.conf"),
-	} {
-		if _, err := os.Stat(p); !os.IsNotExist(err) {
-			t.Errorf("unsupported dry-run created %s", p)
-		}
+	assertDryRunLeftFiles(t, conf, vm, filepath.Join(vm, "disk.qcow2"))
+	assertNoDryRunArtifacts(t, vm)
+}
+
+func TestSnapshotDryRunLeavesFilesystemUntouched(t *testing.T) {
+	root, conf, vm := dryRunVMLayout(t)
+	r := Run(t, "quickemu", dryRunIsolatedOpts(t, root),
+		"--vm", conf, "--snapshot", "create", "snap1", "--dry-run", "--format", "json")
+	if r.Failed() {
+		t.Fatalf("snapshot create dry-run rc=%d\n%s", r.Code, r.Combined())
+	}
+	env := r.Envelope(t)
+	if env["success"] != true {
+		t.Fatalf("snapshot create dry-run envelope: %v", env)
+	}
+	data := env["data"].(map[string]any)
+	if data["dry"] != true {
+		t.Fatalf("snapshot create dry-run data: %v", data)
 	}
 	assertDryRunLeftFiles(t, conf, vm, filepath.Join(vm, "disk.qcow2"))
 	assertNoDryRunArtifacts(t, vm)

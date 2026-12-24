@@ -102,7 +102,40 @@ func actSnapshotMemCreate() int {
 	}
 	// The monitor savevm + sidecar register is one mutating flow —
 	// hold the exclusive lock across it; the disk path gets the same
-	// guarantee inside vmOp (QE-002).
+	// guarantee inside vmOp (QE-002). Dry-run takes no lock: the
+	// plan must not mutate the host at all.
+	if cli.dryRunFlag {
+		if !memSnapTagRe.MatchString(tag) {
+			return fail("invalid_tag", "tag must match [A-Za-z0-9._-]+")
+		}
+		if !requireRunningEmit("vm.snapshot.create") {
+			return 1
+		}
+		if fmt_ := confKV()["disk_format"]; fmt_ != "" && fmt_ != "qcow2" {
+			return fail("unsupported_disk", fmt.Sprintf("--memory needs qcow2 disks (disk_format=%q)", fmt_))
+		}
+		if free := snapshotDiskFree(); free >= 0 {
+			var ramMB int64
+			fmt.Sscan(confKV()["memory"], &ramMB)
+			if ramMB > 0 && free < ramMB*(1<<20) {
+				return fail("insufficient_space", fmt.Sprintf(
+					"%d MiB free, guest RAM is %d MiB — not enough space for vmstate.",
+					free/(1<<20), ramMB))
+			}
+		}
+		data := map[string]any{"vm": vmname(), "tag": tag, "memory": true,
+			"quiesce": cli.quiesceFlag, "dry": true}
+		if cli.outFmt == "json" {
+			emitOK("vm.snapshot.create", data)
+		} else {
+			fmt.Printf(" - Would save memory snapshot '%s' of the running %s (savevm)\n", tag, vmname())
+			if cli.quiesceFlag {
+				fmt.Println(" - guest filesystems would be frozen/thawed around the write (--quiesce)")
+			}
+			fmt.Println(" - would register it as type vmstate in the sidecar registry; nothing was written")
+		}
+		return 0
+	}
 	if !vmLockAcquireOp("snapshot-create") {
 		return 1
 	}
@@ -182,6 +215,29 @@ func actSnapshotMemApply() int {
 	}
 	// loadvm on a live guest or a cold boot with -loadvm both mutate
 	// machine state — exclusive hold for the whole flow (QE-002).
+	// Dry-run reports the plan without touching monitor or state.
+	if cli.dryRunFlag {
+		data := map[string]any{"vm": vmname(), "tag": tag, "dry": true}
+		if vmRunning() {
+			data["mode"] = "loadvm"
+			if cli.outFmt == "json" {
+				emitOK("vm.snapshot.apply", data)
+			} else {
+				fmt.Printf(" - Would revert the running %s to snapshot '%s' via monitor loadvm\n", vmname(), tag)
+				fmt.Println(" - no monitor command was issued; machine state unchanged")
+			}
+		} else {
+			data["mode"] = "boot"
+			data["booted"] = true
+			if cli.outFmt == "json" {
+				emitOK("vm.snapshot.apply", data)
+			} else {
+				fmt.Printf(" - Would cold-boot %s straight into snapshot '%s' (-loadvm)\n", vmname(), tag)
+				fmt.Println(" - the VM was not started; no state transition recorded")
+			}
+		}
+		return 0
+	}
 	if !vmLockAcquireOp("snapshot-apply") {
 		return 1
 	}
@@ -236,6 +292,21 @@ func actSnapshotMemDelete() int {
 	tag := qelib.SnapAliasResolve(vmdir(), cli.snapshotTag)
 	// delvm on a live image + sidecar unregister — the stopped path
 	// delegates to the already-locked qemu-img sub (re-entrant).
+	// Dry-run: the stopped path carries --dry-run inside vmOp; the
+	// live path is pure validation + plan here.
+	if cli.dryRunFlag {
+		if !vmRunning() {
+			return vmOp("snapshot-delete", vmdir(), tag)()
+		}
+		data := map[string]any{"vm": vmname(), "tag": tag, "dry": true}
+		if cli.outFmt == "json" {
+			emitOK("vm.snapshot.delete", data)
+		} else {
+			fmt.Printf(" - Would delete live snapshot '%s' from the running %s (delvm)\n", tag, vmname())
+			fmt.Println(" - would drop it from the sidecar registry; no monitor command was issued")
+		}
+		return 0
+	}
 	if !vmLockAcquireOp("snapshot-delete") {
 		return 1
 	}

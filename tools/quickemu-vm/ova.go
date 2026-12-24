@@ -169,6 +169,9 @@ func opOvaExport(dir string, args []string) int {
 	if len(args) > 2 && args[2] != "" {
 		out = args[2]
 	}
+	if dryRun {
+		return ovaExportDry(dir, name, parent, out)
+	}
 	opID := opNew(dir, "export", name)
 	opSet(dir, opID, "running", 10)
 	vmStoppedOrDie(dir, "exporting")
@@ -256,6 +259,67 @@ func opOvaExport(dir string, args []string) int {
 	infof(" - Exported %s to %s (operation %s)\n", name, out, opTag(opID))
 	okMap(map[string]any{"export": out})
 	return 0
+}
+
+// ovaExportDry validates the same preconditions as opOvaExport —
+// VM stopped, disk present, no LUKS sidecar, qemu-img available —
+// and reports the conversion and packaging plan without creating the
+// op journal, the staging dir or the output archive. The capacity
+// probe is the same read-only qemu-img info call the real export
+// makes after converting.
+func ovaExportDry(dir, name, parent, out string) int {
+	vmStoppedOrDie(dir, "exporting")
+	src := confDisk(dir)
+	if src == "" {
+		die("NO_DISK", name+": no disk_img in conf")
+	}
+	if !filepath.IsAbs(src) {
+		src = filepath.Join(parent, src)
+	}
+	st, err := os.Stat(src)
+	if err != nil {
+		die("NO_DISK", src+": "+err.Error())
+	}
+	if _, err := os.Stat(src + ".key"); err == nil {
+		die("UNSUPPORTED", name+": LUKS-encrypted disks cannot be exported as OVA — export a .quickvm.tar.gz instead")
+	}
+	if _, err := exec.LookPath("qemu-img"); err != nil {
+		die("NO_QEMU_IMG", "qemu-img not found on PATH")
+	}
+	if dirPart := filepath.Dir(out); dirPart != "." {
+		if st, err := os.Stat(dirPart); err != nil || !st.IsDir() {
+			die("EXPORT_FAILED", "export destination directory "+dirPart+" does not exist")
+		}
+	}
+	if st, err := os.Stat(out); err == nil && st.IsDir() {
+		die("EXPORT_FAILED", "export destination "+out+" is a directory")
+	}
+	capacity := st.Size()
+	if info, err := exec.Command("qemu-img", "info",
+		"--output=json", src).Output(); err == nil {
+		var meta struct {
+			VirtualSize int64 `json:"virtual-size"`
+		}
+		if json.Unmarshal(info, &meta) == nil && meta.VirtualSize > 0 {
+			capacity = meta.VirtualSize
+		}
+	}
+	diskFile := name + "-disk1.vmdk"
+	data := map[string]any{
+		"vm":         name,
+		"export":     out,
+		"sourceDisk": src,
+		"diskFile":   diskFile,
+		"capacity":   capacity,
+		"overwrite":  fileExists(out),
+		"members":    []string{name + ".ovf", name + ".mf", diskFile},
+	}
+	lines := []string{
+		" - Would export " + name + " to " + out,
+		" - would convert " + src + " to streamOptimized VMDK and package it with the .ovf descriptor and SHA256 manifest",
+		" - no archive was written",
+	}
+	return dryOK(data, lines...)
 }
 
 // writeOva streams members into an uncompressed tar — OVA spec.

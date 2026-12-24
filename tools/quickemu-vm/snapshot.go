@@ -180,6 +180,19 @@ func snapshotCreateExternal(dir, tag, desc, confPath string) int {
 	if f := confGet(dir, "disk_format"); f != "" {
 		fmt_ = f
 	}
+	if dryRun {
+		data := map[string]any{
+			"snapshot": tag, "file": overlay, "parent": disk,
+			"format": fmt_, "type": "external",
+		}
+		if desc != "" {
+			data["desc"] = desc
+		}
+		return dryOK(data,
+			" - Would create external snapshot '"+tag+"' -> "+overlay+" backed by "+disk,
+			" - would repoint disk_img in the conf at the overlay and register the snapshot",
+			" - no overlay was created and the conf was not modified")
+	}
 	if execCommand(qi, "create", "-f", "qcow2", "-b", disk, "-F", fmt_, overlay).Run() != nil {
 		fmt.Fprintf(os.Stderr, "ERROR! qemu-img failed to create %s.\n", overlay)
 		return 1
@@ -262,12 +275,23 @@ func snapshotApplyExternal(dir, tag, confPath string) int {
 	cur := confGet(dir, "disk_img")
 	if cur == node.File {
 		infof(" - Already on snapshot '%s'.\n", tag)
-		okMap(map[string]any{"applied": tag, "noop": true})
+		data := map[string]any{"applied": tag, "noop": true}
+		if dryRun {
+			data["dry"] = true
+		}
+		okMap(data)
 		return 0
 	}
 	name := filepath.Base(dir)
 	if c := vmConfPath(dir); c != "" {
 		name = strings.TrimSuffix(filepath.Base(c), ".conf")
+	}
+	if dryRun {
+		return dryOK(map[string]any{
+			"applied": tag, "file": node.File, "was": cur,
+		},
+			" - Would switch to branch '"+tag+"': disk_img "+cur+" -> "+node.File,
+			" - the previous tip would stay registered; the conf was not modified")
 	}
 	repointDiskImg(dir, confPath, node.File)
 	vmEvent(dir, name, "vm.snapshot-apply",
@@ -319,6 +343,13 @@ func snapshotFork(dir, parentTag, newTag, confPath string) int {
 	qi, err := exec.LookPath("qemu-img")
 	if err != nil {
 		die("NO_QEMU_IMG", "qemu-img not found")
+	}
+	if dryRun {
+		return dryOK(map[string]any{
+			"snapshot": newTag, "parent": parentTag, "file": overlay, "parentFile": node.File,
+		},
+			" - Would fork branch '"+newTag+"' off '"+parentTag+"' -> "+overlay,
+			" - would repoint disk_img at the fork and register it; nothing was created")
 	}
 	if execCommand(qi, "create", "-f", "qcow2", "-b", node.File, "-F", "qcow2", overlay).Run() != nil {
 		fmt.Fprintf(os.Stderr, "ERROR! qemu-img failed to fork %s off %s.\n", overlay, node.File)
@@ -420,10 +451,30 @@ func snapshotExport(dir, tag, destDir string, linked bool) int {
 		src = disk + " (internal snapshot " + tag + ")"
 		conv = execCommand(qi, "convert", "-O", "qcow2", "-l", tag, disk, "")
 	}
+	dstDisk := filepath.Join(absDest, name+"-"+tag+".qcow2")
+	if dryRun {
+		mode := "flattened"
+		if linked {
+			mode = "linked"
+		}
+		data := map[string]any{
+			"exported": tag, "dest": absDest, "source": src,
+			"linked": linked, "mode": mode, "targetDisk": dstDisk,
+		}
+		lines := []string{
+			" - Would export snapshot '" + tag + "' from " + src + " -> " + dstDisk + " (" + mode + ")",
+		}
+		if _, err := os.Stat(absDest); err != nil {
+			data["createDir"] = absDest
+			lines = append(lines, " - target directory "+absDest+" would be created")
+		}
+		lines = append(lines,
+			" - would copy the conf with disk_img repointed; nothing was converted or written")
+		return dryOK(data, lines...)
+	}
 	if err := os.MkdirAll(absDest, 0o755); err != nil {
 		die("EXPORT_FAILED", "cannot create "+absDest+": "+err.Error())
 	}
-	dstDisk := filepath.Join(absDest, name+"-"+tag+".qcow2")
 	conv.Args[len(conv.Args)-1] = dstDisk
 	fmt.Printf(" - Exporting '%s' from %s -> %s\n", tag, src, dstDisk)
 	conv.Stdout, conv.Stderr = os.Stdout, os.Stderr
@@ -603,12 +654,17 @@ func snapshotConsolidate(dir, tag string) int {
 		if arr[i].Tag == tag {
 			node = &arr[i]
 		}
-		if arr[i].Parent == tag {
-			die("SNAPSHOT_CONFLICT", "'"+tag+"' has children — consolidate leaves only")
-		}
 	}
 	if node == nil {
 		die("SNAPSHOT_CONFLICT", "external snapshot '"+tag+"' not found")
+	}
+	// The registry records the backing FILE in Parent, not the parent
+	// tag — the leaf check must compare against node.File or it never
+	// bites, and committing a mid-chain overlay orphans its children.
+	for i := range arr {
+		if arr[i].Tag != tag && arr[i].Parent == node.File {
+			die("SNAPSHOT_CONFLICT", "'"+tag+"' has children — consolidate leaves only")
+		}
 	}
 	// snapshots.json is untrusted content: the recorded file reaches
 	// qemu-img commit and os.Remove — it must stay inside the VM dir.
@@ -623,6 +679,13 @@ func snapshotConsolidate(dir, tag string) int {
 	qi, err := exec.LookPath("qemu-img")
 	if err != nil {
 		die("NO_QEMU_IMG", "qemu-img not found")
+	}
+	if dryRun {
+		return dryOK(map[string]any{
+			"consolidated": tag, "into": node.Parent, "file": node.File,
+		},
+			" - Would commit overlay "+node.File+" into "+node.Parent+" and remove it",
+			" - the snapshot registry would drop '"+tag+"'; nothing was committed or removed")
 	}
 	if execCommand(qi, "commit", node.File).Run() != nil {
 		die("CONSOLIDATE_FAILED", "qemu-img commit failed")
@@ -706,6 +769,13 @@ func snapshotRename(dir, tag, newTag string) int {
 						return 1
 					}
 				}
+				if dryRun {
+					return dryOK(map[string]any{
+						"tag": tag, "alias": newTag, "internal": true,
+					},
+						" - Would record alias '"+newTag+"' for internal snapshot '"+tag+"' (qcow2 table tags cannot be renamed)",
+						" - no alias file was written")
+				}
 				m := snapAliasRead(dir)
 				if m == nil {
 					m = map[string]string{}
@@ -733,6 +803,30 @@ func snapshotRename(dir, tag, newTag string) int {
 	qi, err := exec.LookPath("qemu-img")
 	if err != nil {
 		die("NO_QEMU_IMG", "qemu-img not found")
+	}
+	if dryRun {
+		var children []string
+		for _, s := range arr {
+			if s.Parent == old.File {
+				children = append(children, s.Tag)
+			}
+		}
+		if children == nil {
+			children = []string{}
+		}
+		data := map[string]any{
+			"renamed": tag, "to": newTag, "file": old.File, "targetFile": newFile,
+			"rebaseChildren": children,
+		}
+		lines := []string{
+			" - Would rename snapshot '" + tag + "' -> '" + newTag + "'",
+			" - would move " + old.File + " -> " + newFile,
+		}
+		for _, c := range children {
+			lines = append(lines, " - would rebase child '"+c+"' onto the new name")
+		}
+		lines = append(lines, " - no overlay was moved or rebased")
+		return dryOK(data, lines...)
 	}
 	// Rebase children first — while the parent still has its old name.
 	for i, s := range arr {

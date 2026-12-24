@@ -138,8 +138,11 @@ func ovaGuessOS(xml string) string {
 
 // ovaScan enumerates members under the same anti-slip gates as
 // scanImportArchive; OVA adds the "first member must be the .ovf"
-// rule because import tools stream-read it first.
-func ovaScan(tr *tar.Reader) (ovf string, mf string, members map[string]int64) {
+// rule because import tools stream-read it first. The descriptor
+// bytes are captured in memory (capped — real OVF descriptors are
+// tens of kilobytes) so the dry-run planner can parse them without
+// extracting the archive.
+func ovaScan(tr *tar.Reader) (ovf string, mf string, members map[string]int64, ovfXML []byte) {
 	members = map[string]int64{}
 	n := 0
 	first := true
@@ -170,12 +173,20 @@ func ovaScan(tr *tar.Reader) (ovf string, mf string, members map[string]int64) {
 		switch {
 		case strings.HasSuffix(base, ".ovf"):
 			ovf = h.Name
+			if h.Size > 16<<20 {
+				die("INVALID_OVA", "OVF descriptor is implausibly large")
+			}
+			b, err := io.ReadAll(io.LimitReader(tr, h.Size+1))
+			if err != nil || int64(len(b)) != h.Size {
+				die("INVALID_OVA", "corrupt archive member '"+h.Name+"'")
+			}
+			ovfXML = b
 		case strings.HasSuffix(base, ".mf"):
 			mf = h.Name
 		}
 		members[h.Name] = h.Size
 	}
-	return ovf, mf, members
+	return ovf, mf, members, ovfXML
 }
 
 // ovaExtract streams regular members into tmp; mirrors
@@ -244,12 +255,15 @@ func opOvaImport(opVmdir string, args []string) int {
 	if len(args) > 3 && args[3] != "" {
 		destDir = args[3]
 	}
+	if dryRun {
+		return ovaImportDry(in, destDir)
+	}
 	f, err := os.Open(in)
 	if err != nil {
 		die("IMPORT_FAILED", in+": "+err.Error())
 	}
 	defer f.Close()
-	ovfName, mfName, members := ovaScan(tar.NewReader(f))
+	ovfName, mfName, members, _ := ovaScan(tar.NewReader(f))
 	if ovfName == "" {
 		die("INVALID_OVA", "no .ovf descriptor in "+in)
 	}
@@ -356,4 +370,104 @@ func opOvaImport(opVmdir string, args []string) int {
 	}
 	okMap(data)
 	return 0
+}
+
+// ovaImportDry validates the read-only portion of an OVA import —
+// scan, descriptor parse, name resolution and collision checks — and
+// reports the exact conf and disk conversion the real import would
+// produce. Nothing is extracted, converted or written; the manifest
+// verification is reported but not run (unlike backup-restore, where
+// verification is the operation's documented first step, the OVA
+// manifest check is internal to the import pipeline).
+func ovaImportDry(in, destDir string) int {
+	st, err := os.Stat(in)
+	if err != nil || st.IsDir() {
+		die("IMPORT_FAILED", in+": "+err.Error())
+	}
+	f, err := os.Open(in)
+	if err != nil {
+		die("IMPORT_FAILED", in+": "+err.Error())
+	}
+	defer f.Close()
+	ovfName, mfName, members, ovfXML := ovaScan(tar.NewReader(f))
+	if ovfName == "" {
+		die("INVALID_OVA", "no .ovf descriptor in "+in)
+	}
+	base := strings.TrimSuffix(filepath.Base(ovfName), ".ovf")
+	if base == "." || base == ".." || strings.ContainsAny(base, "/") ||
+		strings.HasPrefix(base, "-") {
+		die("INVALID_OVA", "unsafe VM name '"+base+"'")
+	}
+	if _, err := os.Stat(filepath.Join(destDir, base+".conf")); err == nil {
+		die("ALREADY_EXISTS", base+" already exists")
+	}
+	if _, err := os.Stat(filepath.Join(destDir, base)); err == nil {
+		die("ALREADY_EXISTS", base+" already exists")
+	}
+	ovf := parseOVF(string(ovfXML))
+	if n := ovf.name; n != "" && n != "." && n != ".." &&
+		!strings.ContainsAny(n, "/\\") && !strings.HasPrefix(n, "-") {
+		base = n
+	}
+	if _, err := os.Stat(filepath.Join(destDir, base+".conf")); err == nil {
+		die("ALREADY_EXISTS", base+" already exists")
+	}
+	if _, err := os.Stat(filepath.Join(destDir, base)); err == nil {
+		die("ALREADY_EXISTS", base+" already exists")
+	}
+	var warnings []string
+	if mfName == "" {
+		warnings = append(warnings, "manifest-missing")
+	}
+	warnings = append(warnings, ovf.unsupported...)
+	if ovf.diskHref == "" {
+		die("INVALID_OVA", "descriptor references no disk")
+	}
+	if _, ok := members[ovf.diskHref]; !ok {
+		die("INVALID_OVA", "disk '"+ovf.diskHref+"' not present in archive")
+	}
+	conf := []string{
+		`disk_img="` + base + `/disk.qcow2"`,
+	}
+	if g := ovaGuessOS(string(ovfXML)); g != "" {
+		conf = append(conf, `guest_os="`+g+`"`)
+	} else {
+		conf = append(conf, `guest_os="linux"`)
+		warnings = append(warnings, "guest-os-guessed-linux")
+	}
+	if ovf.cpu > 0 {
+		conf = append(conf, `cpu_cores="`+strconv.Itoa(ovf.cpu)+`"`)
+	}
+	if ovf.ramMiB > 0 {
+		conf = append(conf, `ram="`+strconv.Itoa(ovf.ramMiB)+`M"`)
+	}
+	if ovf.netBridged {
+		conf = append(conf, `network="bridge"`)
+	}
+	var total int64
+	for _, sz := range members {
+		total += sz
+	}
+	data := map[string]any{
+		"import":              base,
+		"archive":             in,
+		"dest":                destDir,
+		"disk":                ovf.diskHref,
+		"memberCount":         len(members),
+		"bytes":               total,
+		"conf":                conf,
+		"wouldVerifyManifest": mfName != "",
+	}
+	if len(warnings) > 0 {
+		data["warnings"] = warnings
+	}
+	lines := []string{
+		" - Would import " + base + " from " + in + " into " + destDir,
+		" - would convert " + ovf.diskHref + " to qcow2 and write " + base + ".conf",
+	}
+	for _, c := range conf {
+		lines = append(lines, "   "+c)
+	}
+	lines = append(lines, " - nothing was extracted, converted or written")
+	return dryOK(data, lines...)
 }

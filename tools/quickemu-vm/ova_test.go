@@ -112,9 +112,12 @@ func TestOvaScanMembers(t *testing.T) {
 		tw.Write([]byte(body))
 	}
 	tw.Close()
-	ovf, mf, members := ovaScan(tar.NewReader(&buf))
+	ovf, mf, members, ovfXML := ovaScan(tar.NewReader(&buf))
 	if ovf != "v.ovf" || mf != "v.mf" || len(members) != 3 {
 		t.Fatalf("ovaScan = %q %q %v", ovf, mf, members)
+	}
+	if string(ovfXML) != "x" {
+		t.Fatalf("ovaScan captured ovf = %q", ovfXML)
 	}
 }
 

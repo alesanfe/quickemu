@@ -53,5 +53,10 @@ func actEvents() int {
 // (qe_event parity: seq, ts, event, vm, pid, data) — the shared
 // qelib appender keeps quickemu-vm emitting the identical record.
 func qeEvent(typ, data string) {
+	// Dry-run plans leave no audit trail: nothing happened, so no
+	// event did either. Ops still emit their dry plan envelope.
+	if cli.dryRunFlag {
+		return
+	}
 	qelib.AppendEvent(vmdir(), vmname(), readPID(), typ, data)
 }

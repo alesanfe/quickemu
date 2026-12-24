@@ -6,13 +6,34 @@ package main
 import "fmt"
 
 var dryRunSupportedActions = map[string]bool{
-	"delete_vm":       true,
-	"delete_disk":     true,
-	"disk_resize":     true,
-	"export_vm":       true,
-	"clone_vm":        true,
-	"snapshot_policy": true,
-	"migrate_conf":    true,
+	"delete_vm":          true,
+	"delete_disk":        true,
+	"disk_resize":        true,
+	"export_vm":          true,
+	"clone_vm":           true,
+	"snapshot_policy":    true,
+	"migrate_conf":       true,
+	"rename_vm":          true,
+	"move_vm":            true,
+	"linked_clone_vm":    true,
+	"disk_compact":       true,
+	"disk_resize_commit": true,
+	"luks_rekey":         true,
+	"backup_vm":          true,
+	"backup_restore":     true,
+	"backup_prune":       true,
+	"import_vm":          true,
+	"ova_import_vm":      true,
+	"ova_export_vm":      true,
+	"autostart_vm":       true,
+	"shortcut_create":    true,
+	"delete_shortcut":    true,
+	"trash_empty":        true,
+	"trash_restore":      true,
+	"wol":                true,
+	"snapshot_create":    true,
+	"snapshot_apply":     true,
+	"snapshot_delete":    true,
 }
 
 // Read-only actions may run under --dry-run: their result is already a
@@ -43,6 +64,11 @@ func dryRunActionAllowed(act string) bool {
 	case "snapshot_cmd":
 		switch cli.snapshotAct {
 		case "info", "list", "tree", "verify":
+			return true
+		case "create", "apply", "delete", "rename", "fork", "export",
+			"desc", "consolidate":
+			// Mutating verbs with explicit no-write plans in
+			// quickemu-vm (disk) or snapmem.go (vmstate paths).
 			return true
 		}
 	case "disk_check":

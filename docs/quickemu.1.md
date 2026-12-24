@@ -144,6 +144,12 @@ You can also pass optional parameters
 **--disk-resize \\<size\\>**
 :   Resize the VM disk (e.g. 32G). Grow the partition/filesystem inside the guest afterwards.
 
+**--resize-commit**, **--disk-resize-commit**
+:   Commit the VM disk's changes back into its backing file
+    (qemu-img commit) — the inverse operation of an external snapshot.
+    The VM must be stopped. With `--dry-run`, inspect the backing chain
+    and report the commit plan without touching any image.
+
 **--disk-compact**
 :   Reclaim unused space in the disk image (qemu-img convert)
 
@@ -195,11 +201,20 @@ You can also pass optional parameters
     command line without starting the VM. Port and vsock-CID
     choices in that launch plan are probes only: no reservations, VM/socket
     scaffolding, SPICE TLS material, managed-network TAPs or derivative CLI
-    override configuration is written. When combined with `--delete-vm`, bare `--trash`,
-    `--delete-disk`, `--disk-resize`, `--export`, `--clone`,
-    `--snapshot-policy` or `--migrate-conf`, validate the operation and print
-    its plan without modifying files, locks, journals or VM state. Mutating
-    operations without a dry-run plan fail closed with DRY_RUN_UNSUPPORTED.
+    override configuration is written. When combined with a supported
+    filesystem operation, validate the operation and print its plan without
+    modifying files, locks, journals or VM state: `--delete-vm`, bare
+    `--trash`, `--delete-disk`, `--disk-resize`, `--resize-commit`,
+    `--compact`, `--luks-rekey`, `--export`, `--clone`, `--linked-clone`,
+    `--rename`, `--move`, `--backup`/`--backup-restore`/`--backup-prune`,
+    `--import`, `--ova-import`/`--ova-export`, `--autostart`,
+    `--shortcut`/`--delete-shortcut`, `--trash-empty`/`--trash-restore`,
+    `--wol`, `--snapshot-policy`, `--migrate-conf` and the `--snapshot`
+    family (create/apply/delete/rename/fork/export/desc/consolidate,
+    including `--memory` vmstate operations). Mutating operations without a
+    dry-run plan — live-guest operations such as device hotplug, monitor
+    commands and incremental backup, plus `config set` — fail closed with
+    DRY_RUN_UNSUPPORTED.
 
 **--offline**
 :   Override all network settings and start the VM offline
@@ -1040,6 +1055,7 @@ Arguments
   --clone <newname>                 : Clone this VM config and disk
   --full                            : With --clone, copy the disk instead of using a backing file
   --disk-resize <size>              : Resize the VM disk (e.g. 32G)
+  --resize-commit                   : Commit disk changes into the backing file
   --disk-compact                    : Reclaim unused space in the disk image
   --export <file.tar.gz>            : Export the VM to an archive
   --import <file.tar.gz>            : Import an exported VM archive

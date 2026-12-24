@@ -71,15 +71,27 @@ func exportVm(dir, out string) int {
 // exportVmDry validates the same preconditions as exportVm and reports
 // the archive members without creating the op journal or output file.
 func exportVmDry(dir, out string) int {
+	return exportVmDryMode(dir, out, false)
+}
+
+// exportVmDryMode: parentAuto covers backup, whose target directory
+// is created by the operation itself — the plan reports the creation
+// instead of rejecting the missing directory.
+func exportVmDryMode(dir, out string, parentAuto bool) int {
 	name, parent := resolveExportConf(dir)
 	vmStoppedOrDie(dir, "exporting")
 	members := collectExportMembers(parent, name)
 	if out == "" {
 		out = name + ".quickvm.tar.gz"
 	}
+	createDir := ""
 	if dirPart := filepath.Dir(out); dirPart != "." {
 		if st, err := os.Stat(dirPart); err != nil || !st.IsDir() {
-			die("EXPORT_FAILED", "export destination directory "+dirPart+" does not exist")
+			if parentAuto {
+				createDir = dirPart
+			} else {
+				die("EXPORT_FAILED", "export destination directory "+dirPart+" does not exist")
+			}
 		}
 	}
 	if st, err := os.Stat(out); err == nil && st.IsDir() {
@@ -122,6 +134,10 @@ func exportVmDry(dir, out string) int {
 		" - Would export " + name + " to " + out,
 		fmt.Sprintf(" - %d members (%d bytes before compression) would be archived", len(members), total),
 	}
+	if createDir != "" {
+		data["createDir"] = createDir
+		lines = append(lines, " - backup directory "+createDir+" would be created")
+	}
 	if overwrite {
 		lines = append(lines, " - existing archive would be overwritten")
 	}
@@ -136,6 +152,9 @@ func vmVersion() string { return qelib.QEVersion }
 // importVm: safe extract of a .quickvm.tar.gz into the cwd —
 // anti-bomb limits, path whitelist, manifest/checksum verification.
 func importVm(in, destDir, opVmdir string) int {
+	if dryRun {
+		return importVmDry(in, destDir)
+	}
 	st, err := os.Stat(in)
 	if err != nil || st.IsDir() {
 		fmt.Fprintln(os.Stderr, "ERROR! '--import' needs an existing .tar.gz file.")
@@ -152,7 +171,7 @@ func importVm(in, destDir, opVmdir string) int {
 		return 1
 	}
 	// Pass 1: enumerate + validate members (same limits as Bash).
-	base := scanImportArchive(tar.NewReader(gz))
+	base, _, _ := scanImportArchive(tar.NewReader(gz))
 	if rc := checkImportTarget(in, base, destDir); rc != 0 {
 		return rc
 	}
@@ -191,18 +210,59 @@ func importVm(in, destDir, opVmdir string) int {
 	return 0
 }
 
+// importVmDry runs the read-only portion of an import — open, scan
+// pass 1 and target validation — and reports what would be installed
+// without staging, verifying or moving a single byte. The scan is a
+// full sequential read of the archive because tar member enumeration
+// cannot skip the payloads.
+func importVmDry(in, destDir string) int {
+	st, err := os.Stat(in)
+	if err != nil || st.IsDir() {
+		fmt.Fprintln(os.Stderr, "ERROR! '--import' needs an existing .tar.gz file.")
+		return 1
+	}
+	f, err := os.Open(in)
+	if err != nil {
+		die("IMPORT_FAILED", err.Error())
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "ERROR! Not a gzip tar.")
+		return 1
+	}
+	base, nMembers, totalBytes := scanImportArchive(tar.NewReader(gz))
+	if rc := checkImportTarget(in, base, destDir); rc != 0 {
+		return rc
+	}
+	data := map[string]any{
+		"import":      base,
+		"archive":     in,
+		"dest":        destDir,
+		"memberCount": nMembers,
+		"bytes":       totalBytes,
+		"wouldVerify": true,
+	}
+	lines := []string{
+		" - Would import " + base + " from " + in + " into " + destDir,
+		fmt.Sprintf(" - %d members (%d bytes uncompressed) would be staged, checksum-verified and installed", nMembers, totalBytes),
+		" - no files were extracted or moved",
+	}
+	return dryOK(data, lines...)
+}
+
 // scanImportArchive enumerates members, enforcing the anti-bomb
 // limits and the path/type whitelist; returns the VM base name taken
-// from the first .conf member (empty when absent).
-func scanImportArchive(tr *tar.Reader) string {
-	nMembers := 0
-	base := ""
+// from the first .conf member (empty when absent) plus the member
+// count and uncompressed byte total for plan reporting.
+func scanImportArchive(tr *tar.Reader) (base string, nMembers int, totalBytes int64) {
 	for {
 		h, err := tr.Next()
 		if err != nil {
 			break
 		}
 		nMembers++
+		totalBytes += h.Size
 		if nMembers > 100000 {
 			die("UNSAFE_ARCHIVE", "Archive has >100000 members.")
 		}
@@ -220,7 +280,7 @@ func scanImportArchive(tr *tar.Reader) string {
 			base = strings.TrimSuffix(filepath.Base(h.Name), ".conf")
 		}
 	}
-	return base
+	return base, nMembers, totalBytes
 }
 
 // checkImportTarget rejects a missing/unsafe VM name and any

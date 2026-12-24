@@ -28,6 +28,19 @@ command envelope with `data.dry: true` and operation-specific plan fields:
 | `--clone NAME` | `vm`, `clone`, `conf`, `mode` (`config-only`/`linked`/`full`), `full`, `sourceDisk`, optional `targetDisk`/`diskBytes` |
 | `--snapshot-policy` | `create[]`, `delete[]` (the existing policy dry plan) |
 | `--migrate-conf` | rendered TOML or diff (the existing config dry plan) |
+| `--rename NEWNAME` | `vm`, `targetDir`, `targetConf`, `confRewrite` |
+| `--move DIR` | `vm`, `targetDir`, `targetConf`, `confRewrite` |
+| `--linked-clone NAME` | `vm`, `clone`, `conf`, `mode`, `targetDisk` (backing-chain plan) |
+| `--compact` | `disk`, compaction plan without touching the image |
+| `--resize-commit` | backing-file probe + commit plan |
+| `--luks-rekey` | key rotation plan (no `.new` key written) |
+| `--backup` / `--backup-restore` / `--backup-prune` | archive/restore/prune plans; nothing is written or removed |
+| `--import` / `--ova-import` | archive scan plan: members, sizes and target layout without extraction |
+| `--ova-export` | OVA write plan (no archive created) |
+| `--autostart` / `--shortcut` / `--delete-shortcut` | integration files that would be written/removed |
+| `--trash-empty` / `--trash-restore` | trash enumeration/restore plans |
+| `--wol` | the magic-packet target that would be signalled (no packet sent) |
+| `--snapshot-create/-apply/-delete` and `--snapshot <verb>` | per-verb plans: internal qcow2 table ops, external overlay chains, vmstate (`--memory`) monitor operations, rename/fork/export/desc/consolidate |
 
 Dry-run validates the same preconditions that are visible without
 executing the operation: stopped-VM guards, missing confs/disks, target
@@ -43,15 +56,30 @@ Managed-network (`qenet:`) taps are likewise plan-only: no TAP fd is
 allocated and a missing managed network is not auto-provisioned.
 
 The mode is fail-closed: mutating operations without an explicit plan
-(for example rename, move, backup, import, snapshot create/apply/delete,
-compact, resize-commit, LUKS rekey and device hotplug) return exit 1 with
-error code `DRY_RUN_UNSUPPORTED` instead of executing. Read-only queries
-keep their normal behavior when `--dry-run` is present. The borderline
-`snapshot-verify` operation still reports chain corruption, but orphaned
-alias cleanup and corrupt-metadata preservation copies are only reported
-as actions that would happen; they are not written.
+return exit 1 with error code `DRY_RUN_UNSUPPORTED` instead of executing.
+The remaining unsupported surface is the live-guest/runtime family —
+device hotplug/hotunplug, monitor commands, send-keys/type, screenshot,
+incremental backup (`backup_incr`, a live QMP operation), guest agent
+operations, migration, `disk-check --repair` (a permanent fail-closed
+fixture) and console/viewer launches — plus `config set` and
+`operation cancel`. Read-only queries keep their normal behavior when
+`--dry-run` is present. The borderline `snapshot-verify` operation still
+reports chain corruption, but orphaned alias cleanup and corrupt-metadata
+preservation copies are only reported as actions that would happen; they
+are not written.
+
+Memory snapshots (`--memory`) validate the same preconditions as the
+live operation — running-VM requirement, qcow2 disk format, free space
+for the vmstate — and report the monitor command that would be issued
+(`savevm`/`loadvm`/`delvm`, or the `-loadvm` cold boot for a stopped
+VM). No monitor traffic, locks, machine-state transitions or events are
+produced in dry-run mode.
 
 `--capabilities` advertises the supported operations using their CLI
-spellings in `data.dryRunOperations` (`start`, `delete-vm`, `trash`,
-`delete-disk`, `disk-resize`, `export`, `clone`, `snapshot-policy` and
-`migrate-conf`).
+spellings in `data.dryRunOperations`; the current list is `start`,
+`delete-vm`, `trash`, `delete-disk`, `disk-resize`, `export`, `clone`,
+`snapshot-policy`, `migrate-conf`, `rename`, `move`, `linked-clone`,
+`disk-compact`, `resize-commit`, `luks-rekey`, `backup`,
+`backup-restore`, `backup-prune`, `import`, `ova-import`, `ova-export`,
+`autostart`, `shortcut`, `delete-shortcut`, `trash-empty`,
+`trash-restore`, `wol` and `snapshot`.

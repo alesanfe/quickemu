@@ -25,19 +25,30 @@ Requires SDL.
 .TP
 \f[B]\-\-cpu\-pinning <mapping>\f[R]
 Choose which host cores correspond to which guest cores
-(comma\-separated, e.g. 0,2,4,6).
+(comma\-separated, e.g.
+0,2,4,6)
 .TP
 \f[B]\-\-delete\-disk\f[R]
 Delete the disk image and EFI variables
 .TP
 \f[B]\-\-delete\-plan\f[R]
-Show what \-\-delete\-vm would remove without changing anything.
+Show what \(aq\-\-delete\-vm\(aq would remove without changing anything.
+Prints a \(aqplanId\(aq (sha256 of the canonical resource list); pass it
+to \(aq\-\-delete\-vm\(aq via \(aq\-\-plan\-id\(aq so deletion refuses
+to run if the filesystem changed meanwhile (DELETE_PLAN_STALE).
+.TP
+\f[B]\-\-plan\-id <sha256:...>\f[R]
+Verify \(aq\-\-delete\-vm\(aq against the planId printed by
+\(aq\-\-delete\-plan\(aq.
+Rejects stale plans (files added/modified after the plan was made).
 .TP
 \f[B]\-\-delete\-vm\f[R]
-Delete the entire VM and its configuration
+Delete the entire VM and its configuration.
+Requires the VM stopped and confines deletion to the VM directory
+resolved under the conf directory.
 .TP
 \f[B]\-\-delete\-shortcut\f[R]
-Delete the desktop shortcut for this VM.
+Delete the desktop shortcut for this VM
 .TP
 \f[B]\-\-display\f[R]
 Select display backend.
@@ -51,89 +62,180 @@ Starts VM in full screen mode (Ctl+Alt+f to exit)
 Configure KVM to always ignore unhandled machine\-specific registers
 .TP
 \f[B]\-\-ignore\-tsc\-warning\f[R]
-Skip the TSC stability warning for macOS guests on AMD hosts.
+Skip the TSC stability warning for macOS guests on AMD hosts
 .TP
 \f[B]\-\-kill\f[R]
 Kill the VM process if it is running
 .TP
 \f[B]\-\-shutdown\f[R]
-Request a graceful ACPI shutdown via the monitor (system_powerdown).
+Request a graceful ACPI shutdown via the monitor (system_powerdown)
+.TP
+\f[B]\-\-wol\f[R]
+Send a Wake\-on\-LAN magic packet to the guest MAC; requires a bridged
+network (\(aquser\-mode\(aq cannot deliver broadcast packets)
 .TP
 \f[B]\-\-reset\f[R]
-Hard reset the VM via the monitor (system_reset).
+Hard reset the VM via the monitor (system_reset)
+.TP
+\f[B]\-\-status\f[R]
+Show whether the VM is running, paused, stale or stopped
+.TP
+\f[B]\-\-host\-info\f[R]
+Print the machine\-readable host inventory (kernel, arch, cores, RAM,
+KVM, QEMU and dependency availability) in the JSON envelope.
+.TP
+\f[B]\-\-migrate\-conf\f[R]
+Write \(aq.toml\(aq next to the .conf: a declarative migration produced
+WITHOUT executing the config.
+The original is never modified.
+.TP
+\f[B]\-\-op\-status <id>\f[R]
+Print the state of an async operation (export/import/clone records an
+operationId under /ops/ while it runs).
+.TP
+\f[B]\-\-inspect\-conf\f[R]
+Print the VM configuration values as parsed data \(em the Go backend
+never executes .conf contents.
 .TP
 \f[B]\-\-capabilities\f[R]
-Print the machine\-readable capability descriptor (JSON).
+Print the machine\-readable capability descriptor (JSON)
 .TP
 \f[B]\-\-format human|json\f[R]
-Output format for \-\-status, \-\-list\-vms, \-\-snapshot and
-\-\-dry\-run (default: human).
+Output format for \(aq\-\-status\(aq, \(aq\-\-list\-vms\(aq,
+\(aq\-\-snapshot\(aq and \(aq\-\-dry\-run\(aq (default: human)
+.TP
+\f[B]\-\-pause\f[R]
+Pause the running VM (QEMU monitor stop)
+.TP
+\f[B]\-\-resume\f[R]
+Resume a paused VM (QEMU monitor cont)
+.TP
+\f[B]\-\-migrate \(rs<uri\(rs>\f[R] [\f[B]\-\-migrate\-blk\f[R]]
+Live\-migrate the running guest to a peer QEMU listening with
+\(aq\-\-incoming \(aq (e.g.
+\(aqtcp:host:4444\(aq).
+The disk image must be reachable from both sides (shared storage or a
+pre\-copied image at the same path) unless \(aq\-\-migrate\-blk\(aq
+requests a full block copy.
+On completion the source QEMU exits and the destination owns the guest.
+Timeout: \(aqQE_MIGRATE_TIMEOUT_SEC\(aq (default 30 min).
+.TP
+\f[B]\-\-migrate\-status\f[R]
+Show the live\-migration status and progress percentage.
+.TP
+\f[B]\-\-incoming \(rs<uri\(rs>\f[R]
+Launch QEMU already listening for an incoming live migration on
+\(aqtcp:host:port\(aq, \(aqunix:path\(aq or \(aqrdma:host:port\(aq.
+Mutually exclusive with \(aqresume_from=\(aq/\(aqloadvm=\(aq.
+.TP
+\f[B]\-\-screenshot \(rs<file.ppm|file.png\(rs>\f[R]
+Save a screenshot via the QEMU monitor.
+PNG requires ImageMagick or netpbm.
+.TP
+\f[B]\-\-clone \(rs<newname\(rs>\f[R]
+Clone this VM (config, firmware vars, TPM state).
+The disk becomes a qcow2 backing\-file overlay; combine with
+\(aq\-\-full\(aq to copy it instead.
+.TP
+\f[B]\-\-full\f[R]
+With \(aq\-\-clone\(aq, copy the disk fully instead of using a backing
+file
+.TP
+\f[B]\-\-disk\-resize \(rs<size\(rs>\f[R]
+Resize the VM disk (e.g.
+32G).
+Grow the partition/filesystem inside the guest afterwards.
+.TP
+\f[B]\-\-resize\-commit\f[R], \f[B]\-\-disk\-resize\-commit\f[R]
+Commit the VM disk\(aqs changes back into its backing file (qemu\-img
+commit) \(em the inverse operation of an external snapshot.
+The VM must be stopped.
+With \f[CR]\-\-dry\-run\f[R], inspect the backing chain and report the
+commit plan without touching any image.
+.TP
+\f[B]\-\-disk\-compact\f[R]
+Reclaim unused space in the disk image (qemu\-img convert)
+.TP
+\f[B]\-\-disk\-check\f[R]
+Check the disk image for errors (qemu\-img check)
+.TP
+\f[B]\-\-disk\-repair\f[R]
+Repair the disk image (qemu\-img check \-\-repair)
+.TP
+\f[B]\-\-luks\-rekey\f[R]
+Rotate the LUKS master key on an encrypted disk (requires the VM
+stopped; keeps a recovery copy until verified)
+.TP
+\f[B]\-\-export \(rs<file.tar.gz\(rs>\f[R]
+Export the VM (conf + files) to an archive for moving between hosts
+.TP
+\f[B]\-\-import \(rs<file.tar.gz\(rs>\f[R]
+Import a VM exported with \(aq\-\-export\(aq
+.TP
+\f[B]\-\-ova\-export \(rs<file.ova\(rs>\f[R]
+Export the VM as an OVA appliance (OVF manifest + VMDK stream)
+.TP
+\f[B]\-\-ova\-import \(rs<file.ova\(rs>\f[R]
+Import an OVA appliance into a quickemu VM
+.TP
+\f[B]\-\-rename \(rs<newname\(rs>\f[R]
+Rename this VM (conf file and directory)
+.TP
+\f[B]\-\-send\-keys \(rs<combo\(rs>\f[R]
+Send keys to the VM via the monitor (e.g.
+ctrl\-alt\-delete)
+.TP
+\f[B]\-\-type \(rs<text\(rs>\f[R]
+Type text into the VM via monitor sendkey
+.TP
+\f[B]\-\-list\-vms\f[R]
+List VM configurations in the current directory with their state
+.TP
+\f[B]\-\-doctor\f[R]
+Check the VM configuration against host capabilities
+.TP
+\f[B]\-\-autostart\f[R]
+Create a systemd user unit to autostart this VM at login
+.TP
+\f[B]\-\-usb\-passthrough \(rs<vid:pid\(rs>\f[R]
+Pass a host USB device to the guest (e.g.
+046d:c52b)
+.TP
+\f[B]\-\-dry\-run\f[R], \f[B]\-\-echo\f[R]
+\f[CR]\-\-echo\f[R] is the long\-standing alias for
+\f[CR]\-\-dry\-run\f[R].
+Print the QEMU command line without starting the VM.
+Port and vsock\-CID choices in that launch plan are probes only: no
+reservations, VM/socket scaffolding, SPICE TLS material,
+managed\-network TAPs or derivative CLI override configuration is
+written.
+When combined with a supported filesystem operation, validate the
+operation and print its plan without modifying files, locks, journals or
+VM state: \f[CR]\-\-delete\-vm\f[R], bare \f[CR]\-\-trash\f[R],
+\f[CR]\-\-delete\-disk\f[R], \f[CR]\-\-disk\-resize\f[R],
+\f[CR]\-\-resize\-commit\f[R], \f[CR]\-\-compact\f[R],
+\f[CR]\-\-luks\-rekey\f[R], \f[CR]\-\-export\f[R], \f[CR]\-\-clone\f[R],
+\f[CR]\-\-linked\-clone\f[R], \f[CR]\-\-rename\f[R],
+\f[CR]\-\-move\f[R],
+\f[CR]\-\-backup\f[R]/\f[CR]\-\-backup\-restore\f[R]/\f[CR]\-\-backup\-prune\f[R],
+\f[CR]\-\-import\f[R],
+\f[CR]\-\-ova\-import\f[R]/\f[CR]\-\-ova\-export\f[R],
+\f[CR]\-\-autostart\f[R],
+\f[CR]\-\-shortcut\f[R]/\f[CR]\-\-delete\-shortcut\f[R],
+\f[CR]\-\-trash\-empty\f[R]/\f[CR]\-\-trash\-restore\f[R],
+\f[CR]\-\-wol\f[R], \f[CR]\-\-snapshot\-policy\f[R],
+\f[CR]\-\-migrate\-conf\f[R] and the \f[CR]\-\-snapshot\f[R] family
+(create/apply/delete/rename/fork/export/desc/consolidate, including
+\f[CR]\-\-memory\f[R] vmstate operations).
+Mutating operations without a dry\-run plan \(em live\-guest operations
+such as device hotplug, monitor commands and incremental backup, plus
+\f[CR]config set\f[R] \(em fail closed with DRY_RUN_UNSUPPORTED.
 .TP
 \f[B]\-\-offline\f[R]
 Override all network settings and start the VM offline
 .TP
 \f[B]\-\-shortcut\f[R]
 Create a desktop shortcut
-.TP
-\f[B]\-\-status\f[R]
-Show whether the VM is running or stopped.
-.TP
-\f[B]\-\-pause\f[R]
-Pause the running VM (QEMU monitor stop).
-.TP
-\f[B]\-\-resume\f[R]
-Resume a paused VM (QEMU monitor cont).
-.TP
-\f[B]\-\-screenshot [out.ppm|out.png]\f[R]
-Save a screenshot via the QEMU monitor. PNG requires ImageMagick or netpbm.
-.TP
-\f[B]\-\-clone <newname>\f[R]
-Clone this VM (config, firmware vars, TPM state). With \-\-full the disk is copied instead of using a backing file.
-.TP
-\f[B]\-\-disk\-resize <size>\f[R]
-Resize the VM disk (e.g. 32G). Grow the partition/filesystem inside the guest afterwards.
-.TP
-\f[B]\-\-disk\-compact\f[R]
-Reclaim unused space in the disk image (qemu\-img convert).
-.TP
-\f[B]\-\-export <file.tar.gz>\f[R]
-Export the VM (conf + files) to an archive.
-.TP
-\f[B]\-\-import <file.tar.gz>\f[R]
-Import a VM exported with \-\-export.
-.TP
-\f[B]\-\-rename <newname>\f[R]
-Rename this VM (conf file and directory).
-.TP
-\f[B]\-\-send\-keys <combo>\f[R]
-Send keys to the VM via the monitor (e.g. ctrl\-alt\-delete).
-.TP
-\f[B]\-\-type <text>\f[R]
-Type text into the VM via monitor sendkey.
-.TP
-\f[B]\-\-list\-vms\f[R]
-List VM configurations in the current directory with their state.
-.TP
-\f[B]\-\-doctor\f[R]
-Check the VM configuration against host capabilities.
-.TP
-\f[B]\-\-autostart\f[R]
-Create a systemd user unit to autostart this VM at login.
-.TP
-\f[B]\-\-usb\-passthrough <vid:pid>\f[R]
-Pass a host USB device to the guest (e.g. 046d:c52b).
-.TP
-\f[B]\-\-dry\-run\f[R], \f[B]\-\-echo\f[R]
-\-\-echo is the long-standing alias for \-\-dry\-run. Print the QEMU
-command line without starting the VM. Port and vsock\-CID
-choices in that launch plan are probes only: no reservations, VM/socket
-scaffolding, SPICE TLS material, managed\-network TAPs or derivative CLI
-override configuration is written. When combined with \-\-delete\-vm, bare \-\-trash,
-\-\-delete\-disk, \-\-disk\-resize, \-\-export, \-\-clone,
-\-\-snapshot\-policy or \-\-migrate\-conf, validate the operation and
-print its plan without modifying files, locks, journals or VM state.
-Mutating operations without a dry\-run plan fail closed with
-DRY_RUN_UNSUPPORTED.
 .TP
 \f[B]\-\-snapshot apply <tag>\f[R]
 Apply/restore a snapshot.
@@ -144,17 +246,141 @@ Create a snapshot.
 \f[B]\-\-snapshot delete <tag>\f[R]
 Delete a snapshot.
 .TP
+\f[B]\-\-snapshot fork <parent> <new>\f[R]
+Branch a new external snapshot off an existing external snapshot and
+switch onto it.
+Internal qcow2 snapshots cannot be fork parents \(em apply one first,
+then \(aqsnapshot create \-\-external\(aq.
+.TP
 \f[B]\-\-snapshot info\f[R]
 Show disk/snapshot info.
 .TP
 \f[B]\-\-snapshot list\f[R]
-List snapshots (\-\-format json emits the schema v1 contract).
+List snapshots (\(aq\-\-format json\(aq emits the schema v1 contract).
+.TP
+\f[B]\-\-snapshot export <tag> <dir> [\-\-linked]\f[R]
+Materialise a snapshot as a standalone VM directory: fresh
+\(aqdisk.qcow2\(aq plus a copy of the conf with \(aqdisk_img\(aq
+repointed.
+The VM must be stopped.
+\(aq\-\-linked\(aq keeps an external snapshot\(aqs file as the qcow2
+backing (fast, depends on the source file staying put); internal
+snapshots cannot be linked and are refused.
+.TP
+\f[B]\-\-snapshot rename <old> <new>\f[R]
+Rename a snapshot tag.
+.TP
+\f[B]\-\-snapshot desc <tag> <text>\f[R]
+Set or clear a snapshot\(aqs stored description.
 .TP
 \f[B]\-\-status\-quo\f[R]
 Do not commit any changes to disk/snapshot.
 .TP
+\f[B]\-\-stop\f[R]
+Stop the VM via the QMP \(aqquit\(aq command
+.TP
+\f[B]\-\-restart\f[R]
+Shutdown then start the VM again
+.TP
+\f[B]\-\-linked\-clone <dir>\f[R]
+Clone to another directory, sharing the source disk as a backing file
+.TP
+\f[B]\-\-into <dir>\f[R]
+Destination directory for \(aq\-\-clone\(aq (defaults to the current
+directory)
+.TP
+\f[B]\-\-move <dir>\f[R]
+Move the entire VM directory to a new location
+.TP
+\f[B]\-\-backup\f[R]
+Write a timestamped copy of the disk image next to the VM
+.TP
+\f[B]\-\-backup\-list\f[R]
+List available backups for this VM
+.TP
+\f[B]\-\-backup\-verify <file>\f[R]
+Verify a backup archive\(aqs manifest and checksums
+.TP
+\f[B]\-\-backup\-restore <file>\f[R]
+Restore the disk image from a backup
+.TP
+\f[B]\-\-backup\-prune [n]\f[R]
+Keep only the newest n backups
+.TP
+\f[B]\-\-trash\f[R]
+With \(aq\-\-delete\-vm\(aq, move the VM to trash instead of deleting
+.TP
+\f[B]\-\-trash\-list\f[R]
+List trashed VMs
+.TP
+\f[B]\-\-trash\-restore <vm>\f[R]
+Restore a trashed VM to its origin directory
+.TP
+\f[B]\-\-trash\-empty\f[R]
+Permanently delete all trashed VMs
+.TP
+\f[B]\-\-snapshot tree\f[R]
+Show the snapshot backing\-file tree
+.TP
+\f[B]\-\-snapshot verify\f[R]
+Verify snapshot backing\-file chain integrity
+.TP
+\f[B]\-\-hotplug\-usb <vid:pid>\f[R]
+Hotplug a USB device into the running VM
+.TP
+\f[B]\-\-hotplug\-disk <file>\f[R]
+Hotplug a disk image into the running VM
+.TP
+\f[B]\-\-hotunplug <id>\f[R]
+Remove a hotplugged device from the running VM
+.TP
+\f[B]\-\-persist\f[R]
+With hotplug actions, also write the device to the conf/TOML
+.TP
+\f[B]\-\-spice\-console\f[R]
+Attach a SPICE viewer to the running VM
+.TP
+\f[B]\-\-vnc\f[R]
+Launch a VNC client attached to the VM\(aqs vnc_listen
+.TP
+\f[B]\-\-publicdir\f[R]
+Open the configured public_dir with the file manager
+.TP
+\f[B]\-\-serial\-console\f[R]
+Attach to the VM serial console (telnet)
+.TP
+\f[B]\-\-monitor\-console\f[R]
+Attach to the QEMU monitor console (telnet)
+.TP
+\f[B]\-\-events [n]\f[R]
+Stream VM lifecycle events (JSONL), last n entries
+.TP
+\f[B]\-\-op\-list\f[R]
+List recorded async operations for this VM
+.TP
+\f[B]\-\-op\-watch <id>\f[R]
+Follow an async operation\(aqs progress stream
+.TP
+\f[B]\-\-op\-cancel <id>\f[R]
+Request cancellation of a running operation
+.TP
+\f[B]\-\-inventory\f[R]
+List all VM directories on the host
+.TP
+\f[B]\-\-vfio\-scan\f[R]
+Scan host GPUs/IOMMU groups for VFIO passthrough candidates
+.TP
+\f[B]\-\-stats\f[R]
+Print VM resource\-usage statistics
+.TP
+\f[B]\-\-plugins / \-\-plugin <n>\f[R]
+List/invoke conf\-template marketplace plugins
+.TP
+\f[B]\-\-profile <name>\f[R]
+Apply a hardware profile preset to the conf
+.TP
 \f[B]\-\-viewer <viewer>\f[R]
-Choose an alternative viewer.
+Choose an alternative SPICE viewer.
 \(atOptions: \(aqspicy\(aq (default), \(aqremote\-viewer\(aq,
 \(aqnone\(aq
 .TP
@@ -195,6 +421,12 @@ Set telnet port for monitor.
 Send command to monitor if available.
 (Example: system_powerdown)
 .TP
+\f[B]\-\-reconnect\-disks\f[R]
+Re\-open every block device whose io\-status is failed/nospace
+(\f[CR]blockdev\-reopen\f[R] per node) \(em retries dead remote\-disk
+transports (nbd/iscsi/rbd).
+Exit 0 when all failed devices reopened.
+.TP
 \f[B]\-\-serial <type>\f[R]
 Set serial connection type.
 \(atOptions: \(aqsocket\(aq (default), \(aqtelnet\(aq, \(aqnone\(aq
@@ -226,12 +458,14 @@ Set usb\-controller.
 \f[B]\-\-sound\-card <type>\f[R]
 Set sound card.
 \(atOptions: \(aqintel\-hda\(aq (default), \(aqac97\(aq, \(aqes1370\(aq,
-\(aqsb16\(aq, \(aqusb\-audio\(aq, \(aqvirtio\-sound\-pci\(aq, \(aqnone\(aq
+\(aqsb16\(aq, \(aqusb\-audio\(aq, \(aqvirtio\-sound\-pci\(aq,
+\(aqnone\(aq
 .TP
 \f[B]\-\-sound\-duplex <type>\f[R]
 Set sound card duplex.
 \(atOptions: \(aqhda\-micro\(aq (default: speaker/mic),
-\(aqhda\-duplex\(aq (line\-in/line\-out), \(aqhda\-output\(aq (output\-only)
+\(aqhda\-duplex\(aq (line\-in/line\-out), \(aqhda\-output\(aq
+(output\-only)
 .TP
 \f[B]\-\-extra_args <arguments>\f[R]
 Pass additional arguments to qemu
@@ -302,7 +536,8 @@ official Ubuntu flavours
 .UE \c
 \f[R]
 .IP \(bu 2
-\f[B]Nearly 1000 operating system editions are supported!\f[R]
+\f[B]Over 2500 operating system editions\f[R] across \(ti370 OS
+families!
 .IP \(bu 2
 Full SPICE support including host/guest clipboard sharing
 .IP \(bu 2
@@ -349,62 +584,64 @@ Episode 30 \- Quickemu Rising From the Bashes
 .PP
 \  Linux Matters Podcast
 .PP
-Quickemu is a compiled Go binary \(em it has \f[B]no interpreter or shell
-requirements\f[R] (no bash, jq, curl, python3 or socat).
-You only need the QEMU ecosystem it orchestrates:
+Quickemu is a compiled Go binary \(em it has \f[B]no interpreter or
+shell requirements\f[R] (no bash, jq, curl, python3 or socat).
+When installing from source, you only need the QEMU ecosystem it
+orchestrates:
 .IP \(bu 2
 \c
 .UR https://www.qemu.org/
 QEMU
 .UE \c
 \ (\f[I]6.0.0 or newer\f[R]) \f[B]with GTK, SDL, SPICE & VirtFS
-support\f[R]
+support\f[R], plus \f[CR]qemu\-img\f[R] (\f[CR]qemu\-utils\f[R])
 .IP \(bu 2
 \c
 .UR https://github.com/tianocore/edk2
 EDK II
 .UE \c
-\ (UEFI/OVMF firmware)
+\ \(em UEFI/OVMF firmware
 .IP \(bu 2
 \c
 .UR https://github.com/stefanberger/swtpm
 swtpm
 .UE \c
-\ (TPM 2.0 emulation)
+\ \(em TPM 2.0 emulation
 .IP \(bu 2
 \c
 .UR http://zsync.moria.org.uk/
 zsync
 .UE \c
-\ (delta-synced downloads)
+\ \(em delta\-synced downloads
 .IP \(bu 2
 \c
 .UR https://gitlab.com/virtio-fs/virtiofsd
 virtiofsd
 .UE \c
-\ (VirtFS directory sharing)
+\ \(em VirtFS directory sharing
 .IP \(bu 2
 \c
 .UR https://www.samba.org/
 samba
 .UE \c
-\ (SMB file sharing)
+\ \(em SMB\-based file sharing (\f[CR]\-net user,smb\f[R])
 .IP \(bu 2
 \c
 .UR https://gitlab.freedesktop.org/spice/spice-gtk
 spicy
 .UE \c
-\ / \f[CR]remote-viewer\f[R] (SPICE viewer)
+\ / \f[CR]remote\-viewer\f[R] \(em SPICE viewer
 .IP \(bu 2
-\f[CR]qemu-bridge-helper\f[R] (bridged networking, shipped with QEMU)
+\f[CR]qemu\-bridge\-helper\f[R] \(em bridged networking (usually shipped
+with QEMU)
 .IP \(bu 2
 \c
 .UR https://www.freedesktop.org/wiki/Software/xdg-user-dirs/
 xdg\-user\-dirs
 .UE \c
+\ \(em default download dirs
 .IP \(bu 2
-\f[CR]ssh\f[R] client (\f[CR]--ssh-access\f[R] attach)
-.UE \c
+\f[CR]ssh\f[R] client \(em \f[CR]\-\-ssh\-access\f[R] attach
 .PP
 For Ubuntu, Debian, Fedora, Arch and NixOS hosts the native packaging or
 \c
@@ -1179,6 +1416,25 @@ Arguments
   \-\-ignore\-msrs\-always              : Configure KVM to always ignore unhandled machine\-specific registers
   \-\-ignore\-tsc\-warning              : Skip TSC stability warning for macOS VMs on AMD
   \-\-kill                            : Kill the VM process if it is running
+  \-\-status                          : Show whether the VM is running or stopped
+  \-\-pause                           : Pause the running VM
+  \-\-resume                          : Resume a paused VM
+  \-\-screenshot [out.ppm|out.png]    : Save a screenshot via the QEMU monitor
+  \-\-clone <newname>                 : Clone this VM config and disk
+  \-\-full                            : With \-\-clone, copy the disk instead of using a backing file
+  \-\-disk\-resize <size>              : Resize the VM disk (e.g. 32G)
+  \-\-resize\-commit                   : Commit disk changes into the backing file
+  \-\-disk\-compact                    : Reclaim unused space in the disk image
+  \-\-export <file.tar.gz>            : Export the VM to an archive
+  \-\-import <file.tar.gz>            : Import an exported VM archive
+  \-\-rename <newname>                : Rename this VM (conf + directory)
+  \-\-send\-keys <combo>               : Send keys to the VM via monitor
+  \-\-type <text>                     : Type text into the VM via monitor
+  \-\-list\-vms                        : List VM configs in this directory with state
+  \-\-doctor                          : Check the VM config against host capabilities
+  \-\-autostart                       : Create a systemd user unit to autostart this VM
+  \-\-usb\-passthrough <vid:pid>       : Pass a USB device to the guest
+  \-\-dry\-run, \-\-echo                 : Print the QEMU/operation plan without changing state
   \-\-offline                         : Override all network settings and start the VM offline
   \-\-shortcut                        : Create a desktop shortcut
   \-\-snapshot apply <tag>            : Apply/restore a snapshot.
@@ -1186,7 +1442,7 @@ Arguments
   \-\-snapshot delete <tag>           : Delete a snapshot.
   \-\-snapshot info                   : Show disk/snapshot info.
   \-\-status\-quo                      : Do not commit any changes to disk/snapshot.
-  \-\-viewer <viewer>                 : Choose an alternative viewer. \(atOptions: \(aqspicy\(aq (default), \(aqremote\-viewer\(aq, \(aqnone\(aq
+  \-\-viewer <viewer>                 : Choose an alternative SPICE viewer. \(atOptions: \(aqspicy\(aq (default), \(aqremote\-viewer\(aq, \(aqnone\(aq
   \-\-width <width>                   : Set VM screen width; requires \(aq\-\-height\(aq
   \-\-height <height>                 : Set VM screen height; requires \(aq\-\-width\(aq
   \-\-ssh\-port <port>                 : Set SSH port manually
@@ -1196,6 +1452,7 @@ Arguments
   \-\-monitor\-telnet\-host <ip/host>   : Set telnet host for monitor. (default: \(aqlocalhost\(aq)
   \-\-monitor\-telnet\-port <port>      : Set telnet port for monitor. (default: \(aq4440\(aq)
   \-\-monitor\-cmd <cmd>               : Send command to monitor if available. (Example: system_powerdown)
+  \-\-reconnect\-disks                 : Re\-open failed block devices (blockdev\-reopen) \(em retries dead remote\-disk transports
   \-\-serial <type>                   : Set serial connection type. \(atOptions: \(aqsocket\(aq (default), \(aqtelnet\(aq, \(aqnone\(aq
   \-\-serial\-telnet\-host <ip/host>    : Set telnet host for serial. (default: \(aqlocalhost\(aq)
   \-\-serial\-telnet\-port <port>       : Set telnet port for serial. (default: \(aq6660\(aq)

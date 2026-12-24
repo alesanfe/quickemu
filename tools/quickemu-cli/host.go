@@ -36,7 +36,11 @@ func actCapabilities() int {
 		"applicationVersion": qeVersion,
 		"dryRunOperations": []string{
 			"start", "delete-vm", "trash", "delete-disk", "disk-resize", "export", "clone",
-			"snapshot-policy", "migrate-conf",
+			"snapshot-policy", "migrate-conf", "rename", "move", "linked-clone",
+			"disk-compact", "resize-commit", "luks-rekey", "backup", "backup-restore",
+			"backup-prune", "import", "ova-import", "ova-export", "autostart",
+			"shortcut", "delete-shortcut", "trash-empty", "trash-restore", "wol",
+			"snapshot",
 		},
 		"capabilities": map[string]bool{
 			"structuredCatalog": true, "structuredStatus": true, "listVms": true,

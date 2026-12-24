@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -25,6 +26,20 @@ func opLuksRekey(dir string, _ []string) int {
 	if _, err := os.Stat(key); err != nil {
 		die("NOT_LUKS",
 			disk+" has no "+filepath.Base(key)+" sidecar — only LUKS disks can be rekeyed")
+	}
+	if dryRun {
+		if _, err := exec.LookPath("qemu-img"); err != nil {
+			die("NO_QEMU_IMG", "qemu-img not found on PATH")
+		}
+		var sz int64
+		if st, err := os.Stat(disk); err == nil {
+			sz = st.Size()
+		}
+		return dryOK(map[string]any{
+			"disk": disk, "key": key, "currentBytes": sz,
+		},
+			" - Would rotate the LUKS key of "+disk+": generate a fresh random key, convert the full image under it, then swap key and image keeping .old recovery backups until success.",
+			"             No key material or disk bytes were changed.")
 	}
 
 	newKey := key + ".new"

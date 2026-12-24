@@ -21,10 +21,16 @@ func backupDir(dir string) string {
 // backupVm: export into <vmdir>/backups/<utc>-<vm>.quickvm.tar.gz.
 func backupVm(dir string) int {
 	bdir := backupDir(dir)
+	out := filepath.Join(bdir, time.Now().UTC().Format("20060102T150405Z")+"-"+filepath.Base(dir)+".quickvm.tar.gz")
+	if dryRun {
+		// The backups-dir creation is part of the mutation — the plan
+		// must report it instead of performing it, so the export
+		// planner runs in parent-auto-created mode.
+		return exportVmDryMode(dir, out, true)
+	}
 	if err := os.MkdirAll(bdir, 0755); err != nil {
 		die("BACKUP_FAILED", err.Error())
 	}
-	out := filepath.Join(bdir, time.Now().UTC().Format("20060102T150405Z")+"-"+filepath.Base(dir)+".quickvm.tar.gz")
 	return exportVm(dir, out)
 }
 
@@ -68,6 +74,33 @@ func backupPrune(dir string, keep int) int {
 		}
 		return sb.ModTime().Compare(sa.ModTime())
 	})
+	if dryRun {
+		var prune, keepList []string
+		for i, f := range m {
+			if i >= keep {
+				prune = append(prune, f)
+			} else {
+				keepList = append(keepList, f)
+			}
+		}
+		if prune == nil {
+			prune = []string{}
+		}
+		if keepList == nil {
+			keepList = []string{}
+		}
+		data := map[string]any{
+			"keep": keep, "total": len(m), "wouldPrune": prune, "wouldKeep": keepList,
+		}
+		lines := []string{fmt.Sprintf(" - Would prune %d of %d backup(s), keeping the newest %d", len(prune), len(m), keep)}
+		for _, f := range prune {
+			lines = append(lines, " - would remove "+filepath.Base(f))
+		}
+		if len(prune) == 0 {
+			lines = append(lines, " - nothing would be removed")
+		}
+		return dryOK(data, lines...)
+	}
 	for i, f := range m {
 		if i >= keep {
 			os.Remove(f)
@@ -154,6 +187,13 @@ func backupVerify(fpath string) int {
 func backupRestore(fpath, dest, opVmdir string) int {
 	if backupVerify(fpath) != 0 {
 		return 1
+	}
+	if dryRun {
+		// backupVerify is the documented first step of the real
+		// operation and read-only — the restore plan is only honest
+		// for an archive that passes it, so it runs even though it
+		// hashes the whole payload.
+		return importVmDry(fpath, dest)
 	}
 	return importVm(fpath, dest, opVmdir)
 }

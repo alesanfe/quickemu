@@ -126,6 +126,12 @@ func machineTransitionF(to, cause, actor string, force bool) bool {
 			"WARNING: invalid VM state transition %s -> %s refused\n", cur, to)
 		return false
 	}
+	// Transversal dry-run invariant: planning a mutation never
+	// writes machine state or transition events. Report success so
+	// callers keep validating the happy path of the simulated op.
+	if cli.dryRunFlag {
+		return true
+	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	rec := &machineRec{SchemaVersion: 1, State: to, Pid: readPID(),
 		LastFrom: cur, LastTo: to, Cause: cause, Actor: actor,

@@ -15,7 +15,7 @@ tracker de ejecución. Prioridades y orden: las fases del propio backlog.
 
 | Épico | Estado global | Notas |
 |---|---|---|
-| QE-01 API/CLI/contratos | **OK/PARCIAL** | Contrato JSON v1 versionado + códigos estables + API REST existen. QE-018/019 implementados en API v1 y QE-021 tiene planes dry-run para las mutaciones destructivas principales con rechazo fail-closed del resto. Siguen pendientes cancelación uniforme, batch genérico y cobertura dry-run de todas las mutaciones |
+| QE-01 API/CLI/contratos | **OK/PARCIAL** | Contrato JSON v1 versionado + códigos estables + API REST existen. QE-018/019 implementados en API v1 y QE-021 cubre ya toda la superficie de mutaciones de filesystem (incl. familia snapshot completa) con rechazo fail-closed solo para operaciones live-guest/runtime. Siguen pendientes cancelación uniforme y batch genérico |
 | QE-02 Detección de host | PARCIAL | quickreport + detección en launch existen; falta Host Capability Report unificado JSON |
 | QE-03 Ciclo de vida | OK/PARCIAL | Máquina de estados formal completa + autostart + migración en vivo existen (ver detalle abajo); salud unificada continua: parcial |
 | QE-04 Suspensión | VERIFICAR | pausa QEMU trivial; guardado de estado RAM pendiente casi seguro |
@@ -57,7 +57,7 @@ tracker de ejecución. Prioridades y orden: las fases del propio backlog.
 | QE-018 paginación | OK (API v1) | `limit`/`offset` en `/v1/vms`, `/v1/ops` y `/v1/vm/{name}/ops`; máximo 1000, metadata `total/returned/hasMore`, compatibilidad legacy sin query. Tests: quickemu-api/query_test.go |
 | QE-019 filtros | OK (API v1) | `/v1/vms` filtra por `state` (valores repetidos/coma, OR), `os`/`guest_os` y `location`; dimensiones combinadas AND. Inventario degradado en memoria para filas stale. Tests: quickemu-api/query_test.go |
 | QE-020 batch CLI | PARCIAL | quickemu-env orquesta multi-VM; batch genérico: verificar |
-| QE-021 dry-run | OK/PARCIAL | `--dry-run` conserva el plan QEMU sin acción y ahora produce planes sin escritura para delete-vm/trash/delete-disk/disk-resize/export/clone, además de snapshot-policy/migrate-conf. La semántica es transversal: en dry-run no se crean locks, journals ni transiciones, y las mutaciones sin plan explícito fallan cerrado con `DRY_RUN_UNSUPPORTED`. El launch plan tampoco escribe scaffolding `<vmdir>/.s`, reservas de puertos/CID ni TLS, y los overrides CLI viajan en memoria por `QE_CONF_OVERRIDES`. PARCIAL porque rename/move/backup/import/snapshot mutantes/compact/rekey/hotplug aún no tienen planes propios. Tests: quickemu-vm/dryrun_test.go, quickemu-cli/dryrun_test.go, qespec/dryrun_test.go |
+| QE-021 dry-run | **OK** | Cobertura completa de la superficie de mutaciones de filesystem (sesión 5): los planes sin escritura de sesión 4 (delete/trash/delete-disk/disk-resize/export/clone/snapshot-policy/migrate-conf) más rename/move/linked-clone/compact/resize-commit/rekey, backup/restore/prune, import/OVA, autostart/shortcut/trash/wol y la familia snapshot completa (internos, externos y vmstate `--memory`: create/apply/delete/rename/fork/export/desc/consolidate/register/unregister). Fail-closed queda solo para operaciones inherentemente live-guest/runtime (hotplug, monitor, send-keys, backup incremental QMP, guest-agent, migración, consolas), `config set`, `operation cancel` y `disk-check --repair` (fixture permanente). Invariantes transversales reforzados en CLI: ni transiciones de máquina ni eventos se escriben en dry-run. Tests: quickemu-vm/dryrun_test.go, quickemu-cli/dryrun_test.go, qespec/dryrun_test.go |
 | QE-022 preview comando QEMU | OK (confirmado) | `actDryRun` (lifecycle.go:394) ejecuta quickemu-launch y vuelca el argv QEMU completo sin arrancar; en `--format json` emite envelope `vm.plan` (execution-plan schema). Documentado en quickemu.1.md:193 |
 | QE-023/024 compatibilidad clientes | PARCIAL | versionado v1 existe; negociación: pendiente |
 | QE-025 OpenAPI/JSON Schema | PARCIAL | JSON Schema formal SÍ para el contrato CLI: schemas/v1/ tiene 11 schemas (capabilities, catalog, error, execution-plan, vm-status…). Sin spec OpenAPI para la API REST (solo docs/quickemu-api.md en prosa) |
@@ -364,6 +364,115 @@ byte-exacto del árbol Windows: sha256 de archivos clave coincidente y
   entorno, gramática qemu-img version-aware, ordenación total de
   paginación y envelope canónico 400/`INVALID_ARGUMENT` coherentes con
   `docs/quickemu-api.md` y `docs/cli/contract.md`.
+
+## Sesión 5 — QE-021 completado: cobertura dry-run de toda la superficie de mutaciones
+
+Estado: la expansión se implementa por familias con verificación WSL por
+familia; este apartado se cierra con la verificación final pre-commit
+registrada al final. QEVersion se mantiene en 5.4.0: completa la misma
+entrega de feature aún sin publicar (master no pusheado).
+
+Familias implementadas (todas con el mismo contrato: validación de
+precondiciones visible sin ejecutar + enumeración del plan + cero
+escrituras — sin locks, journals, eventos ni artefactos):
+
+- **rename/move/linked-clone** (ops_lifecycle.go, main.go): validan
+  colisiones de destino y VM parada antes de reportar targetDir/targetConf
+  y la reescritura del conf; linked-clone reporta la cadena de backing sin
+  crear overlay.
+- **compact/resize-commit/rekey** (main.go, luks_rekey.go): resize-commit
+  sondea la backing file con qemu-img; rekey reporta la rotación sin
+  escribir la clave `.new`.
+- **backup/restore/prune, import/OVA, autostart/shortcut/trash/wol**
+  (backup.go, export.go, ova.go, ova_import.go, autostart.go, trash.go,
+  wol.go): el import escanea el archivo en memoria (scanImportArchive
+  refactorizado para devolver stats) sin extraer; OVA parsea el descriptor
+  en memoria; wol reporta el objetivo del magic packet sin enviarlo.
+- **Familia snapshot completa** (ops_snapshot.go, snapshot.go,
+  ops_snapshot_mem.go): internos qemu-img (create/apply/delete), externos
+  overlay (create/apply/fork/rename/consolidate/export/desc), alias para
+  rename interno, register/unregister y los paths vmstate `--memory` en la
+  CLI (snapmem.go): savevm/loadvm/delvm se validan (VM corriendo, qcow2,
+  espacio) y se reportan sin tráfico de monitor; el arranque en frío
+  `-loadvm` de una VM parada se planifica sin arrancar.
+
+Invariantes transversales reforzados en la CLI (defensa en profundidad,
+no solo por caller): `machineTransitionF` es no-op exitoso en dry-run y
+`qeEvent` no escribe — ningún path presente o futuro puede filtrar estado
+de máquina ni eventos al validar. Los follow-ups humanos de
+`snapshot info/tree` tras create/apply/delete/consolidate se suprimen en
+dry-run (ruido sobre el estado sin cambios).
+
+Defectos reales encontrados por la auditoría estática de esta sesión y
+corregidos en el mismo cambio:
+
+- **`snapshot consolidate` no validaba leaves-only** (preexistente,
+  200c127d2): el registro guarda el backing FILE en `Parent` pero la
+  comprobación de hijos comparaba contra el TAG — nunca mordía, y
+  consolidar un nodo intermedio hubiera huérfano las backing references
+  de sus hijos. Regresión fijada en ambos modos (real y dry).
+- **`snapshot-desc` sobre sidecar legacy `.snapshots/*.json` escribía en
+  dry-run** — el plan solo cubría el path del registry; regresión fijada.
+- Headline `Snapshotting/apply/removal` de los ops internos pasaba por
+  `fmt.Println` directo rompiendo la pureza del envelope JSON (afectaba
+  también al modo no-dry); ahora usa `info()` como el resto.
+- Noop de apply-external (`disk_img` ya apuntaba al overlay) no llevaba
+  marcador `dry` pese a ser una respuesta a `--dry-run`.
+- Fixture de tests fail-closed migrado a `--hotplug-usb` (qespec,
+  quickemu-cli): `rename` dejó de ser un ejemplo válido al ganar plan.
+  Hotplug es estructuralmente permanente — la mutación ES el comando de
+  monitor en vivo — junto a `disk-check --repair`.
+
+Documentación sincronizada: `docs/cli/contract.md` (tabla de planes por
+operación, superficie fail-closed restante, lista `dryRunOperations`
+completa), `docs/quickemu.1.md` + `docs/quickemu.1` regenerado con pandoc
+3.8.3 (`-s -f markdown-smart -t man` — la invocación se confirmó por
+reproducción de cabeceras; el `.1` commiteado arrastraba deriva
+preexistente que la regeneración sincroniza), CHANGELOG (cobertura + fix
+de consolidate), `--capabilities` anuncia `snapshot` en dryRunOperations.
+
+CI local: `act` v0.2.99 instalado en WSL con la imagen runner
+catthehacker/ubuntu:act-22.04 descargada y Docker operativo; smoke test
+end-to-end verde (workflow trivial con `actions/checkout@v4` + step shell
+ejecutados dentro del contenedor) y red/node confirmados en la imagen —
+`setup-go` podrá descargar toolchain en el run real. Los workflows son
+envolturas finas sobre `qedev check`/`specs`, que ya corren nativos en
+WSL — la verificación del gate sigue siendo la vía primaria (además los
+tests qemu-dependientes se auto-skippean dentro del contenedor sin
+qemu-img, así que el gate nativo WSL es estrictamente más fuerte) y act
+queda como harness de fidelidad YAML disponible.
+
+Verificación final pre-commit (copia WSL `~/qe-verify-final`, rsync
+byte-exacto del árbol Windows; gate `qedev check` = vet+test+race+cover
+por módulo):
+
+- **21 módulos verdes**, incluidos los núcleos del cambio en modo race:
+  `quickemu-vm` 345,3 s (77,3 % cobertura), `quickemu-cli` 212,1 s (77,8 %),
+  `qespec` 101,5 s completo (81,1 % — incluye los contratos públicos de
+  dry-run por familia), `quickemu-launch` 107,4 s, `quickemu-api` y el
+  resto verdes/cacheados.
+- `quickget-vm`: recurrencia del deadlock ambiental ya documentado del
+  go tool en WSL (test binary terminado, proceso padre en `futex_do_wait`
+  con 28 threads, sin hijos ni sockets — idéntica firma que la sesión
+  anterior; se mató y el gate continuó). **Verde aislado con
+  `-race -count=1` en 132,5 s** — no hay regresión de producto.
+- `quickprovision` rojo con tres causas independientes, ninguna
+  atribuible al diff (cero archivos del módulo o sus dependencias
+  tocados):
+  1. e2e (`TestLaunch`/`TestRunEndToEnd`/`TestRunEndToEndRealGuest`…) en
+     cascada por `quickemu: not on PATH` — el rsync `--delete` de la
+     copia elimina el `bin/` construido en Linux al no existir en el
+     árbol Windows; lección de proceso registrada en HANDOFF (rebuild de
+     `bin/` tras cada rsync si se quiere e2e real).
+  2. **rotura determinista preexistente** del backlog no pusheado:
+     `a157bfb1` añadió `boot_esp` a `dropConfKeys` de anaconda sin
+     actualizar los tests — `TestProviderContractUniform` (clave
+     desconocida en `knownConfKeys`) y `TestProviderMetaNew` (espera 5
+     claves, hay 6). Fallaría igual en CI; queda fix separado pendiente.
+  3. `TestProxmoxAnswerTOML` requiere python ≥ 3.11 (`tomllib`) y el WSL
+     lleva 3.10 — dependencia ambiental sin skip honesto.
+- Host limpio al terminar: sin QEMU residuales ni puertos 5930-5939
+  ocupados (los e2e de provision nunca llegaron a bootar).
 
 ## Siguiente paso
 

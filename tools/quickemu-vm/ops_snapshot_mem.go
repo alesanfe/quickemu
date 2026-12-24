@@ -35,6 +35,15 @@ func snapshotRegister(dir, tag, typ, desc string) int {
 			die("SNAPSHOT_CONFLICT", "snapshot '"+tag+"' already registered")
 		}
 	}
+	if dryRun {
+		data := map[string]any{"registered": tag, "type": typ}
+		if desc != "" {
+			data["desc"] = desc
+		}
+		return dryOK(data,
+			" - Would register "+typ+" snapshot '"+tag+"' in the sidecar registry",
+			" - the registry was not modified")
+	}
 	arr = append(arr, snapMeta{
 		ID:        fmt.Sprintf("snap-%s-%d", time.Now().UTC().Format("20060102150405"), os.Getpid()),
 		Tag:       tag,
@@ -55,10 +64,23 @@ func snapshotRegister(dir, tag, typ, desc string) int {
 // state; the sidecar may never have registered it).
 func snapshotUnregister(dir, tag string) int {
 	var rest []snapMeta
+	registered := false
 	for _, s := range snapMetaRead(dir) {
 		if s.Tag != tag {
 			rest = append(rest, s)
+		} else {
+			registered = true
 		}
+	}
+	if dryRun {
+		data := map[string]any{"unregistered": tag, "registered": registered}
+		lines := []string{" - Would drop '" + tag + "' from the snapshot sidecar registry"}
+		if !registered {
+			data["noop"] = true
+			lines = append(lines, " - tag is not registered; the write would be a no-op")
+		}
+		lines = append(lines, " - the registry was not modified")
+		return dryOK(data, lines...)
 	}
 	if err := snapMetaWrite(dir, rest); err != nil {
 		fmt.Fprintf(os.Stderr, "ERROR! snapshot registry: %v\n", err)
@@ -346,6 +368,11 @@ func snapshotSetDesc(dir, tag, desc string) int {
 	arr := snapMetaRead(dir)
 	for i, s := range arr {
 		if s.Tag == tag {
+			if dryRun {
+				return dryOK(map[string]any{"snapshot": tag, "desc": desc},
+					" - Would set the description of snapshot '"+tag+"'",
+					" - the registry was not modified")
+			}
 			arr[i].Desc = desc
 			if err := snapMetaWrite(dir, arr); err != nil {
 				fmt.Fprintf(os.Stderr, "ERROR! snapshot registry: %v\n", err)
@@ -365,6 +392,11 @@ func snapshotSetDesc(dir, tag, desc string) int {
 			continue
 		}
 		if s["tag"] == tag {
+			if dryRun {
+				return dryOK(map[string]any{"snapshot": tag, "desc": desc, "legacy": true},
+					" - Would set the description of snapshot '"+tag+"' in its legacy sidecar",
+					" - the sidecar was not modified")
+			}
 			s["desc"] = desc
 			if w, err := json.Marshal(s); err == nil {
 				os.WriteFile(e, append(w, '\n'), 0o600)

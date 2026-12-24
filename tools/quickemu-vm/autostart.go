@@ -61,7 +61,9 @@ func autostartCreate(name, confPath string) int {
 		return rcFail("INVALID_ARGS", "autostart needs a valid vm name")
 	}
 	unitDir := filepath.Join(qelib.XDGConfig(), "systemd", "user")
-	os.MkdirAll(unitDir, 0755)
+	if !dryRun {
+		os.MkdirAll(unitDir, 0755)
+	}
 	unit := filepath.Join(unitDir, "quickemu-"+name+".service")
 	self, _ := filepath.EvalSymlinks(launcherPath())
 	if self == "" {
@@ -74,6 +76,24 @@ func autostartCreate(name, confPath string) int {
 	}
 	if hasCtl(self) || hasCtl(abs) {
 		return rcFail("INVALID_ARGS", "paths with control characters cannot go into a unit file")
+	}
+	if dryRun {
+		_, systemctlErr := exec.LookPath("systemctl")
+		data := map[string]any{
+			"vm": name, "unit": unit, "launcher": self, "conf": abs,
+			"wouldEnable": systemctlErr == nil,
+		}
+		lines := []string{
+			" - Would write systemd user unit " + unit,
+			"   ExecStart=" + unitQuote(self) + " --vm " + unitQuote(abs),
+		}
+		if systemctlErr == nil {
+			lines = append(lines, " - would run systemctl --user daemon-reload and enable the unit")
+		} else {
+			lines = append(lines, " - systemctl not found on PATH; the unit would not be enabled")
+		}
+		lines = append(lines, " - no unit file was written")
+		return dryOK(data, lines...)
 	}
 	unitBody := "[Unit]\nDescription=Quickemu VM " + name + "\nAfter=default.target\n\n" +
 		"[Service]\nExecStart=" + unitQuote(self) + " --vm " + unitQuote(abs) + "\nRestart=on-failure\n\n" +
@@ -102,12 +122,24 @@ func shortcutCreate(name, conf, opts string) int {
 	}
 	info("Creating " + name + " desktop shortcut file")
 	dir := filepath.Join(qelib.XDGData(), "applications")
-	os.MkdirAll(dir, 0755)
 	file := filepath.Join(dir, name+".desktop")
 	exec := deskQuote(filepath.Base(launcherPath())) + " --vm " + deskQuote(conf)
 	if opts != "" {
 		exec += " " + opts
 	}
+	if dryRun {
+		data := map[string]any{
+			"vm": name, "shortcut": file, "exec": exec,
+			"overwrite": fileExists(file),
+		}
+		lines := []string{
+			" - Would write desktop shortcut " + file,
+			"   Exec=" + exec,
+			" - no shortcut file was written",
+		}
+		return dryOK(data, lines...)
+	}
+	os.MkdirAll(dir, 0755)
 	body := "[Desktop Entry]\nVersion=1.0\nType=Application\nTerminal=false\n" +
 		"Exec=" + exec + "\n" +
 		"Path=" + filepath.Dir(conf) + "\nName=" + name + "\nIcon=qemu\n"

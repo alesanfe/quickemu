@@ -136,6 +136,31 @@ func runRename(dir string, rest []string) {
 	if conf != "" {
 		oldName = strings.TrimSuffix(filepath.Base(conf), ".conf")
 	}
+	if dryRun {
+		data := map[string]any{"vm": oldName, "newName": name}
+		lines := []string{"Renaming " + oldName + " to " + name + " (dry run)"}
+		if st, err := os.Stat(dir); err == nil && st.IsDir() {
+			data["dir"] = dir
+			data["targetDir"] = dst
+			lines = append(lines, " - would move "+dir+" -> "+dst)
+		}
+		if conf != "" {
+			data["conf"] = conf
+			if strings.HasPrefix(conf, dir+string(os.PathSeparator)) {
+				data["targetConf"] = filepath.Join(dst, filepath.Base(conf))
+				data["confInDir"] = true
+				lines = append(lines, " - conf lives inside the VM dir and would ride along with the move")
+			} else {
+				data["targetConf"] = newConf
+				lines = append(lines, " - would rename "+conf+" -> "+newConf)
+			}
+			data["confRewrite"] = true
+			lines = append(lines, " - would rewrite '"+oldName+"/' path references as '"+name+"/' in the conf")
+		}
+		lines = append(lines, " - no files were moved or modified")
+		dryOK(data, lines...)
+		return
+	}
 	movedDir := false
 	if st, err := os.Stat(dir); err == nil && st.IsDir() {
 		if err := os.Rename(dir, dst); err != nil {
@@ -205,6 +230,31 @@ func runMove(dir string, rest []string) {
 	}
 	if _, err := os.Stat(newConf); err == nil {
 		die("MOVE_FAILED", name+" already exists in "+dst+".")
+	}
+	if dryRun {
+		data := map[string]any{"vm": name, "dest": dst}
+		lines := []string{"Moving " + name + " to " + dst + " (dry run)"}
+		if st, err := os.Stat(dir); err == nil && st.IsDir() {
+			data["dir"] = dir
+			data["targetDir"] = newDir
+			lines = append(lines, " - would move "+dir+" -> "+newDir)
+		}
+		if conf != "" {
+			data["conf"] = conf
+			if strings.HasPrefix(conf, dir+string(os.PathSeparator)) {
+				data["targetConf"] = filepath.Join(newDir, filepath.Base(conf))
+				data["confInDir"] = true
+				lines = append(lines, " - conf lives inside the VM dir and would ride along with the move")
+			} else {
+				data["targetConf"] = newConf
+				lines = append(lines, " - would move "+conf+" -> "+newConf)
+			}
+			data["confRewrite"] = true
+			lines = append(lines, " - would rewrite '"+dir+"/' path references as '"+newDir+"/' in the conf")
+		}
+		lines = append(lines, " - no files were moved or modified")
+		dryOK(data, lines...)
+		return
 	}
 	movedDir := false
 	if st, err := os.Stat(dir); err == nil && st.IsDir() {

@@ -12,8 +12,10 @@ import (
 func runSnapshotOp(op, dir string, args []string) int {
 	// qemu-img snapshot -c/-a/-d <tag> <disk> — same as vm.sh,
 	// including the headline echo printed before the tag check.
+	// info() keeps it out of stdout in json mode, where the envelope
+	// must be the sole output.
 	disk0 := confDisk(dir)
-	fmt.Println(map[string]string{
+	info(map[string]string{
 		"snapshot-create": "Snapshotting", "snapshot-apply": "Snapshot apply to",
 		"snapshot-delete": "Snapshot removal"}[op] + " " + disk0)
 	if len(args) < 3 {
@@ -46,6 +48,10 @@ func runSnapshotOp(op, dir string, args []string) int {
 	tag = snapAliasResolve(dir, tag)
 	checkSnapTagGate(op, disk, tag)
 	if _, err := os.Stat(disk); err != nil || disk == "" {
+		if dryRun {
+			return dryOK(map[string]any{"disk": disk, "tag": tag, "op": op, "noop": true},
+				" - "+disk+" not found. No snapshot operation would happen.")
+		}
 		fmt.Println(" - NOTE! " + disk + " not found. Doing nothing.")
 		return 0
 	}
@@ -54,6 +60,22 @@ func runSnapshotOp(op, dir string, args []string) int {
 	// internal-table -a op that would fail "not found".
 	if op == "snapshot-apply" && !snapTagExists(disk, tag) {
 		return snapshotApplyExternal(dir, tag, vmConfPath(dir))
+	}
+	if dryRun {
+		data := map[string]any{"disk": disk, "tag": tag, "op": op, "internal": true}
+		var lines []string
+		switch op {
+		case "snapshot-create":
+			lines = []string{" - Would create internal snapshot '" + tag + "' in " + disk,
+				" - no snapshot was written to the qcow2 table"}
+		case "snapshot-apply":
+			lines = []string{" - Would roll " + disk + " back to internal snapshot '" + tag + "'",
+				" - writes since the snapshot would be lost; the disk was not modified"}
+		default:
+			lines = []string{" - Would delete internal snapshot '" + tag + "' from " + disk,
+				" - the qcow2 table was not modified"}
+		}
+		return dryOK(data, lines...)
 	}
 	flag := map[string]string{"snapshot-create": "-c", "snapshot-apply": "-a", "snapshot-delete": "-d"}[op]
 	cmd := execCommand("qemu-img", "snapshot", "-q", flag, tag, disk)

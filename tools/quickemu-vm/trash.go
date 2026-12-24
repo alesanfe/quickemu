@@ -56,6 +56,24 @@ func trashEmpty() int {
 		okMap(map[string]any{"emptied": true, "wasEmpty": true})
 		return 0
 	}
+	if dryRun {
+		var slots []string
+		if ents, err := os.ReadDir(root); err == nil {
+			for _, e := range ents {
+				slots = append(slots, e.Name())
+			}
+		}
+		if slots == nil {
+			slots = []string{}
+		}
+		data := map[string]any{"slots": slots, "slotCount": len(slots)}
+		lines := []string{fmt.Sprintf(" - Would empty the trash (%d slot(s) in %s)", len(slots), root)}
+		for _, s := range slots {
+			lines = append(lines, " - would permanently remove "+s)
+		}
+		lines = append(lines, " - nothing was removed")
+		return dryOK(data, lines...)
+	}
 	if err := os.RemoveAll(root); err != nil {
 		die("TRASH_FAILED", err.Error())
 	}
@@ -104,6 +122,21 @@ func trashRestore(name string) int {
 	if _, err := os.Stat(filepath.Join(confDir, name)); err == nil {
 		fmt.Fprintf(os.Stderr, "ERROR! %s already exists in %s.\n", name, confDir)
 		return 1
+	}
+	if dryRun {
+		data := map[string]any{
+			"vm": name, "slot": slot, "dest": confDir,
+			"targetDir": filepath.Join(confDir, name), "targetConf": filepath.Join(confDir, name+".conf"),
+		}
+		lines := []string{" - Would restore " + name + " from trash slot " + filepath.Base(slot) + " into " + confDir}
+		if st, err := os.Stat(srcDir); err == nil && st.IsDir() {
+			lines = append(lines, " - would move "+srcDir+" -> "+filepath.Join(confDir, name))
+		}
+		lines = append(lines,
+			" - would move "+srcConf+" -> "+filepath.Join(confDir, name+".conf"),
+			" - would remove the trash slot",
+			" - nothing was moved")
+		return dryOK(data, lines...)
 	}
 	if st, err := os.Stat(srcDir); err == nil && st.IsDir() {
 		if err := os.Rename(srcDir, filepath.Join(confDir, name)); err != nil {

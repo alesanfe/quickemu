@@ -31,9 +31,15 @@ Versioning follows the structured-contract version in `schemas/v1/`.
   operation listings, plus opt-in VM filters by state, guest OS and
   location; query-less `/v1/vms` responses keep the legacy registry shape
 - Transversal `--dry-run` validation for destructive VM operations:
-  no-write plans for delete/trash, delete-disk, resize, export, clone,
-  snapshot-policy and migrate-conf, with unsupported mutations failing
-  closed as `DRY_RUN_UNSUPPORTED`; QEMU launch plans probe ports/vsock CIDs
+  no-write plans covering the whole vm-op filesystem surface —
+  delete/trash, delete-disk, resize, resize-commit, compact, export,
+  clone, linked-clone, rename, move, LUKS rekey, backup/restore/prune,
+  import, OVA import/export, autostart, shortcuts, trash empty/restore,
+  Wake-on-LAN, snapshot-policy, migrate-conf and the full snapshot
+  family (internal/external/vmstate create/apply/delete plus rename,
+  fork, export, desc, consolidate and register/unregister) — with the
+  remaining live-guest/runtime mutations failing closed as
+  `DRY_RUN_UNSUPPORTED`; QEMU launch plans probe ports/vsock CIDs
   without writing reservations, VM/socket scaffolding, SPICE TLS material,
   managed-network TAPs or derivative CLI configs
 - SECURITY.md, CODE_OF_CONDUCT.md, threat-model, supported-platforms,
@@ -48,6 +54,10 @@ Versioning follows the structured-contract version in `schemas/v1/`.
 - CI: e2e job + `actions/checkout` pinned to SHA (QE-10)
 
 ### Fixed
+- `snapshot consolidate` leaf-only validation now compares backing
+  files (what the registry stores in `Parent`) instead of tags, so
+  mid-chain consolidations that would orphan child overlays are
+  actually refused
 - `web_check` falls back to `GET --range 0-0` on HEAD-403 (presigned URLs)
 - `validate.sh` normalizes CRLF in releases/editions lists (Windows jq.exe)
 - `elementary` moved to dl.elementaryos.org CDN (8.1)
