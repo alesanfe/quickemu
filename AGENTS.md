@@ -227,7 +227,7 @@ fix(quickget): remove Athena OS (no longer getting updates)
 | coverage | PR/push | `go test -cover` per module |
 | flake-checker | PR | Nix flake validation |
 | quickprovision-quality | PR (paths) | quickprovision gate: gofmt + vet + unit + `-race` + staticcheck + coverage |
-| quickprovision-quality | nightly | 8 fuzz targets (matrix) + benchmarks vs `testdata/bench-baseline.txt` |
+| quickprovision-quality | nightly | 14 fuzz targets (matrix) + benchmarks vs `testdata/bench-baseline.txt` |
 | quickprovision-quality | weekly | gremlins mutation testing (`--threshold-efficacy 80`) |
 | provision | manual / nightly | real-ISO unattended-install matrix; schedule runs smoke subset `cirros,alpine,debian-netinst,ubuntu-server,openbsd,mikrotik-chr` |
 

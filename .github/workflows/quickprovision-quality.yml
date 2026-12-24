@@ -111,7 +111,7 @@ jobs:
           go-version: '1.25'
       - name: fuzz ${{ matrix.target }} (${FUZZ_SECONDS}s)
         working-directory: tools/quickprovision
-        run: go test -run='^$' -fuzz='${{ matrix.target }}' -fuzztime="$FUZZ_SECONDS" .
+        run: go test -run='^$' -fuzz='${{ matrix.target }}' -fuzztime="${FUZZ_SECONDS}s" .
       - name: upload new corpus
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         if: always()
