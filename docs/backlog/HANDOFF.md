@@ -5,7 +5,30 @@ documento. El usuario tiene el backlog maestro completo (1.421 items:
 QE-001..560, QG-001..100, GUI-001..825, INT-001..036) — pedírselo si hace
 falta el texto exacto de algún item; el AUDIT.md ya tiene el estado por épico.
 
-## Estado del programa (sexta sesión — QE-009 cancelación uniforme real)
+## Estado del programa (séptima sesión — QE-02 host caps + QE-020 batch)
+
+- QE-02 implementado (commit 7e8d2af4): Host Capability Report con
+  razones en `--host-info` — matriz `features` con `available`/`reason`/
+  `howTo`, escalera de aceleración que distingue cpu_virt_disabled /
+  kvm_module_not_loaded / kvm_permission_denied (probe real abriendo
+  /dev/kvm rw) / nested_virt_unavailable / wsl. QE-051/053 quedan como
+  follow-up P1.
+- QE-020 implementado: batch genérico `--batch <op> [--dry-run]
+  <conf...>` en CLI + `POST /v1/batch` en API. Driver subproceso-por-VM
+  (cada VM corre el motor single-VM completo), whitelist de ciclo de
+  vida, secuencial, continue-on-error, envelope agregado por VM.
+- Bug preexistente encontrado y corregido en la misma sesión: los
+  envelopes JSON de fallo de launch/plan llevaban ruido de stdout en
+  vez del ERROR! real (quickemu-launch reporta por stderr; toolEnv
+  capturaba solo stdout). Fix: qelib.ToolBoth + toolErrMsg.
+- QEVersion sigue en 5.4.0: toda la pila de features (QE-021/QE-009/
+  QE-02/QE-020) está sin publicar — decidir el bump minor en el momento
+  de release, no por commit.
+- Pendiente de sesiones anteriores: catálogo health-check scheduling
+  QG-084..096 espera decisión del usuario; TestParseSnapshotFlagErrors
+  falla en Windows limpio (preexistente, no investigado).
+
+### Sexta sesión — QE-009 cancelación uniforme real
 
 - QE-009 implementado DE VERDAD: la cancelación uniforme ya no es
   fachada. Workers journalizados registran pid, atrapan SIGTERM, matan

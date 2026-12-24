@@ -35,7 +35,7 @@ func handleCapabilities(w http.ResponseWriter, _ *http.Request) {
 		"endpoints": []string{
 			"/v1/vms", "/v1/vm/{name}/state", "/v1/vm/{name}/ops",
 			"/v1/vm/{name}/stats", "/v1/vm/{name}/events",
-			"/v1/vm-cmd/{name}", "/v1/stats", "/v1/ops", "/v1/ops/{id}",
+			"/v1/vm-cmd/{name}", "/v1/batch", "/v1/stats", "/v1/ops", "/v1/ops/{id}",
 			"/v1/capabilities", "/v1/health",
 		},
 		"experimental": []string{"stats", "events"},
@@ -164,4 +164,57 @@ func vmEventsHandler(w http.ResponseWriter, r *http.Request, vm string) {
 		}
 	}
 	write(w, 200, map[string]any{"data": map[string]any{"events": evs, "latest": latest}})
+}
+
+// handleBatch: POST /v1/batch — QE-020 batch lifecycle operations.
+// The API-side orchestrator iterates the same whitelisted per-VM
+// engine /v1/vm-cmd proxies to, so every lock, state transition and
+// journal entry is exactly the single-VM behavior. Always
+// continue-on-error with per-VM results: a batch means "apply to all".
+func handleBatch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		write(w, 405, map[string]any{"errors": []any{map[string]any{"code": "METHOD"}}})
+		return
+	}
+	var req struct {
+		Operation string   `json:"operation"`
+		VMs       []string `json:"vms"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil ||
+		!safeCmds[req.Operation] || len(req.VMs) == 0 || len(req.VMs) > 100 {
+		write(w, 400, map[string]any{"errors": []any{map[string]any{"code": "INVALID_ARGUMENT"}}})
+		return
+	}
+	for _, vm := range req.VMs {
+		if strings.Contains(vm, "..") || strings.ContainsAny(vm, "/\\") || vm == "" {
+			write(w, 400, map[string]any{"errors": []any{map[string]any{"code": "INVALID_ARGUMENT"}}})
+			return
+		}
+	}
+	if len(tokens) == 0 { // write endpoints require the token to be configured
+		write(w, 403, map[string]any{"errors": []any{map[string]any{"code": "WRITE_DISABLED"}}})
+		return
+	}
+	type row struct {
+		VM     string `json:"vm"`
+		Output string `json:"output,omitempty"`
+		Error  string `json:"error,omitempty"`
+	}
+	rows := make([]row, 0, len(req.VMs))
+	succeeded := 0
+	for _, vm := range req.VMs {
+		out, err := vmCmd(vm, req.Operation)
+		r := row{VM: vm, Output: out}
+		if err != nil {
+			r.Error = err.Error()
+		} else {
+			succeeded++
+		}
+		rows = append(rows, r)
+	}
+	write(w, 200, map[string]any{"data": map[string]any{
+		"operation": req.Operation, "total": len(rows),
+		"succeeded": succeeded, "failed": len(rows) - succeeded,
+		"results": rows,
+	}})
 }

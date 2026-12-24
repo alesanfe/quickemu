@@ -117,3 +117,44 @@ codes are machine-stable snake_case and exhaustive per row; consumers
 must treat unknown codes as generically unavailable. The report never
 fails: undetectable facts degrade to zero values and unavailable rows,
 never to an error envelope.
+
+## Batch operations
+
+`--batch <op> [--dry-run] <conf...>` applies one lifecycle operation to
+several VMs in a single invocation. `op` is one of `start`, `shutdown`,
+`stop`, `kill`, `pause`, `resume`, `reset`, `restart` or `status`; the
+confs are positional. The batch driver re-invokes the CLI once per VM
+with the operation's single-VM spelling, so every per-VM invariant —
+locks, machine-state transitions, journal entries, dry-run plans,
+fail-closed validation — is exactly the single-VM behavior this
+contract defines. Batch is orchestration, not a second engine.
+
+Execution is sequential (deterministic journal ordering, no resource
+thundering herd) and always continue-on-error: a batch means "apply to
+all", and the aggregate enumerates every requested VM so nothing is
+silently skipped. Exit codes: 0 when every VM succeeded, 1 when any
+failed, 2 on batch-level usage errors (unknown operation, no confs).
+
+With `--format json` the aggregate is a single `batch` envelope whose
+data carries `operation`, `dryRun`, `total`, `succeeded`, `failed` and
+`results[]` — one row per VM in request order with `vm` (the conf path
+as given), `success`, and on failure the child envelope's first error
+`code`/`message` verbatim. Children never write to the batch's stdout:
+the aggregate is the only output contract. Without `--format json` the
+driver prints one `OK`/`FAIL` line per VM plus a `Batch <op>: N/M
+succeeded` summary.
+
+`--dry-run` forwards to each child, so the whole batch validates
+without writing: a dry batch of `start` produces per-VM boot plans —
+including each one's failure reasons, lifted from the launcher stderr
+into the row error — and no VM writes locks, state transitions or port
+reservations.
+
+`POST /v1/batch` is the API twin: `{"operation": ..., "vms": [...]}`
+with the same write-auth rules as `/v1/vm-cmd` (403 when no token is
+configured, 400 on an unknown operation, an empty list, more than 100
+VMs or unsafe names). It iterates the same per-VM engine the single-VM
+command endpoint proxies to and answers 200 with the same aggregate
+shape — `operation`, `total`, `succeeded`, `failed` and per-VM rows
+carrying `output`/`error`. Per-VM failures never abort the batch and
+never change the response status: the aggregate is the report.

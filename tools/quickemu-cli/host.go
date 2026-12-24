@@ -51,6 +51,7 @@ func actCapabilities() int {
 			"instanceIdentity": true, "sharedExclusiveLocks": true,
 			"portRegistry": true, "verifiedArchives": true, "structuredEvents": true,
 			"asyncOperations": true, "tomlConfig": true, "hostInventory": true,
+			"batchOperations": true,
 		},
 	})
 	return 0

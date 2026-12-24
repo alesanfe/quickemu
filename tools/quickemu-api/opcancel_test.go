@@ -126,3 +126,4 @@ func TestOpCancelMethodNotAllowed(t *testing.T) {
 		t.Fatalf("PUT rc=%d, want 405", code)
 	}
 }
+

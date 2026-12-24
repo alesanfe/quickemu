@@ -98,6 +98,21 @@ dependencies.
 \f[CR]accel\f[R] resolves the acceleration the launcher would actually
 use (kvm/hvf/tcg).
 .TP
+\f[B]\-\-batch\f[R] <op> [\-\-dry\-run] <conf...>
+Apply one lifecycle operation to several VMs in a single invocation:
+\(aqstart\(aq, \(aqshutdown\(aq, \(aqstop\(aq, \(aqkill\(aq,
+\(aqpause\(aq, \(aqresume\(aq, \(aqreset\(aq, \(aqrestart\(aq or
+\(aqstatus\(aq, with the VM confs positional.
+Execution is sequential and always continue\-on\-error \(em every VM
+runs through the normal single\-VM engine (locks, state machine,
+journal) and the result enumerates each one, so nothing is silently
+skipped.
+Exit 0 when all succeed, 1 when any fails, 2 on usage errors.
+With \(aq\-\-format json\(aq a single batch envelope carries per\-VM
+rows with the child operation\(aqs error code and message;
+\(aq\-\-dry\-run\(aq forwards to every child, validating the whole batch
+without writing.
+.TP
 \f[B]\-\-migrate\-conf\f[R]
 Write \(aq.toml\(aq next to the .conf: a declarative migration produced
 WITHOUT executing the config.

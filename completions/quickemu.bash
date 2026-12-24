@@ -4,7 +4,7 @@ _quickemu() {
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
-    opts="--access --autostart --backup --backup-incr --backup-incr-list \
+    opts="--access --autostart --batch --backup --backup-incr --backup-incr-list \
 --backup-list --backup-prune --backup-restore --backup-verify --braille \
 --capabilities --check --clone --cpu-pinning --delete --delete-disk \
 --delete-plan --delete-shortcut --delete-vm --disk-compact --disk-check \

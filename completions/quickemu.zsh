@@ -19,6 +19,7 @@ _quickemu() {
         '--linked-clone[clone to another dir]:dir:_files -/' \
         '--into[clone destination dir]:dir:_files -/' \
         '--rename[rename VM]:name:' '--move[move VM dir]:dir:_files -/' \
+        '--batch[apply one lifecycle op to several VMs]:op:(start shutdown stop kill pause resume reset restart status)' \
         '--backup[write disk backup]' '--backup-list[list backups]' \
         '--backup-incr[incremental backup via dirty bitmap]' \
         '--backup-incr-list[list incremental backups]' \

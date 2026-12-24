@@ -28,6 +28,13 @@ func main() {
 			"(supported: Linux, macOS) — see docs/windows-port-inventory.md.")
 		os.Exit(2)
 	}
+	// QE-020 batch meta-mode intercepts before the single-VM parse: its
+	// grammar (operation + positional conf list) is not the --vm shape
+	// parseArgs expects. Every per-VM execution re-enters this binary
+	// through the normal path.
+	if b, ok := parseBatch(os.Args[1:]); ok {
+		os.Exit(runBatch(b))
+	}
 	parseArgs(os.Args[1:])
 	// commands.sh param-checks: resolution/access/network validation on
 	// the merged CLI overrides — errors before any action runs.

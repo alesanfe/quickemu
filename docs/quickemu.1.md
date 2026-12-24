@@ -102,6 +102,18 @@ You can also pass optional parameters
     instead of merely listing absent dependencies. `accel` resolves the
     acceleration the launcher would actually use (kvm/hvf/tcg).
 
+**--batch** \<op\> [--dry-run] \<conf...\>
+:   Apply one lifecycle operation to several VMs in a single invocation:
+    'start', 'shutdown', 'stop', 'kill', 'pause', 'resume', 'reset',
+    'restart' or 'status', with the VM confs positional. Execution is
+    sequential and always continue-on-error — every VM runs through the
+    normal single-VM engine (locks, state machine, journal) and the
+    result enumerates each one, so nothing is silently skipped. Exit 0
+    when all succeed, 1 when any fails, 2 on usage errors. With
+    '--format json' a single batch envelope carries per-VM rows with
+    the child operation's error code and message; '--dry-run' forwards
+    to every child, validating the whole batch without writing.
+
 **--migrate-conf**
 :   Write '<vm>.toml' next to the .conf: a declarative migration produced
     WITHOUT executing the config. The original is never modified.

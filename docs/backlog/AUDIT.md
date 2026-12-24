@@ -15,7 +15,7 @@ tracker de ejecución. Prioridades y orden: las fases del propio backlog.
 
 | Épico | Estado global | Notas |
 |---|---|---|
-| QE-01 API/CLI/contratos | **OK/PARCIAL** | Contrato JSON v1 versionado + códigos estables + API REST existen. QE-018/019 implementados en API v1 y QE-021 cubre ya toda la superficie de mutaciones de filesystem (incl. familia snapshot completa) con rechazo fail-closed solo para operaciones live-guest/runtime. Siguen pendientes cancelación uniforme y batch genérico |
+| QE-01 API/CLI/contratos | **OK/PARCIAL** | Contrato JSON v1 versionado + códigos estables + API REST existen. QE-018/019 implementados en API v1, QE-021 cubre toda la superficie de mutaciones de filesystem (incl. familia snapshot completa) con rechazo fail-closed solo para operaciones live-guest/runtime, QE-009 cancelación uniforme real y QE-020 batch genérico CLI+API implementados. Quedan pendientes QE-011/012 (versiones JSON unificadas), QE-013..017 parciales y QE-023/024/025 (negociación/OpenAPI) |
 | QE-02 Detección de host | **OK** (sesión 7) | Host Capability Report con razones implementado en `--host-info` (features matrix + accel + detecciones nuevas); QE-051/053 (P1) quedan como follow-up |
 | QE-03 Ciclo de vida | OK/PARCIAL | Máquina de estados formal completa + autostart + migración en vivo existen (ver detalle abajo); salud unificada continua: parcial |
 | QE-04 Suspensión | VERIFICAR | pausa QEMU trivial; guardado de estado RAM pendiente casi seguro |
@@ -56,7 +56,7 @@ tracker de ejecución. Prioridades y orden: las fases del propio backlog.
 | QE-013..017 salida JSON por dominio | PARCIAL | API REST cubre VM/cmds; storage/red/catálogo JSON: parcial |
 | QE-018 paginación | OK (API v1) | `limit`/`offset` en `/v1/vms`, `/v1/ops` y `/v1/vm/{name}/ops`; máximo 1000, metadata `total/returned/hasMore`, compatibilidad legacy sin query. Tests: quickemu-api/query_test.go |
 | QE-019 filtros | OK (API v1) | `/v1/vms` filtra por `state` (valores repetidos/coma, OR), `os`/`guest_os` y `location`; dimensiones combinadas AND. Inventario degradado en memoria para filas stale. Tests: quickemu-api/query_test.go |
-| QE-020 batch CLI | PARCIAL | quickemu-env orquesta multi-VM; batch genérico: verificar |
+| QE-020 batch CLI | **OK** (sesión 7) | `--batch <op> [--dry-run] <conf...>` en quickemu-cli + `POST /v1/batch` en la API: driver subproceso-por-VM (cada VM corre por el motor single-VM con sus locks/diario/transiciones), whitelist de ciclo de vida (start/shutdown/stop/kill/pause/resume/reset/restart/status), secuencial y continue-on-error con envelope agregado por VM; dry-run se reenvía a cada hijo. Tests: quickemu-cli/batch_test.go, qespec/batch_test.go, quickemu-api/opcancel_test.go |
 | QE-021 dry-run | **OK** | Cobertura completa de la superficie de mutaciones de filesystem (sesión 5): los planes sin escritura de sesión 4 (delete/trash/delete-disk/disk-resize/export/clone/snapshot-policy/migrate-conf) más rename/move/linked-clone/compact/resize-commit/rekey, backup/restore/prune, import/OVA, autostart/shortcut/trash/wol y la familia snapshot completa (internos, externos y vmstate `--memory`: create/apply/delete/rename/fork/export/desc/consolidate/register/unregister). Fail-closed queda solo para operaciones inherentemente live-guest/runtime (hotplug, monitor, send-keys, backup incremental QMP, guest-agent, migración, consolas), `config set`, `operation cancel` y `disk-check --repair` (fixture permanente). Invariantes transversales reforzados en CLI: ni transiciones de máquina ni eventos se escriben en dry-run. Tests: quickemu-vm/dryrun_test.go, quickemu-cli/dryrun_test.go, qespec/dryrun_test.go |
 | QE-022 preview comando QEMU | OK (confirmado) | `actDryRun` (lifecycle.go:394) ejecuta quickemu-launch y vuelca el argv QEMU completo sin arrancar; en `--format json` emite envelope `vm.plan` (execution-plan schema). Documentado en quickemu.1.md:193 |
 | QE-023/024 compatibilidad clientes | PARCIAL | versionado v1 existe; negociación: pendiente |
@@ -586,3 +586,81 @@ Verificación WSL (copia byte-exacta):
   TestVMCmdValidation de quickemu-api ya no pueden arrancar QEMU reales
   — PATH vacío vía isolateTools, contrato 200-con-error-envelope
   inalterado, suite verde con cero procesos QEMU antes/después.
+
+## Sesión 7 — QE-02 host capability report + QE-020 batch operations
+
+### QE-02 — Host Capability Report con razones (commit 7e8d2af4)
+
+El mandato central del maestro para QE-02: el reporte debe explicar
+POR QUÉ una característica no está disponible en vez de limitarse a
+listar dependencias ausentes. Implementado en `--host-info` de forma
+aditiva (no existe schema estricto de host-info, la extensión es
+segura):
+
+- `hostFacts` (hostcaps.go) sondea CPU (vendor/model/cores/threads/
+  flags de virtualización, parseo de cpuinfo x86+ARM), memoria
+  total/disponible, hipervisor y nesting WSL, toolchain qemu, firmware
+  OVMF/AAVMF, display/audio/red.
+- `evalFeatures` produce la matriz `features`: cada fila lleva
+  `available` y, cuando no, `reason` machine-stable + `howTo`
+  accionable. La escalera de aceleración distingue
+  `cpu_virt_disabled` de `kvm_module_not_loaded` de
+  `kvm_permission_denied` (sondeado abriendo /dev/kvm rw de verdad —
+  los bits de stat mienten sobre ACLs) de `nested_virt_unavailable`
+  cuando el propio host es un guest qemu/virtualbox, con el caso WSL
+  nested-virt explícito.
+- Invariante testado: toda fila no-disponible explica por qué.
+  Verificación real en la WSL del usuario (nested virt activo):
+  accel=kvm correctamente detectado.
+- Fallo preexistente ajeno descubierto de paso:
+  TestParseSnapshotFlagErrors falla en Windows limpio — no causado por
+  este trabajo, pendiente de investigación propia.
+
+### QE-020 — batch genérico CLI + API
+
+Diseño: driver subproceso-por-VM. El meta-modo `--batch` intercepta
+antes de parseArgs y reinvoca el mismo binario una vez por VM con la
+ortografía single-VM — deliberado, no pereza: cada invariante por VM
+(locks, transiciones de máquina, diario, planes dry-run, validación
+fail-closed) es exactamente el comportamiento single-VM que los
+contratos ya definen; una re-dispersión paralela en-proceso habría
+tenido que re-probarlo todo contra los globals compartidos del CLI.
+Batch es orquestación, no un segundo motor. quickemu-env sigue siendo
+la orquestación declarativa (env.toml/DAG) — el batch es la superficie
+ad-hoc.
+
+- CLI: `--batch <op> [--dry-run] <conf...>` con whitelist de ciclo de
+  vida (start/shutdown/stop/kill/pause/resume/reset/restart/status).
+  Secuencial (orden de diario determinista, sin thundering herd) y
+  siempre continue-on-error: un batch significa "aplicar a todos" y el
+  envelope enumera cada VM pedida. rc 0 si todas OK, 1 si alguna
+  falla, 2 en errores de uso. `--dry-run` se reenvía a cada hijo, así
+  que el batch entero valida sin escribir.
+- API: `POST /v1/batch` iterando el mismo motor por-VM que vm-cmd
+  proxifica — mismas reglas de auth de escritura (403 sin token), 400
+  en operación desconocida/lista vacía/>100 VMs/nombres inseguros,
+  siempre 200 con el agregado: los fallos por VM son datos, nunca un
+  abort.
+- Tests: parseBatch unit (9 casos, quickemu-cli), e2e qespec con
+  binarios reales (agregación, continue-on-error con conf fantasma,
+  validación rc 2, salida humana, paso de dry-run con invariante
+  no-write), endpoint API (auth, validación, agregación).
+
+### Bug real encontrado por los tests de batch: propagación de errores
+
+El primer run del test dry-run de batch descubrió un defecto
+preexistente que afecta a TODO consumidor JSON, no solo a batch:
+`actStart`/`actDryRun` construían el mensaje de error del envelope
+desde stdout únicamente, pero quickemu-launch reporta las razones de
+fallo por stderr (paridad Bash: los ERROR! deben quedar en stderr para
+los contract callers). Resultado: una VM sin medios de arranque
+reportaba el ruido truncado "Looks unused, booting from" (eco de
+progreso con etiqueta vacía) en vez del real "You haven't specified a
+.iso, .img or floppy image to boot from".
+
+Fix (commit pendiente con este trabajo): `qelib.ToolBoth` — variante
+que captura stderr manteniendo el tee en vivo hacia el terminal
+(paridad intocada); `toolErrMsg` en el CLI prefiere las líneas ERROR!
+del stderr capturado para `vm.started`/`vm.plan` con fallback a
+stdout y al error de exec. Pin de regresión:
+TestPlanFailureEnvelopeCarriesTheReason en qespec/dryrun_test.go.

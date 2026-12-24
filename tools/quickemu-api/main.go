@@ -315,6 +315,7 @@ func newMux() *http.ServeMux {
 	// locks, plans and the state machine). Read-only without --token.
 	// safeCmds: whitelisted mutating ops for /v1/vm-cmd/.
 	mux.HandleFunc("/v1/vm-cmd/", auth(handleVMCmd))
+	mux.HandleFunc("/v1/batch", auth(handleBatch))
 	mux.HandleFunc("/v1/health", func(w http.ResponseWriter, _ *http.Request) {
 		write(w, 200, map[string]any{"data": map[string]any{"ok": true}})
 	})

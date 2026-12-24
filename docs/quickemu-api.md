@@ -63,6 +63,7 @@ Observed codes: `INVALID_ARGUMENT`, `NOT_FOUND`, `UNAUTHORIZED`,
 | `DELETE /v1/ops/{id}` | yes | Cancel the operation (uniform cancellation: SIGTERM to the registered worker, rollback of partial output, journal confirmed `cancelled`); 409 when already terminal |
 | `GET /v1/capabilities` | yes | Endpoint list + schema info for feature detection |
 | `POST /v1/vm-cmd/{name}` | token | Run a whitelisted mutating op (below) |
+| `POST /v1/batch` | token | Apply one whitelisted op to several VMs (below) |
 | `GET /metrics` | yes | Prometheus text scrape |
 
 `{name}` is a VM name (the `.conf` basename). Path-traversal and glob
@@ -151,6 +152,31 @@ cannot mutate an unauthenticated daemon.
 Mutations are proxied to the quickemu CLI, which enforces locks,
 delete plans and the state machine — the API never writes state
 directly.
+
+### Batch mutations — POST /v1/batch
+
+The batch twin of the per-VM command endpoint:
+
+```json
+{"operation": "start", "vms": ["alpine", "debian"]}
+```
+
+`operation` is one of the same whitelisted verbs (`start`, `stop`,
+`shutdown`, `pause`, `resume`, `kill`, `reset`); anything else, an
+empty list, more than 100 VMs or an unsafe name is `INVALID_ARGUMENT`.
+The same write-auth rules apply: `403 WRITE_DISABLED` when no token is
+configured.
+
+Execution is sequential and always continue-on-error: every VM runs
+through the same per-VM engine the single-VM endpoint proxies to, and
+the answer is always `200` with the aggregate report — per-VM failures
+are data, never an abort:
+
+```json
+{"data":{"operation":"start","total":2,"succeeded":1,"failed":1,
+ "results":[{"vm":"alpine","output":"…"},
+            {"vm":"debian","output":"…","error":"…"}]}}
+```
 
 ## Examples
 

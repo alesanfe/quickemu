@@ -65,6 +65,16 @@ Versioning follows the structured-contract version in `schemas/v1/`.
   journal is confirmed `cancelled` with an `OPERATION_CANCELLED` error
   envelope. Terminal journal states are one-way, so a completion that
   races the cancellation can never be silently flipped back
+- Batch lifecycle operations (QE-020): `quickemu --batch <op>
+  [--dry-run] <conf...>` applies start/shutdown/stop/kill/pause/
+  resume/reset/restart/status to several VMs in one invocation —
+  sequential, always continue-on-error, exit 1 when any VM fails,
+  with a single JSON batch envelope carrying per-VM rows (the child
+  operation's error code and message verbatim). `--dry-run` forwards
+  to every child, so the whole batch validates without writing.
+  `POST /v1/batch` is the API twin: same whitelisted ops over the
+  per-VM engine, same aggregate shape, per-VM failures reported as
+  data rather than aborting the batch
 - SECURITY.md, CODE_OF_CONDUCT.md, threat-model, supported-platforms,
   error-codes, adapter-contract docs (QE-09/04/03 governance)
 - `quickget --minimum-trust <A-E>` — enforce source integrity policy
@@ -77,6 +87,13 @@ Versioning follows the structured-contract version in `schemas/v1/`.
 - CI: e2e job + `actions/checkout` pinned to SHA (QE-10)
 
 ### Fixed
+- JSON failure envelopes for launch/plan failures now carry the
+  launcher's actual `ERROR!` reason instead of whatever stdout
+  progress echo happened to precede it (`vm.started`/`vm.plan`
+  captured stdout only, while quickemu-launch reports failure reasons
+  on stderr — e.g. a media-less VM reported the truncated noise
+  "Looks unused, booting from" instead of "You haven't specified a
+  .iso, .img or floppy image to boot from")
 - `snapshot consolidate` leaf-only validation now compares backing
   files (what the registry stores in `Parent`) instead of tags, so
   mid-chain consolidations that would orphan child overlays are
