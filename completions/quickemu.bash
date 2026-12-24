@@ -33,7 +33,7 @@ _quickemu() {
 --start --stats --status --status-quo --stop --suspend --trash \
 --incoming --migrate --migrate-blk --migrate-status \
 --trash-empty --trash-list --trash-restore --type --usb-controller \
---usb-passthrough --version --vfio-scan --viewer --vm --vnc --width --wol"
+--usb-list --usb-passthrough --version --vfio-scan --viewer --vm --vnc --width --wol"
 
     case "${prev}" in
         --vm)             COMPREPLY=($(compgen -f -X '!*.@(conf|toml)' -- "${cur}")); return 0;;

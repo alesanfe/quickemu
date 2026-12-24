@@ -62,6 +62,7 @@ a schema bump.
 | `UNKNOWN_PROFILE` | profile name not in registry | check profile list |
 | `BAD_ARGS` / `INVALID_ARGS` | malformed CLI arguments | fix and retry |
 | `DRY_RUN_UNSUPPORTED` | mutating operation has no no-write validation plan | no — run without `--dry-run` only after review |
+| `USB_ENUM_UNAVAILABLE` | `--usb-list` cannot see USB devices — host lacks Linux sysfs visibility (WSL without usbipd, macOS) | no — enumerate with the host OS tooling instead |
 | `AUTH_THROTTLED` | API rate limit hit | yes — back off |
 | `UNAUTHORIZED` | API token missing/invalid | provide token |
 | `WRITE_DISABLED` | API write endpoint not enabled | enable writes |

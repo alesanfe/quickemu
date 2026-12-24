@@ -126,6 +126,8 @@ func dispatchAdmin(act string) func() int {
 		return vmOp("move", vmdir(), cli.extra["move"])
 	case "vfio_scan":
 		return vmOp("vfio-scan", vmdir())
+	case "usb_list":
+		return vmOp("usb-list", vmdir())
 	case "autostart_vm":
 		return vmOp("autostart", vmdir())
 	case "shortcut_create":

@@ -66,7 +66,7 @@ func setConfOpt(flag, val string) {
 // --vm x` is rewritten to `quickemu --status --vm x`. Unknown bare
 // words fall through to the normal unknown-parameter error.
 var subcommandAliases = map[string]bool{
-	"status": true, "vfio-scan": true, "disk-compact": true, "move": true,
+	"status": true, "vfio-scan": true, "usb-list": true, "disk-compact": true, "move": true,
 	"pause": true, "resume": true, "suspend": true, "reset": true, "shutdown": true,
 	"kill": true, "restart": true, "delete-vm": true, "delete-plan": true,
 	"list-vms": true, "capabilities": true, "host-info": true,
@@ -122,7 +122,7 @@ var knownFlags = func() map[string]bool {
 --sound-card --sound-duplex --spice-console --spice-port --ssh-access --suspend
 --ssh-port --start --stats --status --status-quo --stop --trash
 --trash-empty --trash-list --trash-restore --type --usb-controller
---usb-passthrough --version --vfio-scan --viewer --vm --vnc --width`) {
+--usb-passthrough --usb-list --version --vfio-scan --viewer --vm --vnc --width`) {
 		m[f] = true
 	}
 	return m

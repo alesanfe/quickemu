@@ -206,6 +206,8 @@ func parseInfoFlags(p *argParser, a string) bool {
 		cli.actions = append(cli.actions, "events_read")
 	case "--vfio-scan":
 		cli.actions = append(cli.actions, "vfio_scan")
+	case "--usb-list":
+		cli.actions = append(cli.actions, "usb_list")
 	case "--migrate-conf":
 		cli.actions = append(cli.actions, "migrate_conf")
 	case "--inspect-conf":

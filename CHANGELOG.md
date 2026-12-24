@@ -27,6 +27,10 @@ Versioning follows the structured-contract version in `schemas/v1/`.
   write-free.
 
 ### Added
+- `--usb-list` host USB enumeration for passthrough planning (QE-13/14/15
+  residual): vid:pid spellings ready for `usb_devices=(...)`, read from
+  Linux sysfs with no lsusb dependency, reasoned `USB_ENUM_UNAVAILABLE`
+  on hosts without USB visibility
 - OpenAPI 3.0 specification of the REST API (QE-025): canonical copy at
   `tools/quickemu-api/openapi.json`, embedded in the daemon and served at
   `GET /v1/openapi.json` byte-identical, with drift tests pinning the spec

@@ -395,6 +395,12 @@ You can also pass optional parameters
 **--vfio-scan**
 :   Scan host GPUs/IOMMU groups for VFIO passthrough candidates
 
+**--usb-list**
+:   List host USB devices with the vid:pid spellings `usb_devices=(...)`
+    consumes. Reads Linux sysfs directly (no lsusb dependency); hosts
+    without USB visibility (WSL without usbipd, macOS) fail closed with
+    `USB_ENUM_UNAVAILABLE` and a reason
+
 **--stats**
 :   Print VM resource-usage statistics
 

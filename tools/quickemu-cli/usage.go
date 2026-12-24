@@ -29,7 +29,7 @@ Actions: --start --dry-run|--echo --status --status-quo --pause --resume
   --hotplug-usb <v:p> --hotplug-disk <f> --hotunplug <id> --persist
   --autostart --shortcut --delete-shortcut --doctor|--check --fix
   --delete-plan --plan-id <id> --inspect-conf --migrate-conf --stats
-Host: --capabilities --host-info --inventory --vfio-scan --events [n]
+Host: --capabilities --host-info --inventory --vfio-scan --usb-list --events [n]
   --plugins --plugin <n> [args] --op-list --op-status --op-cancel --op-watch
 Conf overrides: --display --viewer --width --height --ssh-port
   --spice-port --access --monitor --serial --keyboard --keyboard-layout

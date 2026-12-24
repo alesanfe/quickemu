@@ -57,7 +57,7 @@ _quickemu() {
         '--doctor[check VM vs host]' '--check[alias of doctor]' '--fix[fix doctor findings]' \
         '--inspect-conf[print conf values]' '--migrate-conf[write .toml from .conf]' \
         '--capabilities[capability descriptor]' '--host-info[host inventory]' \
-        '--vfio-scan[scan VFIO candidates]' '--events[stream events]:n:' '--stats[resource stats]' \
+        '--vfio-scan[scan VFIO candidates]' '--usb-list[list host USB devices for passthrough]' '--events[stream events]:n:' '--stats[resource stats]' \
         '--op-list[list journal operations]' '--op-status[operation status]:id:' \
         '--op-cancel[cancel operation]:id:' '--op-watch[watch operation]' \
         '--operation-list[alias of op-list]' '--operation-status[alias]:id:' \

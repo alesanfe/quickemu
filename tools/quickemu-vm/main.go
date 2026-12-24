@@ -54,6 +54,7 @@ func run() int {
 		"trash-list": "vm.trash.list", "snapshot-list": "vm.snapshot.list",
 		"snapshot-list-json": "vm.snapshot.list", "resize": "vm.disk-resize",
 		"snapshot-tree": "vm.snapshot.tree", "vfio-scan": "vm.vfio.scan",
+		"usb-list":        "vm.usb.list",
 		"snapshot-rename": "vm.snapshot.rename", "snapshot-fork": "vm.snapshot.fork",
 		"snapshot-export": "vm.snapshot.export",
 		"stats":           "vm.stats", "doctor": "vm.doctor", "plan": "vm.plan",
@@ -121,6 +122,9 @@ var vmOps = map[string]func(dir string, args []string) int{
 	"trash-restore": opTrashRestore,
 	"vfio-scan": func(string, []string) int {
 		return vfioScan("")
+	},
+	"usb-list": func(string, []string) int {
+		return usbList()
 	},
 	"wol": opWol,
 	"snapshot-info": func(dir string, _ []string) int {
