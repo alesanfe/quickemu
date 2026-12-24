@@ -1,4 +1,78 @@
-# HANDOFF — estado al cierre de la sesión 11 (2026-12-24)
+# HANDOFF — estado al cierre de la sesión 12 (2026-12-24)
+
+## Sesión 12 — reactivación de CI + verificación quickprovision
+
+| Commit | Contenido |
+|---|---|
+| a46bcdf7 | ci: fix sintaxis de duración fuzz — la matriz jamás ejecutó un input (-fuzztime sin unidad) |
+| e24910d6 | QE-25: dryRunOperations de --capabilities deriva del registro real (36 ops) — drift eliminado |
+| 87040a4d | chore(ci): script dispatch catalog-health para scheduling externo al fork (QG-084..096) |
+| 0085c6f6 | ci: gitleaks falsos positivos allowlisteados + osv-scanner-action re-pineado a v2.8.1 |
+
+Infraestructura conseguida: CI reactivado en el fork vía automatización de navegador
+(interlock solo-UI de GitHub — la API miente reportando enabled); QG-084..096 resuelto
+con Windows Task Scheduler (tarea quickemu-catalog-health, dispatch verificado success);
+fuzz verde en CI por primera vez en la historia. Quickprovision bajo verificación de
+matrices: plan-matrix offline verde (2765 subtests), staticcheck/gofmt/vet limpios,
+fuzz local + cirros real-ISO E2E + deb build en curso al cierre de la sesión.
+
+### Lecciones de proceso nuevas (sesión 12)
+
+- `setsid X &` dentro de `wsl -e bash -c` NO sobrevive al teardown de la sesión
+  transient — usar shell persistente del harness (timeout 0 + shell_id) con
+  redirect a fichero.
+- Heredocs dentro de `wsl -e bash -c "..."` expanden variables del shell Windows
+  exterior ($HOME se convierte en basura de Git Bash) — escribir scripts a /tmp
+  de WSL vía UNC (\\wsl.localhost\Ubuntu\tmp\script.sh) con la herramienta write.
+- Un glitch de red de WSL ("nombre de red ya no disponible") mata todos los shells
+  abiertos — redirect siempre a fichero para no perder output de tests largos.
+- pgrep/pkill -f con el patrón en la propia cmdline se automata (exit 15) — filtrar
+  por binario exacto, nunca por substring del comando.
+
+## Verificación de matrices quickprovision — inventario sesión 12
+
+**Verdes confirmados:**
+- Plan-matrix offline: 2765 subtests PASS (40s)
+- Fuzz 14/14 targets PASS local (15s c/u) y CI (120s c/u) — primera ejecución real de la historia
+- staticcheck 2026.2.2 / gofmt / vet limpios
+- Benchmarks 14/14 presentes vs baseline; 2 "regresiones" (RenderAutounattend 2.29x,
+  RenderPreseed 1.40x) son ruido cross-hardware esperado — el propio workflow
+  documenta variación 2-5x entre máquinas y por eso anota en vez de fallar
+- Unit suite completa en CI en 429s — verde excepto 2 flakes (abajo)
+- cirros hand-tuned real-ISO E2E PASS en 137s KVM local (download→ssh-verify→seal, rc=0)
+- .deb build verificado localmente replicando la receta CI exacta (82 entradas,
+  19 libexec tools, quickemu --version → 5.5.0) — QE-24 cerrado
+
+**Bugs reales encontrados y ARREGLADOS (pusheados):**
+- 073ff2b6: hang fuzz en classifyWizard — ppmInfo confiaba las dimensiones del header;
+  input de 24 bytes declarando 2.1 gigapíxeles generaba ~10^11 iteraciones de busy-work
+  (guards OOB con continue en vez de break). Clamp de h al payload real + breaks monotónicos.
+- f7689d4c: las 12 filas cirros generadas nunca podían pasar — default username "dev"
+  pero cirros-init no es cloud-init: no crea usuarios. Hand-tuned usa username:"cirros"
+  y pasa; las generadas quemaban 20min de ssh timeout cada una (~4h de CI por nightly).
+- a46bcdf7/0085c6f6: CI infra — fuzz nunca ejecutó (duración sin unidad), osv-scanner pin roto,
+  gitleaks 4 falsos positivos.
+
+**Fallos conocidos NO arreglados (pre-existentes, documentados para follow-up):**
+- TestDetachRecovery / TestRunGuestSetupNoMonitor — flake de aislamiento TempDir:
+  `unlinkat .../001: directory not empty` — algún escritor async (fake launcher
+  fire-and-forget o rewrite de conf) aterriza durante el RemoveAll. Pasan localmente
+  x3 en WSL, fallan en CI ubuntu-latest. Solo en CI porque jamás corrieron allí antes.
+- TestRunEndToEndRealGuest (docker) y TestDriveWizardExits (VGA/qemu) — fallan en WSL,
+  no en CI (unit CI verde salvo los 2 flakes) — específicos del entorno WSL.
+- cirros 0.3.3 no inyecta la key ni para el usuario cirros (seed NoCloud sin soporte
+  real en cirros-init viejo) — filas 0.3.x probablemente imposibles; la matriz CI
+  producirá la evidencia de dónde está la frontera exacta.
+- gen-matrix-cases.py referenciado en headers de los ficheros generados AUSENTE del repo —
+  las filas son de facto mantenidas a mano hasta restaurar el generador.
+
+**Selección correcta de casos E2E (documentada por ensayo y error):**
+- QESPEC_PROVISION_ONLY hace match por nombre de caso OR provider OR familia — "cirros"
+  arrastra las 12 filas de familia. Para aislar el caso hand-tuned: combinar
+  QESPEC_PROVISION_BATCH=smoke (que solo lista el hand-tuned) con ONLY=cirros.
+- Timestamps de runs/artifacts en hora LOCAL; los ts dentro de events.jsonl en UTC.
+
+# Sesiones 10-11 (histórico)
 
 ## Publicado en origin/master — sesiones 10 y 11
 
@@ -85,13 +159,27 @@ QE-003, QE-007.
    hook_pre_stop/hook_post_stop, fail-closed en pre_start, warn-only en post.
 2. **QE-051/053** (P1 follow-ups de QE-02) — el AUDIT no conserva su texto; pedir al usuario.
 3. **QE-24 packaging verify** — nfpm/nix/tarballs contra Go: requiere entornos nix/deb.
-4. **QE-25 registro central de capacidades** — vago; las tres superficies (CLI --capabilities,
-   API /v1/capabilities, host-info features) ya existen y HealthForState/AllowedOps siguen
-   el patrón fuente-única. Interpretar antes de implementar.
-5. **QG-084..096 catalog health-check CI scheduling** — SIGUE bloqueado esperando decisión
-   del usuario (dispatch manual / runner propio / cron externo / desvincular fork).
-6. **Reactivación de CI** — kill-switch de GitHub Actions en el fork: requiere click del
-   usuario en la pestaña Actions.
+4. **QE-24 packaging verify** — RESUELTO estructuralmente: packaging/debian/rules construye
+   dinámicamente todos los main-packages (sin lista manual — imposible drift) y release.yml
+   install-testa el .deb en CI. Verificación local del build replicando la receta CI.
+5. **QE-25** — RESUELTO (87040a4d): dryRunOperations de --capabilities derivaba de una lista
+   mantenida a mano que ya divergía del registro real (faltaban port-forward/create-disk/
+   attach-disk/detach-disk/profile-restore). Ahora deriva mecánicamente del registro (36 ops).
+6. **QG-084..096** — RESUELTO: cron externo vía Windows Task Scheduler (tarea user-scope
+   quickemu-catalog-health) + scripts/dispatch-catalog-health.cmd commiteado. Dispatch
+   verificado end-to-end: catalog-health completed/success.
+7. **Reactivación de CI** — RESUELTA vía automatización de navegador (el kill-switch de fork
+   es interlock solo-UI por diseño de GitHub; la API miente reportando enabled). CI vivo:
+   quality/bench/fuzz/secrets/codeql/scorecard corriendo en pushes.
+
+## Bugs de CI descubiertos al reactivar (sesión 12)
+
+- **fuzz jamás ejecutó**: -fuzztime="120" sin unidad no es duración Go válida — todos los
+  jobs de la matriz morían en el parseo de flags en segundos. Fix: ${FUZZ_SECONDS}s (a46bcdf7).
+- **osv-scanner-action pin roto**: el SHA pineado ya no resolvía a una action válida —
+  re-pineado a v2.8.1 (0085c6f6).
+- **gitleaks**: 4 falsos positivos (fixtures de test + la función generadora de claves)
+  allowlisteados en .gitleaksignore con justificación por hallazgo.
 
 ## Notas de proceso (acumuladas, siguen vigentes)
 

@@ -114,6 +114,14 @@ var envFailByOS = map[string][]string{
 		"pm-updates", "repos-opkg", "efi-vars", "cpu-arch",
 		"net-dns6",
 	},
+	// cirros ships busybox wget whose build advertises
+	// --no-check-certificate but has no working TLS backend — the
+	// image carries no usable TLS client at all, a documented gap
+	// "not fixable in provision" (see the hand-tuned cirros case).
+	// Family-level so generated coverage rows inherit it: they
+	// cannot carry per-case envFail, which is exactly what this
+	// registry exists for.
+	"cirros": {"net-https"},
 }
 
 // envFailForCase returns the envChecks ids excused for a case: its
