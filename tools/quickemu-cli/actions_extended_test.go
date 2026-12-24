@@ -109,6 +109,7 @@ func TestMainDispatch(t *testing.T) {
 		{"backup-verify", []string{"--vm", conf, "--backup-verify", "f"}, -1},
 		{"backup-prune", []string{"--vm", conf, "--backup-prune", "2"}, -1},
 		{"disk-resize", []string{"--vm", conf, "--disk-resize", "20G"}, -1},
+		{"disk-convert", []string{"--vm", conf, "--disk-convert", "raw"}, -1},
 		{"snapshot-tree", []string{"--vm", conf, "--snapshot-tree"}, -1},
 		{"snapshot-verify", []string{"--vm", conf, "--snapshot-verify"}, -1},
 		{"op-status", []string{"--vm", conf, "--op-status", "op1"}, -1},

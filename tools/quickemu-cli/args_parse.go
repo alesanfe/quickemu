@@ -395,6 +395,9 @@ func parseVMOpFlags(p *argParser, a string) bool {
 		cli.actions = append(cli.actions, "move_vm")
 	case "--disk-compact":
 		cli.actions = append(cli.actions, "disk_compact")
+	case "--disk-convert":
+		cli.extra["disk-convert"] = p.val()
+		cli.actions = append(cli.actions, "disk_convert")
 	case "--disk-resize":
 		cli.extra["disk-resize"] = p.val()
 		cli.actions = append(cli.actions, "disk_resize")

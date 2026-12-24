@@ -22,7 +22,7 @@ tracker de ejecución. Prioridades y orden: las fases del propio backlog.
 | QE-05 Perfiles hardware | PARCIAL | quickprovision usa perfiles de provisión; perfiles de hardware reutilizables como tal: verificar |
 | QE-06/07 CPU/RAM | PARCIAL | cores/ram en conf + pinning existe en launch; NUMA/hugepages ausentes |
 | QE-08 Firmware/arranque | OK/PARCIAL | EFI/SecureBoot/TPM/boot_order/boot_esp existen; NVRAM backup: verificar |
-| QE-09 Almacenamiento | OK/PARCIAL | resize/resize-commit/compact/disk-check/delete-disk/LUKS rekey existen; convert de formato standalone ausente; subcomando unificado: verificar texto maestro |
+| QE-09 Almacenamiento | OK/PARCIAL | resize/resize-commit/compact/disk-check/delete-disk/LUKS rekey existen + convert de formato standalone implementado (sesión 8, `--disk-convert` con plan dry-run y rechazo LUKS/exists/noop fail-closed); subcomando unificado: verificar texto maestro |
 | QE-10 Snapshots | OK | árbol, verify, retención (policy+timer), fork, export, consolidate, memstate, aliases — todo existe; confirmar solo items exactos del maestro |
 | QE-11 Clonación/migración | OK/PARCIAL | clone existe en quickemu-vm junto a delete/export/snapshots/create-disk + archive con hashes; regen MAC/identidad: verificar cobertura |
 | QE-12 Red | OK/PARCIAL | quickemu-net (netns sin root) + registro central de puertos (quickemu-ports); bridge/VLAN/stats: parcial |
@@ -664,3 +664,39 @@ que captura stderr manteniendo el tee en vivo hacia el terminal
 del stderr capturado para `vm.started`/`vm.plan` con fallback a
 stdout y al error de exec. Pin de regresión:
 TestPlanFailureEnvelopeCarriesTheReason en qespec/dryrun_test.go.
+
+## Sesión 8 — QE-09 convert de formato standalone (`--disk-convert`)
+
+El hueco era explícito en el tracker: convert de formato ausente (compact
+solo cubre qcow2→qcow2 internamente). Implementado como verbo `convert`
+de quickemu-vm + flag `--disk-convert <fmt>` del CLI:
+
+- Contrato conservador anti-destrucción: la imagen convertida es un
+  fichero NUEVO junto al original (que queda intacto como rollback del
+  usuario) y el conf repunta disk_img/disk_format solo tras éxito —
+  nunca in-place como el swap de compact.
+- Bordes fail-closed: fuentes LUKS rechazadas de plano (la conversión
+  cross-format escribiría plaintext — LUKS-en-qcow2 es feature de
+  qcow2; el camino explícito decrypt/rekey ya existe), misma-formato
+  rechazado apuntando a compact, target existente nunca se machaca,
+  cadena de backing se reporta como flattening en el plan (los targets
+  quedan autocontenidos — la semántica de rollback cambia y el usuario
+  debe verlo).
+- Repunteo de conf conservador de estilo: disk_img explícito mantiene
+  su spelling (relativo/absoluto) con la extensión intercambiada;
+  implícito solo escribe disk_format. Claves presentes se reescriben
+  in-place, ausentes se añaden; el resto del conf byte-idéntico.
+- Integración transversal completa: plan dry-run no-write (registrado
+  en dryRunCapableOps/mutatingVMOps + lista capabilities + contrato),
+  lock exclusivo VM, guardia VM-parada antes de tocar qemu-img (test
+  de guardia como resize/compact), envelope `vm.disk-convert`, códigos
+  CONVERT_LUKS/CONVERT_EXISTS documentados, completions bash/fish/zsh,
+  drift-guard de usage.go satisfecho.
+- Tests: 7 unit quickemu-vm (escalera de validación con códigos de
+  contrato vía envelope JSON — la lección de que die() escribe a
+  stderr en modo humano y runTool solo captura stdout —, dry-run
+  no-write incl. conf intacta y sin eventos, conversión real
+  qcow2→raw con qemu-img verificando magic de formato, flattening de
+  backing) + guardia running-VM + 3 e2e qespec a través del binario
+  real con invariante QE-021 reforzado (state/lock/log/events).
+  Verificación WSL: quickemu-vm 11.7s y quickemu-cli 13.8s verdes.

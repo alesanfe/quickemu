@@ -85,7 +85,7 @@ var subcommandAliases = map[string]bool{
 	"luks-rekey":    true,
 	"trash-restore": true, "op-status": true, "operation-status": true,
 	"powerdown": true, "wol": true, "resize-commit": true,
-	"disk-check": true, "disk-repair": true,
+	"disk-check": true, "disk-repair": true, "disk-convert": true,
 	"operation-list": true, "operation-cancel": true, "op-watch": true,
 	"operation-watch": true, "op-list": true,
 }
@@ -98,7 +98,7 @@ var knownFlags = func() map[string]bool {
 --backup-incr-list --backup-list
 --backup-prune --backup-restore --backup-verify --braille --capabilities
 --check --clone --cpu-pinning --delete --delete-disk --delete-plan
---delete-shortcut --delete-vm --disk-compact --disk-resize --display
+--delete-shortcut --delete-vm --disk-compact --disk-convert --disk-resize --display
 --doctor --dry-run --echo --events --export --external --extra-args
 --ova-export --ova-import
 --extra_args --fix --format --full --full-screen --fullscreen --height

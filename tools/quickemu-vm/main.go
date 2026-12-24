@@ -58,7 +58,7 @@ func run() int {
 		"snapshot-export": "vm.snapshot.export",
 		"stats":           "vm.stats", "doctor": "vm.doctor", "plan": "vm.plan",
 		"compact": "vm.disk-compact", "resize-commit": "vm.disk-resize-commit",
-		"disk-check": "vm.disk-check",
+		"disk-check": "vm.disk-check", "convert": "vm.disk-convert",
 	}[op]
 	if opCmd == "" {
 		opCmd = "vm." + op
@@ -134,6 +134,7 @@ var vmOps = map[string]func(dir string, args []string) int{
 	"rekey":         opLuksRekey,
 	"resize-commit": opResizeCommit,
 	"compact":       opCompact,
+	"convert":       opConvert,
 	"disk-check":    opDiskCheck,
 	"clone":         opClone,
 	"delete": func(dir string, args []string) int {

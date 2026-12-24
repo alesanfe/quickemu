@@ -114,6 +114,17 @@ You can also pass optional parameters
     the child operation's error code and message; '--dry-run' forwards
     to every child, validating the whole batch without writing.
 
+**--disk-convert** \<format\>
+:   Convert the VM's disk image to another format
+    ('qcow2', 'raw', 'vmdk', 'vdi', 'vhdx' or 'qed'). The converted image
+    is a new file beside the source — the original is never modified or
+    removed — and the conf repoints disk_img/disk_format only after a
+    successful conversion. The VM must be stopped. LUKS-encrypted disks
+    are refused (conversion would write plaintext), same-format requests
+    point at '--disk-compact', an existing target is never clobbered,
+    and a backing-chained source flattens into the target. With
+    '--dry-run', print the conversion plan without writing.
+
 **--migrate-conf**
 :   Write '<vm>.toml' next to the .conf: a declarative migration produced
     WITHOUT executing the config. The original is never modified.

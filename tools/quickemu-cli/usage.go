@@ -22,7 +22,7 @@ Actions: --start --dry-run|--echo --status --status-quo --pause --resume
   --snapshot-list --snapshot-tree --snapshot-verify --snapshot-desc <t>
   --snapshot-policy <spec> --memory --quiesce --external
   --monitor-cmd <c> --send-keys <k> --type <t> --screenshot [f]
-  --disk-compact --disk-resize <sz> --disk-resize-commit|--resize-commit
+  --disk-compact --disk-convert <fmt> --disk-resize <sz> --disk-resize-commit|--resize-commit
   --disk-check --disk-repair --luks-rekey --reconnect-disks
   --spice-console --vnc --publicdir --serial-console --monitor-console
   --hotplug-usb <v:p> --hotplug-disk <f> --hotunplug <id> --persist

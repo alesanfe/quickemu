@@ -53,6 +53,8 @@ a schema bump.
 | `BACKUP_KEEP` | retained-backup policy rejected | no |
 | `SNAPSHOT_CONFLICT` | snapshot name/state conflict | resolve first |
 | `CONSOLIDATE_FAILED` | snapshot consolidate failed | retry |
+| `CONVERT_LUKS` | cross-format conversion refused on LUKS-encrypted disk (would write plaintext) | no — decrypt/rekey first |
+| `CONVERT_EXISTS` | conversion target image already exists | no — move or remove it first |
 | `AUTOSTART_FAILED` | autostart install failed | retry |
 | `SHORTCUT_FAILED` | desktop shortcut creation failed | retry |
 | `TOML_PARSE` | .toml unparseable | fix syntax |

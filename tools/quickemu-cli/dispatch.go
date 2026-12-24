@@ -240,6 +240,8 @@ func dispatchSnapshotDisk(act string) func() int {
 		return vmOp("snapshot-list", vmdir())
 	case "disk_compact":
 		return vmOp("compact", vmdir())
+	case "disk_convert":
+		return vmOp("convert", vmdir(), cli.extra["disk-convert"])
 	case "disk_resize":
 		return vmOp("resize", vmdir(), cli.extra["disk-resize"])
 	case "disk_resize_commit":

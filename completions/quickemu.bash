@@ -8,6 +8,7 @@ _quickemu() {
 --backup-list --backup-prune --backup-restore --backup-verify --braille \
 --capabilities --check --clone --cpu-pinning --delete --delete-disk \
 --delete-plan --delete-shortcut --delete-vm --disk-compact --disk-check \
+--disk-convert \
 --disk-repair --disk-resize \
 --disk-resize-commit --display --doctor --dry-run --echo --events --export \
 --external --extra-args --extra_args --fix --format --full --full-screen \

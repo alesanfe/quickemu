@@ -113,6 +113,19 @@ rows with the child operation\(aqs error code and message;
 \(aq\-\-dry\-run\(aq forwards to every child, validating the whole batch
 without writing.
 .TP
+\f[B]\-\-disk\-convert\f[R] <format>
+Convert the VM\(aqs disk image to another format (\(aqqcow2\(aq,
+\(aqraw\(aq, \(aqvmdk\(aq, \(aqvdi\(aq, \(aqvhdx\(aq or \(aqqed\(aq).
+The converted image is a new file beside the source \(em the original is
+never modified or removed \(em and the conf repoints
+disk_img/disk_format only after a successful conversion.
+The VM must be stopped.
+LUKS\-encrypted disks are refused (conversion would write plaintext),
+same\-format requests point at \(aq\-\-disk\-compact\(aq, an existing
+target is never clobbered, and a backing\-chained source flattens into
+the target.
+With \(aq\-\-dry\-run\(aq, print the conversion plan without writing.
+.TP
 \f[B]\-\-migrate\-conf\f[R]
 Write \(aq.toml\(aq next to the .conf: a declarative migration produced
 WITHOUT executing the config.

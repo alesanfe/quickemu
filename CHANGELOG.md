@@ -65,6 +65,13 @@ Versioning follows the structured-contract version in `schemas/v1/`.
   journal is confirmed `cancelled` with an `OPERATION_CANCELLED` error
   envelope. Terminal journal states are one-way, so a completion that
   races the cancellation can never be silently flipped back
+- Standalone disk format conversion (QE-09): `quickemu --disk-convert
+  <fmt>` converts the primary disk to qcow2/raw/vmdk/vdi/vhdx/qed as a
+  new file beside the untouched original, repointing the conf only
+  after success. Fail-closed edges: LUKS sources refused (conversion
+  would write plaintext), same-format requests point at compact,
+  existing targets never clobbered, backing chains reported as
+  flattening in the plan. Full `--dry-run` no-write plan support
 - Batch lifecycle operations (QE-020): `quickemu --batch <op>
   [--dry-run] <conf...>` applies start/shutdown/stop/kill/pause/
   resume/reset/restart/status to several VMs in one invocation —

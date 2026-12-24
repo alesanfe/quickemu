@@ -275,3 +275,20 @@ func TestEmitStatusQuoBareJSON(t *testing.T) {
 		t.Fatalf("conf not persisted: %q", b)
 	}
 }
+
+func TestDiskConvertFlag(t *testing.T) {
+	oldA, oldE := cli.actions, cli.extra
+	cli.actions = nil
+	cli.extra = map[string]string{}
+	defer func() { cli.actions, cli.extra = oldA, oldE }()
+	p := &argParser{args: []string{"--disk-convert", "raw"}}
+	if !parseVMOpFlags(p, "--disk-convert") {
+		t.Fatal("--disk-convert not parsed")
+	}
+	if len(cli.actions) != 1 || cli.actions[0] != "disk_convert" {
+		t.Fatalf("actions = %v", cli.actions)
+	}
+	if cli.extra["disk-convert"] != "raw" {
+		t.Fatalf("extra = %v", cli.extra)
+	}
+}

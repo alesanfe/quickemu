@@ -206,3 +206,22 @@ func TestMoveAnyCrossDeviceFallback(t *testing.T) {
 		t.Fatal("file content lost in fallback move")
 	}
 }
+
+// convert reaches qemu-img convert against the source — same class of
+// corruption as compact against a live disk. The running guard must
+// fire before the tool is even invoked.
+func TestConvertOnRunningVMIsRefused(t *testing.T) {
+	dir, env := liveVM(t)
+	bin, mark := markerQemuImg(t)
+	env = append(env, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	out, rc := runTool(t, env, "convert", dir, "raw")
+	if rc == 0 {
+		t.Fatalf("convert succeeded on a live VM (rc=%d): %s", rc, out)
+	}
+	if _, err := os.Stat(mark); err == nil {
+		t.Fatalf("qemu-img convert executed against a running VM's disk")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "disk.raw")); !os.IsNotExist(err) {
+		t.Fatal("a target image appeared despite the refusal")
+	}
+}

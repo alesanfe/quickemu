@@ -219,7 +219,7 @@ var vmLockedOps = map[string]bool{
 	"shortcut": true, "shortcut-delete": true,
 	"backup": true, "backup-restore": true, "backup-prune": true,
 	"trash-empty": true, "trash-restore": true,
-	"compact": true, "resize": true, "resize-commit": true, "rekey": true,
+	"compact": true, "convert": true, "resize": true, "resize-commit": true, "rekey": true,
 	"snapshot-create": true, "snapshot-apply": true,
 	"snapshot-delete": true, "snapshot-consolidate": true,
 	"snapshot-register": true, "snapshot-unregister": true,

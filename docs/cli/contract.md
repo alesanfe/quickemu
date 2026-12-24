@@ -32,6 +32,7 @@ command envelope with `data.dry: true` and operation-specific plan fields:
 | `--move DIR` | `vm`, `targetDir`, `targetConf`, `confRewrite` |
 | `--linked-clone NAME` | `vm`, `clone`, `conf`, `mode`, `targetDisk` (backing-chain plan) |
 | `--compact` | `disk`, compaction plan without touching the image |
+| `--disk-convert FMT` | `disk`, `sourceFormat`, `targetFormat`, `target`, `virtualBytes`, `backingFlattened`, `confUpdate` |
 | `--resize-commit` | backing-file probe + commit plan |
 | `--luks-rekey` | key rotation plan (no `.new` key written) |
 | `--backup` / `--backup-restore` / `--backup-prune` | archive/restore/prune plans; nothing is written or removed |
@@ -79,7 +80,7 @@ produced in dry-run mode.
 spellings in `data.dryRunOperations`; the current list is `start`,
 `delete-vm`, `trash`, `delete-disk`, `disk-resize`, `export`, `clone`,
 `snapshot-policy`, `migrate-conf`, `rename`, `move`, `linked-clone`,
-`disk-compact`, `resize-commit`, `luks-rekey`, `backup`,
+`disk-compact`, `disk-convert`, `resize-commit`, `luks-rekey`, `backup`,
 `backup-restore`, `backup-prune`, `import`, `ova-import`, `ova-export`,
 `autostart`, `shortcut`, `delete-shortcut`, `trash-empty`,
 `trash-restore`, `wol` and `snapshot`.

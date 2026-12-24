@@ -43,6 +43,7 @@ _quickemu() {
         '--send-keys[send keys]:combo:' '--type[type text]:text:' \
         '--screenshot[save screenshot]:file:_files' \
         '--disk-compact[reclaim disk space]' '--disk-resize[resize disk]:size:' \
+        '--disk-convert[convert disk to another format]:fmt:(qcow2 raw vmdk vdi vhdx qed)' \
         '--disk-resize-commit[commit overlay into backing]' '--resize-commit[alias]' \
         '--disk-check[check disk image health]' '--disk-repair[repair disk image]' \
         '--luks-rekey[rotate LUKS disk key]' \

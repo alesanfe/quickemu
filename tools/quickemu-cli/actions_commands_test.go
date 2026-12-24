@@ -277,7 +277,7 @@ func TestDispatchTable(t *testing.T) {
 		"move_vm", "backup_vm", "backup_list", "trash_list",
 		"snapshot_create", "snapshot_apply", "snapshot_delete",
 		"snapshot_list", "snapshot_tree", "snapshot_verify",
-		"snapshot_cmd", "disk_compact", "disk_resize", "delete_disk",
+		"snapshot_cmd", "disk_compact", "disk_convert", "disk_resize", "delete_disk",
 		"export_vm", "import_vm", "backup_verify", "backup_restore",
 		"backup_prune", "trash_empty", "trash_restore", "vfio_scan",
 		"autostart_vm", "shortcut_create", "delete_shortcut",
