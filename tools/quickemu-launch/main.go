@@ -8,6 +8,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+
+	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
 type Conf map[string]string
@@ -79,12 +81,28 @@ func main() {
 		if len(os.Args) >= 6 {
 			fmt.Sscanf(os.Args[5], "%d", &launcherPid)
 		}
+		if len(os.Args) >= 7 {
+			reaperConfPath = os.Args[6]
+		}
 		reapVM(pid, os.Args[3], os.Args[4])
 		return
 	}
 	p := loadPlan()
 	if p == nil {
 		return // --validate already reported
+	}
+	// QE-438 hook_pre_start — fail-closed, and it must precede
+	// configure(): companion daemons (swtpm/virtiofsd) spawn there,
+	// so a hook abort afterwards would orphan them with no reaper to
+	// clean up. Run mode only — plan/dry-run never fires hooks. The
+	// error text carries the QE_NO_HOOKS escape hatch because this
+	// hook can brick every launch of the VM until fixed.
+	if p.runMode {
+		if herr := qelib.RunHook(qelib.HookPreStart, p.conf["hook_pre_start"],
+			p.vmname, p.vmdir, p.confPath, qelib.HookTimeout(p.conf["hook_timeout"])); herr != nil {
+			fmt.Fprintf(os.Stderr, "ERROR! %v — launch aborted (bypass with "+qelib.HookEnvNoHooks+"=1 or fix the hook)\n", herr)
+			os.Exit(1)
+		}
 	}
 	p.resolveHost()
 	p.configure()

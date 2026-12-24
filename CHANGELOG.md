@@ -5,6 +5,30 @@ Versioning follows the structured-contract version in `schemas/v1/`.
 
 ## Unreleased
 
+### Added — lifecycle hooks (QE-438)
+
+- **Four conf keys run shell commands at lifecycle points**:
+  `hook_pre_start` (fail-closed — nonzero exit or timeout aborts the
+  launch before QEMU spawns), `hook_post_start` (after the start
+  liveness probe, warn-only), `hook_pre_stop` (before user-initiated
+  stop/kill/shutdown/powerdown, warn-only — a broken hook must never
+  brick the ability to stop your own VM), and `hook_post_stop` (fired
+  by the reaper when the QEMU process is confirmed gone **however it
+  died** — quit, kill, ACPI, guest poweroff or crash — exactly once
+  per real stop, with the conf read at death time).
+- Hooks execute via `sh -c` with `QE_HOOK_EVENT`/`QE_VM_NAME`/
+  `QE_VM_DIR`/`QE_VM_CONF` in the environment, the VM dir as working
+  directory, and inherited stdout/stderr (the VM log for post_stop).
+  `hook_timeout` (seconds, default 30) caps each hook. They never run
+  in plan mode or under `--dry-run`.
+- **`QE_NO_HOOKS` escape hatch**: any non-empty value disables every
+  hook everywhere — necessary because a broken fail-closed pre_start
+  hook otherwise blocks every launch until the conf is edited; the
+  abort error message itself names the hatch.
+- Engine lives in qelib (launcher, CLI and reaper must not drift);
+  the reaper invocation gained the conf path as a positional arg
+  (same-binary re-exec — no version skew).
+
 ### Added — secondary disk lifecycle (QE-174/188, master backlog)
 
 - **`--create-disk name:size[:format]`**: creates a secondary image

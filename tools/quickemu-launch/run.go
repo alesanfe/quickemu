@@ -139,6 +139,14 @@ func runQEMU(confPath string, vmdir string, args []string, conf ...Conf) error {
 		fmt.Println(string(logB))
 		return fmt.Errorf("qemu died on start")
 	}
+	// QE-438 hook_post_start — warn-only: the VM is already running,
+	// a failing hook must not un-launch it.
+	if len(conf) > 0 {
+		if herr := qelib.RunHook(qelib.HookPostStart, conf[0]["hook_post_start"],
+			name, dir, confPath, qelib.HookTimeout(conf[0]["hook_timeout"])); herr != nil {
+			fmt.Printf(" - WARNING! %v\n", herr)
+		}
+	}
 	// publish instance identity (same JSON contract as vm_instance_publish):
 	// uuid + proc start-time + uid + command fingerprint, atomic 0600.
 	rt := filepath.Join(dir, name+".runtime.json")
@@ -180,7 +188,7 @@ func runQEMU(confPath string, vmdir string, args []string, conf ...Conf) error {
 	// Bash's disowned `while kill -0 $VM_PID` watcher. Re-exec self.
 	if self, err := os.Executable(); err == nil {
 		reaper := execCommand(self, "--reap",
-			fmt.Sprint(pid), dir, name, fmt.Sprint(os.Getpid()))
+			fmt.Sprint(pid), dir, name, fmt.Sprint(os.Getpid()), confPath)
 		reaper.Stdout, reaper.Stderr = logF, logF
 		detach(reaper)
 		if err := reaper.Start(); err == nil {
@@ -199,6 +207,10 @@ func runQEMU(confPath string, vmdir string, args []string, conf ...Conf) error {
 // drop the launcher's port-registry reservations at cleanup time —
 // _port_registry_release parity.
 var launcherPid int
+
+// reaperConfPath carries the conf location into the detached reaper
+// so post_stop hooks read the conf at death time (QE-438).
+var reaperConfPath string
 
 func reapVM(pid int, dir, name string) {
 	for alivePid(pid) {
@@ -269,6 +281,20 @@ func reapVM(pid int, dir, name string) {
 	// only emits for user-initiated stops.
 	inventoryTouchStopped(dir, name, pid)
 	qelib.AppendEvent(dir, name, pid, "vm.stopped", "")
+	// QE-438 hook_post_stop — the universal stop point: the reaper
+	// only reaches here when the process is genuinely gone AND the
+	// ownership guard proved no relaunch owns the dir now, so the
+	// hook fires exactly once per real stop, however the VM died
+	// (quit, kill, ACPI shutdown, guest poweroff, crash). Warn-only;
+	// stdout/stderr already land in the VM log. The conf is read at
+	// death time — hooks added while the VM ran still fire.
+	if reaperConfPath != "" {
+		hc := parseConf(reaperConfPath)
+		if herr := qelib.RunHook(qelib.HookPostStop, hc["hook_post_stop"],
+			name, dir, reaperConfPath, qelib.HookTimeout(hc["hook_timeout"])); herr != nil {
+			fmt.Printf("WARNING: %v\n", herr)
+		}
+	}
 }
 
 // inventoryTouchStopped: inventory_touch parity — upsert this

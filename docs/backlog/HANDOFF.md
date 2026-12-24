@@ -9,15 +9,24 @@
 | 952d422e | Protocolo de recuperación de snapshots end-to-end (repoint atómico, verify pre/post, auto-registro de overlays ghost); QE-361/362 vocabulario agentState (off/absent/active/no-channel/unknown) |
 | 81e6a7de | QE-264/258/256/265 — gramática `/tcp|/udp`, `--port-forward-*`, rangos de puertos persistentes, `--check-ports` |
 | da557ead | QE-174/188 — ciclo de vida de discos secundarios: `--create-disk`/`--attach-disk`/`--detach-disk`; QE-166 verificado ya existente |
+| 7c1b0346 | QE-438 hooks de ciclo de vida: pre_start fail-closed pre-configure, post_start, pre_stop warn-only, post_stop universal en reaper + QE_NO_HOOKS — QE-21 Automatización cerrado |
 
 ### Lo que queda (actualizado)
 
-1. **QE-438 hooks** — única feature grande restante. Diseño conservador ya propuesto
-   (abajo, sección sesión 9): conf keys hook_pre_start/post_start/pre_stop/post_stop,
-   fail-closed en pre_start, warn-only en post. Validar con el usuario.
+1. **QE-438 hooks — IMPLEMENTADO** (sesión 11). Diseño aplicado: pre_start en el
+   launcher fail-closed (abort antes del spawn, error nombra el escape hatch),
+   post_start warn-only tras la liveness probe, pre_stop warn-only en las acciones
+   de stop iniciadas por el usuario (--stop/--kill/--shutdown/--powerdown),
+   post_stop EN EL REAPER — punto universal que cubre quit/kill/ACPI/poweroff/crash,
+   exactamente una vez por muerte real gracias al ownership guard. hook_timeout
+   (default 30s) configurable; QE_NO_HOOKS desactiva todo (necesario porque un
+   pre_start fail-closed roto bloquea todos los arranques). Verificado end-to-end
+   con QEMU real: 5/5 asserts + pre_stop warn-only. Decisión de diseño clave:
+   pre_stop NO es fail-closed porque un hook roto no debe jamás impedir parar la VM.
 2. **QE-24 packaging verify**, **QE-25 registro de capacidades** (vago — interpretar),
    **QG-084..096 CI scheduling** y **reactivación de CI** — todos necesitan decisión
-   o entorno del usuario, sin cambios desde la sesión 9.
+   o entorno del usuario, sin cambios desde la sesión 9. **El backlog implementable
+   sin input del usuario está AGOTADO** salvo re-priorización del texto maestro.
 3. El texto maestro exacto se perdió del historial — los items se implementaron
    verificando el hueco real contra el código (interpretaciones documentadas en
    AUDIT.md). Si quedan items por priorizar, pedir al usuario que re-pegue el maestro.
@@ -37,7 +46,12 @@
   contrato VIEJO en otros ficheros del módulo (los guest tests pineaban
   "no guest-agent channel" pre-QE-361 en dos sitios distintos).
 - Forzar identidad solo cuando falte: b4ffe6b9 quedó con email equivocado por
-  un -c user.email innecesario. El correcto: alex.0002002@gmail.com.
+  un -c user.email innecesario. El correcto: alex.0002002@gmail.com. La config git
+  YA la tiene — nunca hace falta -c.
+- pgrep -f en smokes casa contra el propio wrapper bash -c que contiene el patrón —
+  falso positivo clásico. Verificar con pgrep -af antes de creer un ASSERT-FAIL.
+- Las VMs de smoke necesitan medio booteable: un disk blank sin iso= hace que el
+  launcher aborte ("You haven't specified a .iso...") antes de cualquier test.
 
 ---
 

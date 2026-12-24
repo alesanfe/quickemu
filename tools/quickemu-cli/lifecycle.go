@@ -152,6 +152,7 @@ func actResume() int {
 // A successful request records running→stopping (guest-shutdown) so a
 // later dead pid reconciles as a completed stop, never a crash.
 func actShutdown() int {
+	firePreStopHook()
 	rc := monitorAction("system_powerdown", "vm.shutdown-requested", "shutdown", "vm.shutdown")
 	if rc == 0 {
 		machineTransition(stStopping, "guest-shutdown", "quickemu-cli")
@@ -163,6 +164,7 @@ func actShutdown() int {
 // --shutdown (the GUI's batch stop sends this spelling); the envelope
 // reports `vm.powerdown` so the caller's command-match resolves.
 func actPowerdown() int {
+	firePreStopHook()
 	rc := monitorAction("system_powerdown", "vm.powerdown-requested", "powerdown", "vm.powerdown")
 	if rc == 0 {
 		machineTransition(stStopping, "guest-powerdown", "quickemu-cli")
@@ -234,6 +236,32 @@ var vmSharedOps = map[string]bool{
 	"backup-list": true, "backup-verify": true, "trash-list": true,
 }
 
+// firePreStopHook — QE-438: user-initiated stops (quit, kill, ACPI
+// powerdown) run hook_pre_stop before the request goes out. Warn-only
+// by design: a broken hook must never brick the user's ability to stop
+// their own VM — the opposite of fail-closed pre_start, where not
+// starting is the safe outcome. post_stop needs no wiring here: the
+// launcher's reaper fires it when the process is confirmed gone,
+// however the VM died.
+func firePreStopHook() {
+	if cli.dryRunFlag {
+		return
+	}
+	// A stopped VM has no stop to precede — without this gate the
+	// ACPI paths (shutdown/powerdown), which only discover the dead
+	// VM inside monitorAction, would fire the hook spuriously.
+	if !vmPidAlive() {
+		return
+	}
+	conf := confKV()
+	if herr := qelib.RunHook(qelib.HookPreStop, conf["hook_pre_stop"],
+		vmname(), vmdir(), cli.vmConf, qelib.HookTimeout(conf["hook_timeout"])); herr != nil {
+		// stderr in both output modes — a stray stdout line would
+		// corrupt the envelope stream JSON consumers parse.
+		fmt.Fprintln(os.Stderr, "WARNING! "+herr.Error())
+	}
+}
+
 func actStop(force bool) int {
 	// kill_vm gates on the pidfile alone, but going through the
 	// instance verify keeps a foreign or recycled pid safe from a
@@ -251,6 +279,7 @@ func actStop(force bool) int {
 		runtimeCleanup()
 		return 0
 	}
+	firePreStopHook()
 	if force {
 		machineTransition(stStopping, "quickemu-kill", "quickemu-cli")
 		killed := false

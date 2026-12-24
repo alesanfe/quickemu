@@ -146,6 +146,11 @@ loadvm=""         # boot straight into an in-disk memory snapshot tag
 resume_from=""    # resume from a suspend-to-disk file (gzip -dc source)
 incoming=""       # incoming live-migration URI: tcp:host:port|unix:path|rdma:host:port
 sandbox=""        # QEMU seccomp sandbox: on|strict|relaxed
+hook_pre_start="" # shell command before QEMU spawns — nonzero/timeout aborts the launch
+hook_post_start=""# shell command after the start liveness probe (warn-only)
+hook_pre_stop=""  # shell command before user-initiated stop/powerdown (warn-only)
+hook_post_stop="" # shell command when the QEMU process is gone (warn-only, VM log)
+hook_timeout=""   # per-hook timeout in seconds (default 30)
 
 # --- disk ---
 disk_compress=""  # qcow2 compression at create time: zlib|zstd
@@ -536,6 +541,39 @@ Since Quickemu 2.2.0 a software emulated TPM device can be added to
 guest virtual machines. Just add `tpm="on"` to your VM configuration.
 `quickget` will automatically add this line to Windows 11 virtual
 machines.
+
+## Lifecycle hooks (QE-438)
+
+The four hook keys run shell commands (`sh -c`) at lifecycle points:
+
+- `hook_pre_start` — in the launcher, before anything spawns at all:
+  it runs ahead of the configure phase so even the companion daemons
+  (swtpm, virtiofsd) never start when it fails. **Fail-closed**: a
+  nonzero exit or timeout aborts the launch. Use for preconditions:
+  host resource checks, mounts, network setup the guest depends on.
+- `hook_post_start` — after the start liveness probe passes. Warn-only:
+  the VM is already running, a failing hook never un-launches it.
+- `hook_pre_stop` — before user-initiated stops (`--stop`, `--kill`,
+  `--shutdown`, `--powerdown`). Warn-only by design: a broken hook must
+  never brick your ability to stop your own VM. Does not fire when the
+  guest powers itself off or crashes — nothing initiated that stop.
+- `hook_post_stop` — fired by the reaper when the QEMU process is
+  confirmed gone, **however it died** (quit, kill, ACPI shutdown, guest
+  poweroff, crash) — exactly once per real stop. The conf is read at
+  death time, so hooks added while the VM ran still fire. Output lands
+  in the VM log. Warn-only.
+
+Every hook receives `QE_HOOK_EVENT` (pre_start|post_start|pre_stop|
+post_stop), `QE_VM_NAME`, `QE_VM_DIR` and `QE_VM_CONF` in its
+environment, runs with the VM directory as working directory, and
+inherits the caller's stdout/stderr. `hook_timeout` caps each hook in
+seconds (default 30) — raise it for backup-style hooks. Setting the
+environment variable `QE_NO_HOOKS` disables every hook everywhere —
+the escape hatch when a fail-closed pre_start hook itself is broken
+(the abort error mentions it).
+
+Hooks never run in plan mode or under `--dry-run`. Keep in mind a
+.conf with hooks is executable code: only launch confs you trust.
 
 # AUTHORS
 

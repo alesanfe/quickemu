@@ -32,7 +32,7 @@ tracker de ejecución. Prioridades y orden: las fases del propio backlog.
 | QE-18 Importación | **OK** (verificado sesión 9) | import existe + detección de SO implementada y verificada: OVA lee OVF OperatingSystemSection (ovaGuessOS → windows/macos/linux con fallback Info; test tabla 9 casos en ova_osdetect_test.go); archivos .quickvm.tar.gz portan su conf original (detección innecesaria); detección desde imagen de disco desnuda: evaluado-descartado — territorio libguestfs, dependencia masiva fuera de scope |
 | QE-19 Diagnóstico/logs | **OK** (verificado sesión 9) | journal de operaciones + quickreport + rotación de logs implementada (QE-104: <vm>.log.jsonl rota a 8 MiB con una generación .1 — decisión deliberada de retención acotada, no ausencia) + métricas Prometheus en /metrics (QE-101) |
 | QE-20 Seguridad | OK | threat model STRIDE + 14 mitigaciones implementadas y testeadas (tar-slip, PID reuse, etc.) |
-| QE-21 Automatización | PARCIAL | TOML declarativo + quickemu-env (orquestación multi-VM con DAG); hooks/programación ausentes |
+| QE-21 Automatización | OK | TOML declarativo + quickemu-env (orquestación multi-VM con DAG); **QE-438 hooks implementados**: hook_pre_start (fail-closed) / hook_post_start / hook_pre_stop / hook_post_stop (reaper universal — muerte por cualquier causa) + hook_timeout + QE_NO_HOOKS. Programación temporal (cron-style) no forma parte del diseño — queda fuera de scope documentado |
 | QE-22 Plataformas | OK/PARCIAL | platform-matrix.md existe; linux amd64/arm64 + macOS + WSL documentados |
 | QE-23 Pruebas | OK | 2482 tests + 21 fuzz + e2e provisioning real con QEMU; CI roto es el hueco crítico |
 | QE-24 Distribución | PARCIAL | release.yml existe; nfpm/nix/tarballs heredados: verificar contra Go |

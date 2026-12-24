@@ -257,3 +257,15 @@ detach-disk matches by path part — `data.qcow2` also detaches
 `data.qcow2:raw` — removes the entry, and always keeps the image
 file (deletion is the user's call). Both honor --dry-run and emit
 `conf`, `key`, `resulting` in the envelope.
+
+## Lifecycle hooks — conf keys hook_pre/post_start, hook_pre/post_stop (QE-438)
+
+No CLI surface: hooks are conf keys documented in quickemu_conf(5).
+pre_start is fail-closed (aborts the launch, error names the
+QE_NO_HOOKS escape hatch); everything else is warn-only. pre_stop
+fires only on user-initiated stop paths (--stop/--kill/--shutdown/
+--powerdown); post_stop fires in the reaper for every real process
+death, however caused, exactly once per stop (the ownership guard
+suppresses it when a relaunch already owns the dir). Hooks never run
+in plan mode or under --dry-run; QE_NO_HOOKS=<non-empty> disables
+them everywhere. hook_timeout (seconds, default 30) caps execution.
