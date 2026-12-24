@@ -65,6 +65,12 @@ Versioning follows the structured-contract version in `schemas/v1/`.
   journal is confirmed `cancelled` with an `OPERATION_CANCELLED` error
   envelope. Terminal journal states are one-way, so a completion that
   races the cancellation can never be silently flipped back
+- Unified disk subcommand (QE-09 follow-up): `--disk <op>` follows the
+  `--snapshot` grammar for every disk verb — `compact`, `convert <fmt>`,
+  `resize <sz>`, `resize-commit`, `check`, `repair`. A pure alias layer
+  over the canonical `--disk-*` flags: both spellings dispatch the same
+  internal action so locks, dry-run plans and error codes can never
+  drift apart (equivalence pinned by parse-level tests)
 - Hugepages-backed guest memory (QE-06/07): conf key `hugepages="true"`
   (first hugetlbfs mount, usually /dev/hugepages) or `hugepages="/path"`
   (explicit mount). Validation is reasoned and fatal before spawn —

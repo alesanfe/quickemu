@@ -175,6 +175,9 @@ You can also pass optional parameters
 **--full**
 :   With '--clone', copy the disk fully instead of using a backing file
 
+**--disk \\<op\\>**
+:   Unified disk operation — the '--snapshot'-style grammar for every disk verb: 'compact', 'convert \<fmt\>', 'resize \<sz\>', 'resize-commit', 'check', 'repair'. A pure alias of the individual '--disk-*' flags below: both spellings share locks, dry-run plans and error codes
+
 **--disk-resize \\<size\\>**
 :   Resize the VM disk (e.g. 32G). Grow the partition/filesystem inside the guest afterwards.
 

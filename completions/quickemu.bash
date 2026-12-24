@@ -7,7 +7,7 @@ _quickemu() {
     opts="--access --autostart --batch --backup --backup-incr --backup-incr-list \
 --backup-list --backup-prune --backup-restore --backup-verify --braille \
 --capabilities --check --clone --cpu-pinning --delete --delete-disk \
---delete-plan --delete-shortcut --delete-vm --disk-compact --disk-check \
+--delete-plan --delete-shortcut --delete-vm --disk --disk-compact --disk-check \
 --disk-convert \
 --disk-repair --disk-resize \
 --disk-resize-commit --display --doctor --dry-run --echo --events --export \
@@ -54,6 +54,7 @@ _quickemu() {
         --sound-duplex)   COMPREPLY=($(compgen -W "hda-micro hda-duplex hda-output" -- "${cur}")); return 0;;
         --viewer)         COMPREPLY=($(compgen -W "spicy remote-viewer none" -- "${cur}")); return 0;;
         --profile)        COMPREPLY=($(compgen -W "windows-gaming linux-desktop server minimal ci" -- "${cur}")); return 0;;
+        --disk)           COMPREPLY=($(compgen -W "compact convert resize resize-commit check repair" -- "${cur}")); return 0;;
         --trash-restore|--op-status|--op-watch|--op-cancel|--plan-id)
                           COMPREPLY=($(compgen -f -- "${cur}")); return 0;;
         --move|--linked-clone|--into|--public-dir)

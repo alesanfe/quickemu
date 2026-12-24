@@ -417,6 +417,42 @@ func parseVMOpFlags(p *argParser, a string) bool {
 	case "--disk-repair":
 		cli.extra["disk-check"] = "--repair"
 		cli.actions = append(cli.actions, "disk_check")
+	case "--disk":
+		// Unified disk subcommand (QE-09 follow-up): the grammar
+		// --snapshot established — one flag, the operation as its
+		// value. Pure alias layer: every op maps onto the canonical
+		// action the individual flags already dispatch, so both
+		// spellings share locks, dry-run plans and error codes.
+		op := p.val()
+		diskOpArg := func() string {
+			v := p.val()
+			if v == "" || strings.HasPrefix(v, "--") {
+				fmt.Fprintf(os.Stderr, "ERROR! '--disk %s' needs a value.\n", op)
+				os.Exit(1)
+			}
+			return v
+		}
+		switch op {
+		case "compact":
+			cli.actions = append(cli.actions, "disk_compact")
+		case "convert":
+			cli.extra["disk-convert"] = diskOpArg()
+			cli.actions = append(cli.actions, "disk_convert")
+		case "resize":
+			cli.extra["disk-resize"] = diskOpArg()
+			cli.actions = append(cli.actions, "disk_resize")
+		case "resize-commit":
+			cli.actions = append(cli.actions, "disk_resize_commit")
+		case "check":
+			cli.extra["disk-check"] = ""
+			cli.actions = append(cli.actions, "disk_check")
+		case "repair":
+			cli.extra["disk-check"] = "--repair"
+			cli.actions = append(cli.actions, "disk_check")
+		default:
+			fmt.Fprintf(os.Stderr, "ERROR! unknown '--disk' operation %q (valid: compact convert resize resize-commit check repair).\n", op)
+			os.Exit(1)
+		}
 	case "--luks-rekey":
 		cli.actions = append(cli.actions, "luks_rekey")
 	case "--wol":

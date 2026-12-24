@@ -107,6 +107,7 @@ complete -c quickemu -l profile -x -a 'windows-gaming linux-desktop server minim
 complete -c quickemu -l profile-list -d 'List hardware profiles'
 complete -c quickemu -l profile-save -r -d 'Save VM hardware as profile'
 complete -c quickemu -l profile-delete -r -d 'Delete a user profile'
+complete -c quickemu -l disk -x -a 'compact convert resize resize-commit check repair' -d 'Unified disk operation'
 complete -c quickemu -l display -x -a 'gtk sdl spice spice-app cocoa vnc none' -d 'Display backend'
 complete -c quickemu -l viewer -x -a 'spicy remote-viewer none' -d 'SPICE viewer'
 complete -c quickemu -l monitor -x -a 'socket telnet none' -d 'Monitor type'

@@ -345,3 +345,43 @@ func TestSSHParseConfigErrors(t *testing.T) {
 		})
 	}
 }
+
+// The unified --disk subcommand is a pure alias layer: each spelling
+// must produce byte-identical actions and extras as its canonical
+// flag — anything less and the two surfaces would drift apart.
+func TestDiskSubcommandAliasEquivalence(t *testing.T) {
+	pairs := []struct {
+		name      string
+		canonical []string
+		unified   []string
+	}{
+		{"compact", []string{"--disk-compact"}, []string{"--disk", "compact"}},
+		{"convert", []string{"--disk-convert", "raw"}, []string{"--disk", "convert", "raw"}},
+		{"resize", []string{"--disk-resize", "20G"}, []string{"--disk", "resize", "20G"}},
+		{"resize-commit", []string{"--disk-resize-commit"}, []string{"--disk", "resize-commit"}},
+		{"check", []string{"--disk-check"}, []string{"--disk", "check"}},
+		{"repair", []string{"--disk-repair"}, []string{"--disk", "repair"}},
+	}
+	for _, tc := range pairs {
+		t.Run(tc.name, func(t *testing.T) {
+			resetCLI(t)
+			parseArgs(append([]string{"--vm", "x.conf"}, tc.canonical...))
+			wantActions := append([]string{}, cli.actions...)
+			wantExtra := map[string]string{}
+			for k, v := range cli.extra {
+				wantExtra[k] = v
+			}
+			resetCLI(t)
+			parseArgs(append([]string{"--vm", "x.conf"}, tc.unified...))
+			if len(cli.actions) != len(wantActions) ||
+				(len(cli.actions) > 0 && cli.actions[0] != wantActions[0]) {
+				t.Fatalf("actions diverge: canonical %v unified %v", wantActions, cli.actions)
+			}
+			for k, v := range wantExtra {
+				if cli.extra[k] != v {
+					t.Fatalf("extra[%q] diverges: canonical %q unified %q", k, v, cli.extra[k])
+				}
+			}
+		})
+	}
+}

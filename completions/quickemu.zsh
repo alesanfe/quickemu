@@ -67,6 +67,7 @@ _quickemu() {
         '--profile-list[list hardware profiles]' \
         '--profile-save[save VM hardware as profile]:name:' \
         '--profile-delete[delete a user profile]:name:' \
+        '--disk[unified disk operation]:op:(compact convert resize resize-commit check repair)' \
         '--display[display backend]:display:(gtk sdl spice spice-app cocoa vnc none)' \
         '--viewer[SPICE viewer]:viewer:(spicy remote-viewer none)' \
         '--monitor[monitor type]:type:(socket telnet none)' \

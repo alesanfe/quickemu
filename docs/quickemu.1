@@ -187,6 +187,13 @@ clone\(aqs conf afterwards if needed.
 With \(aq\-\-clone\(aq, copy the disk fully instead of using a backing
 file
 .TP
+\f[B]\-\-disk \(rs<op\(rs>\f[R]
+Unified disk operation \(em the \(aq\-\-snapshot\(aq\-style grammar for
+every disk verb: \(aqcompact\(aq, \(aqconvert <fmt>\(aq, \(aqresize
+<sz>\(aq, \(aqresize\-commit\(aq, \(aqcheck\(aq, \(aqrepair\(aq.
+A pure alias of the individual \(aq\-\-disk\-*\(aq flags below: both
+spellings share locks, dry\-run plans and error codes
+.TP
 \f[B]\-\-disk\-resize \(rs<size\(rs>\f[R]
 Resize the VM disk (e.g.
 32G).
