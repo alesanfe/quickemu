@@ -27,6 +27,9 @@ Versioning follows the structured-contract version in `schemas/v1/`.
   write-free.
 
 ### Added
+- quickemu-net `status`/`ls` honor `--format json` (or `OUTPUT_FORMAT=json`)
+  with v1 envelopes (`net.status`/`net.list`) — closing the last non-JSON
+  query surface in the tool family (QE-013..017)
 - v1 API pagination (`limit`/`offset`, bounded at 1000) for VM and
   operation listings, plus opt-in VM filters by state, guest OS and
   location; query-less `/v1/vms` responses keep the legacy registry shape

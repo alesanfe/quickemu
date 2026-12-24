@@ -45,7 +45,8 @@ usage: quickemu-net create NAME [--subnet CIDR] [--no-dhcp]
        quickemu-net expose NAME --port P --to HOST:PORT
        quickemu-net edit NAME [--subnet CIDR] [--dhcp on|off]
        quickemu-net doctor
-       quickemu-net ls`)
+       quickemu-net ls
+status and ls honor --format json (or OUTPUT_FORMAT=json) with the v1 envelope.`)
 	return 64
 }
 
@@ -57,6 +58,22 @@ func run(argv []string) int {
 	}
 	// Every name-taking verb resolves the name into socket/state/fwd
 	// paths under netsDir — reject anything that is not a single
+	// QE-013..017: --format json (trailing flag) or OUTPUT_FORMAT env
+	// (the family convention) switches query verbs to v1 envelopes.
+	jsonOut := os.Getenv("OUTPUT_FORMAT") == "json"
+	var rest []string
+	for i := 0; i < len(argv); i++ {
+		if argv[i] == "--format" && i+1 < len(argv) {
+			if argv[i+1] == "json" {
+				jsonOut = true
+			}
+			i++
+			continue
+		}
+		rest = append(rest, argv[i])
+	}
+	argv = rest
+
 	// safe path component before a handler can build one.
 	switch argv[1] {
 	case "agent", "create", "tap", "status", "destroy", "exec",
@@ -95,14 +112,35 @@ func run(argv []string) int {
 			fmt.Println("ERROR!", err)
 			return 1
 		}
+		agentOK := strings.HasPrefix(rep, "ok")
+		if jsonOut {
+			qelib.EmitOK("net.status", "quickemu-net", map[string]any{
+				"name": s.Name, "subnet": s.Subnet, "gateway": s.Gateway,
+				"bridge": s.Bridge, "dhcp": s.DHCP, "agentPid": s.Pid,
+				"agentAlive": agentOK,
+			})
+			return 0
+		}
 		fmt.Printf("%s: %s bridge=%s dhcp=%v agent=%d\n",
 			s.Name, s.Subnet, s.Bridge, s.DHCP, s.Pid)
-		if !strings.HasPrefix(rep, "ok") {
+		if !agentOK {
 			fmt.Println("agent:", rep)
 		}
 		return 0
 	case "ls":
-		for _, s := range listNets() {
+		nets := listNets()
+		if jsonOut {
+			rows := make([]map[string]any, 0, len(nets))
+			for _, s := range nets {
+				rows = append(rows, map[string]any{
+					"name": s.Name, "subnet": s.Subnet, "gateway": s.Gateway,
+					"bridge": s.Bridge, "dhcp": s.DHCP, "agentPid": s.Pid,
+				})
+			}
+			qelib.EmitOK("net.list", "quickemu-net", map[string]any{"networks": rows})
+			return 0
+		}
+		for _, s := range nets {
 			fmt.Printf("%s: %s bridge=%s dhcp=%v agent=%d\n",
 				s.Name, s.Subnet, s.Bridge, s.DHCP, s.Pid)
 		}
