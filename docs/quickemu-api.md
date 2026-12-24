@@ -60,6 +60,7 @@ Observed codes: `INVALID_ARGUMENT`, `NOT_FOUND`, `UNAUTHORIZED`,
 | `GET /v1/stats` | yes | Host-side structured stats |
 | `GET /v1/ops` | yes | Cross-VM operation journal; `limit`/`offset` pagination |
 | `GET /v1/ops/{id}` | yes | One operation record |
+| `DELETE /v1/ops/{id}` | yes | Cancel the operation (uniform cancellation: SIGTERM to the registered worker, rollback of partial output, journal confirmed `cancelled`); 409 when already terminal |
 | `GET /v1/capabilities` | yes | Endpoint list + schema info for feature detection |
 | `POST /v1/vm-cmd/{name}` | token | Run a whitelisted mutating op (below) |
 | `GET /metrics` | yes | Prometheus text scrape |

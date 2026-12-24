@@ -83,3 +83,25 @@ spellings in `data.dryRunOperations`; the current list is `start`,
 `backup-restore`, `backup-prune`, `import`, `ova-import`, `ova-export`,
 `autostart`, `shortcut`, `delete-shortcut`, `trash-empty`,
 `trash-restore`, `wol` and `snapshot`.
+
+## Operation cancellation
+
+`--op-cancel <id>` (and `DELETE /v1/ops/{id}` on the API) is the uniform
+cancellation surface for journaled operations. The contract:
+
+- The journal records the worker's pid (`workerPid`); cancel SIGTERMs
+  it after the same ownership proof the pidfile consumers require, and
+  the journal moves to `cancelRequested`.
+- The worker aborts promptly: in-flight converter subprocesses
+  (qemu-img) are killed rather than orphaned, streaming reads/writes
+  fail fast, partial artifacts (truncated archives, staging dirs,
+  half-imported VM directories and their confs) are removed, and the
+  journal is confirmed `cancelled` — terminal. The operation exits 1
+  with error code `OPERATION_CANCELLED`.
+- Cancellation is best-effort before the operation's commit point. An
+  operation that completes first reports completion; terminal journal
+  states are one-way and never flip back. The artifact is always
+  either complete or absent — never half-written.
+- An op whose journal entry shows no live worker (crashed or never
+  started) is marked `cancelled` immediately without signalling
+  anything.

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -208,8 +207,9 @@ func ovaExtract(tr *tar.Reader, tmp string) {
 		if err != nil {
 			die("IMPORT_FAILED", err.Error())
 		}
-		if _, err := io.Copy(out, tr); err != nil {
+		if _, err := io.Copy(cancelWriter{out}, tr); err != nil {
 			out.Close()
+			opCheckCancel()
 			die("IMPORT_FAILED", "corrupt archive member '"+h.Name+"'")
 		}
 		out.Close()
@@ -236,8 +236,9 @@ func ovaVerifyMF(tmp, mf string, warn *[]string) {
 			die("BAD_MANIFEST", "manifest lists missing member "+m[1])
 		}
 		h := sha256.New()
-		io.Copy(h, f)
+		io.Copy(h, cancelReader{f})
 		f.Close()
+		opCheckCancel()
 		if !strings.EqualFold(hex.EncodeToString(h.Sum(nil)), m[2]) {
 			die("BAD_MANIFEST", "checksum mismatch on "+m[1])
 		}
@@ -279,6 +280,7 @@ func opOvaImport(opVmdir string, args []string) int {
 		die("ALREADY_EXISTS", base+" already exists")
 	}
 	opID := opNew(opVmdir, "import", base)
+	armOpCancel(opVmdir, opID)
 	opSet(opVmdir, opID, "running", 10)
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		die("IMPORT_FAILED", err.Error())
@@ -288,6 +290,7 @@ func opOvaImport(opVmdir string, args []string) int {
 		die("IMPORT_FAILED", err.Error())
 	}
 	defer os.RemoveAll(tmp)
+	opCancelCleanup(tmp)
 	ovaExtract(tar.NewReader(f), tmp)
 	opSet(opVmdir, opID, "running", 40)
 	var warnings []string
@@ -323,13 +326,19 @@ func opOvaImport(opVmdir string, args []string) int {
 	if err := os.MkdirAll(vmDir, 0o755); err != nil {
 		die("IMPORT_FAILED", err.Error())
 	}
+	// Cancellation rolls the whole import back: the VM did not exist
+	// before the op (collisions were validated), so the partial
+	// disk.qcow2 plus the created dir are the cleanup. The conf lands
+	// later and is registered when written.
+	opCancelCleanup(vmDir)
 	dstDisk := filepath.Join(vmDir, "disk.qcow2")
 	opSet(opVmdir, opID, "running", 55)
 	// Every OVA disk flavour goes through qemu-img: streamOptimized/
 	// monolithic vmdk, vdi, vhd all read; output is always qcow2.
-	conv := exec.Command("qemu-img", "convert", "-O", "qcow2", srcDisk, dstDisk)
+	conv := opCommand("qemu-img", "convert", "-O", "qcow2", srcDisk, dstDisk)
 	conv.Stdout, conv.Stderr = os.Stdout, os.Stderr
 	if err := conv.Run(); err != nil {
+		opCheckCancel()
 		os.RemoveAll(vmDir)
 		die("IMPORT_FAILED", "qemu-img convert: "+err.Error())
 	}
@@ -354,7 +363,9 @@ func opOvaImport(opVmdir string, args []string) int {
 		conf = append(conf, `network="bridge"`)
 	}
 	confPath := filepath.Join(destDir, base+".conf")
+	opCancelCleanup(confPath)
 	if err := os.WriteFile(confPath, []byte(strings.Join(conf, "\n")+"\n"), 0o644); err != nil {
+		opCheckCancel()
 		os.RemoveAll(vmDir)
 		die("IMPORT_FAILED", err.Error())
 	}

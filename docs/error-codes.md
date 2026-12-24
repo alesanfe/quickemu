@@ -11,6 +11,7 @@ a schema bump.
 | `PLAN_EXPIRED` | the execution plan's deadline passed | no — replan |
 | `PLAN_MISMATCH` | plan arguments differ from current state | no — replan |
 | `OPERATION_NOT_FOUND` | no journal entry for the requested operation | yes — replan |
+| `OPERATION_CANCELLED` | op cancelled via `operation cancel`/`DELETE /v1/ops/<id>` — partial output removed | yes — retry the op |
 | `OPERATION_INTERRUPTED` | op worker died mid-operation | inspect `op-* status` |
 | `OPERATION_ROLLBACK` | op failed and was rolled back | no — retry the op |
 | `OP_CORRUPT` | journal entry unreadable | no — manual cleanup |

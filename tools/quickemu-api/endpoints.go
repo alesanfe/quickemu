@@ -1,7 +1,9 @@
 // endpoints.go: the QE-080–083 surface — host/vm stats, the ops
 // journal view, per-VM events and the capabilities record. Everything
-// here is read-only; mutations stay behind /v1/vm-cmd (the CLI
-// boundary enforces locks and the state machine).
+// here is read-only except DELETE /v1/ops/<id> — operation control,
+// not a VM mutation: it proxies the same cancel verb the CLI exposes
+// and needs neither locks nor the state machine. VM mutations stay
+// behind /v1/vm-cmd (the CLI boundary enforces both).
 package main
 
 import (
@@ -65,6 +67,11 @@ func handleOps(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleOpByID: GET /v1/ops/<id> — one operation's record.
+// DELETE /v1/ops/<id> — cancel it: same uniform cancellation the CLI
+// exposes, proxied to the quickemu-ops binary (the ownership proof and
+// the SIGTERM to the registered worker pid live there — reimplementing
+// either here would drift). Operation control is not a VM mutation, so
+// it does not go through /v1/vm-cmd: no lock or state machine applies.
 func handleOpByID(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, "/v1/ops/")
 	if badOpID(id) {
@@ -74,6 +81,37 @@ func handleOpByID(w http.ResponseWriter, r *http.Request) {
 	o := findOp(id)
 	if o == nil {
 		write(w, 404, map[string]any{"errors": []any{map[string]any{"code": "NOT_FOUND"}}})
+		return
+	}
+	switch r.Method {
+	case "GET", "":
+		write(w, 200, map[string]any{"data": o})
+	case "DELETE":
+		handleOpCancel(w, o)
+	default:
+		write(w, 405, map[string]any{"errors": []any{map[string]any{"code": "METHOD_NOT_ALLOWED"}}})
+	}
+}
+
+// handleOpCancel runs the cancel verb against the operation's own
+// journal dir. A terminal op is a conflict, not an error — the user
+// asked for a state the operation is already past.
+func handleOpCancel(w http.ResponseWriter, o *opRec) {
+	if !opActive(o.State) {
+		write(w, 409, map[string]any{"errors": []any{map[string]any{
+			"code": "OP_FINISHED", "message": "operation already finished (" + o.State + ")"}}})
+		return
+	}
+	// <vmdir>/ops/<id>.json — the journal dir is the vmdir two levels up.
+	vmdir := filepath.Dir(filepath.Dir(o.File))
+	out, err := runCmd("quickemu-ops", "cancel", "--vmdir", vmdir, "--id", o.OperationID)
+	if err != nil {
+		write(w, 500, map[string]any{"errors": []any{map[string]any{
+			"code": "OP_CANCEL", "message": strings.TrimSpace(out)}}})
+		return
+	}
+	if updated := findOp(o.OperationID); updated != nil {
+		write(w, 200, map[string]any{"data": updated})
 		return
 	}
 	write(w, 200, map[string]any{"data": o})

@@ -42,6 +42,17 @@ Versioning follows the structured-contract version in `schemas/v1/`.
   `DRY_RUN_UNSUPPORTED`; QEMU launch plans probe ports/vsock CIDs
   without writing reservations, VM/socket scaffolding, SPICE TLS material,
   managed-network TAPs or derivative CLI configs
+- Uniform operation cancellation (QE-009): journaled vm ops (export,
+  import, OVA import/export) now register their worker pid in the
+  journal, so `operation cancel`/`--op-cancel`/`DELETE /v1/ops/<id>`
+  actually SIGTERMs the worker instead of only flipping the journal
+  while the operation ran to completion behind the user's back. Workers
+  trap the signal and abort promptly — in-flight qemu-img converters
+  are killed (no orphans), truncated archives and half-imported VM
+  directories are removed, streaming reads/writes fail fast, and the
+  journal is confirmed `cancelled` with an `OPERATION_CANCELLED` error
+  envelope. Terminal journal states are one-way, so a completion that
+  races the cancellation can never be silently flipped back
 - SECURITY.md, CODE_OF_CONDUCT.md, threat-model, supported-platforms,
   error-codes, adapter-contract docs (QE-09/04/03 governance)
 - `quickget --minimum-trust <A-E>` — enforce source integrity policy

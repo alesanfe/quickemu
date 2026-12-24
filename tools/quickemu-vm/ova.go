@@ -173,6 +173,7 @@ func opOvaExport(dir string, args []string) int {
 		return ovaExportDry(dir, name, parent, out)
 	}
 	opID := opNew(dir, "export", name)
+	armOpCancel(dir, opID)
 	opSet(dir, opID, "running", 10)
 	vmStoppedOrDie(dir, "exporting")
 
@@ -198,14 +199,18 @@ func opOvaExport(dir string, args []string) int {
 		die("EXPORT_FAILED", err.Error())
 	}
 	defer os.RemoveAll(tmp)
+	// os.Exit skips the defer — cancellation removes the staging dir
+	// and any partial output explicitly through the registered cleanup.
+	opCancelCleanup(tmp, out)
 	opSet(dir, opID, "running", 25)
 
 	diskFile := name + "-disk1.vmdk"
 	vmdk := filepath.Join(tmp, diskFile)
-	conv := exec.Command("qemu-img", "convert", "-O", "vmdk",
+	conv := opCommand("qemu-img", "convert", "-O", "vmdk",
 		"-o", "subformat=streamOptimized", src, vmdk)
 	conv.Stdout, conv.Stderr = os.Stdout, os.Stderr
 	if err := conv.Run(); err != nil {
+		opCheckCancel()
 		die("EXPORT_FAILED", "qemu-img convert: "+err.Error())
 	}
 	opSet(dir, opID, "running", 70)
@@ -241,7 +246,8 @@ func opOvaExport(dir string, args []string) int {
 		}
 		defer f.Close()
 		h := sha256.New()
-		io.Copy(h, f)
+		io.Copy(h, cancelReader{f})
+		opCheckCancel()
 		return fmt.Sprintf("%x", h.Sum(nil))
 	}
 	mf := fmt.Sprintf("SHA256(%s)= %s\nSHA256(%s)= %s\n",
@@ -253,6 +259,7 @@ func opOvaExport(dir string, args []string) int {
 	opSet(dir, opID, "running", 85)
 
 	if err := writeOva(out, tmp, []string{name + ".ovf", name + ".mf", diskFile}); err != nil {
+		opCheckCancel()
 		die("EXPORT_FAILED", err.Error())
 	}
 	opDone(dir, opID)
@@ -329,7 +336,7 @@ func writeOva(out, tmp string, members []string) error {
 		return err
 	}
 	defer f.Close()
-	tw := tar.NewWriter(f)
+	tw := tar.NewWriter(cancelWriter{f})
 	for _, m := range members {
 		fp := filepath.Join(tmp, m)
 		st, err := os.Stat(fp)

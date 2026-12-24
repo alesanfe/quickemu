@@ -5,7 +5,20 @@ documento. El usuario tiene el backlog maestro completo (1.421 items:
 QE-001..560, QG-001..100, GUI-001..825, INT-001..036) — pedírselo si hace
 falta el texto exacto de algún item; el AUDIT.md ya tiene el estado por épico.
 
-## Estado del programa (2026-12-24, quinta sesión — QE-021 completado)
+## Estado del programa (sexta sesión — QE-009 cancelación uniforme real)
+
+- QE-009 implementado DE VERDAD: la cancelación uniforme ya no es
+  fachada. Workers journalizados registran pid, atrapan SIGTERM, matan
+  hijos qemu-img vía contexto (race-free), limpian artefactos parciales
+  y confirman `cancelled`; API expone `DELETE /v1/ops/{id}`. Detalles en
+  AUDIT.md sesión 6. Verificación WSL verde (qespec cancel x3, vm, ops,
+  api completos).
+- Bug real de CI descubierto gracias a act: el pin de setup-go v5
+  `4b73464b...` usado en 9 workflows NO EXISTE upstream (404) — esos
+  workflows habrían fallado igualmente en GitHub. Fix separado repin a
+  v6 (el SHA que go.yml ya usa). Verificación del fix con act pendiente
+  al final de esta sesión.
+- Estado anterior (quinta sesión — QE-021 completado):
 
 - QE-021 queda COMPLETO: planes dry-run sin escritura para toda la
   superficie de mutaciones de filesystem de quickemu-vm, incluida la

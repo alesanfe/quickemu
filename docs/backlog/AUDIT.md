@@ -50,7 +50,7 @@ tracker de ejecución. Prioridades y orden: las fases del propio backlog.
 | QE-006 IDs únicos de operación | OK | journal de operaciones (`OPERATION_NOT_FOUND`, `op-* status`) |
 | QE-007 eventos de progreso | PARCIAL | progreso en ops transaccionales; eventos streaming: verificar |
 | QE-008 consultar estado de operación | OK | `op-* status` documentado en error-codes |
-| QE-009 cancelar operaciones | OK | quickemu-ops journal incluye `cancel` (AGENTS.md: new/set/done/fail/status/watch/cancel) |
+| QE-009 cancelar operaciones | OK (sesión 6) | implementación real en sesión 6: la fila antigua era fachada — existía el verbo pero los workers journalizados no registraban pid ni atrapaban SIGTERM |
 | QE-010 consulta de capacidades | OK | `GET /v1/capabilities` en quickemu-api/endpoints.go (verificado 2026-12-23) |
 | QE-011/012 versiones | PARCIAL | --version en tools; exposición JSON unificada pendiente |
 | QE-013..017 salida JSON por dominio | PARCIAL | API REST cubre VM/cmds; storage/red/catálogo JSON: parcial |
@@ -494,3 +494,81 @@ por módulo):
    — RESUELTO en sesión 4 con el backlog maestro proporcionado por el usuario.
 6. Decidir estrategia de health checks de catálogo ante la limitación de
    schedules en forks (QG-084..096) — sigue siendo una decisión del usuario.
+
+
+## Sesión 6 — QE-009/QE-01: cancelación uniforme real + CI local con act + fix de pins rotos
+
+### Cancelación uniforme (QE-009 implementado de verdad)
+
+La auditoría de la sesión reveló que la fila "OK" era una **fachada**:
+existía el verbo `cancel` en quickemu-ops (con prueba de ownership y
+SIGTERM) pero los workers journalizados de quickemu-vm:
+
+1. **nunca registraban `workerPid`** — `opCancel` encontraba "no live
+   worker", marcaba el journal `cancelled` y la operación seguía
+   corriendo hasta completarse a espaldas del usuario;
+2. no atrapaban SIGTERM — una señal real los mataba a mitad de escritura
+   dejando artefactos corruptos y el journal en `cancelRequested` eterno;
+3. nada mataba a los hijos qemu-img — conversores huérfanos escribiendo
+   minutos tras la cancelación.
+
+Implementación:
+
+- `tools/quickemu-vm/cancel.go` — primitiva compartida: `armOpCancel`
+  (registro + trap SIGTERM + contexto cancelable), `opCommand`
+  (constructor de subprocesos ligado al contexto — race-free por
+  construcción: un hijo lanzado tras el disparo muere en Start),
+  `cancelWriter`/`cancelReader` (streams que abortan en un buffer),
+  `opCancelCleanup`/`opCancelFinalize` (rollback de artefactos parciales
+  con guardia de terminalidad: la finalización desarma la limpieza),
+  `opCheckCancel` (puntos de chequeo cooperativos entre fases).
+- `opSet` registra `workerPid` al crear el journal — sin esto nada
+  señalaba jamás.
+- Cableado en los 4 ops journalizados (export/import/ova-export/
+  ova-import): streaming de archivo y extracción, conversiones qemu-img,
+  verificación de checksums (que además pasa de `os.ReadFile` de imagen
+  entera a streaming sha256 — mejora de memoria incluida).
+- quickemu-ops endurecido: estados terminales unidireccionales también
+  para done/fail (antes un worker tardío podía reescribir un `cancelled`
+  confirmado); la confirmación del worker lee el journal tras el primer
+  set y solo repite si quedó en `cancelRequested` (el caso SIGTERM
+  externo) — sin ruido OP_FINISHED en stderr.
+- Semántica completion-wins documentada: cancelación best-effort antes
+  del commit point; si la operación terminó primero, reporta completion
+  y el artefacto es completo o ausente, nunca a medias.
+- API: `DELETE /v1/ops/{id}` delegando en el verbo real (409 en
+  terminal, 405 en métodos no soportados); la postura de auth se
+  revisó y no cambia (tokenless solo loopback/unix).
+
+Verificación WSL (copia byte-exacta):
+
+- `TestExportCancelCleansUpAndConfirms` — end-to-end real: workerPid
+  registrado → `quickemu-ops cancel` señala → worker aborta en <1 s →
+  archivo parcial eliminado → journal `cancelled`.
+- `TestExportCompleteWinsLateCancel` — la carrera la gana completion.
+- `TestOvaImportCancelKillsChildAndRollsBack` — doble qemu-img durmiente:
+  el hijo muere con la cancelación (sin huérfanos) y el directorio de VM
+  a medio importar desaparece.
+- Suites completas verdes: quickemu-vm 11,4 s, quickemu-ops 1,2 s,
+  quickemu-api (incl. `TestOpCancelEndpoint`, conflicto terminal,
+  method-not-allowed) 1,1 s. vet+gofmt limpios.
+- La revisión estática del diff encontró y corrigió antes del commit una
+  carrera real del diseño inicial de tracking manual (cmd.Process nil
+  entre registro y arranque → huérfano); el mecanismo final basado en
+  `exec.CommandContext` la elimina por construcción.
+
+### CI local con act — resultados y un bug real encontrado
+
+- `act` v0.2.99 + imagen `catthehacker/ubuntu:act-22.04` ejecutan los
+  workflows en contenedor Docker-in-WSL con checkout real.
+- Run de `go.yml` sobre `f3c85b0e`: la mecánica funciona end-to-end
+  (setup-go, build, qedev); 19 módulos OK; qespec/quickemu-launch/
+  quickprovision rojos **por fidelidad de imagen** (sin qemu-img y demás
+  dependencias de sistema — los runners GH tampoco las llevan: la
+  verificación WSL nativa es estrictamente más fuerte para esos tests).
+- Run de `ci.yml`: **descubrió un bug real preexistente** — el pin
+  `actions/setup-go@4b73464bb391e405a14327b7d613ca9d90898b08` (v5) usado
+  en 9 workflows (14 sitios) devuelve 404 upstream: ese SHA no existe en
+  actions/setup-go y esos workflows fallarían igualmente en GitHub real.
+  Fix separado: repin a `924ae3a1cded613372ab5595356fb5720e22ba16` (v6,
+  el que go.yml ya usaba y act ejecutó con éxito).

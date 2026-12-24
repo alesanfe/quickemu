@@ -39,6 +39,7 @@ func exportVm(dir, out string) int {
 	// op_new "export" — created before the running check, exactly like
 	// Bash (a die there leaves the op "running" for op_recover).
 	opID := opNew(dir, "export", name)
+	armOpCancel(dir, opID)
 	opSet(dir, opID, "running", 10)
 	// Bash: ERROR! Stop ${VMNAME} before exporting. — the archive must
 	// be a consistent snapshot, not live guest state.
@@ -51,7 +52,9 @@ func exportVm(dir, out string) int {
 	if out == "" {
 		out = name + ".quickvm.tar.gz"
 	}
+	opCancelCleanup(out)
 	if err := writeArchive(out, parent, name, members); err != nil {
+		opCheckCancel()
 		die("EXPORT_FAILED", err.Error())
 	}
 	// STO-05: a .key member means the archive can decrypt the disk —
@@ -178,6 +181,7 @@ func importVm(in, destDir, opVmdir string) int {
 	// op_new "import" — op_dir resolves on the --vm context's VMDIR
 	// (the dir arg), same as Bash.
 	opID := opNew(opVmdir, "import", base)
+	armOpCancel(opVmdir, opID)
 	opSet(opVmdir, opID, "running", 10)
 	// Pass 2: extract to a private staging dir — same fd as pass 1
 	// (reopening the path would let a swapped file bypass validation).
@@ -193,12 +197,20 @@ func importVm(in, destDir, opVmdir string) int {
 		die("IMPORT_FAILED", err.Error())
 	}
 	defer os.RemoveAll(tmp)
+	// os.Exit skips the defer above — cancellation removes the staging
+	// dir explicitly through the registered cleanup.
+	opCancelCleanup(tmp)
 	opSet(opVmdir, opID, "running", 30)
 	if rc := extractImportArchive(tar.NewReader(gz2), tmp, in); rc != 0 {
 		return rc
 	}
 	// Manifest + checksum verification.
 	verifyImport(tmp, in, base)
+	// Install is the point of no return: the per-entry renames are
+	// atomic and fast, but a cancel landing mid-install would leave a
+	// half-placed VM no rollback can reconstruct — once it starts, it
+	// completes, and completion wins the race honestly.
+	opCheckCancel()
 	// Install: move staged entries into destDir.
 	if rc := installStaged(tmp, destDir); rc != 0 {
 		return rc
@@ -326,8 +338,9 @@ func extractImportArchive(tr *tar.Reader, tmp, in string) int {
 			fmt.Fprintln(os.Stderr, "ERROR! Failed to extract "+in+".")
 			return 1
 		}
-		if _, err := io.Copy(w, tr); err != nil {
+		if _, err := io.Copy(cancelWriter{w}, tr); err != nil {
 			w.Close()
+			opCheckCancel()
 			fmt.Fprintln(os.Stderr, "ERROR! Failed to extract "+h.Name+" from "+in+".")
 			return 1
 		}
@@ -374,8 +387,19 @@ func verifyImport(tmp, in, base string) {
 		if !filepath.IsLocal(flds[1]) {
 			die("CHECKSUM_MISMATCH", "Archive checksum verification failed.")
 		}
-		mb, err := os.ReadFile(filepath.Join(tmp, filepath.FromSlash(flds[1])))
-		if err != nil || fmt.Sprintf("%x", sha256.Sum256(mb)) != flds[0] {
+		opCheckCancel()
+		// Stream the hash — whole-file reads OOM on real qcow2
+		// members, and the cancelReader keeps a cancellation prompt
+		// even mid-member.
+		vf, err := os.Open(filepath.Join(tmp, filepath.FromSlash(flds[1])))
+		if err != nil {
+			die("CHECKSUM_MISMATCH", "Archive checksum verification failed.")
+		}
+		vh := sha256.New()
+		_, cerr := io.Copy(vh, cancelReader{vf})
+		vf.Close()
+		opCheckCancel()
+		if cerr != nil || fmt.Sprintf("%x", vh.Sum(nil)) != flds[0] {
 			die("CHECKSUM_MISMATCH", "Archive checksum verification failed.")
 		}
 	}
@@ -464,7 +488,10 @@ func writeArchive(out, parent, name string, members []string) error {
 		return err
 	}
 	defer f.Close()
-	gz := gzip.NewWriter(f)
+	// cancelWriter aborts the stream within a chunk once cancellation
+	// fires — multi-GB disk members must not stream to completion
+	// behind the user's back. Inert when no journaled op armed it.
+	gz := gzip.NewWriter(cancelWriter{f})
 	tw := tar.NewWriter(gz)
 	// Checksum file accumulated while streaming members.
 	var sums strings.Builder

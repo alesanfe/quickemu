@@ -343,7 +343,14 @@ You can also pass optional parameters
 :   Follow an async operation's progress stream
 
 **--op-cancel \<id\>**
-:   Request cancellation of a running operation
+:   Request cancellation of a running operation. The worker registered
+    in the journal receives SIGTERM and aborts promptly: in-flight
+    converter subprocesses are killed, partial output (truncated
+    archives, half-imported VM directories) is removed and the journal
+    is confirmed `cancelled` — a cancelled operation never completes
+    silently behind the user's back. Cancellation is best-effort before
+    the operation's commit point; an operation that finished first
+    reports completion, and terminal journal states never flip back
 
 **--inventory**
 :   List all VM directories on the host

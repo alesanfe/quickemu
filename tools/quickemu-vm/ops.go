@@ -89,8 +89,13 @@ func opSet(vmdir, id, state string, progress int) {
 	if id == "" {
 		return
 	}
+	// --worker-pid on every set: the journal only SIGTERMs what it can
+	// prove is ours, and a worker that never registers its pid makes
+	// `operation cancel` a journal-only no-op — the process would run
+	// to completion behind the user's back. Cheap and idempotent.
 	qelib.Tool("quickemu-ops", nil, "set", "--vmdir", vmdir,
-		"--id", id, "--state", state, "--progress", fmt.Sprint(progress))
+		"--id", id, "--state", state, "--progress", fmt.Sprint(progress),
+		"--worker-pid", fmt.Sprint(os.Getpid()))
 }
 
 func opDone(vmdir, id string) {

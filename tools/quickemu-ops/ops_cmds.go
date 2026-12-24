@@ -116,6 +116,14 @@ func opSet(dir string, args []string) int {
 func opDone(dir string, args []string) int {
 	id := flag(args, "--id")
 	o := load(dir, id)
+	// Terminal states are one-way — the same invariant opSet enforces.
+	// Without it a worker that finished after being cancelled (or whose
+	// SIGTERM raced completion) would silently flip the journal back to
+	// completed and contradict the cancellation the user confirmed.
+	if o.State == "completed" || o.State == "failed" ||
+		o.State == "cancelled" || o.State == "interrupted" {
+		die("OP_FINISHED", "operation "+id+" is terminal ("+o.State+")")
+	}
 	o.State, o.Progress = "completed", 100
 	b, _ := json.Marshal(map[string]any{
 		"finishedAt": time.Now().UTC().Format(time.RFC3339)})
@@ -127,6 +135,10 @@ func opDone(dir string, args []string) int {
 func opFail(dir string, args []string) int {
 	id, code, msg := flag(args, "--id"), flag(args, "--code"), flag(args, "--message")
 	o := load(dir, id)
+	if o.State == "completed" || o.State == "failed" ||
+		o.State == "cancelled" || o.State == "interrupted" {
+		die("OP_FINISHED", "operation "+id+" is terminal ("+o.State+")")
+	}
 	o.State = "failed"
 	b, _ := json.Marshal(map[string]any{"code": code, "message": msg})
 	o.Error = json.RawMessage(b)
