@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
@@ -29,19 +30,25 @@ func unameArch() string {
 // info via the uname(2) syscall (x/sys/unix).
 func unameFields(flags string) string { return qelib.UnameFields(flags) }
 
-// actCapabilities: static contract envelope (capabilities parity —
-// keep in sync with schemas/v1/capabilities.schema.json).
+// actCapabilities: contract envelope. QE-25: dryRunOperations derives
+// from the actual dry-run registry — the hand-maintained list had
+// already drifted behind it (port-forward verbs, the secondary-disk
+// lifecycle and profile-restore were missing), which is exactly the
+// divergence a central registry exists to prevent.
 func actCapabilities() int {
+	dryOps := make([]string, 0, len(dryRunSupportedActions)+1)
+	dryOps = append(dryOps, "start") // always supported, not in the map
+	// Operation identifiers, not literal flag spellings — the legacy
+	// list already mixed forms ("snapshot", "trash" are not flags),
+	// so consumers probe feature support here rather than construct
+	// argv. The derivation stays mechanical so it cannot drift.
+	for act := range dryRunSupportedActions {
+		dryOps = append(dryOps, strings.ReplaceAll(act, "_", "-"))
+	}
+	sort.Strings(dryOps)
 	emitOK("capabilities", map[string]any{
 		"applicationVersion": qeVersion,
-		"dryRunOperations": []string{
-			"start", "delete-vm", "trash", "delete-disk", "disk-resize", "export", "clone",
-			"snapshot-policy", "migrate-conf", "rename", "move", "linked-clone",
-			"disk-compact", "disk-convert", "resize-commit", "luks-rekey", "backup", "backup-restore",
-			"backup-prune", "import", "ova-import", "ova-export", "autostart",
-			"shortcut", "delete-shortcut", "trash-empty", "trash-restore", "wol",
-			"snapshot",
-		},
+		"dryRunOperations":   dryOps,
 		"capabilities": map[string]bool{
 			"structuredCatalog": true, "structuredStatus": true, "listVms": true,
 			"snapshots": true, "structuredSnapshots": true, "monitorCommands": true,
