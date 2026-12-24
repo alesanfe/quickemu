@@ -209,6 +209,14 @@ func parseInfoFlags(p *argParser, a string) bool {
 		cli.actions = append(cli.actions, "inspect_conf")
 	case "--plugins":
 		cli.actions = append(cli.actions, "plugin_list")
+	case "--profile-list":
+		cli.actions = append(cli.actions, "profile_list")
+	case "--profile-save":
+		cli.extra["profile-save"] = p.val()
+		cli.actions = append(cli.actions, "profile_save")
+	case "--profile-delete":
+		cli.extra["profile-delete"] = p.val()
+		cli.actions = append(cli.actions, "profile_delete")
 	case "--list-vms", "--list":
 		cli.actions = append(cli.actions, "list_vms")
 	case "--doctor", "--check":

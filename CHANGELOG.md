@@ -65,6 +65,15 @@ Versioning follows the structured-contract version in `schemas/v1/`.
   journal is confirmed `cancelled` with an `OPERATION_CANCELLED` error
   envelope. Terminal journal states are one-way, so a completion that
   races the cancellation can never be silently flipped back
+- User-defined hardware profiles (QE-05): `--profile-save <name>`
+  captures the current VM's hardware shape (ram/cpu/video/network/tpm/
+  … — never disk/iso paths or runtime knobs) into
+  `$XDG_CONFIG_HOME/quickemu/profiles/<name>.conf` as a plain key=value
+  fragment; `--profile <name>` resolution now consults user profiles
+  first, so a user file shadows the built-in of the same name in both
+  launch and tooling; `--profile-list` inventories both origins and
+  `--profile-delete` removes user profiles (built-ins are immutable —
+  the refusal names the shadowing escape hatch)
 - Clone network identity regeneration (QE-11): clones no longer inherit
   an explicit `macaddr`/`mac_addr`/`extra_macs` byte-identical — two
   guests answering the same address on one segment was the collision

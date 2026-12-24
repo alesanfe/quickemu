@@ -241,6 +241,9 @@ func runAllActions() int {
 			"ova_import_vm": true,
 			"trash_list":    true, "trash_empty": true, "trash_restore": true,
 			"vfio_scan": true,
+			// QE-05: profile inventory/delete are config-home scope;
+			// profile_save stays VM-scoped (it reads the VM's conf).
+			"profile_list": true, "profile_delete": true,
 		}
 		if cli.vmConf == "" && !hostOnly[act] {
 			fmt.Fprintln(os.Stderr, "ERROR! --vm is required for "+act)

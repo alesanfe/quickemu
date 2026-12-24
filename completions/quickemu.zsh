@@ -64,6 +64,9 @@ _quickemu() {
         '--operation-cancel[alias]:id:' '--operation-watch[alias]' \
         '--plugins[list marketplace plugins]' '--plugin[run plugin]:name:' \
         '--profile[apply hardware profile]:profile:(windows-gaming linux-desktop server minimal ci)' \
+        '--profile-list[list hardware profiles]' \
+        '--profile-save[save VM hardware as profile]:name:' \
+        '--profile-delete[delete a user profile]:name:' \
         '--display[display backend]:display:(gtk sdl spice spice-app cocoa vnc none)' \
         '--viewer[SPICE viewer]:viewer:(spicy remote-viewer none)' \
         '--monitor[monitor type]:type:(socket telnet none)' \

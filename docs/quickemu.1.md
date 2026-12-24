@@ -399,7 +399,16 @@ You can also pass optional parameters
 :   List/invoke conf-template marketplace plugins
 
 **--profile \<name\>**
-:   Apply a hardware profile preset to the conf
+:   Apply a hardware profile preset to the conf. Resolution: a user profile in $XDG_CONFIG_HOME/quickemu/profiles/<name>.conf shadows the built-in of the same name; conf keys always win over profile keys
+
+**--profile-list**
+:   List every resolvable hardware profile with its origin (user or built-in) and keys
+
+**--profile-save \<name\>**
+:   Save the current VM's hardware keys (ram, cpu_cores, video, network, tpm, ...) as a reusable user profile — disk/iso paths and runtime knobs are never captured
+
+**--profile-delete \<name\>**
+:   Delete a user profile. Built-ins are immutable — shadow one by saving a user profile of the same name
 
 **--viewer \<viewer\>**
 :   Choose an alternative SPICE viewer. @Options: 'spicy' (default),

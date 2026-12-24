@@ -275,6 +275,12 @@ func dispatchInfo(act string) func() int {
 	switch act {
 	case "host_info":
 		return actHostInfo
+	case "profile_list":
+		return actProfileList
+	case "profile_save":
+		return actProfileSave
+	case "profile_delete":
+		return actProfileDelete
 	case "capabilities":
 		return actCapabilities
 	case "inventory_show":

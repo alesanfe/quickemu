@@ -111,7 +111,7 @@ var knownFlags = func() map[string]bool {
 --move --offline --op-cancel --op-list --op-status --op-watch
 --operation-cancel --operation-list --operation-status --operation-watch
 --powerdown --wol --disk-check --disk-repair --resize-commit
---pause --persist --plan-id --plugin --plugins --profile --public-dir
+--pause --persist --plan-id --plugin --plugins --profile --profile-delete --profile-list --profile-save --public-dir
 --publicdir --rename --reset --restart --resume --screenshot --send-keys
 --serial --serial-console --serial-telnet-host --serial-telnet-port
 --shortcut --shutdown --snapshot --snapshot-apply --snapshot-create

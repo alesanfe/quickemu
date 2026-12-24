@@ -431,7 +431,25 @@ Print VM resource\-usage statistics
 List/invoke conf\-template marketplace plugins
 .TP
 \f[B]\-\-profile <name>\f[R]
-Apply a hardware profile preset to the conf
+Apply a hardware profile preset to the conf.
+Resolution: a user profile in $XDG_CONFIG_HOME/quickemu/profiles/.conf
+shadows the built\-in of the same name; conf keys always win over
+profile keys
+.TP
+\f[B]\-\-profile\-list\f[R]
+List every resolvable hardware profile with its origin (user or
+built\-in) and keys
+.TP
+\f[B]\-\-profile\-save <name>\f[R]
+Save the current VM\(aqs hardware keys (ram, cpu_cores, video, network,
+tpm, ...)
+as a reusable user profile \(em disk/iso paths and runtime knobs are
+never captured
+.TP
+\f[B]\-\-profile\-delete <name>\f[R]
+Delete a user profile.
+Built\-ins are immutable \(em shadow one by saving a user profile of the
+same name
 .TP
 \f[B]\-\-viewer <viewer>\f[R]
 Choose an alternative SPICE viewer.

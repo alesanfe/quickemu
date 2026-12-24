@@ -22,7 +22,7 @@ _quickemu() {
 --op-cancel --op-list --op-status --op-watch --operation-cancel \
 --operation-list --operation-status --operation-watch --ova-export \
 --ova-import --pause --persist \
---plan-id --plugin --plugins --powerdown --profile --public-dir \
+--plan-id --plugin --plugins --powerdown --profile --profile-delete --profile-list --profile-save --public-dir \
 --publicdir --quiesce --reconnect-disks --rename --reset --resize-commit \
 --restart --resume \
 --screenshot --send-keys --serial --serial-console --serial-telnet-host \

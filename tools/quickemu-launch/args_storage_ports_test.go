@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alesanfe/quickemu/tools/qelib"
 	"github.com/alesanfe/quickemu/tools/qelib/qetest"
 )
 
@@ -824,5 +825,34 @@ func TestIscsiInlineSecret(t *testing.T) {
 		if iscsiInlineSecret(ok) {
 			t.Fatalf("%q flagged", ok)
 		}
+	}
+}
+
+// QE-05: a user-defined profile in $XDG_CONFIG_HOME/quickemu/profiles
+// resolves through the same applyPresets path — conf keys still win,
+// and a user file shadows the built-in of the same name.
+func TestPresetsUserDefined(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := qelib.SaveProfile("gaming-rig", map[string]string{
+		"ram": "32G", "cpu_cores": "12", "video": "virtio-vga-gl",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c := applyPresets(Conf{"profile": "gaming-rig"})
+	if c["ram"] != "32G" || c["cpu_cores"] != "12" {
+		t.Fatalf("user profile not applied: %+v", c)
+	}
+	// conf still wins over the user profile.
+	c = applyPresets(Conf{"profile": "gaming-rig", "ram": "8G"})
+	if c["ram"] != "8G" {
+		t.Fatalf("conf override lost: ram=%s", c["ram"])
+	}
+	// Shadowing: user "minimal" replaces the built-in in launch too.
+	if err := qelib.SaveProfile("minimal", map[string]string{"ram": "128M"}); err != nil {
+		t.Fatal(err)
+	}
+	c = applyPresets(Conf{"profile": "minimal"})
+	if c["ram"] != "128M" {
+		t.Fatalf("shadowing not honoured in launch: ram=%s", c["ram"])
 	}
 }
