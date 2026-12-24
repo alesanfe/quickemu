@@ -137,6 +137,14 @@ You can also pass optional parameters
 :   Print the VM configuration values as parsed data — the Go backend
     never executes .conf contents.
 
+**--check-host**
+:   Compare the VM configuration requirements against host capabilities
+    without starting anything (RAM fit, vCPU overcommit, firmware/TPM
+    prerequisites, cross-arch TCG, hugepages pool, display session).
+    Rows explain WHY a requirement fails and how to fix it; exit status
+    is non-zero when the VM is not runnable as configured.
+
+
 **--capabilities**
 :   Print the machine-readable capability descriptor (JSON)
 
@@ -415,6 +423,16 @@ You can also pass optional parameters
 
 **--profile-save \<name\>**
 :   Save the current VM's hardware keys (ram, cpu_cores, video, network, tpm, ...) as a reusable user profile — disk/iso paths and runtime knobs are never captured
+
+**--profile-export** *name*
+:   Print the hardware profile as a re-importable conf fragment
+    (built-ins export as customization templates).
+
+**--profile-import** *file*
+:   Validate and install a conf-format profile file; the profile
+    name derives from the file base name. Invalid profiles are
+    refused before touching the profile directory.
+
 
 **--profile-delete \<name\>**
 :   Delete a user profile. Built-ins are immutable — shadow one by saving a user profile of the same name

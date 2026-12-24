@@ -70,7 +70,7 @@ var subcommandAliases = map[string]bool{
 	"pause": true, "resume": true, "suspend": true, "reset": true, "shutdown": true,
 	"kill": true, "restart": true, "delete-vm": true, "delete-plan": true,
 	"list-vms": true, "capabilities": true, "host-info": true,
-	"migrate-conf": true, "inspect-conf": true, "backup": true,
+	"migrate-conf": true, "inspect-conf": true, "backup": true, "check-host": true,
 	"backup-list": true, "trash": true, "trash-list": true, "clone": true,
 	"rename": true, "snapshot-apply": true, "snapshot-create": true,
 	"snapshot-delete": true, "snapshot-info": true, "snapshot-list": true,
@@ -104,7 +104,7 @@ var knownFlags = func() map[string]bool {
 --ova-export --ova-import
 --extra_args --fix --format --full --full-screen --fullscreen --height
 --help --host-info --hotplug-disk --hotplug-usb --hotunplug --ignore-msrs
---ignore-msrs-always --ignore-tsc-warning --luks-rekey --import --inspect-conf
+--ignore-msrs-always --ignore-tsc-warning --luks-rekey --import --inspect-conf --check-host
 --into --inventory --keyboard --keyboard-layout --keyboard_layout --kill
 --linked-clone --list --list-vms --migrate-conf --monitor --monitor-cmd
 --monitor-console --monitor-telnet-host --monitor-telnet-port --mouse
@@ -112,7 +112,7 @@ var knownFlags = func() map[string]bool {
 --move --offline --op-cancel --op-list --op-status --op-watch
 --operation-cancel --operation-list --operation-status --operation-watch
 --powerdown --wol --disk-check --disk-repair --resize-commit
---pause --persist --plan-id --plugin --plugins --profile --profile-delete --profile-list --profile-save --public-dir
+--pause --persist --plan-id --plugin --plugins --profile --profile-delete --profile-export --profile-import --profile-list --profile-save --public-dir
 --publicdir --rename --reset --restart --resume --screenshot --send-keys
 --serial --serial-console --serial-telnet-host --serial-telnet-port
 --shortcut --shutdown --snapshot --snapshot-apply --snapshot-create

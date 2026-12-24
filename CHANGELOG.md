@@ -5,6 +5,31 @@ Versioning follows the structured-contract version in `schemas/v1/`.
 
 ## Unreleased
 
+### Added — host-fit checks, profile portability, unified versions (master backlog)
+
+- **QE-051/053 `--check-host`**: compares a VM conf's requirements
+  against the host capability probe WITHOUT starting anything —
+  RAM fit vs total/available, guest-OS minimums, vCPU overcommit,
+  cross-arch TCG/binary absence, EFI/SecureBoot/TPM firmware
+  prerequisites, virtiofsd, display session, bridge/tun, hugepages
+  pool sizing and USB visibility. Every row carries the reasoned
+  detail+howto style of the Host Capability Report; rc 0/1 by
+  runnability, `vm.host-check` JSON envelope with rows+summary.
+- **QE-012 QEMU version exposure**: `--host-info` gains
+  `qemuVersions` {system-x86_64, system-aarch64, img} parsed from
+  each binary's `--version` ("" when absent) — version AND
+  capability probing now cover every qemu binary, not just x86.
+- **QE-011 quickget `--version --format json`**: same v1 envelope
+  shape as quickemu (`quickget.version`); bare output unchanged.
+- **QE-108 profile validation**: `qelib.ProfileValidate` is the
+  canonical hardware-key whitelist + per-key sanity (sizes parse,
+  cpu_cores 1-512, strict booleans, pinning charset, no control
+  chars) — enforced fail-closed at save AND import time.
+- **QE-105 `--profile-export`/`--profile-import`**: profiles are
+  portable conf fragments — export prints the re-importable body
+  (built-ins double as customization templates), import validates
+  and installs under the file's base name.
+
 ### Changed
 - **Backend is now 100% Go** — `bin/{quickemu,quickget,quickgetc,quickreport}`
   exec the 16 `tools/` binaries directly (resolve `libexec/quickemu/` in

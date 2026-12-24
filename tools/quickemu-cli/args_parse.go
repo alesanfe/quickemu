@@ -212,6 +212,8 @@ func parseInfoFlags(p *argParser, a string) bool {
 		cli.actions = append(cli.actions, "migrate_conf")
 	case "--inspect-conf":
 		cli.actions = append(cli.actions, "inspect_conf")
+	case "--check-host":
+		cli.actions = append(cli.actions, "check_host")
 	case "--plugins":
 		cli.actions = append(cli.actions, "plugin_list")
 	case "--profile-list":
@@ -219,6 +221,12 @@ func parseInfoFlags(p *argParser, a string) bool {
 	case "--profile-save":
 		cli.extra["profile-save"] = p.val()
 		cli.actions = append(cli.actions, "profile_save")
+	case "--profile-export":
+		cli.actions = append(cli.actions, "profile_export")
+		cli.extra["profile-export"] = p.val()
+	case "--profile-import":
+		cli.actions = append(cli.actions, "profile_import")
+		cli.extra["profile-import"] = p.val()
 	case "--profile-delete":
 		cli.extra["profile-delete"] = p.val()
 		cli.actions = append(cli.actions, "profile_delete")

@@ -6,7 +6,7 @@ _quickemu() {
     prev="${COMP_WORDS[COMP_CWORD-1]}"
     opts="--access --autostart --batch --backup --backup-incr --backup-incr-list \
 --backup-list --backup-prune --backup-restore --backup-verify --braille \
---capabilities --check --clone --cpu-pinning --delete --delete-disk \
+--capabilities --check --check-host --clone --cpu-pinning --delete --delete-disk \
 --delete-plan --delete-shortcut --delete-vm --disk --disk-compact --disk-check \
 --disk-convert \
 --disk-repair --disk-resize \
@@ -22,7 +22,7 @@ _quickemu() {
 --op-cancel --op-list --op-status --op-watch --operation-cancel \
 --operation-list --operation-status --operation-watch --ova-export \
 --ova-import --pause --persist \
---plan-id --plugin --plugins --powerdown --profile --profile-delete --profile-list --profile-save --public-dir \
+--plan-id --plugin --plugins --powerdown --profile --profile-delete --profile-export --profile-import --profile-list --profile-save --public-dir \
 --publicdir --quiesce --reconnect-disks --rename --reset --resize-commit \
 --restart --resume \
 --screenshot --send-keys --serial --serial-console --serial-telnet-host \

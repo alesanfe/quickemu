@@ -143,3 +143,88 @@ func TestSaveRejectsInvalidAndEmpty(t *testing.T) {
 		t.Fatalf("refused saves left files behind: %v", ents)
 	}
 }
+
+// QE-108: profile validation matrix — strictly-typed keys reject
+// malformed values at write time, unknown keys are refused outright,
+// free-string keys reject control characters.
+func TestProfileValidate(t *testing.T) {
+	cases := []struct {
+		name    string
+		keys    map[string]string
+		wantErr bool
+	}{
+		{"valid full", map[string]string{"ram": "4G", "cpu_cores": "4", "tpm": "true", "secureboot": "false", "balloon": "true", "cpu-pinning": "0-3,8", "guest_os": "linux", "display": "spice"}, false},
+		{"bad ram", map[string]string{"ram": "lots"}, true},
+		{"zero ram", map[string]string{"ram": "0G"}, true},
+		{"bad cpu_cores", map[string]string{"cpu_cores": "many"}, true},
+		{"cpu_cores range", map[string]string{"cpu_cores": "9999"}, true},
+		{"bad bool", map[string]string{"tpm": "yes"}, true},
+		{"unknown key", map[string]string{"disk_img": "/x.qcow2"}, true},
+		{"control chars", map[string]string{"display": "spice\x07evil"}, true},
+		{"bad pinning", map[string]string{"cpu-pinning": "abc"}, true},
+		{"good pinning", map[string]string{"cpu-pinning": "0,2,4-6"}, false},
+	}
+	for _, c := range cases {
+		issues := ProfileValidate(c.keys)
+		if c.wantErr && len(issues) == 0 {
+			t.Errorf("%s: expected validation issues, got none", c.name)
+		}
+		if !c.wantErr && len(issues) > 0 {
+			t.Errorf("%s: unexpected issues %v", c.name, issues)
+		}
+	}
+}
+
+// QE-108: SaveProfile refuses invalid keysets — nothing reaches disk.
+func TestSaveProfileRejectsInvalid(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	if err := SaveProfile("bad-prof", map[string]string{"ram": "notasize"}); err == nil {
+		t.Fatal("invalid profile must be refused at save time")
+	}
+	if _, err := os.Stat(ProfileDir() + "/bad-prof.conf"); !os.IsNotExist(err) {
+		t.Error("invalid profile must not reach disk")
+	}
+}
+
+// QE-105: export round-trips through import — body out, parse in,
+// same keyset. Built-in profiles export as templates too.
+func TestProfileExportImportRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	keys := map[string]string{"ram": "8G", "cpu_cores": "6", "display": "spice"}
+	if err := SaveProfile("roundtrip", keys); err != nil {
+		t.Fatal(err)
+	}
+	body, ok := ProfileExport("roundtrip")
+	if !ok {
+		t.Fatal("export must resolve a saved profile")
+	}
+	// re-import under a different name
+	if err := ProfileImport("roundtrip-copy", []byte(body)); err != nil {
+		t.Fatalf("reimport: %v", err)
+	}
+	got, userDefined, ok := ProfileResolve("roundtrip-copy")
+	if !ok || !userDefined {
+		t.Fatal("imported copy must resolve as user profile")
+	}
+	for k, v := range keys {
+		if got[k] != v {
+			t.Errorf("key %s: got %q want %q", k, got[k], v)
+		}
+	}
+}
+
+// QE-105: built-in profiles export even without a user file —
+// they are the customization templates.
+func TestProfileExportBuiltin(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	body, ok := ProfileExport("server")
+	if !ok {
+		t.Fatal("built-in profile server must resolve")
+	}
+	if body == "" {
+		t.Error("built-in export must not be empty")
+	}
+}

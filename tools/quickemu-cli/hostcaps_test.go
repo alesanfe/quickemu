@@ -216,3 +216,29 @@ func TestEvalHugepagesLadder(t *testing.T) {
 		t.Fatalf("darwin rung: %+v", f)
 	}
 }
+
+// QE-012: QEMU version parsing — the --version output formats of
+// qemu-system-* and qemu-img differ only in the prefix words.
+func TestParseQemuVersion(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"QEMU emulator version 8.2.2 (Debian 1:8.2.2+dfsg-3ubuntu1.20)", "8.2.2"},
+		{"QEMU emulator version 9.2.2\nCopyright blah", "9.2.2"},
+		{"qemu-img version 8.2.2 (Debian 1:8.2.2+dfsg-3ubuntu1.20)\nCopyright (c)", "8.2.2"},
+		{"QEMU emulator version 10.0.0-rc3", "10.0.0-rc3"},
+		{"garbage output", ""},
+		{"", ""},
+	}
+	for _, c := range cases {
+		if got := parseQemuVersion(c.in); got != c.want {
+			t.Errorf("parseQemuVersion(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+// QE-012: qemuVersionOf returns "" for a binary that does not exist —
+// absence must never be fatal to the probe.
+func TestQemuVersionOfMissing(t *testing.T) {
+	if got := qemuVersionOf("qemu-definitely-not-a-real-binary-qexx"); got != "" {
+		t.Errorf("missing binary: got %q, want empty", got)
+	}
+}

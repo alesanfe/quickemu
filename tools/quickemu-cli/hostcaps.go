@@ -49,6 +49,9 @@ type hostFacts struct {
 	qemuX86    bool
 	qemuArm    bool
 	qemuImg    bool
+	qemuX86Ver string // parsed from `qemu-system-x86_64 --version` ("" absent/unknown)
+	qemuArmVer string
+	qemuImgVer string
 	swtpm      bool
 	virtiofsd  bool
 	smbd       bool
@@ -241,11 +244,47 @@ func probeIOMMUUSB(f *hostFacts) {
 	}
 }
 
+// qemuVersionOf runs `<tool> --version` and parses the version token
+// (QE-012). Output is "QEMU emulator version 9.2.2 (…)" for
+// qemu-system-* and "qemu-img version 9.2.2 (…)" for qemu-img — the
+// version is the whitespace field that starts with a digit. Returns ""
+// when the tool is absent or the output does not parse; probing is
+// best-effort and cheap (one exec per present binary).
+func qemuVersionOf(tool string) string {
+	path, err := exec.LookPath(tool)
+	if err != nil {
+		return ""
+	}
+	out, err := execCommand(path, "--version").Output()
+	if err != nil {
+		return ""
+	}
+	return parseQemuVersion(string(out))
+}
+
+// parseQemuVersion extracts the dotted version from --version output —
+// pure for unit tests.
+func parseQemuVersion(out string) string {
+	first := out
+	if i := strings.IndexByte(out, '\n'); i >= 0 {
+		first = out[:i]
+	}
+	for _, f := range strings.Fields(first) {
+		if len(f) > 1 && f[0] >= '0' && f[0] <= '9' && strings.Contains(f, ".") {
+			return strings.TrimRight(f, ".,;)")
+		}
+	}
+	return ""
+}
+
 func probeTools(f *hostFacts) {
 	has := func(name string) bool { _, e := exec.LookPath(name); return e == nil }
 	f.qemuX86 = has("qemu-system-x86_64")
 	f.qemuArm = has("qemu-system-aarch64")
 	f.qemuImg = has("qemu-img")
+	f.qemuX86Ver = qemuVersionOf("qemu-system-x86_64")
+	f.qemuArmVer = qemuVersionOf("qemu-system-aarch64")
+	f.qemuImgVer = qemuVersionOf("qemu-img")
 	f.swtpm = has("swtpm")
 	f.virtiofsd = has("virtiofsd")
 	f.smbd = has("smbd")

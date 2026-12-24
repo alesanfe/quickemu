@@ -260,6 +260,9 @@ func runAllActions() int {
 			// QE-05: profile inventory/delete are config-home scope;
 			// profile_save stays VM-scoped (it reads the VM's conf).
 			"profile_list": true, "profile_delete": true,
+			// QE-105: export/import are config-home scope too — export
+			// serializes a stored profile, import installs a file.
+			"profile_export": true, "profile_import": true,
 		}
 		if cli.vmConf == "" && !hostOnly[act] {
 			fmt.Fprintln(os.Stderr, "ERROR! --vm is required for "+act)

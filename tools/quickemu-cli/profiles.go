@@ -9,22 +9,19 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
-// profileHardwareKeys: the whitelist --profile-save captures — the
+// profileHardwareKeys aliases the canonical qelib list — the
 // hardware shape of the VM, not its data (no disk/iso/paths) nor its
 // runtime knobs (no ports/monitor). guest_os rides along because the
 // built-in profiles set it and hardware choices (video, machine type
 // implications) are meaningless without it.
-var profileHardwareKeys = []string{
-	"guest_os", "ram", "cpu_cores", "cpu_model", "video", "display",
-	"network", "tpm", "secureboot", "balloon", "sound_card",
-	"usb_redir", "cpu-pinning", "machine",
-}
+var profileHardwareKeys = qelib.ProfileHardwareKeys
 
 // actProfileList: inventory of every resolvable profile with its
 // origin — user shadows built-in exactly like launch resolution does.
@@ -150,4 +147,47 @@ func profileFail(cmd, code, msg string) int {
 		fmt.Println("ERROR! " + msg)
 	}
 	return 1
+}
+
+// actProfileExport: serialize a profile (user or built-in) to stdout
+// (QE-105) — conf format, re-importable verbatim or redirectable to a
+// file. Built-ins export their effective keyset so they double as
+// starting templates for customization.
+func actProfileExport() int {
+	name := cli.extra["profile-export"]
+	body, ok := qelib.ProfileExport(name)
+	if !ok {
+		return profileFail("host.profile-export", "PROFILE_NOT_FOUND", "no profile named "+name)
+	}
+	fmt.Print(body)
+	return 0
+}
+
+// actProfileImport: validate and install a conf-format profile file
+// (QE-105). The profile name comes from the file's base name — it
+// must satisfy the same lowercase-id contract as --profile-save, so
+// a file called "Gaming Rig.conf" is refused rather than mangled.
+// Validation is fail-closed inside qelib.SaveProfile: an invalid
+// import never touches the profile directory.
+func actProfileImport() int {
+	src := cli.extra["profile-import"]
+	b, err := os.ReadFile(src)
+	if err != nil {
+		return profileFail("host.profile-import", "READ_FAILED", src+": "+err.Error())
+	}
+	base := filepath.Base(src)
+	base = strings.TrimSuffix(base, filepath.Ext(base))
+	if !qelib.ProfileNameValid(base) {
+		return profileFail("host.profile-import", "INVALID_ARGS",
+			"profile name derived from filename "+fmt.Sprintf("%q", base)+" is invalid — rename the file to lowercase letters, digits and dashes")
+	}
+	if err := qelib.ProfileImport(base, b); err != nil {
+		return profileFail("host.profile-import", "PROFILE_INVALID", err.Error())
+	}
+	if cli.outFmt == "json" {
+		emitOK("host.profile-import", map[string]any{"profile": base, "imported": true})
+	} else {
+		fmt.Printf(" - Imported profile %q — apply with --profile %s on a new VM.\n", base, base)
+	}
+	return 0
 }

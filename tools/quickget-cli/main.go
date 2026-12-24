@@ -215,7 +215,19 @@ func parseArgs() (string, []string) {
 		}
 		switch a {
 		case "--version", "-version":
-			fmt.Println(qelib.QEVersion)
+			// QE-011 unified version exposure: bare string stays for
+			// scripts; `--format json` (either spelling) emits the v1
+			// envelope — same shape as quickemu --version.
+			if versionJSONRequested(os.Args[1:]) {
+				qelib.EmitOK("quickget.version", "quickget/"+qelib.QEVersion,
+					map[string]any{
+						"tool":          "quickget",
+						"version":       qelib.QEVersion,
+						"schemaVersion": 1,
+					})
+			} else {
+				fmt.Println(qelib.QEVersion)
+			}
 			os.Exit(0)
 		case "--help", "-help", "--h", "-h":
 			usage()
@@ -413,4 +425,19 @@ func runChecks(osName, release, edition string) int {
 		}
 	}
 	return rc
+}
+
+// versionJSONRequested scans raw args for `--format json` in either
+// spelling — the version flag short-circuits before the main parse,
+// so it cannot rely on parsed state.
+func versionJSONRequested(args []string) bool {
+	for i, a := range args {
+		if a == "--format=json" {
+			return true
+		}
+		if a == "--format" && i+1 < len(args) && args[i+1] == "json" {
+			return true
+		}
+	}
+	return false
 }

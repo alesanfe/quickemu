@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -159,6 +160,12 @@ func SaveProfile(name string, keys map[string]string) error {
 	if len(keys) == 0 {
 		return fmt.Errorf("profile %q would be empty", name)
 	}
+	// QE-108 fail-closed at write time: an invalid profile must never
+	// reach disk, because apply time is the worst moment to discover
+	// it — the VM half-creates and the user blames the wrong layer.
+	if issues := ProfileValidate(keys); len(issues) > 0 {
+		return fmt.Errorf("profile %q is invalid: %s", name, strings.Join(issues, "; "))
+	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
@@ -191,4 +198,111 @@ func DeleteProfile(name string) (exists bool, err error) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// ProfileHardwareKeys: the canonical whitelist of hardware-shape keys
+// a profile may carry (QE-108) — the single source both quickemu-cli
+// (--profile-save capture) and validation consume, so a key can never
+// be capturable-but-invalid or valid-but-uncapturable. Data keys
+// (disk/iso/paths) and runtime knobs (ports/monitor) are deliberately
+// absent: a profile stamps hardware, never a machine identity.
+var ProfileHardwareKeys = []string{
+	"guest_os", "ram", "cpu_cores", "cpu_model", "video", "display",
+	"network", "tpm", "secureboot", "balloon", "sound_card",
+	"usb_redir", "cpu-pinning", "machine",
+}
+
+// ProfileValidate checks a profile keyset for sanity (QE-108). The
+// returned issues are human-readable strings; empty means valid.
+// Strictly-typed keys (sizes, integers, booleans) are validated
+// against their real parsers — the same ones the launcher will use —
+// so a profile that validates here cannot explode at apply time.
+// Free-string keys are bounded in length and stripped of control
+// characters: profiles land inside .conf files and a malicious or
+// corrupt value must not smuggle conf syntax.
+func ProfileValidate(keys map[string]string) []string {
+	known := map[string]bool{}
+	for _, k := range ProfileHardwareKeys {
+		known[k] = true
+	}
+	var issues []string
+	ks := make([]string, 0, len(keys))
+	for k := range keys {
+		ks = append(ks, k)
+	}
+	sort.Strings(ks)
+	for _, k := range ks {
+		v := keys[k]
+		if !known[k] {
+			issues = append(issues, fmt.Sprintf("%s: not a hardware-profile key — profiles carry only %v", k, ProfileHardwareKeys))
+			continue
+		}
+		for _, r := range v {
+			if r < 0x20 || r == 0x7f {
+				issues = append(issues, k+": control characters are not allowed in profile values")
+				break
+			}
+		}
+		if len(v) > 256 {
+			issues = append(issues, k+": value exceeds 256 characters")
+		}
+		switch k {
+		case "ram":
+			if MemMB(v) <= 0 {
+				issues = append(issues, "ram: must be a memory size like 4G or 2048M, got "+strconv.Quote(v))
+			}
+		case "cpu_cores":
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 || n > 512 {
+				issues = append(issues, "cpu_cores: must be an integer 1-512, got "+strconv.Quote(v))
+			}
+		case "tpm", "secureboot", "balloon":
+			if v != "true" && v != "false" {
+				issues = append(issues, k+": must be true or false, got "+strconv.Quote(v))
+			}
+		case "cpu-pinning":
+			for _, r := range v {
+				if !(r >= '0' && r <= '9') && r != ',' && r != '-' && r != ' ' {
+					issues = append(issues, "cpu-pinning: only digits, commas and dashes (e.g. 0-3,8), got "+strconv.Quote(v))
+					break
+				}
+			}
+		}
+	}
+	return issues
+}
+
+// ProfileExport renders a profile as a conf-format body (QE-105).
+// User profiles export their file verbatim re-serialized; built-ins
+// export their effective keyset so they double as starting templates.
+// The bool reports whether the profile resolves at all.
+func ProfileExport(name string) (body string, ok bool) {
+	keys, _, resolves := ProfileResolve(name)
+	if !resolves {
+		return "", false
+	}
+	ks := make([]string, 0, len(keys))
+	for k := range keys {
+		ks = append(ks, k)
+	}
+	sort.Strings(ks)
+	var sb strings.Builder
+	for _, k := range ks {
+		fmt.Fprintf(&sb, "%s=\"%s\"\n", k, keys[k])
+	}
+	return sb.String(), true
+}
+
+// ProfileImport parses and validates a conf-format body and saves it
+// as a user profile (QE-105). Validation is the same fail-closed gate
+// as SaveProfile — an imported file is untrusted input by definition.
+func ProfileImport(name string, body []byte) error {
+	if !ProfileNameValid(name) {
+		return fmt.Errorf("invalid profile name %q", name)
+	}
+	keys := parseProfileConf(string(body))
+	if len(keys) == 0 {
+		return fmt.Errorf("no key=value pairs found in the import")
+	}
+	return SaveProfile(name, keys)
 }

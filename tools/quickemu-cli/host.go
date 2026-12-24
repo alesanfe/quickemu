@@ -136,8 +136,16 @@ func actHostInfo() int {
 		"memory": map[string]any{
 			"totalKb": facts.memTotalKb, "availableKb": facts.memAvailKb,
 		},
-		"hypervisor":   facts.hypervisor,
-		"wsl":          facts.wsl,
+		"hypervisor": facts.hypervisor,
+		"wsl":        facts.wsl,
+		// QE-012: per-binary QEMU versions — the legacy flat "qemu"
+		// key above is x86_64-only; this object carries every probed
+		// binary including qemu-img ("" when absent or unparseable).
+		"qemuVersions": map[string]any{
+			"system-x86_64":  facts.qemuX86Ver,
+			"system-aarch64": facts.qemuArmVer,
+			"img":            facts.qemuImgVer,
+		},
 		"accel":        accel,
 		"iommuGroups":  facts.iommuGroups,
 		"usbDevices":   facts.usbDevices,

@@ -136,6 +136,13 @@ operationId under /ops/ while it runs).
 Print the VM configuration values as parsed data \(em the Go backend
 never executes .conf contents.
 .TP
+\f[B]\-\-check\-host\f[R]
+Compare the VM configuration requirements against host capabilities
+without starting anything (RAM fit, vCPU overcommit, firmware/TPM
+prerequisites, cross\-arch TCG, hugepages pool, display session).
+Rows explain WHY a requirement fails and how to fix it; exit status is
+non\-zero when the VM is not runnable as configured.
+.TP
 \f[B]\-\-capabilities\f[R]
 Print the machine\-readable capability descriptor (JSON)
 .TP
@@ -456,6 +463,15 @@ Save the current VM\(aqs hardware keys (ram, cpu_cores, video, network,
 tpm, ...)
 as a reusable user profile \(em disk/iso paths and runtime knobs are
 never captured
+.TP
+\f[B]\-\-profile\-export\f[R] \f[I]name\f[R]
+Print the hardware profile as a re\-importable conf fragment (built\-ins
+export as customization templates).
+.TP
+\f[B]\-\-profile\-import\f[R] \f[I]file\f[R]
+Validate and install a conf\-format profile file; the profile name
+derives from the file base name.
+Invalid profiles are refused before touching the profile directory.
 .TP
 \f[B]\-\-profile\-delete <name>\f[R]
 Delete a user profile.

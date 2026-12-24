@@ -106,3 +106,24 @@ func TestMinimumTrustEnv(t *testing.T) {
 		t.Fatalf("env-seeded trust gate must reject D<A: rc=%d %s", rc, out)
 	}
 }
+
+// QE-011: --format json detection for the version envelope, both
+// spellings, including the no-value edge.
+func TestVersionJSONRequested(t *testing.T) {
+	cases := []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"--version", "--format", "json"}, true},
+		{[]string{"--format", "json", "--version"}, true},
+		{[]string{"--version", "--format=json"}, true},
+		{[]string{"--version"}, false},
+		{[]string{"--version", "--format"}, false},
+		{[]string{"--version", "--format", "csv"}, false},
+	}
+	for _, c := range cases {
+		if got := versionJSONRequested(c.args); got != c.want {
+			t.Errorf("versionJSONRequested(%v) = %v, want %v", c.args, got, c.want)
+		}
+	}
+}

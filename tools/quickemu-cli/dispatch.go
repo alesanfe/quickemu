@@ -281,6 +281,10 @@ func dispatchInfo(act string) func() int {
 		return actProfileList
 	case "profile_save":
 		return actProfileSave
+	case "profile_export":
+		return actProfileExport
+	case "profile_import":
+		return actProfileImport
 	case "profile_delete":
 		return actProfileDelete
 	case "capabilities":
@@ -291,6 +295,8 @@ func dispatchInfo(act string) func() int {
 		return actStats
 	case "inspect_conf":
 		return actInspectConf
+	case "check_host":
+		return actCheckHost
 	case "migrate_conf":
 		return actMigrateConf
 	case "events_read":

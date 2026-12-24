@@ -159,3 +159,18 @@ command endpoint proxies to and answers 200 with the same aggregate
 shape — `operation`, `total`, `succeeded`, `failed` and per-VM rows
 carrying `output`/`error`. Per-VM failures never abort the batch and
 never change the response status: the aggregate is the report.
+
+## Host-fit check — `vm.host-check` (--check-host)
+
+Compares the conf requirements against the host capability probe.
+Data: `conf`, `runnable` (bool — false when any row fails),
+`summary` {ok, warn, fail}, `checks` rows of
+{requirement, status ok|warn|fail, detail, howto}. Exit status 0 when
+runnable, 1 when a blocking requirement fails or the conf is missing.
+
+## Profile portability — `host.profile-export` / `host.profile-import`
+
+Profile portability (QE-105). Export prints the conf-format body to
+stdout (no envelope in human mode; JSON mode wraps metadata).
+Import validates fail-closed — invalid profiles never reach disk.
+Errors: `PROFILE_NOT_FOUND`, `PROFILE_INVALID`, `INVALID_ARGS`.

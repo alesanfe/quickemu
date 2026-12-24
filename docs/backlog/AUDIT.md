@@ -700,3 +700,59 @@ de quickemu-vm + flag `--disk-convert <fmt>` del CLI:
   backing) + guardia running-VM + 3 e2e qespec a través del binario
   real con invariante QE-021 reforzado (state/lock/log/events).
   Verificación WSL: quickemu-vm 11.7s y quickemu-cli 13.8s verdes.
+
+## Session 10 (2026-12-24) — master-text unlock: QE-051/053, QE-105/108, QE-011/012 cierre
+
+El usuario entregó el texto maestro completo del backlog (560 QE + 825 GUI +
+36 INT). Correcciones de prioridad importantes respecto a suposiciones
+anteriores: hooks son **P2** (QE-438), no P1; QE-051="comparar capacidades
+del host con requisitos de una VM", QE-053="pruebas de capacidad sin iniciar
+una VM" — ambos cubiertos por `--check-host` esta sesión.
+
+### Implementado y verificado end-to-end en WSL
+
+- **QE-051/053 `--check-host`** (P1): matriz pura evalHostFit(conf, hostFacts)
+  en quickemu-cli — ram fit vs total/available + mínimos guest-OS, vCPU
+  overcommit (excede hilos / consume todos), cross-arch (binario ausente=fail,
+  presente=warn TCG), EFI/SecureBoot/TPM presencia firmware, aceleración,
+  virtiofsd para shares, display gráfico en host headless, bridge ip+tun,
+  hugepages pool sizing exacto para la RAM pedida, visibilidad USB. Filas
+  razonadas detail+howto (estilo Host Capability Report), rc 0/1 por
+  runnability, envelope vm.host-check. 12 tests unitarios de matriz + smoke
+  real positivo y negativo verificados (Windows 1G+tpm+hugepages detecta
+  correctamente el pool vacío con el remedio exacto).
+- **QE-012** (P0): qemuVersions {system-x86_64, system-aarch64, img} en
+  --host-info, parseado de cada binario (smoke real: 6.2.0 en las tres).
+- **QE-011** cierre: quickget `--version --format json` → envelope v1
+  quickget.version; bare string preservado para scripts.
+- **QE-108** (P0): qelib.ProfileValidate — whitelist canónica
+  ProfileHardwareKeys (fuente única cli+qelib), validación por tipo real
+  (MemMB, cpu_cores 1-512, bool estricto, charset pinning, sin chars de
+  control); enforcement fail-closed en SaveProfile y ProfileImport.
+- **QE-105** (P1): --profile-export (stdout, built-ins como plantillas) y
+  --profile-import (nombre del filename, validación antes de tocar disco).
+  Roundtrip verificado end-to-end: save→export→import→resuelve idéntico;
+  import inválido rechazado sin escribir nada.
+
+### Items del texto maestro ya cerrados en sesiones previas (mapeo de IDs)
+
+QE-021 dry-run ✓, QE-009 cancelación ✓, QE-020 batch ✓, QE-02 host caps ✓
+(QE-026..050 en la matriz de features), QE-084 health ✓ (QE-03 completo),
+QE-09 disco ✓ (159-172,188,190,193 + convert/compact/resize), QE-10 snapshots
+✓, QE-11 clonación+MAC ✓ (QE-225/226), QE-05 perfiles ✓ (094-105 salvo
+herencia/comparación P2), QE-06/07 hugepages ✓ (QE-135), QE-01 contratos ✓
+(001-025 salvo paginación/filtros P1 018/019).
+
+### Follow-up identificado (no bloqueante)
+
+- **Exposición API de host-check**: `/v1/vm/<n>/host-check` requeriría
+  mover la sonda hostcaps de quickemu-cli a qelib (refactor grande) o
+  introducir el patrón api→cli-binary inédito. Evaluar cuando QuickGUI
+  lo necesite; la CLI cubre QE-051/053 completamente.
+- **QE-018/019** (paginación/filtros P1): ya implementados en la API
+  según código existente (pageParams/filterValues en query.go) —
+  verificar cobertura CLI la próxima sesión.
+
+### Verificación
+
+qespec suite + módulos quickemu-cli/qelib/quickget-cli verdes en WSL.

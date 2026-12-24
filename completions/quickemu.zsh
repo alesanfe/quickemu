@@ -56,6 +56,7 @@ _quickemu() {
         '--autostart[create systemd user unit]' '--shortcut[create desktop shortcut]' \
         '--doctor[check VM vs host]' '--check[alias of doctor]' '--fix[fix doctor findings]' \
         '--inspect-conf[print conf values]' '--migrate-conf[write .toml from .conf]' \
+        '--check-host[check host capability for this VM]' '--migrate-conf[write .toml from .conf]' \
         '--capabilities[capability descriptor]' '--host-info[host inventory]' \
         '--vfio-scan[scan VFIO candidates]' '--usb-list[list host USB devices for passthrough]' '--events[stream events]:n:' '--stats[resource stats]' \
         '--op-list[list journal operations]' '--op-status[operation status]:id:' \
@@ -66,6 +67,8 @@ _quickemu() {
         '--profile[apply hardware profile]:profile:(windows-gaming linux-desktop server minimal ci)' \
         '--profile-list[list hardware profiles]' \
         '--profile-save[save VM hardware as profile]:name:' \
+        '--profile-export[export profile to stdout]:name:' \
+        '--profile-import[import profile file]:file:_files' \
         '--profile-delete[delete a user profile]:name:' \
         '--disk[unified disk operation]:op:(compact convert resize resize-commit check repair)' \
         '--display[display backend]:display:(gtk sdl spice spice-app cocoa vnc none)' \
