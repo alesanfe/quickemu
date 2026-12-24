@@ -73,7 +73,22 @@ func metricRecord(kvs []string) int {
 	}
 	rec["spec_files"] = strconv.Itoa(countSpecs(r))
 	rec["catalog_os"] = strconv.Itoa(countCatalogOS(r))
-	rec["coverage_go"] = goCoverage(r)
+	// goCoverage re-runs `go test -cover` in every module — minutes of
+	// duplicate work in CI jobs that already tested, and a hang risk
+	// when the job left residual qemu/port state behind (the provision
+	// matrix step hung here for 30+ minutes after a failure, blocking
+	// the evidence upload that follows). A coverage_go kv override
+	// skips the computation entirely: callers that only annotate get
+	// their record without paying for tests they just ran.
+	skipCover := false
+	for _, kv := range kvs {
+		if strings.HasPrefix(kv, "coverage_go=") {
+			skipCover = true
+		}
+	}
+	if !skipCover {
+		rec["coverage_go"] = goCoverage(r)
+	}
 	for _, kv := range kvs {
 		if i := strings.IndexByte(kv, '='); i > 0 {
 			rec[kv[:i]] = kv[i+1:]

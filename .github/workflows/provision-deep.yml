@@ -87,7 +87,7 @@ jobs:
             -run 'TestProvisionRunE2E' ./tools/qespec/
       - name: Record quality metrics
         if: always()
-        run: go run ./tools/dev metrics record provision_deep='1'
+        run: go run ./tools/dev metrics record coverage_go=na provision_deep='1'
       - name: Upload provision artifacts (boot-evidence, serial, state)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4

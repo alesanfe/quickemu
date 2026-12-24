@@ -76,7 +76,7 @@ jobs:
             -run 'TestProvisionRunE2E' ./tools/qespec/
       - name: Record quality metrics
         if: always()
-        run: go run ./tools/dev metrics record provision_shard='${{ inputs.shard }}' provision_only='${{ inputs.only }}'
+        run: go run ./tools/dev metrics record coverage_go=na provision_shard='${{ inputs.shard }}' provision_only='${{ inputs.only }}'
       - name: Upload provision artifacts (serial/events/state)
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
