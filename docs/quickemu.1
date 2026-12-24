@@ -81,8 +81,22 @@ Hard reset the VM via the monitor (system_reset)
 Show whether the VM is running, paused, stale or stopped
 .TP
 \f[B]\-\-host\-info\f[R]
-Print the machine\-readable host inventory (kernel, arch, cores, RAM,
-KVM, QEMU and dependency availability) in the JSON envelope.
+Print the machine\-readable host inventory in the JSON envelope: kernel,
+arch, CPU (vendor, model, cores, threads, virtualization flags), memory
+(total and available), KVM, QEMU, firmware and dependency availability
+\(em plus the Host Capability Report: a \f[CR]features\f[R] matrix where
+every capability (hardware acceleration, EFI, Secure Boot, TPM, USB
+passthrough, SPICE viewers, VirGL, shared folders, Samba, networking
+modes, audio, disk tooling) reports \f[CR]available\f[R] and, when not,
+a machine\-stable \f[CR]reason\f[R] code and an actionable
+\f[CR]howTo\f[R] hint \(em the report explains WHY a feature is missing
+(CPU virt disabled in firmware vs.
+kvm module unloaded vs.
+permission denied vs.
+nested\-virt\-unavailable inside a VM) instead of merely listing absent
+dependencies.
+\f[CR]accel\f[R] resolves the acceleration the launcher would actually
+use (kvm/hvf/tcg).
 .TP
 \f[B]\-\-migrate\-conf\f[R]
 Write \(aq.toml\(aq next to the .conf: a declarative migration produced

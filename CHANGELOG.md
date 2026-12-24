@@ -42,6 +42,18 @@ Versioning follows the structured-contract version in `schemas/v1/`.
   `DRY_RUN_UNSUPPORTED`; QEMU launch plans probe ports/vsock CIDs
   without writing reservations, VM/socket scaffolding, SPICE TLS material,
   managed-network TAPs or derivative CLI configs
+- Host Capability Report (QE-02): `--host-info` now carries the
+  reasoned `features` matrix — every host capability (hardware
+  acceleration, EFI/Secure Boot firmware, TPM, USB passthrough, SPICE
+  viewers, VirGL, shared folders, Samba, network modes, audio, disk
+  tooling) reports `available` plus a machine-stable `reason` and
+  actionable `howTo` when not. The acceleration ladder distinguishes
+  cpu_virt_disabled / kvm_module_not_loaded / kvm_permission_denied /
+  nested_virt_unavailable / wsl_without_nested_virt instead of a bare
+  missing-/dev/kvm, and `accel` surfaces the acceleration the launcher
+  would actually use. Also added: CPU vendor/model/cores/threads/virt
+  flags, MemAvailable, hypervisor/WSL detection, IOMMU group and USB
+  device counts, session type — all additive over the legacy keys
 - Uniform operation cancellation (QE-009): journaled vm ops (export,
   import, OVA import/export) now register their worker pid in the
   journal, so `operation cancel`/`--op-cancel`/`DELETE /v1/ops/<id>`

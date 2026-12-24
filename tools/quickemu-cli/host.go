@@ -106,6 +106,16 @@ func actHostInfo() int {
 	}
 	freeKb := hostFreeKB(qelib.XDGData())
 	kernel := unameFields("-s -r")
+	// Host Capability Report (QE-02): the legacy flat keys above stay
+	// for compatibility; the probe/eval sections add the reasoned
+	// feature matrix — every unavailable capability explains WHY, so
+	// the GUI can guide instead of just greying out a button.
+	facts := probeHost()
+	feats := evalFeatures(facts)
+	accel := "tcg"
+	if hw, ok := feats["hardwareAccel"]; ok && hw.Available {
+		accel = hw.Detail
+	}
 	emitOK("host-info", map[string]any{
 		"kernel": kernel, "arch": unameArch(), "cpuCores": runtime.NumCPU(),
 		"memTotalKb": memTotal, "kvm": kvm, "iommu": iommu, "qemu": qemuVer,
@@ -116,8 +126,42 @@ func actHostInfo() int {
 		"passt": has("passt"), "virtiofsd": has("virtiofsd"), "spicy": has("spicy"),
 		"remoteViewer": has("remote-viewer"), "freeKb": freeKb,
 		"hugePages": hugePages, "gpus": gpus,
+		// --- QE-02 additive surface ---
+		"cpu": map[string]any{
+			"vendor": facts.cpuVendor, "model": facts.cpuModel,
+			"cores": facts.cpuCores, "threads": facts.cpuThreads,
+			"virtualization": facts.cpuVirt,
+		},
+		"memory": map[string]any{
+			"totalKb": facts.memTotalKb, "availableKb": facts.memAvailKb,
+		},
+		"hypervisor":   facts.hypervisor,
+		"wsl":          facts.wsl,
+		"accel":        accel,
+		"iommuGroups":  facts.iommuGroups,
+		"usbDevices":   facts.usbDevices,
+		"samba":        facts.smbd,
+		"audioBackend": audioDetail(feats),
+		"session":      sessionDetail(feats),
+		"features":     feats,
 	})
 	return 0
+}
+
+// audioDetail/sessionDetail flatten the feature row detail for quick
+// dashboards that don't want to walk the matrix.
+func audioDetail(feats map[string]featureReport) string {
+	if f, ok := feats["audio"]; ok && f.Available {
+		return f.Detail
+	}
+	return ""
+}
+
+func sessionDetail(feats map[string]featureReport) string {
+	if f, ok := feats["graphicalSession"]; ok && f.Available {
+		return f.Detail
+	}
+	return ""
 }
 
 // actInventory: --inventory — the global VM registry at

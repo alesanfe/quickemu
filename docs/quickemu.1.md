@@ -88,8 +88,19 @@ You can also pass optional parameters
 :   Show whether the VM is running, paused, stale or stopped
 
 **--host-info**
-:   Print the machine-readable host inventory (kernel, arch, cores, RAM,
-    KVM, QEMU and dependency availability) in the JSON envelope.
+:   Print the machine-readable host inventory in the JSON envelope:
+    kernel, arch, CPU (vendor, model, cores, threads, virtualization
+    flags), memory (total and available), KVM, QEMU, firmware and
+    dependency availability — plus the Host Capability Report: a
+    `features` matrix where every capability (hardware acceleration,
+    EFI, Secure Boot, TPM, USB passthrough, SPICE viewers, VirGL,
+    shared folders, Samba, networking modes, audio, disk tooling)
+    reports `available` and, when not, a machine-stable `reason` code
+    and an actionable `howTo` hint — the report explains WHY a feature
+    is missing (CPU virt disabled in firmware vs. kvm module unloaded
+    vs. permission denied vs. nested-virt-unavailable inside a VM)
+    instead of merely listing absent dependencies. `accel` resolves the
+    acceleration the launcher would actually use (kvm/hvf/tcg).
 
 **--migrate-conf**
 :   Write '<vm>.toml' next to the .conf: a declarative migration produced

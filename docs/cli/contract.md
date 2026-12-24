@@ -105,3 +105,15 @@ cancellation surface for journaled operations. The contract:
 - An op whose journal entry shows no live worker (crashed or never
   started) is marked `cancelled` immediately without signalling
   anything.
+
+## Host capability report
+
+`--host-info` data carries the legacy flat keys plus the QE-02 reasoned
+surface: `cpu` (vendor/model/cores/threads/virtualization flag),
+`memory` (total/available), `hypervisor`/`wsl` nesting detection,
+`accel` (the acceleration the launcher would use), and `features` — a
+map of capability rows `{available, reason?, howTo?, detail?}`. Reason
+codes are machine-stable snake_case and exhaustive per row; consumers
+must treat unknown codes as generically unavailable. The report never
+fails: undetectable facts degrade to zero values and unavailable rows,
+never to an error envelope.

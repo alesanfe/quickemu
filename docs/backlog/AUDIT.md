@@ -16,7 +16,7 @@ tracker de ejecución. Prioridades y orden: las fases del propio backlog.
 | Épico | Estado global | Notas |
 |---|---|---|
 | QE-01 API/CLI/contratos | **OK/PARCIAL** | Contrato JSON v1 versionado + códigos estables + API REST existen. QE-018/019 implementados en API v1 y QE-021 cubre ya toda la superficie de mutaciones de filesystem (incl. familia snapshot completa) con rechazo fail-closed solo para operaciones live-guest/runtime. Siguen pendientes cancelación uniforme y batch genérico |
-| QE-02 Detección de host | PARCIAL | quickreport + detección en launch existen; falta Host Capability Report unificado JSON |
+| QE-02 Detección de host | **OK** (sesión 7) | Host Capability Report con razones implementado en `--host-info` (features matrix + accel + detecciones nuevas); QE-051/053 (P1) quedan como follow-up |
 | QE-03 Ciclo de vida | OK/PARCIAL | Máquina de estados formal completa + autostart + migración en vivo existen (ver detalle abajo); salud unificada continua: parcial |
 | QE-04 Suspensión | VERIFICAR | pausa QEMU trivial; guardado de estado RAM pendiente casi seguro |
 | QE-05 Perfiles hardware | PARCIAL | quickprovision usa perfiles de provisión; perfiles de hardware reutilizables como tal: verificar |
