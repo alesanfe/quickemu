@@ -1,0 +1,9 @@
+# gitleaks false positives — all verified non-secrets:
+# - security_paths_test: QP-SECRET-MATERIAL fixture testing artifact redaction
+# - ssh.go: genEd25519Key is the key GENERATOR func, not key material
+# - macos_legacy: machine profile string constant
+# - api_extra_test: test token fixture
+ae337d146a05a7fe4c93fa4e57f37c66dc29c7f6:tools/quickprovision/security_paths_test.go:private-key:229
+aee23656014b6e83bfa78d4111119fa343620d34:tools/quickprovision/ssh.go:generic-api-key:34
+b080e20d09c8dec12fb79aad464d34874e637a0c:tools/quickget-vm/macos_legacy.go:generic-api-key:225
+fc3e0a423b5141c8b5fbfe7851503f324ee0c132:tools/quickemu-api/api_extra_test.go:generic-api-key:269
