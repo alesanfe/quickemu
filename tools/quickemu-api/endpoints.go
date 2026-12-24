@@ -36,7 +36,7 @@ func handleCapabilities(w http.ResponseWriter, _ *http.Request) {
 			"/v1/vms", "/v1/vm/{name}/state", "/v1/vm/{name}/ops",
 			"/v1/vm/{name}/stats", "/v1/vm/{name}/events",
 			"/v1/vm-cmd/{name}", "/v1/batch", "/v1/stats", "/v1/ops", "/v1/ops/{id}",
-			"/v1/capabilities", "/v1/health",
+			"/v1/capabilities", "/v1/health", "/v1/openapi.json",
 		},
 		"experimental": []string{"stats", "events"},
 		"queries": map[string]any{

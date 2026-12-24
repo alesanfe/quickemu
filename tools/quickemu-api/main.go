@@ -5,6 +5,7 @@ package main
 
 import (
 	"crypto/subtle"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -17,6 +18,13 @@ import (
 
 	"github.com/alesanfe/quickemu/tools/qelib"
 )
+
+// openapiSpec is the canonical QE-025 contract — embedded so the daemon
+// is self-describing: GET /v1/openapi.json serves exactly the bytes
+// committed beside this code, and the drift tests pin both directions.
+//
+//go:embed openapi.json
+var openapiSpec []byte
 
 var (
 	dataDir = qelib.XDGData() + "/quickemu"
@@ -327,6 +335,12 @@ func newMux() *http.ServeMux {
 	mux.HandleFunc("/v1/capabilities", auth(handleCapabilities))
 	mux.HandleFunc("/v1/ops", auth(handleOps))
 	mux.HandleFunc("/v1/ops/", auth(handleOpByID))
+	// QE-025: the embedded OpenAPI document, byte-identical to the repo copy.
+	mux.HandleFunc("/v1/openapi.json", auth(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(200)
+		_, _ = w.Write(openapiSpec)
+	}))
 	return mux
 }
 

@@ -27,6 +27,11 @@ Versioning follows the structured-contract version in `schemas/v1/`.
   write-free.
 
 ### Added
+- OpenAPI 3.0 specification of the REST API (QE-025): canonical copy at
+  `tools/quickemu-api/openapi.json`, embedded in the daemon and served at
+  `GET /v1/openapi.json` byte-identical, with drift tests pinning the spec
+  against the live mux, the capabilities document and the mutation
+  whitelist in both directions
 - quickemu-net `status`/`ls` honor `--format json` (or `OUTPUT_FORMAT=json`)
   with v1 envelopes (`net.status`/`net.list`) — closing the last non-JSON
   query surface in the tool family (QE-013..017)

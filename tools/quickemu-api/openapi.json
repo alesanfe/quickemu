@@ -1,0 +1,1080 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "quickemu-api",
+    "description": "Versioned JSON HTTP API exposing quickemu state for third-party integrations (dashboards, CI, orchestration). The read surface is unauthenticated on loopback; mutations always require a configured bearer token. Canonical prose contract: docs/quickemu-api.md.",
+    "version": "1.0.0",
+    "license": {
+      "name": "MIT"
+    }
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Bind-dependent: default 127.0.0.1:8490 or a unix socket (--listen/--unix)"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Authorization: Bearer <token>. Required on every /v1/* route and /metrics except /v1/health when tokens are configured; mutations additionally refuse to run with 403 WRITE_DISABLED when no token is configured at all."
+      }
+    },
+    "parameters": {
+      "vmName": {
+        "name": "name",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "VM name (the .conf basename). Path-traversal and glob metacharacters are rejected with INVALID_ARGUMENT."
+      },
+      "limit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "description": "Page size, 1..1000. Invalid values return 400 INVALID_ARGUMENT."
+      },
+      "offset": {
+        "name": "offset",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "description": "Row offset; may be used alone (metadata then echoes limit: 0)."
+      }
+    },
+    "responses": {
+      "InvalidArgument": {
+        "description": "Malformed path, query or body",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorEnvelope"
+            },
+            "example": {
+              "errors": [
+                {
+                  "code": "INVALID_ARGUMENT"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "The addressed object does not exist",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorEnvelope"
+            },
+            "example": {
+              "errors": [
+                {
+                  "code": "NOT_FOUND"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "WriteDisabled": {
+        "description": "No token configured on the daemon — mutations are refused outright",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorEnvelope"
+            },
+            "example": {
+              "errors": [
+                {
+                  "code": "WRITE_DISABLED"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "ErrorEnvelope": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Present on endpoints migrated to the canonical envelope"
+          },
+          "error": {
+            "$ref": "#/components/schemas/ErrorObject"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ErrorObject"
+            }
+          }
+        }
+      },
+      "ErrorObject": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "INVALID_ARGUMENT",
+              "NOT_FOUND",
+              "UNAUTHORIZED",
+              "METHOD",
+              "METHOD_NOT_ALLOWED",
+              "WRITE_DISABLED",
+              "INTERNAL",
+              "OP_FINISHED",
+              "OP_CANCEL"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "Pagination": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer",
+            "description": "Rows after filtering, before the page window"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "returned": {
+            "type": "integer"
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Operation": {
+        "type": "object",
+        "description": "Mirrors tools/quickemu-ops' journal schema (<vmdir>/ops/<id>.json)",
+        "properties": {
+          "operationId": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "description": "Operation kind, e.g. export, import, backup"
+          },
+          "vm": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "cancelRequested",
+              "done",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "progress": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "phase": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "workerPid": {
+            "type": "integer"
+          }
+        }
+      },
+      "VmRow": {
+        "type": "object",
+        "description": "Normalized inventory row. Registry keys are preserved verbatim, so additional properties beyond the documented ones may appear.",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Registry instance key — disambiguates same-named VMs in different storage pools"
+          },
+          "name": {
+            "type": "string"
+          },
+          "vm": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "description": "Live evidence-probed state, e.g. running, stopped, paused, degraded"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "alive": {
+            "type": "boolean"
+          },
+          "guest_os": {
+            "type": "string"
+          },
+          "dir": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          }
+        }
+      },
+      "VmEvent": {
+        "type": "object",
+        "description": "One JSONL event-log entry. The event vocabulary is open-ended; seq is the resume cursor.",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "event": {
+            "type": "string"
+          }
+        }
+      },
+      "Capabilities": {
+        "type": "object",
+        "properties": {
+          "api": {
+            "type": "string",
+            "example": "v1"
+          },
+          "backend": {
+            "type": "string",
+            "example": "quickemu-api/5.5.0"
+          },
+          "commands": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "start",
+                "stop",
+                "shutdown",
+                "pause",
+                "resume",
+                "kill",
+                "reset"
+              ]
+            }
+          },
+          "endpoints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "experimental": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "queries": {
+            "type": "object",
+            "properties": {
+              "pagination": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "vmFilters": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "BatchResult": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "succeeded": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "integer"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "vm": {
+                  "type": "string"
+                },
+                "output": {
+                  "type": "string"
+                },
+                "error": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/v1/health": {
+      "get": {
+        "summary": "Liveness probe — the only unauthenticated route",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Daemon is alive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "ok": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "data": {
+                    "ok": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/vms": {
+      "get": {
+        "summary": "List VMs discovered in --data-dir",
+        "description": "Query-less requests return the legacy raw registry object. Using any documented query key switches to normalized rows (merged disk+registry inventory) with pagination metadata and echo of the applied filters.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/offset"
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact state filter, case-insensitive; repeat or comma-separate for OR. Combines AND-wise with other dimensions."
+          },
+          {
+            "name": "os",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Guest OS family filter — alias of guest_os; values through either key join the same OR set."
+          },
+          {
+            "name": "guest_os",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Guest OS family filter — alias of os."
+          },
+          {
+            "name": "location",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Case-insensitive filesystem-location fragment filter."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Legacy registry object (no query) or normalized rows with pagination (any query key)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "description": "Legacy registry map keyed by instance key"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "vms": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/VmRow"
+                              }
+                            },
+                            "pagination": {
+                              "$ref": "#/components/schemas/Pagination"
+                            },
+                            "filters": {
+                              "type": "object"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidArgument"
+          }
+        }
+      }
+    },
+    "/v1/vm/{name}/state": {
+      "get": {
+        "summary": "Live state of one VM",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/vmName"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "State evidence for the VM",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidArgument"
+          }
+        }
+      }
+    },
+    "/v1/vm/{name}/ops": {
+      "get": {
+        "summary": "Operation journal entries for one VM",
+        "description": "Legacy shape without query keys; with limit/offset the operations array is accompanied by pagination metadata. Per-VM rows keep lexical journal filename order.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/vmName"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/offset"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Journal entries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "operations": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Operation"
+                          }
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/Pagination"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidArgument"
+          }
+        }
+      }
+    },
+    "/v1/vm/{name}/stats": {
+      "get": {
+        "summary": "Per-VM stats (QE-083 shape)",
+        "description": "The sampler keeps no state across requests: a single sample reports rates as deltas-from-zero — consumers wanting rates poll and diff at their own interval.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/vmName"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "VM stats sample",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidArgument"
+          }
+        }
+      }
+    },
+    "/v1/vm/{name}/events": {
+      "get": {
+        "summary": "JSONL event log with cursor resume",
+        "description": "Returns events with seq > since and the latest cursor. Polling transport — not streaming.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/vmName"
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "description": "Resume cursor: only events with seq strictly greater are returned."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Events since the cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "events": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/VmEvent"
+                          }
+                        },
+                        "latest": {
+                          "type": "integer",
+                          "format": "int64"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidArgument"
+          }
+        }
+      }
+    },
+    "/v1/stats": {
+      "get": {
+        "summary": "Host-side structured stats (QE-083)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Host stats: memory, load averages, running VM count, data-dir filesystem availability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/ops": {
+      "get": {
+        "summary": "Cross-VM operation journal",
+        "description": "Rows ordered by startedAt, operationId and journal path — the stable ordering is part of the pagination contract.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/offset"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "All journaled operations across VMs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "operations": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Operation"
+                          }
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/Pagination"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidArgument"
+          }
+        }
+      }
+    },
+    "/v1/ops/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "description": "Operation id as journaled"
+        }
+      ],
+      "get": {
+        "summary": "One operation record",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The operation record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Operation"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidArgument"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Cancel the operation",
+        "description": "Uniform cancellation: SIGTERM to the registered worker pid, rollback of partial output, journal confirmed cancelled. Operation control proxies the same verb the CLI exposes — not a VM mutation, so neither locks nor the state machine apply. Cancelling a terminal operation is a 409 conflict, not an error.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cancellation accepted — the (updated) operation record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Operation"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidArgument"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Operation already terminal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "errors": [
+                    {
+                      "code": "OP_FINISHED",
+                      "message": "operation already finished (done)"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/capabilities": {
+      "get": {
+        "summary": "Feature detection — endpoint list, command vocabulary, query capabilities",
+        "description": "Consumers negotiate on this document, never on version-string comparisons.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Capability record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Capabilities"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/vm-cmd/{name}": {
+      "post": {
+        "summary": "Run a whitelisted mutating op on one VM",
+        "description": "The VM is carried authoritatively in the JSON body — {name} in the path is accepted for readability but the body wins. Proxied to the quickemu CLI, which enforces locks, delete plans and the state machine; the API never writes state directly. Always 200 with output/error data rows: per-VM failure is data, not a transport error.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/vmName"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "vm",
+                  "cmd"
+                ],
+                "properties": {
+                  "vm": {
+                    "type": "string"
+                  },
+                  "cmd": {
+                    "type": "string",
+                    "enum": [
+                      "start",
+                      "stop",
+                      "shutdown",
+                      "pause",
+                      "resume",
+                      "kill",
+                      "reset"
+                    ]
+                  }
+                }
+              },
+              "example": {
+                "vm": "alpine",
+                "cmd": "start"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Command outcome — error is empty on success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "output": {
+                          "type": "string"
+                        },
+                        "error": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidArgument"
+          },
+          "403": {
+            "$ref": "#/components/responses/WriteDisabled"
+          }
+        }
+      }
+    },
+    "/v1/batch": {
+      "post": {
+        "summary": "Apply one whitelisted op to several VMs",
+        "description": "Sequential and always continue-on-error: every VM runs through the same per-VM engine the single-VM endpoint proxies to, and the answer is always 200 with the aggregate report — per-VM failures are data, never an abort. At most 100 VMs per call.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "operation",
+                  "vms"
+                ],
+                "properties": {
+                  "operation": {
+                    "type": "string",
+                    "enum": [
+                      "start",
+                      "stop",
+                      "shutdown",
+                      "pause",
+                      "resume",
+                      "kill",
+                      "reset"
+                    ]
+                  },
+                  "vms": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "example": {
+                "operation": "start",
+                "vms": [
+                  "alpine",
+                  "debian"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Aggregate batch report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/BatchResult"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidArgument"
+          },
+          "403": {
+            "$ref": "#/components/responses/WriteDisabled"
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "summary": "Prometheus text scrape (QE-101)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Prometheus exposition format",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/openapi.json": {
+      "get": {
+        "summary": "This OpenAPI document, embedded in the daemon",
+        "description": "Self-describing discovery: the served document is byte-identical to the canonical spec in the repository, so consumers can pin or diff it.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The OpenAPI 3.0 specification of this API",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

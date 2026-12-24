@@ -64,6 +64,7 @@ Observed codes: `INVALID_ARGUMENT`, `NOT_FOUND`, `UNAUTHORIZED`,
 | `GET /v1/capabilities` | yes | Endpoint list + schema info for feature detection |
 | `POST /v1/vm-cmd/{name}` | token | Run a whitelisted mutating op (below) |
 | `POST /v1/batch` | token | Apply one whitelisted op to several VMs (below) |
+| `GET /v1/openapi.json` | yes | OpenAPI 3.0 specification of this API (embedded, byte-identical to the repo copy) |
 | `GET /metrics` | yes | Prometheus text scrape |
 
 `{name}` is a VM name (the `.conf` basename). Path-traversal and glob
@@ -204,3 +205,8 @@ curl -H "Authorization: Bearer $TOKEN" \
 - The server sets bounded header/read timeouts on TCP binds.
 - `GET /v1/capabilities` is the feature-detection endpoint — call it
   first rather than assuming an endpoint exists.
+- `GET /v1/openapi.json` serves the machine-readable contract (QE-025).
+  The canonical copy lives at `tools/quickemu-api/openapi.json` in the
+  repository; drift tests pin it against the live mux in both directions
+  (declared paths must route, advertised endpoints must be documented,
+  mutation enums must match the `safeCmds` whitelist).
