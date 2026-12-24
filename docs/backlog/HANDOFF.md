@@ -203,14 +203,19 @@ falta el texto exacto de algún item; el AUDIT.md ya tiene el estado por épico.
        check-catalog --probe`) en WSL/Docker con Task Scheduler — cero
        dependencia de GitHub, pero pierde la trazabilidad en la UI del repo.
    Recomendación del análisis: (a)+(b) combinadas. Es decisión del usuario.
-4. Continuar la fase 1 del backlog maestro — QE-021 cerrado en sesión 5;
-   siguientes huecos P0 de backend según el tracker de AUDIT.md
-   (cancelación uniforme QE-01, batch genérico QE-020, Host Capability
-   Report QE-02…). Priorizar huecos P0 auditados antes que P1/P2.
-5. Follow-ups registrados fuera de alcance: aislar TestEndpoints/
-   TestVMCmdValidation de quickemu-api para que no arranquen QEMU reales;
-   `--resize-commit` existe como flag pero le falta entrada propia en
-   quickemu.1.md (hoy solo aparece en la sección dry-run).
+4. Continuar la fase 1 del backlog maestro — QE-021 cerrado en sesión 5,
+   cancelación uniforme QE-009/QE-01 cerrada en sesión 6 (commit
+   b69e118e); siguientes huecos P0 de backend según el tracker de
+   AUDIT.md: batch genérico QE-020 y Host Capability Report QE-02 —
+   AMBOS necesitan el texto exacto del backlog maestro (el usuario lo
+   tiene): el inventario muestra que no existe nada de batch ad-hoc
+   multi-VM en el CLI, y que host_info ya emite un inventario JSON
+   estructurado pero quickreport emite un host.report separado —
+   "unificado" es ambiguo sin el texto.
+5. Follow-ups cerrados en sesión 6: aislamiento hermético de
+   TestEndpoints/TestVMCmdValidation (commit 4e499be9, PATH vacío —
+   cero QEMU antes/después en la verificación) y entrada `--resize-commit`
+   en quickemu.1.md (cerrado en sesión 5).
 
 ## Entorno y verificación (Windows + WSL)
 

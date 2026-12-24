@@ -46,9 +46,14 @@ jobs:
           sudo apt-get -y install qemu-utils qemu-system-x86 ovmf swtpm socat iproute2 openssh-client
       - name: Enable KVM
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
+          # Same guard as ci.yml — udevadm hard-fails where no udev
+          # daemon runs and must not skip the workflow when the device
+          # is simply absent.
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          fi
           if [ -w /dev/kvm ]; then echo "provision accel=kvm"; else echo "provision accel=unavailable"; fi
       - name: Build Go binaries
         run: go run ./tools/dev build

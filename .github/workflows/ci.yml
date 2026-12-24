@@ -21,10 +21,15 @@ jobs:
         run: |
           # GH x86 runners expose /dev/kvm but restrict it to the kvm
           # group; the official recipe widens the node. No-op where the
-          # device is absent (arm/macOS) — specs fall back to TCG.
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
+          # device is absent (arm/macOS) — specs fall back to TCG. Guard
+          # on the device itself: udevadm hard-fails where no udev daemon
+          # runs (containers), which would skip the whole spec suite
+          # against this step's documented no-op intent.
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          fi
           if [ -w /dev/kvm ]; then echo "e2e accel=kvm"; else echo "e2e accel=tcg"; fi
       - name: Go spec suite (contract, functional, e2e w/ real QEMU)
         env:
