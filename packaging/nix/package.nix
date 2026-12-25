@@ -55,7 +55,6 @@ stdenv.mkDerivation (finalAttrs: {
 
   # All 15 modules share go.work + vendor/ — builds are fully offline.
   env.GOFLAGS = "-mod=vendor";
-  env.GOWORK = "on";
   env.CGO_ENABLED = "0";
 
   nativeBuildInputs = [
