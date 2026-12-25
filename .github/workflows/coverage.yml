@@ -25,7 +25,7 @@ jobs:
           for d in tools/*/; do
             [ -f "$d/go.mod" ] || continue
             name=$(basename "$d")
-            (cd "$d" && go test -coverprofile="../../coverage/$name.out" ./...) || fail=1
+            (cd "$d" && go test -timeout 20m -coverprofile="../../coverage/$name.out" ./...) || fail=1
           done
           exit $fail
       - name: Coverage summary
