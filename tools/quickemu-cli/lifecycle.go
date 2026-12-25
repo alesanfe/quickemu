@@ -360,8 +360,14 @@ func actLaunch() int {
 	// in its main flow before any launch).
 	runtimeCleanup()
 	// viewer_param_check (launch path only — skipped on --dry-run):
-	// viewer must be none|spicy|remote-viewer and the binary installed.
-	if !checkViewer(get("viewer")) {
+	// viewer must be none|spicy|remote-viewer — and the binary must be
+	// installed when the boot would actually launch it. startViewer's
+	// own guard attaches the viewer only for display=spice, so a
+	// display=none headless boot must not demand a GUI viewer binary
+	// it will never invoke (CI containers and headless servers carry
+	// no spice-gtk at all — the unconditional check made those guests
+	// unbootable for no reason).
+	if !checkViewer(get("viewer"), get("display")) {
 		return 1
 	}
 	machineTransition(stPreparing, "launch", "quickemu-cli")
@@ -505,8 +511,12 @@ func reportAlreadyRunning(get func(string) string) int {
 	return 0
 }
 
-// checkViewer: none|spicy|remote-viewer, installed when not none.
-func checkViewer(viewer string) bool {
+// checkViewer: none|spicy|remote-viewer, installed when not none —
+// but the installation requirement binds only when the boot would
+// launch the viewer: startViewer attaches it exclusively for
+// display=spice, so any other display (none headless above all) never
+// invokes the binary and must not be gated on its presence.
+func checkViewer(viewer, display string) bool {
 	if viewer == "" {
 		viewer = "spicy"
 	}
@@ -516,7 +526,7 @@ func checkViewer(viewer string) bool {
 		fmt.Fprintf(os.Stderr, "ERROR! Requested viewer '%s' is not recognised.\n", viewer)
 		return false
 	}
-	if viewer != "none" {
+	if viewer != "none" && display == "spice" {
 		if _, err := exec.LookPath(viewer); err != nil {
 			fmt.Fprintf(os.Stderr, "ERROR! Requested '%s' as viewer, but '%s' is not installed.\n", viewer, viewer)
 			return false

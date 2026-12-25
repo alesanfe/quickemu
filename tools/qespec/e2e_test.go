@@ -391,6 +391,29 @@ func quickemuBoot(t *testing.T, conf string) *exec.Cmd {
 		accel = "kvm"
 	}
 	cmd.Env = append(os.Environ(), "QEMU_ACCEL="+accel, "CPU_MODEL=qemu64")
+	// Capture the launcher output into the vm dir — the boot runs
+	// detached from the test's own logging, and a qemu that never
+	// starts otherwise fails its waiters 90s later with zero
+	// evidence. Registered before the kill cleanup so it runs after
+	// it (cleanups are LIFO), when the launcher has said its last.
+	logf := filepath.Join(filepath.Dir(conf), "boot-test.log")
+	if f, err := os.Create(logf); err == nil {
+		cmd.Stdout = f
+		cmd.Stderr = f
+		t.Cleanup(func() {
+			f.Close()
+			if !t.Failed() {
+				return
+			}
+			if b, err := os.ReadFile(logf); err == nil && len(b) > 0 {
+				const max = 2000
+				if len(b) > max {
+					b = b[len(b)-max:]
+				}
+				t.Logf("boot launcher output tail:\n%s", b)
+			}
+		})
+	}
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("quickemu start: %v", err)
 	}
