@@ -233,8 +233,8 @@ func commonConfEdits(r *runCtx) map[string]string {
 		// 0 → TCP 5900, no GL cost. A free display is probed so two
 		// concurrent runs (or a user VM already on :0) don't collide —
 		// screendump goes over QMP, never this TCP port.
-		"display":       "vnc",
-		"vnc_listen":    freeVNCDisplay(),
+		"display":    "vnc",
+		"vnc_listen": freeVNCDisplay(),
 		// viewer=none: the launch path refuses to boot without an
 		// installed GUI viewer (spicy default) unless the conf opts
 		// out — a provisioned guest is automation-driven headless, so

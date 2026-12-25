@@ -47,6 +47,17 @@ fuzz local + cirros real-ISO E2E + deb build en curso al cierre de la sesión.
 - openbsd-8-0: install.conf autoinstall funciona end-to-end (install completó);
   el fallo observado fue cascada de memoria local por lanes paralelos (ram=4G default
   vs host saturado) — no es defecto de fila ni de pipeline
+- **debian-netinst: pipeline COMPLETO end-to-end en 24.7min** (install preseed desktop
+  + verify + seal) — única red de batería: kernel-taint(rc=1) por WARN x86 PAT en boot
+  (`set_memory.c:665 __change_page_attr_set_clr` a los 1.0s — taint bit 512). Warning
+  de atributos de página conocido bajo qemu/kvm según config de máquina/firmware;
+  cirros/alpine/mikrotik pasan el mismo check con la misma máquina, así que es
+  interacción kernel-6.x-debian × config — investigación propia pendiente (¿host-env
+  estructural o quickemu machine config corregible?)
+- **SONDA CI cirros-0-6-3 `completed success`** — primera celda real-ISO verde de la
+  historia del CI tras la cadena completa: username+minRAM+envFail×2+viewer=none+
+  metrics-override+artifact-slug+ENVFAIL_EXTRA=clocksource. La matriz provision.yml
+  es operativa end-to-end.
 - .deb build verificado localmente replicando la receta CI exacta (82 entradas,
   19 libexec tools, quickemu --version → 5.5.0) — QE-24 cerrado
 
@@ -149,11 +160,19 @@ fuzz local + cirros real-ISO E2E + deb build en curso al cierre de la sesión.
    pre_start fail-closed roto bloquea todos los arranques). Verificado end-to-end
    con QEMU real: 5/5 asserts + pre_stop warn-only. Decisión de diseño clave:
    pre_stop NO es fail-closed porque un hook roto no debe jamás impedir parar la VM.
-2. **QE-24 packaging verify**, **QE-25 registro de capacidades** (vago — interpretar),
-   **QG-084..096 CI scheduling** y **reactivación de CI** — todos necesitan decisión
-   o entorno del usuario, sin cambios desde la sesión 9. **El backlog implementable
-   sin input del usuario está AGOTADO** salvo re-priorización del texto maestro.
-3. El texto maestro exacto se perdió del historial — los items se implementaron
+2. **Resueltos en sesión 12** (ver inventario arriba): QE-24 (.deb verificado build+contenido),
+   QE-25 (dryRunOperations ahora deriva del registro real — 36 ops, drift eliminado),
+   QG-084..096 (dispatch manual verde + Windows Task `quickemu-catalog-health` semanal
+   durable) y la reactivación de CI (el kill-switch de fork era solo-UI; levantado con
+   el botón exacto, workflows disparando en push y dispatch).
+3. **Lo que queda — follow-ups dedicados**:
+   - Bump de deps vulnerables (x/crypto/x/sys/x/text/brotli) — bloqueado por decisión
+     de toolchain go1.26, análisis completo en el inventario de fallos.
+   - Flakes CI unit/race (TempDir cleanup) y defecto de resumibilidad en retry —
+     documentados con mecanismo exacto.
+   - power-s3 si flakea también en CI limpio — endurecer con reintentos, no excusar.
+   - Restaurar gen-matrix-cases.py o formalizar el mantenimiento a mano de las filas.
+4. El texto maestro exacto se perdió del historial — los items se implementaron
    verificando el hueco real contra el código (interpretaciones documentadas en
    AUDIT.md). Si quedan items por priorizar, pedir al usuario que re-pegue el maestro.
 
