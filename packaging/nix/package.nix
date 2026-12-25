@@ -80,6 +80,9 @@ stdenv.mkDerivation (finalAttrs: {
     # so bin/ cannot drift behind the tool set.
     awk '!/^#/ && NF >= 2 && $2 != "-" {print $1, $2}' tools/entries |
     while read -r mod pub; do
+      # Identity mappings (quickemu-env -> quickemu-env) are already
+      # in place — cp onto itself is a hard error, not a no-op.
+      [ "$mod" = "$pub" ] && continue
       [ -f "build/$mod" ] && cp "build/$mod" "build/$pub"
     done
     runHook postBuild
