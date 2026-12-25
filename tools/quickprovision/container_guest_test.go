@@ -322,6 +322,11 @@ bin = "file"
 
 func TestRunEndToEndRealGuest(t *testing.T) {
 	realToolchain(t)
+	if raceEnabled {
+		// Same reasoning as TestRunEndToEnd — a real container+sshd
+		// provisioning pass under -race is subprocess wall-clock.
+		t.Skip("real-guest e2e excluded under -race")
+	}
 	for _, tool := range []string{"docker", "qemu-img", "qemu-system-x86_64"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("%s not on PATH", tool)

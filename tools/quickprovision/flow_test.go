@@ -817,6 +817,13 @@ func TestRunEndToEnd(t *testing.T) {
 	// sshd inside a docker container with the matching package-
 	// manager userland — nothing canned.
 	realToolchain(t)
+	if raceEnabled {
+		// Seven sequential rows of real qemu+docker+sshd under the race
+		// detector exceed any sane package timeout on starved runners —
+		// subprocess wall-clock dominates and buys no Go-level race
+		// coverage over what the serial/unit tests already give.
+		t.Skip("real-subprocess matrix excluded under -race")
+	}
 	for _, tool := range []string{"docker", "qemu-img", "qemu-system-x86_64"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("%s not on PATH", tool)
