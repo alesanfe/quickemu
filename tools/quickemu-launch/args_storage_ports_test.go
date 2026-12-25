@@ -2,6 +2,7 @@
 package main
 
 import (
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -418,10 +419,23 @@ func TestFileshareFallbackDoesNotStopDaemonInPlanMode(t *testing.T) {
 
 	c := Conf{"_public": pub, "_virtiofsd": "1", "_vmdir": dir,
 		"_vmname": "vm", "guest_os": "linux"}
+	started := time.Now()
 	fileshareArgs(c, dir)
 	select {
 	case err := <-waitCh:
-		t.Fatalf("plan-mode fallback stopped the existing daemon: %v", err)
+		// CI forensics: this failure is runner-only (never reproduced in
+		// the docker replica, root or not) — capture the death timing and
+		// post-mortem process state so the next CI run discriminates
+		// "died instantly at exec" from "killed mid-test".
+		death := time.Since(started)
+		procState := "gone"
+		if st, serr := os.Stat(fmt.Sprintf("/proc/%d", cmd.Process.Pid)); serr == nil && st.IsDir() {
+			procState = "still-in-proc"
+		}
+		comm, _ := os.ReadFile("/proc/" + strconv.Itoa(cmd.Process.Pid) + "/comm")
+		t.Fatalf("plan-mode fallback stopped the existing daemon: %v "+
+			"(death after %s, /proc %s, comm %q)",
+			err, death, procState, strings.TrimSpace(string(comm)))
 	case <-time.After(150 * time.Millisecond):
 	}
 
