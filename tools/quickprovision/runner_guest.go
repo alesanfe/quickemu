@@ -647,7 +647,12 @@ func (r *runCtx) installDesktopAgent(c *ssh.Client, priv string) {
 			Reason: "no install command for package manager " + pm})
 		return
 	}
-	if out, rc, err := sshExec(c, cmd+" 2>&1"); err != nil || rc != 0 {
+	// Bounded like every other long remote operation — an unbounded
+	// package install wedges the whole provision run when the guest
+	// network stalls (observed on starved arm64 runners: one sshExec
+	// parked 4+ minutes inside apt with no way out).
+	out, rc, err := sshExecDeadline(c, cmd+" 2>&1", 8*time.Minute)
+	if err != nil || rc != 0 {
 		r.e.progress("provision",
 			"spice-vdagent not installable — skipping: "+tailLines(out, 1))
 		r.recordSkip(provisionSkip{Section: "tools", Item: "spice-vdagent",
@@ -715,7 +720,9 @@ func (r *runCtx) installGuestAgent(c *ssh.Client, priv string) {
 			Reason: "no install command for package manager " + pm})
 		return
 	}
-	out, rc, err := sshExec(c, cmd+" 2>&1")
+	// Same bound as the spice-vdagent install above — a wedged apt
+	// must degrade to the documented best-effort skip, never hang.
+	out, rc, err := sshExecDeadline(c, cmd+" 2>&1", 8*time.Minute)
 	if err != nil || rc != 0 {
 		r.e.progress("provision",
 			"qemu-guest-agent not installable — skipping: "+tailLines(out, 1))
