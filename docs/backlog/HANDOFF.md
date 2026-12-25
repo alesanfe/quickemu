@@ -94,12 +94,21 @@ fuzz local + cirros real-ISO E2E + deb build en curso al cierre de la sesión.
   x3 en WSL, fallan en CI ubuntu-latest. Solo en CI porque jamás corrieron allí antes.
 - TestRunEndToEndRealGuest (docker) y TestDriveWizardExits (VGA/qemu) — fallan en WSL,
   no en CI (unit CI verde salvo los 2 flakes) — específicos del entorno WSL.
-- cirros 0.3.3: el transporte ssh SÍ funciona vía bootstrap de cuenta fija (la sesión-12
-  conjeturó filas 0.3.x imposibles — REFUTADO por la sonda e2e: el run completa
-  wait-ssh/provision/verify/seal). El fallo real de 0.3.3 es la batería de entorno
-  incompleta (checks que no ejecutan en el busybox antiguo) — la frontera es de
-  cobertura de batería, no de acceso ssh. Veredicto final pendiente de la evidencia
-  KEEP preservada (sonda c033final).
+- cirros 0.3.3: frontera RESUELTA por evidencia KEEP preservada (sonda c033final):
+  el pipeline COMPLETA end-to-end (wait-ssh/provision/verify/seal todos step.completed —
+  la conjetura sesión-12 de filas imposibles queda refutada). Lo que falla es la BATERÍA
+  de entorno: `channel=ssh-failed`, planned=215/executed=0. Mecanismo: los health probes
+  son comandos ssh cortos independientes (funcionan — evidencia health_* presente), pero
+  la batería es UNA sesión ssh larga multi-comando (sshEnvBattery) — si muere a nivel
+  transporte, los 215 checks se pierden de golpe y cae al fallback serial, que tampoco
+  vio prompt en 25s. Hipótesis causal fuerte: rekey/incompatibilidad de sesión larga con
+  el dropbear sha1-era de 0.3.x (0.6.x con dropbear moderno pasa completo). OJO: la
+  evidencia está contaminada por carga paralela de host (ubuntu+fullsuite corriendo) —
+  una re-ejecución EN SOLITARIO daría el veredicto definitivo, pero el fallo selectivo
+  (ssh corto OK, ssh largo muere) apunta a estructural, no a carga. Decisión de matriz
+  pendiente: filas 0.3.x serán rojas cada noche tal cual — opciones (a) arreglar el
+  canal de batería para guests antiguos (sesiones chunked o kex legacy explícito),
+  (b) marcar 0.3.x con expectativa documentada, (c) eliminarlas de la generada.
 - gen-matrix-cases.py referenciado en headers de los ficheros generados AUSENTE del repo —
   las filas son de facto mantenidas a mano hasta restaurar el generador.
 - **Defecto de resumibilidad en retry — ARREGLADO (e4fd47eb)**: el mecanismo real
