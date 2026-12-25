@@ -399,17 +399,24 @@ func TestFileshareFallbackDoesNotStopDaemonInPlanMode(t *testing.T) {
 	t.Setenv("USER", "qe")
 
 	bin := filepath.Join(dir, "virtiofsd")
-	data, err := os.ReadFile("/bin/sleep")
+	// The fake daemon is THIS test binary re-executed with the sleeper
+	// env branch (see TestMain): only a self-copy survives being renamed
+	// on every host. Copying /bin/sleep fails on runners where sleep is
+	// a multicall applet symlink (cargo coreutils) — argv[0] dispatches
+	// no applet and the process exits 1 before the test even starts.
+	self, err := os.Executable()
 	if err != nil {
-		t.Skip("/bin/sleep unavailable")
+		t.Skip("os.Executable: " + err.Error())
+	}
+	data, err := os.ReadFile(self)
+	if err != nil {
+		t.Skip("read self: " + err.Error())
 	}
 	if err := os.WriteFile(bin, data, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(bin, "60")
-	// stderr capture: the runner-only instant death (2ms, exit 1) needs
-	// the binary's own dying words — multicall-applet rejection, loader
-	// failure and missing-lib errors each look different here.
+	cmd := exec.Command(bin)
+	cmd.Env = append(os.Environ(), "QE_FAKE_VIRTIOFSD_SLEEPER=1")
 	var daemonErr bytes.Buffer
 	cmd.Stderr = &daemonErr
 	if err := cmd.Start(); err != nil {
@@ -429,27 +436,16 @@ func TestFileshareFallbackDoesNotStopDaemonInPlanMode(t *testing.T) {
 	fileshareArgs(c, dir)
 	select {
 	case err := <-waitCh:
-		// CI forensics: this failure is runner-only (never reproduced in
-		// the docker replica, root or not) — capture the death timing and
-		// post-mortem process state so the next CI run discriminates
-		// "died instantly at exec" from "killed mid-test".
 		death := time.Since(started)
 		procState := "gone"
 		if st, serr := os.Stat(fmt.Sprintf("/proc/%d", cmd.Process.Pid)); serr == nil && st.IsDir() {
 			procState = "still-in-proc"
 		}
 		comm, _ := os.ReadFile("/proc/" + strconv.Itoa(cmd.Process.Pid) + "/comm")
-		sleepInfo := ""
-		if target, lerr := os.Readlink("/bin/sleep"); lerr == nil {
-			sleepInfo = " symlink->" + target
-		}
-		if fi, serr := os.Stat("/bin/sleep"); serr == nil {
-			sleepInfo += fmt.Sprintf(" size=%d", fi.Size())
-		}
 		t.Fatalf("plan-mode fallback stopped the existing daemon: %v "+
-			"(death after %s, /proc %s, comm %q, stderr %q, /bin/sleep%s)",
+			"(death after %s, /proc %s, comm %q, stderr %q)",
 			err, death, procState, strings.TrimSpace(string(comm)),
-			strings.TrimSpace(daemonErr.String()), sleepInfo)
+			strings.TrimSpace(daemonErr.String()))
 	case <-time.After(150 * time.Millisecond):
 	}
 

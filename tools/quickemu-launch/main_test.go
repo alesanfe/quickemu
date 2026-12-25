@@ -10,11 +10,24 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/alesanfe/quickemu/tools/qelib/qetest"
 )
 
 func TestMain(m *testing.M) {
+	// Fake virtiofsd for the fileshare fallback test: the copy of this
+	// binary is launched under the name "virtiofsd" and must simply
+	// stay alive until stopDaemon kills it. A copied /bin/sleep does
+	// NOT survive the rename on hosts where sleep is a multicall
+	// applet (GitHub runners symlink it to the cargo-installed Rust
+	// coreutils — dispatching on argv[0], it exits 1 instantly with
+	// "unknown program 'virtiofsd'"), so the daemon is the test binary
+	// itself re-executed with this env branch.
+	if os.Getenv("QE_FAKE_VIRTIOFSD_SLEEPER") == "1" {
+		time.Sleep(60 * time.Second)
+		return
+	}
 	// The detached reaper re-execs this binary with `--reap …` while
 	// inheriting the helper env — dispatch it before the QE_HELPER
 	// rewrite, exactly like the real binary's main() does, or it
