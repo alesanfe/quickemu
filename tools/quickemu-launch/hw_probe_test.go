@@ -55,8 +55,15 @@ func TestHostHasFlagProbe(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("procfs probe")
 	}
-	if !hostHasFlag("fpu") {
-		t.Error("fpu flag missing from cpuinfo — impossible on x86/ARM")
+	// The mandatory-FPU token is arch-spelled: x86 cpuinfo flags carry
+	// "fpu", aarch64 Features carry "fp" (verified on both — the plain
+	// "fpu" string never appears on arm64).
+	alwaysFlag := "fpu"
+	if runtime.GOARCH == "arm64" {
+		alwaysFlag = "fp"
+	}
+	if !hostHasFlag(alwaysFlag) {
+		t.Errorf("%s flag missing from cpuinfo — impossible on x86/ARM", alwaysFlag)
 	}
 	if hostHasFlag("definitely_not_a_cpu_flag_qe") {
 		t.Error("bogus flag reported present")
