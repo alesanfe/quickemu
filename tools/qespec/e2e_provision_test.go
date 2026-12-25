@@ -131,6 +131,51 @@ var envFailByOS = map[string][]string{
 	"cirros": {"net-https", "net-selfname"},
 }
 
+// envFailByOSRelease scopes excuses to a release prefix of a family —
+// the same contract as envFailByOS but for gaps that are properties
+// of one ERA of the guest, not of the whole family. Generated rows
+// cannot carry per-case envFail either, and prefix-scoping keeps the
+// modern rows of the family fully gated: excusing these ids at
+// family level would mask real regressions in cirros-0.6.x, which
+// passes them all today.
+//
+// cirros-0.3.x (busybox v1.20.1 / kernel 3.x, 2014 era — every entry
+// verified empirically against the sealed guest, session 13):
+//   - virtio-bound: the pipeline attaches a virtio-serial device for
+//     the qga channel; the 3.x-era kernel carries no binding
+//     virtio_console driver, so device 0x0003 sits legitimately
+//     driverless (net/blk bind fine — probe evidence "virtio1
+//     device=0x0003"). Pre-qga-era guest: the console device is inert
+//     infrastructure, exactly the class the skip-list already excuses
+//     for rng/balloon/9p/gpu — but the probe's documented intent is
+//     that console MUST bind in qga-era guests, so the gap is excused
+//     here rather than weakening the probe for modern rows.
+//   - disk-write, fs-free, boot-space: the root filesystem is 23.2MB
+//     at 100% — growpart expands the partition to the disk but the
+//     image ships no resize2fs at all, so the filesystem is
+//     structurally immutable at its factory size. Unfixable even
+//     manually in-guest, and cirros-init runs no user-data that could
+//     repair it.
+//   - disk-discard: lsblk -D reports DISC-MAX 0B — virtio-blk discard
+//     simply does not exist in the 3.x-era kernel/virtio stack.
+//   - net-dns6: busybox v1.20.1 nslookup has no query-type syntax at
+//     all (usage: "nslookup [HOST] [SERVER]") — the tool cannot even
+//     express an AAAA query, so the era offers no way to perform the
+//     check regardless of network capability.
+//   - auth-perms: the image ships /etc/passwd 664 (group-writable) —
+//     a genuine hardening wart of the factory image, correctly
+//     detected; provisioning has no channel to chmod it (cirros-init
+//     runs no user-data).
+var envFailByOSRelease = []struct {
+	os, releasePrefix string
+	ids               []string
+}{
+	{"cirros", "0.3.", []string{
+		"virtio-bound", "disk-write", "fs-free", "boot-space",
+		"disk-discard", "net-dns6", "auth-perms",
+	}},
+}
+
 // envFailForCase returns the envChecks ids excused for a case: its
 // own envFail unioned with any family-level envFailByOS entries and
 // the host-environment extras in QESPEC_PROVISION_ENVFAIL_EXTRA
@@ -142,6 +187,11 @@ var envFailByOS = map[string][]string{
 // stays meaningful on bare-metal-ish hosts and must not weaken.
 func envFailForCase(tc provisionCase) []string {
 	fam := append([]string{}, envFailByOS[tc.os]...)
+	for _, r := range envFailByOSRelease {
+		if tc.os == r.os && strings.HasPrefix(tc.release, r.releasePrefix) {
+			fam = append(fam, r.ids...)
+		}
+	}
 	for _, id := range strings.Split(os.Getenv("QESPEC_PROVISION_ENVFAIL_EXTRA"), ",") {
 		if id = strings.TrimSpace(id); id != "" {
 			fam = append(fam, id)
@@ -3110,6 +3160,42 @@ func TestWANReachableAnyEndpointWins(t *testing.T) {
 	}
 	if wanReachable() {
 		t.Fatal("unreachable when every endpoint fails")
+	}
+}
+
+func TestEnvFailForCaseReleaseScoping(t *testing.T) {
+	defer func() { os.Unsetenv("QESPEC_PROVISION_ENVFAIL_EXTRA") }()
+	os.Unsetenv("QESPEC_PROVISION_ENVFAIL_EXTRA")
+	has := func(ids []string, want string) bool {
+		for _, id := range ids {
+			if id == want {
+				return true
+			}
+		}
+		return false
+	}
+	// The era-scoped excuses land on cirros-0.3.x rows…
+	era := envFailForCase(provisionCase{os: "cirros", release: "0.3.3"})
+	for _, want := range []string{"virtio-bound", "disk-write", "auth-perms", "net-selfname"} {
+		if !has(era, want) {
+			t.Errorf("cirros-0.3.3 missing excuse %q (got %v)", want, era)
+		}
+	}
+	// …but never on modern rows of the same family — the modern gate
+	// must not weaken: only the family-level excuses apply there.
+	modern := envFailForCase(provisionCase{os: "cirros", release: "0.6.3"})
+	for _, banned := range []string{"virtio-bound", "disk-write", "auth-perms", "disk-discard", "net-dns6", "fs-free", "boot-space"} {
+		if has(modern, banned) {
+			t.Errorf("cirros-0.6.3 wrongly excused %q — release scoping leaked", banned)
+		}
+	}
+	if !has(modern, "net-selfname") {
+		t.Error("cirros-0.6.3 lost its family-level net-selfname excuse")
+	}
+	// Other families are untouched even when the release prefix would
+	// numerically match — the os gate comes first.
+	if got := envFailForCase(provisionCase{os: "alpine-cloud", release: "0.3.9"}); len(got) != 0 {
+		t.Errorf("alpine-cloud-0.3.9 excuses %v, want none", got)
 	}
 }
 
