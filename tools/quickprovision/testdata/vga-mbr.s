@@ -30,6 +30,7 @@ main:
     mov $3840, %di
     call putnum
 keychk:
+    movb mode, %al
     cmp $2, %al
     jb main
     mov $1, %ah
