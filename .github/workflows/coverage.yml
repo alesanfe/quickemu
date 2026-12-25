@@ -11,6 +11,13 @@ jobs:
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
         with:
           go-version: '1.25'
+      # qespec's launcher-contract tests dry-run through the real
+      # binaries: plan validation shells out to qemu-img for disk
+      # probing and renders qemu-system argv. Same recipe as ci.yml.
+      - name: Install qemu
+        run: |
+          sudo apt-get -y update
+          sudo apt-get -y install qemu-utils qemu-system-x86 socat
       - name: Per-module coverage
         run: |
           mkdir -p coverage

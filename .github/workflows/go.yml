@@ -10,6 +10,12 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
         with:
           go-version: '1.25'
+      # qespec launcher-contract tests shell out to qemu-img for disk
+      # probing and render qemu-system argv — same recipe as ci.yml.
+      - name: Install qemu
+        run: |
+          sudo apt-get -y update
+          sudo apt-get -y install qemu-utils qemu-system-x86 socat
       # Build the bin/ entries first: AGENTS.md documents build as a
       # prerequisite, and dev-tool tests (countCatalogOS shells out to
       # bin/quickget) fail on a fresh checkout without them.
