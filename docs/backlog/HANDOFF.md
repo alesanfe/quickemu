@@ -127,6 +127,30 @@ fuzz local + cirros real-ISO E2E + deb build en curso al cierre de la sesión.
   TestResumeRewindTarget. Nota: en el escenario observado el retry habría fallado
   igualmente (la guardia ram=4G era real) pero con el error honesto — y cuando la
   memoria transitoria se libera, la reanudación ahora funciona de verdad.
+  CONFIRMADO IN VIVO: el lane openbsd-8-0 de esta sesión (código pre-fix) reprodujo
+  el fallo exacto `conf ... has no iso=` tras el rewind — validación negativa del
+  análisis; la validación positiva (rerun con el fix) queda pendiente por memoria.
+- **ubuntu-server-20-04-6: install falla en postinstall — NO es el poweroff** (nuevo,
+  diagnosticado en vivo esta sesión, sin arreglar): el primer diagnóstico ("20.04 no
+  honra shutdown:poweroff") era incorrecto — el serial (un solo boot, cmdline del
+  instalador) muestra que la VM nunca rebooteó: subiquity FALLÓ en
+  `postinstall/run_unattended_upgrades` (descarga de security updates in-target) y sin
+  error-commands cae a la pantalla interactiva de error — el instalador queda vivo
+  para siempre (24+ eventos de red `CHANGE enp0s9` ciclando) y await-poweroff nunca
+  ve qemu exit. await-install quedó a medio camino (step 5/∞) cuando se mató el lane.
+  Causa raíz del fallo de upgrades desconocida (crash log dentro de la VM muerta):
+  candidatos (a) decaimiento del archivo focal en 2026 (fin de soporte estándar 2025),
+  (b) flake de red TCG/WSL, (c) mirror transitorio. Impacto CI: la fila es seleccionada
+  por el token de familia `ubuntu-server` del smoke nocturno — timeout garantizado de
+  installMin cada noche + rojo permanente. Palancas documentadas (follow-up propio):
+  no existe `updates: none` en subiquity (enum security|all solamente); el workaround
+  establecido (askubuntu 1410553) es apt preferences pinning del pocket -security a
+  prioridad 200 + limpieza en late-commands — convertiría el paso en no-op exitoso y
+  además aceleraría TODAS las filas ubuntu; tradeoff de producto real (VMs sealed sin
+  security updates — discutible: el ISO ya es point-in-time y el usuario puede
+  actualizar tras boot). Alternativa: error-commands con poweroff para que al menos el
+  fallo sea observable como poweroff+failRegex en vez de timeout mudo. Validar contra
+  20.04.6 Y contra 24.04.2 antes de adoptar cualquier cambio.
 - **power-s3 flaky bajo carga de host (nuevo, documentado, NO arreglado)**: mismo cirros
   0.6.3, misma fila — rc alterna 0/1 entre runs (evidencia: artifacts6 rc=0, artifacts7
   rc=1). El check es solo dry-run (`rtcwake -n`) con guardas 77 correctas, pero la capa
