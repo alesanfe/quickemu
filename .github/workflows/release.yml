@@ -301,8 +301,8 @@ jobs:
         run: |
           mkdir -p /tmp/rel && cd /tmp/rel
           gh release download "${GITHUB_REF_NAME}" --pattern 'SHA256SUMS*' --pattern '*.sigstore.json' --clobber
-          echo "downloaded: $(ls | wc -l) files"
-          ls
+          echo "downloaded: $(find . -maxdepth 1 -type f | wc -l) files"
+          find . -maxdepth 1 -type f
       - name: Validate checksum manifests
         run: |
           cd /tmp/rel

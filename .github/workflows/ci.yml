@@ -64,7 +64,7 @@ jobs:
           go version > ci-diag/go-version.txt
           go env > ci-diag/go-env.txt
           uname -a > ci-diag/uname.txt
-          ls -l /dev/kvm 2>&1 > ci-diag/kvm.txt || true
+          ls -l /dev/kvm > ci-diag/kvm.txt 2>&1 || true
           qemu-system-x86_64 --version 2>&1 | head -2 > ci-diag/qemu.txt || true
           df -h > ci-diag/disk.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
