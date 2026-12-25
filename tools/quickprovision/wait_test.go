@@ -79,8 +79,12 @@ func TestTailSerial(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	e := newEmitter("r", "", "", "", true)
+	fh, err := os.OpenFile(log, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
 	done := make(chan struct{})
-	go func() { tailSerial(ctx, sock, log, e, &serialTap{}); close(done) }()
+	go func() { tailSerial(ctx, sock, fh, e, &serialTap{}); close(done) }()
 	go func() {
 		c, err := l.Accept()
 		if err == nil {

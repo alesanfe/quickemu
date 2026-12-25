@@ -132,7 +132,12 @@ func TestEnvChecksRealGuest(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	go tailSerial(ctx, ser, filepath.Join(dir, "serial.log"), e, tap)
+	fh, err := os.OpenFile(filepath.Join(dir, "serial.log"),
+		os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go tailSerial(ctx, ser, fh, e, tap)
 	// tailSerial dials async — don't let serialEnvExec write into a
 	// nil conn.
 	connDeadline := time.Now().Add(30 * time.Second)

@@ -348,11 +348,7 @@ func (t *serialTap) connected() bool {
 // powering off, not by parsing this stream. Matching on it anyway
 // gives a belt-and-braces early-out for installers that reboot
 // instead of powering down.
-func tailSerial(ctx context.Context, sockPath, logPath string, e *emitter, tap *serialTap) {
-	fh, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		return
-	}
+func tailSerial(ctx context.Context, sockPath string, fh *os.File, e *emitter, tap *serialTap) {
 	defer fh.Close()
 	for {
 		select {

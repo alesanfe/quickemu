@@ -272,8 +272,19 @@ func (r *runCtx) launch(ctx context.Context) error {
 			if r.ser == nil {
 				r.ser = &serialTap{}
 			}
-			go tailSerial(ctx, qelib.SockPath(r.vmDir, r.vmName, qelib.SockSerial),
-				filepath.Join(r.artDir, "serial.log"), r.e, r.ser)
+			// The log file is opened HERE, synchronously — inside the
+			// goroutine its creation races the end of a short-circuiting
+			// run (or a test's TempDir cleanup): an OpenFile landing
+			// between RemoveAll's scan and the final rmdir leaves the
+			// directory non-empty.
+			logPath := filepath.Join(r.artDir, "serial.log")
+			if fh, err := os.OpenFile(logPath,
+				os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err != nil {
+				r.e.progress("serial", "serial log open: "+err.Error())
+			} else {
+				go tailSerial(ctx, qelib.SockPath(r.vmDir, r.vmName, qelib.SockSerial),
+					fh, r.e, r.ser)
+			}
 			return nil
 		}
 		time.Sleep(500 * time.Millisecond)
