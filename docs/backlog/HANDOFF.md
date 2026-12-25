@@ -1,4 +1,74 @@
-# HANDOFF — estado al cierre de la sesión 13 (2026-12-25)
+# HANDOFF — estado al cierre de la sesión 15 (2026-12-25, tarde)
+
+## Sesión 15 — leg ARM desmontado (23→1) + teardown-races + jiffy-collision root-caused
+
+| Commit | Contenido |
+|---|---|
+| f889e484 | ci(go): install qemu in the platforms matrix job — el job `platforms` nunca instaló qemu |
+| 01ab4c34 | test(quickemu-launch): fpu/fp arch-spelled en TestHostHasFlagProbe |
+| 75651eaf | test(qespec): stub qemu ambos arches en quickreport redaction |
+| 3217a618 | test(quickget-cli): pin arch=amd64 en check-json envelope tests |
+| dffc6445 | test(quickemu-cli): sleep 25ms pre-respawn — jiffy collision en fingerprint test |
+| 86af72ed | fix(quickprovision): serial.log se abre síncrono en launch — root-cause teardown-races |
+
+### El leg ARM era UNA brecha de provisioning, no 23 defectos (validado en CI real)
+
+Los 23 fallos ARM de la generación anterior compartían causa: `qemu-img not found` — el job
+`platforms` de go.yml ejecutaba el quality gate completo sin instalar qemu nunca (el job x86
+sí lo hacía). Tras f889e484 el leg `linux-arm64` bajó de 23 a **6 fallos genuinos**, todos
+diagnosticados y arreglados en la misma sesión:
+
+- TestRunChecksJSONEnvelope/FailExit: la entrada `plain` del fixture declara amd64-only y
+  `runChecksJSON` gatea por host-arch — correcto por diseño; los tests no pineaban arch.
+  Fix con save/restore siguiendo el precedente TestArchGates. **Validado cross-compilado
+  en docker `--platform linux/arm64`** (técnica nueva: `GOOS=linux GOARCH=arm64 go test -c`
+  + ejecución en contenedor arm64v8 — el runtime.GOARCH es arm64 de verdad).
+- TestHostHasFlagProbe: asumía flag `fpu` universal — aarch64 Features lleva `fp`, jamás
+  `fpu` (verificado empírico: `grep -c fpu` = 0 en cpuinfo arm64).
+- TestQuickreportRedaction/JSONRedaction: quickreport probea `qemu-system-<host-arch>` —
+  el stub hostil solo cubría x86_64, así que en ARM no había input hostil y los marcadores
+  de redacción ausentes fallaban vacuamente. Stub dual-arch.
+- TestRunEndToEndRealGuest: misma investigación x86 (abajo).
+
+### TestFingerprintRejectsRecycledPid — jiffy collision (x86 CI)
+
+El test mata A y respawna B esperando que sus jiffies de starttime difieran — pero el test
+completo corría en **0.01s en CI** (rápido) vs 5.23s en docker, y starttime se samplea a
+resolución CONFIG_HZ (10ms@HZ100/4ms@HZ250): ambos procesos nacían en el mismo tick, la
+huella colisionaba y el pid reciclado se aceptaba como "alive". Fix: sleep 25ms (dos ticks
+peor-caso) entre kill y respawn.
+
+### Teardown-races quickprovision — root-cause por construcción (x86 CI)
+
+`unlinkat /tmp/TestX.../001: directory not empty` en TestDetachRecovery y
+TestRunGuestSetupNoMonitor — jamás reproducible local (ni con `--cpus 0.5` ni -count=20).
+Causa: `launch` spawnea `go tailSerial(...)` cuya primera acción era `os.OpenFile(serial.log)`
+DENTRO del goroutine — en tests con `context.Background()` el goroutine vive en retry-loop
+infinito (socket serial inexistente), y un scheduler starved podía ejecutar el OpenFile en la
+ventana entre el scan de RemoveAll y el rmdir final. Fix: abrir el fichero síncronamente en
+launch (happens-before del retorno → anterior a cualquier cleanup). Irrefutable por
+construcción — era el ÚNICO escritor async en artDir del path (emitter/shutdownVM/appendFile
+todos síncronos).
+
+### TestRunEndToEndRealGuest — investigación en curso, instrumentación añadida
+
+Síntoma CI: `wait-ssh` 3min con `read: connection reset by peer` — TCP acepta pero el
+handshake muere. Descubrimiento clave: el dial-test previo era VACUO — docker-proxy acepta
+en el puerto publicado aunque el sshd del contenedor esté muerto. Instrumentación añadida
+(sin commitear aún): (1) banner-probe real `SSH-2.0` — distingue sshd vivo de proxy vacuo;
+(2) forensics cleanup en fallo — docker inspect/logs/ps del contenedor. La siguiente
+generación CI dirá la verdad. Hipótesis abiertas: sshd hijo muere post-daemonize (invisible
+al setup), o colisión hostfwd qemu-slirp (firstFreePortMode retorna ssh_port configurado SIN
+chequear disponibilidad — qemu hostfwd al mismo puerto que docker ya tiene; efecto real
+pendiente de experimento).
+
+### x86 restante sin atacar
+
+- TestFileshareFallbackDoesNotStopDaemonInPlanMode: `exit status 1` del daemon-sleep solo en
+  runner; irreproducible en réplica docker root ni non-root. PENDIENTE repro instrumentada CI.
+- TestDriveWizardExits: el subcaso deadline espera error "deadline" pero qemu-8.2 clasifica
+  los frames VGA distinto ("Language page never advanced") — screen-scraping version-dependiente,
+  campaña propia.
 
 ## Sesión 13 — frontera cirros-0.3.x cerrada + boot-viewer root-cause + seguridad deps
 
