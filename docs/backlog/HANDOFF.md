@@ -293,6 +293,14 @@ fuzz local + cirros real-ISO E2E + deb build en curso al cierre de la sesión.
      489s verde — mi timeout era simplemente corto); la única higiene real encontrada era
      el context.Background() inmortal de newSerialRun — arreglado en 3438cd20. Un repro
      limpio con `-timeout 15m` como CI sigue pendiente para el veredicto definitivo.
+     DATAPOINT sesión-13 cierre: repro limpio con memoria libre y timeout 15m —
+     el suite murió por timeout a los 900s con `TestPosixCommandSyntax` corriendo
+     3m24s al momento del panic — test combinatorialmente pesado (presets×managers×pms
+     ×shells, miles de invocaciones dash/busybox-ash) — indistinguible lento-vs-colgado
+     bajo TCG/WSL; CI lo completa en ~490s total. El hang Vyos no recurre pero la
+     suite sigue sin caber en 15m bajo este host — la higiene de contexto era real
+     pero insuficiente. NO relacionado con los cambios stdin/cpu-arch de esta sesión
+     (el test no ejercita el transporte de batería).
    - **zizmor baseline (nuevo follow-up grande)**: el job zizmor, ya reparado el pin
      (v0.9.2), FALLARÁ igualmente por findings reales — scan local v1.30.1 offline:
      115 findings (34 medium, 11 high), dominado por artipacked (checkout sin
