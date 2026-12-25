@@ -43,11 +43,23 @@ func TestDisplayAndAudioPaths(t *testing.T) {
 	if !has(a, "-vga") || !has(a, "none") {
 		t.Fatalf("spice+vnc displayArgs %v", a)
 	}
-	// gtk + fullscreen.
+	// gtk + fullscreen — gtkAvailable is environment-dependent
+	// (display server + qemu build probe), so pin it: the gtk render
+	// shape must be identical on headless CI and on dev machines.
+	defer func(fn func() bool) { gtkAvailable = fn }(gtkAvailable)
+	gtkAvailable = func() bool { return true }
 	a = displayArgs(Conf{"display": "gtk", "fullscreen": "true"}, dir, "linux", "x86_64")
 	if !has(a, "grab-on-hover") || !has(a, "full-screen=on") {
 		t.Fatalf("gtk %v", a)
 	}
+	// …and the headless fallback: no display server means the SDL
+	// rewrite, which carries neither the gtk grab nor full-screen.
+	gtkAvailable = func() bool { return false }
+	a = displayArgs(Conf{"display": "gtk", "fullscreen": "true"}, dir, "linux", "x86_64")
+	if !has(a, "sdl,gl=") || has(a, "grab-on-hover") {
+		t.Fatalf("gtk→sdl fallback %v", a)
+	}
+	gtkAvailable = func() bool { return true }
 	// cocoa (non-gl fallback on linux).
 	a = displayArgs(Conf{"display": "cocoa", "gl": "off"}, dir, "macos", "x86_64")
 	if !has(a, "cocoa") {
@@ -182,7 +194,9 @@ func TestInputAudioNetArgs(t *testing.T) {
 	// env contract (Bash parity): CPU_MODEL overrides the -cpu base model;
 	// MACHINE_TYPE overrides the q35 default but not OS quirks.
 	t.Setenv("CPU_MODEL", "qemu64")
-	if a := cpuArgs(Conf{}, "linux", "x86_64", OsTuning{}); len(a) < 2 || a[0] != "-cpu" || a[1] != "qemu64" {
+	// Prefix, not equality: AMD hosts append ",topoext" (hostCPUVendor
+	// probe) — the override contract is about the base model.
+	if a := cpuArgs(Conf{}, "linux", "x86_64", OsTuning{}); len(a) < 2 || a[0] != "-cpu" || !strings.HasPrefix(a[1], "qemu64") {
 		t.Fatalf("CPU_MODEL env ignored: %v", a)
 	}
 	t.Setenv("MACHINE_TYPE", "microvm")

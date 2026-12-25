@@ -227,7 +227,12 @@ func qemuHasDevice(arch, name string) bool {
 // cocoaGLES mirrors check_cocoa_gl_es_support (macOS-only): probe
 // gtkAvailable: display.sh parity — GTK is usable only when a display
 // server is reachable AND the QEMU build ships the gtk backend.
-func gtkAvailable() bool {
+// A var so tests can pin the outcome: the probe reads host state
+// (DISPLAY/WAYLAND_DISPLAY, the qemu build's backend list) that differs
+// between dev machines and headless CI containers — an assertion on
+// the gtk render path is meaningless when the probe itself is
+// environment-dependent.
+var gtkAvailable = func() bool {
 	if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
 		return false
 	}
