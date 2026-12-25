@@ -263,6 +263,49 @@ func sshExecDeadline(c *ssh.Client, cmd string, d time.Duration) (string, int, e
 	}
 }
 
+// sshExecStdinDeadline feeds script to `sh` on the session's stdin with
+// the same deadline semantics as sshExecDeadline. Dropbear-era sshds
+// close the connection when the exec-request payload exceeds roughly
+// 950 bytes (validated against cirros 0.3.3's busybox-1.20/dropbear
+// 2014 build: a 926-byte command completes, a 1052-byte one dies with
+// zero output), while stdin data travels in flow-controlled
+// channel-data messages with no single-request ceiling — so the
+// multi-KB envcheck battery chunks only reach ancient guests this way.
+func sshExecStdinDeadline(c *ssh.Client, script string, d time.Duration) (string, int, error) {
+	s, err := c.NewSession()
+	if err != nil {
+		return "", -1, err
+	}
+	s.Stdin = NewBytesReader([]byte(script))
+	type res struct {
+		out string
+		rc  int
+		err error
+	}
+	done := make(chan res, 1)
+	go func() {
+		out, err := s.CombinedOutput("sh")
+		rc := 0
+		if err != nil {
+			if ee, ok := err.(*ssh.ExitError); ok {
+				rc = ee.ExitStatus()
+			} else {
+				done <- res{string(out), -1, err}
+				return
+			}
+		}
+		done <- res{string(out), rc, nil}
+	}()
+	select {
+	case r := <-done:
+		s.Close()
+		return r.out, r.rc, r.err
+	case <-time.After(d):
+		s.Close()
+		return "", -1, errSSHDeadline
+	}
+}
+
 // sshRunStdin runs cmd with content on the session's stdin and returns
 // combined output + exit status — the unprivileged counterpart of
 // sshWrite for guests where the target path is already writable (e.g.

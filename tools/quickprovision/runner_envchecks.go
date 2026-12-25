@@ -366,7 +366,7 @@ func ramMB(s string) int {
 // round-trip or one guest-exec call carries the whole battery.
 func envScript(checks []envCheck) string {
 	var b strings.Builder
-	b.WriteString("probe() { id=\"$1\"; shift; out=\"$(\"$@\" 2>&1)\"; rc=$?; " +
+	b.WriteString("probe() { id=\"$1\"; shift; out=\"$(\"$@\" 2>&1 </dev/null)\"; rc=$?; " +
 		"printf '@@PROBE:%s:RC=%d\\n' \"$id\" \"$rc\"; " +
 		"printf '%s\\n' \"$out\" | tail -3 | sed 's/^/@@OUT:'\"$id\"':/'; }\n")
 	// Last-chance conffile-debris sweep before measuring: first-boot
@@ -463,6 +463,16 @@ func (r *runCtx) tcgEnvTimeoutScale() time.Duration {
 
 func sshEnvBattery(c *ssh.Client, checks []envCheck, fam string, scale time.Duration) (string, error) {
 	const maxChunkBytes = 6144
+	// Unix chunks ride the session stdin rather than the exec request:
+	// dropbear-era sshds (cirros 0.3.x validated) close the connection
+	// on exec payloads over ~950 bytes, killing every chunk instantly
+	// with zero output — stdin data faces no single-request ceiling.
+	// Windows stays on the exec string: its payload is a self-contained
+	// powershell -EncodedCommand, not a script sh would read.
+	exec := sshExecDeadline
+	if fam != "windows" {
+		exec = sshExecStdinDeadline
+	}
 	var mut, safe []envCheck
 	for _, ck := range checks {
 		if mutatingEnvCheck(ck.id) {
@@ -473,7 +483,7 @@ func sshEnvBattery(c *ssh.Client, checks []envCheck, fam string, scale time.Dura
 	}
 	var b strings.Builder
 	for _, ch := range envChunks(mut, fam, maxChunkBytes) {
-		out, _, err := sshExecDeadline(c,
+		out, _, err := exec(c,
 			environmentCommand(ch, fam), scale*120*time.Second)
 		b.WriteString(out)
 		if err != nil {
@@ -491,7 +501,7 @@ func sshEnvBattery(c *ssh.Client, checks []envCheck, fam string, scale time.Dura
 		go func(i int, script string) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			outs[i], _, errs[i] = sshExecDeadline(c, script, scale*120*time.Second)
+			outs[i], _, errs[i] = exec(c, script, scale*120*time.Second)
 		}(i, environmentCommand(ch, fam))
 	}
 	wg.Wait()

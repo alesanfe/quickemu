@@ -97,19 +97,24 @@ func TestEnvironmentChannelIntegrity(t *testing.T) {
 					// Chunk-aware stub: emit markers only for the
 					// probe ids this session's script carries — a
 					// real guest never answers chunks it didn't run.
-					srv := startSSHServer(t, func(cmd string) (string, int) {
+					// The unix battery pipes the script over stdin
+					// (dropbear-era exec-request ceilings), so the
+					// script bytes arrive in the stdin payload, not
+					// the exec command.
+					srv := startSSHServerIO(t, func(cmd string, stdin []byte) (string, int) {
+						script := cmd + "\n" + string(stdin)
 						var b strings.Builder
 						for _, ln := range strings.Split(out.String(), "\n") {
 							body, ok := strings.CutPrefix(ln, "@@PROBE:")
 							if !ok {
 								continue
 							}
-							if id := strings.SplitN(body, ":", 2)[0]; strings.Contains(cmd, "probe "+id+" ") {
+							if id := strings.SplitN(body, ":", 2)[0]; strings.Contains(script, "probe "+id+" ") {
 								b.WriteString(ln + "\n")
 							}
 						}
 						return b.String(), 0
-					})
+					}, "")
 					k, err := genKeypair("")
 					if err != nil {
 						t.Fatal(err)

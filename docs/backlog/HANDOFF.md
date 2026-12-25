@@ -54,6 +54,12 @@ fuzz local + cirros real-ISO E2E + deb build en curso al cierre de la sesión.
   cirros/alpine/mikrotik pasan el mismo check con la misma máquina, así que es
   interacción kernel-6.x-debian × config — investigación propia pendiente (¿host-env
   estructural o quickemu machine config corregible?)
+- **ubuntu-server-24-04-2 real-ISO E2E PASS en 37.7min** (sesión-13) — la fila más
+  pesada de la matriz validada end-to-end: subiquity install con security updates
+  reales → `shutdown: poweroff` HONRADO (el path moderno funciona tal diseño) →
+  reconfigure → launch-installed → verify + batería + seal. OJO: corrió con el
+  transporte exec-string pre-stdin — la re-validación con stdin-delivery queda
+  pendiente en la rotación natural.
 - **SONDA CI cirros-0-6-3 `completed success`** — primera celda real-ISO verde de la
   historia del CI tras la cadena completa: username+minRAM+envFail×2+viewer=none+
   metrics-override+artifact-slug+ENVFAIL_EXTRA=clocksource. La matriz provision.yml
@@ -122,6 +128,41 @@ fuzz local + cirros real-ISO E2E + deb build en curso al cierre de la sesión.
   sintaxis del wrapper (verificado local) — el follow-up necesita el busybox 2012 real:
   replicar contra la imagen sealed preservada en prov-artifacts (boot manual + probar
   el payload del chunk literalmente) es el experimento decisivo barato.
+  **ROOT-CAUSE ENCONTRADO Y FIX IMPLEMENTADO (sesión-13 tardía, pendiente veredicto
+  del lane e2e):** el experimento decisivo se ejecutó contra la imagen sealed
+  preservada (boot manual 512M, sshpass con kex legacy, credenciales por defecto
+  cirros/cubswin:) — busybox v1.20.1 (2014) real. Resultados: el wrapper completo
+  (probe(), printf/sed markers) funciona PERFECTAMENTE en ash-2014 — teoría de
+  sintaxis muerta. Bisección por tamaño: payload ≤926 bytes pasa, ≥1052 bytes muere
+  con `Connection closed by remote host` rc=255 CERO salida — el dropbear-2014 de
+  cirros-0.3.3 cierra la conexión cuando el exec-request supera ~950 bytes, muy por
+  debajo del chunk de 6144B que la batería usa (el ~9KB del comentario era
+  optimista para este build). Todos los chunks morían instantáneamente → total=0/215.
+  FIX: entrega por stdin — `sshExecStdinDeadline` (ssh.go) ejecuta `sh` como comando
+  exec (minúsculo) y el script fluye por stdin en mensajes channel-data con control
+  de flujo — sin techo de tamaño. Validado manualmente contra la VM viva: el MISMO
+  payload de 4.8KB que muere como exec-string ejecuta 5/5 probes vía stdin. Cambios:
+  sshEnvBattery usa stdin para fam≠windows (windows conserva exec-string — su payload
+  es un powershell -EncodedCommand autocontenido, no un script para sh); wrapper de
+  probes ganó `</dev/null` en la sustitución de comando para que ningún probe pueda
+  consumir el stream del script. Test TestEnvironmentChannelIntegrity actualizado al
+  harness startSSHServerIO (el script ya no viaja en el comando).
+  **VALIDADO END-TO-END (sesión-13 cierre): lane cirros-0-3-3 con el fix —
+  `channel: ssh, complete: True, total: 215/215` (de 0/215 a batería completa:
+  pass 98, skip 108, fail 9) — el transporte está ARREGLADO. Regresión
+  cirros-0-6-3 PASS con stdin (guest moderno intacto). Suite unit del dominio
+  verde, gofmt/vet limpios.** La fila sigue roja pero por contenido, no
+  transporte: 9 checks fallan — virtio-bound (out "virtio1 device=0x0003" —
+  virtio legacy/transitional no reconocido por el check), disk-write, net-dns6,
+  disk-discard, fs-free, boot-space, auth-perms, cpu-arch (@@OUT vacío en todos
+  menos virtio-bound — uname/grep de 2014 o gaps genuinos de imagen pequeña;
+  net-selfname ya estaba excusado a nivel familia). Triaje pendiente por check —
+  mezcla probable de probe-bugs en tooling antiguo y gaps excusables — requiere
+  iteración con el guest vivo: la imagen sealed preservada en
+  /tmp/prov-artifacts/prov-e2e-1938224044 (WSL, efímera al reiniciar) o re-boot
+  manual de cualquier sealed 0.3.3. NOTA: las filas 0.6.x VALIDAN el transporte
+  stdin cada noche — si esta triage no se completa, el smoke nocturno sigue
+  verde en 0.6.x y rojo solo en 0.3.x por contenido.
 - gen-matrix-cases.py referenciado en headers de los ficheros generados AUSENTE del repo —
   las filas son de facto mantenidas a mano hasta restaurar el generador.
 - **Defecto de resumibilidad en retry — ARREGLADO (e4fd47eb)**: el mecanismo real
