@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -822,7 +823,16 @@ func TestRunEndToEnd(t *testing.T) {
 		}
 	}
 	realOps(t)
-	for _, tc := range e2eOSMatrix {
+	matrix := e2eOSMatrix
+	if runtime.GOARCH == "arm64" {
+		// Every row boots a qemu-system-x86_64 TCG guest — on arm64
+		// runners that is full cross-emulation and seven sequential
+		// rows overrun any reasonable package timeout. Three rows
+		// still cover three distinct package managers (dnf/zypper/
+		// apt) so the arm host path stays exercised end-to-end.
+		matrix = matrix[:3]
+	}
+	for _, tc := range matrix {
 		t.Run(tc.os+"-"+tc.release, func(t *testing.T) {
 			// Sequential on purpose: port probes (ssh_port,
 			// VNC display, SPICE, remapped hostfwd) are
