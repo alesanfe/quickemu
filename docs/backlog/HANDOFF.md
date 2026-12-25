@@ -108,11 +108,20 @@ fuzz local + cirros real-ISO E2E + deb build en curso al cierre de la sesión.
   (`{ ! ...; }` negation, probe() function export) tanto como con límites del dropbear
   antiguo; ssh corto funciona (health probes OK) así que kex queda descartado. Decisión
   de matriz pendiente: filas 0.3.x serán rojas cada noche tal cual — opciones (a)
-  endurecer sshEnvBattery para shells antiguos (probar compatibilidad del wrapper y
-  degradar a sintaxis POSIX mínima, o chunked sessions), (b) marcar 0.3.x con
-  expectativa documentada, (c) eliminarlas de la generada. Recomendación: (a) tiene
-  valor real — la batería debería funcionar en cualquier POSIX sh — pero como follow-up
-  propio con replicación contra la imagen sealed preservada en prov-artifacts.
+  endurecer sshEnvBattery para shells antiguos, (b) marcar 0.3.x con expectativa
+  documentada, (c) eliminarlas de la generada. NOTA sesión-13 tardía — el código ya
+  implementa chunking (sesiones ≤6KB, comentario explícito "dropbear-era builds cap
+  the exec-request ~9KB — cirros hit the 90s ceiling") — así que la teoría de límites
+  de payload está descartada de antemano. Evidencia clave re-leída: total=0/215 con
+  salida preservada pre-error significa CERO líneas @@PROBE del primer chunk —
+  fallo instantáneo a nivel parse del script completo (sh -c parsea el payload entero
+  antes de ejecutar nada — un error de sintaxis en cualquier punto mata todo) o fallo
+  de transporte inmediato. Los probes individuales con sintaxis incompatible NO pueden
+  producir esto (el probe() externo emitiría rc≠0 igualmente) — tiene que ser el
+  wrapper exterior o el propio dropbear 2012. busybox 1.30 moderno acepta toda la
+  sintaxis del wrapper (verificado local) — el follow-up necesita el busybox 2012 real:
+  replicar contra la imagen sealed preservada en prov-artifacts (boot manual + probar
+  el payload del chunk literalmente) es el experimento decisivo barato.
 - gen-matrix-cases.py referenciado en headers de los ficheros generados AUSENTE del repo —
   las filas son de facto mantenidas a mano hasta restaurar el generador.
 - **Defecto de resumibilidad en retry — ARREGLADO (e4fd47eb)**: el mecanismo real
