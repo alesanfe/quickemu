@@ -65,6 +65,9 @@ stdenv.mkDerivation (finalAttrs: {
 
   buildPhase = ''
     runHook preBuild
+    # The nix sandbox sets HOME=/homeless-shelter, and go refuses to
+    # build without a writable cache — point it inside the build tree.
+    export GOCACHE="$NIX_BUILD_TOP/go-build-cache"
     mkdir -p build
     for d in tools/*/; do
       name=$(basename "$d")
