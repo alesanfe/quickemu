@@ -134,9 +134,14 @@ func TestQuickreportRedaction(t *testing.T) {
 		"  --version) echo 'QEMU emulator version 9.9.9';;\n" +
 		"  -cpu) printf '" + hostile + "\\nmore cpu\\n';;\n" +
 		"esac\n"
+	// Both host-arch spellings are stubbed: quickreport probes
+	// qemu-system-<host arch> — x86_64 on amd64, aarch64 on arm64 —
+	// and a stub covering only one leaves the other host without the
+	// hostile input entirely (no redaction markers, spurious failure).
 	isoBin, nb := qrIsolated(t, map[string]string{
-		"quickemu":           qrQuickemuStub,
-		"qemu-system-x86_64": qemuStub,
+		"quickemu":            qrQuickemuStub,
+		"qemu-system-x86_64":  qemuStub,
+		"qemu-system-aarch64": qemuStub,
 	})
 	dir := t.TempDir()
 	r := RunArgv(t, isoBin,
@@ -171,8 +176,9 @@ func TestQuickreportJSONRedaction(t *testing.T) {
 		"  --version) echo 'QEMU emulator version 1.2.3.4.5.6.7.8.9 built 10.9.8.7.6';;\n" +
 		"esac\n"
 	isoBin, nb := qrIsolated(t, map[string]string{
-		"quickemu":           qrQuickemuStub,
-		"qemu-system-x86_64": qemuStub,
+		"quickemu":            qrQuickemuStub,
+		"qemu-system-x86_64":  qemuStub,
+		"qemu-system-aarch64": qemuStub,
 	})
 	dir := t.TempDir()
 	r := RunArgv(t, isoBin,
