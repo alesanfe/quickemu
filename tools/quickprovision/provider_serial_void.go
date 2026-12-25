@@ -85,7 +85,15 @@ func (v *voidXbps) driveInstall(ctx context.Context, r *runCtx) error {
 		// A bare `]#`/`$` alternative matches boot chatter before any
 		// shell exists — the prompt alternative must carry the host
 		// name (flatcar's kernel banner fired `flatcar.*#` live).
-		prompt: `root@void-live`})
+		// void-live is the probe-verified exception: root's shell on
+		// the live serial console is sh, not bash, so the post-login
+		// prompt is a bare newline-hash-space — `root@void-live` never
+		// prints and the driver re-typed the login into the open shell
+		// ("-sh: 2: root: not found"). The bare-hash alternative is
+		// safe here because the boot chatter never emits it: the motd
+		// banner is 79 consecutive hashes (no hash-space) and the
+		// scan of a real boot log shows zero pre-login hits.
+		prompt: `root@void-live|\n# `})
 }
 
 // firstOf returns the extracted path for the first key present.
