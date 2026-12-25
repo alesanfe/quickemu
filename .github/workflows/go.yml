@@ -63,6 +63,16 @@ jobs:
             (cd "$d" && go build ./... && go vet ./... && \
              case "$d" in */qespec) true ;; *) go test ./... ;; esac) || exit 1
           done
+      # Same qemu provisioning as the x86 go job — without it the gate's
+      # disk-probing tests fail with 'qemu-img not found' (the arm64 leg
+      # red-lit 23 tests from this single gap). qemu-system-x86 exists in
+      # the arm64 Ubuntu repos: cross-emulation under TCG is exactly what
+      # these legs exercise.
+      - name: Install qemu
+        if: startsWith(matrix.os, 'ubuntu')
+        run: |
+          sudo apt-get -y update
+          sudo apt-get -y install qemu-utils qemu-system-x86 socat
       - name: ${{ matrix.label }} — full quality gate (linux)
         if: startsWith(matrix.os, 'ubuntu')
         run: |
