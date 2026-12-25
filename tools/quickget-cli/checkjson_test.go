@@ -90,6 +90,11 @@ func TestActCheckJSONGates(t *testing.T) {
 
 func TestRunChecksJSONEnvelope(t *testing.T) {
 	setupCatalog(t)
+	// plain is amd64-only in the fixture — pin the probe arch or the
+	// availability gate (correctly) answers skip on arm64 hosts.
+	oldArch := arch
+	defer func() { arch = oldArch }()
+	arch = "amd64"
 	t.Setenv("QC_REL", "1")
 	t.Setenv("QC_CHECKJSON",
 		`{"status":"pass","url":"https://x/a.iso"}`)
@@ -111,6 +116,10 @@ func TestRunChecksJSONEnvelope(t *testing.T) {
 
 func TestRunChecksJSONFailExit(t *testing.T) {
 	setupCatalog(t)
+	// Same amd64-only fixture pinning as TestRunChecksJSONEnvelope.
+	oldArch := arch
+	defer func() { arch = oldArch }()
+	arch = "amd64"
 	t.Setenv("QC_REL", "1")
 	t.Setenv("QC_CHECKJSON", `{"status":"fail","reason":"http 404"}`)
 	rc := -1
