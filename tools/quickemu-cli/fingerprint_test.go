@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // writeRuntimeFull plants a runtime.json with the strong-fingerprint
@@ -77,7 +78,13 @@ func TestFingerprintRejectsRecycledPid(t *testing.T) {
 	// runtime record carries A's start-time — the kernel's jiffies
 	// are the one value a recycled pid can never reproduce (same
 	// argv also means the args hash is identical, so start-time is
-	// the only detector here).
+	// the only detector here). The detector is only as sharp as the
+	// tick though: starttime is sampled at CONFIG_HZ resolution
+	// (10ms at HZ=100), so a fast host can spawn A and B inside the
+	// same jiffy and the fingerprints collide — observed on CI
+	// runners where the whole test runs in 0.01s. Sleeping two
+	// worst-case ticks forces B into a later jiffy.
+	time.Sleep(25 * time.Millisecond)
 	b := realVMProc(t, dir, "vm1")
 	pidB := b.Process.Pid
 	os.WriteFile(filepath.Join(dir, "vm1.pid"),
