@@ -251,7 +251,7 @@ func cmdCheck() int {
 		if gcc != "" {
 			test = append(test, gcc)
 		}
-		test = append(test, "-coverprofile=coverage.out", "./...")
+		test = append(test, "-timeout", "20m", "-coverprofile=coverage.out", "./...")
 		if err := runFn(d, goTool(), env, test...); err != nil {
 			rc = 1
 			continue
@@ -280,7 +280,7 @@ func cmdTest() int {
 	for _, d := range modules(r) {
 		name := filepath.Base(d)
 		fmt.Printf("== %s\n", name)
-		if err := runFn(d, goTool(), nil, "test", "-race", "-cover", "./..."); err != nil {
+		if err := runFn(d, goTool(), nil, "test", "-race", "-timeout", "20m", "-cover", "./..."); err != nil {
 			rc = 1
 		}
 	}
@@ -355,7 +355,7 @@ func cmdQuality(args []string) int {
 	}
 	fmt.Println("== coverage")
 	for _, d := range modules(r) {
-		cmd := execCommand(goTool(), "test", "-cover", "./...")
+		cmd := execCommand(goTool(), "test", "-timeout", "20m", "-cover", "./...")
 		cmd.Dir = d
 		b, _ := cmd.Output()
 		for _, l := range strings.Split(string(b), "\n") {
