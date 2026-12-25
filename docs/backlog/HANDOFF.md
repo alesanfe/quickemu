@@ -101,14 +101,18 @@ fuzz local + cirros real-ISO E2E + deb build en curso al cierre de la sesión.
   son comandos ssh cortos independientes (funcionan — evidencia health_* presente), pero
   la batería es UNA sesión ssh larga multi-comando (sshEnvBattery) — si muere a nivel
   transporte, los 215 checks se pierden de golpe y cae al fallback serial, que tampoco
-  vio prompt en 25s. Hipótesis causal fuerte: rekey/incompatibilidad de sesión larga con
-  el dropbear sha1-era de 0.3.x (0.6.x con dropbear moderno pasa completo). OJO: la
-  evidencia está contaminada por carga paralela de host (ubuntu+fullsuite corriendo) —
-  una re-ejecución EN SOLITARIO daría el veredicto definitivo, pero el fallo selectivo
-  (ssh corto OK, ssh largo muere) apunta a estructural, no a carga. Decisión de matriz
-  pendiente: filas 0.3.x serán rojas cada noche tal cual — opciones (a) arreglar el
-  canal de batería para guests antiguos (sesiones chunked o kex legacy explícito),
-  (b) marcar 0.3.x con expectativa documentada, (c) eliminarlas de la generada.
+  vio prompt en 25s. **CONFIRMADO EN SOLITARIO (c033solo, ventana sin carga): idéntico
+  resultado — channel=ssh-failed total=0/215 — estructural, no contaminación.** El error
+  ssh incluye el payload del script de batería completo — la sesión muere con el script
+  entero, no a mitad: compatible con busybox-ash 2012 rechazando sintaxis del wrapper
+  (`{ ! ...; }` negation, probe() function export) tanto como con límites del dropbear
+  antiguo; ssh corto funciona (health probes OK) así que kex queda descartado. Decisión
+  de matriz pendiente: filas 0.3.x serán rojas cada noche tal cual — opciones (a)
+  endurecer sshEnvBattery para shells antiguos (probar compatibilidad del wrapper y
+  degradar a sintaxis POSIX mínima, o chunked sessions), (b) marcar 0.3.x con
+  expectativa documentada, (c) eliminarlas de la generada. Recomendación: (a) tiene
+  valor real — la batería debería funcionar en cualquier POSIX sh — pero como follow-up
+  propio con replicación contra la imagen sealed preservada en prov-artifacts.
 - gen-matrix-cases.py referenciado en headers de los ficheros generados AUSENTE del repo —
   las filas son de facto mantenidas a mano hasta restaurar el generador.
 - **Defecto de resumibilidad en retry — ARREGLADO (e4fd47eb)**: el mecanismo real
@@ -191,7 +195,17 @@ fuzz local + cirros real-ISO E2E + deb build en curso al cierre de la sesión.
    - Restaurar gen-matrix-cases.py o formalizar el mantenimiento a mano de las filas.
    - Hang intermitente del suite quickprovision en WSL: NO es TestHmpScreenChangedTimeout
      en aislamiento (pasa 2.4s solo y en par) — requiere el contexto acumulado del suite
-     completo (docenas de qemus spawn/kill). Repro completo pendiente con memoria libre.
+     completo. NOTA sesión-13: mi propio repro con timeout 360s fue inconcluso (el CI tarda
+     489s verde — mi timeout era simplemente corto); la única higiene real encontrada era
+     el context.Background() inmortal de newSerialRun — arreglado en 3438cd20. Un repro
+     limpio con `-timeout 15m` como CI sigue pendiente para el veredicto definitivo.
+   - **zizmor baseline (nuevo follow-up grande)**: el job zizmor, ya reparado el pin
+     (v0.9.2), FALLARÁ igualmente por findings reales — scan local v1.30.1 offline:
+     115 findings (34 medium, 11 high), dominado por artipacked (checkout sin
+     persist-credentials:false, autofixable) en los 19 workflows. El job nunca corrió
+     verde — es una barrera de hardening genuina, no un defecto de infra. Opciones:
+     sweep mecánico de persist-credentials + triage del resto, o reconfigurar el job
+     como informativo (SARIF-only) mientras se tria. Decisión de maintainers.
 4. **Sesión 13 (2026-12-25 madrugada) — master rojo diagnosticado y arreglado**:
    - Los 3 fallos de tests CI (TestBatchDryRunPassthrough/plan_envelope/OpsFlagsContract)
      NO eran mi regresión: los jobs coverage/go-backend nunca instalaron qemu y los tests
