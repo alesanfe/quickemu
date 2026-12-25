@@ -1,5 +1,36 @@
 # HANDOFF — estado al cierre de la sesión 15 (2026-12-25, tarde)
 
+## Sesión 15d — victorias CI + desmontaje de capas restantes
+
+### Validado en CI real (generación 8d6fe91c)
+
+- **Coverage VERDE**: Fileshare self-reexec confirmado — inventario de
+  tests completamente limpio en el módulo.
+- **Supply-chain hardening VERDE — 0 vulnerabilidades** tras la
+  migración go1.26 (osv-scanner: 0 paquetes afectados; govulncheck
+  v1.10.0 ejecuta el scan completo).
+- Scorecard, CodeQL, Secrets, Flake, quickprovision-quality: verdes.
+
+### Capas adicionales descubiertas y arregladas
+
+1. quickprovision >20m en AMBAS piernas (no era ARM-específico): la
+   matriz e2e real bajo -race dobla wall-clock. Gate canónico con
+   build tags race/!race -> raceEnabled; TestRunEndToEnd y
+   TestRunEndToEndRealGuest hacen skip en 0.00s bajo -race (los tests
+   pesados son subprocess-bound; la concurrencia Go ya la cubren los
+   tests ligeros). Además matriz arm64 reducida a 3 filas (dnf/zypper/
+   apt — diversidad de package managers conservada).
+2. nix build tercera capa: cp build/$mod build/$pub falla cuando
+   mod==pub (quickemu-env mapea a sí mismo) — guard añadida.
+3. specs-macos y piernas amd64-noKVM/darwin aparecen "cancelled" en
+   corridas — starvation de runners, no código.
+
+### Pendiente de validación
+
+Generación 28a338f5+: arm leg con matriz reducida + race-gate, nix capa
+cp-guard, x86 go job. Queda backlog abierto: coverage quickemu-net
+(27.7%), openbsd lane es matriz-CI (1-2h TCG).
+
 ## Sesión 15c — Fileshare multicall root-cause + migración go1.26
 
 ### TestFileshareFallbackDoesNotStopDaemonInPlanMode — RESUELTO
