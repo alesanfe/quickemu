@@ -690,9 +690,20 @@ func (u *ubiquityPreseed) prepare(r *runCtx) error {
 	// preseed/url= sat earlier — it then fetched the literal token
 	// ("wget: not an http or ftp url: preseed/url=http://…") and the
 	// preseed never loaded, leaving the install stock (no sshd).
+	// ip=dhcp is load-bearing for zorin-family media: their casper
+	// start_network chroots into the live rootfs and runs dhclient,
+	// which zorin 18 dropped in favour of dhcpcd — so the interface
+	// never comes up and the preseed fetch fails even with the url
+	// spelled right. Kernel-level ip=dhcp makes the initramfs klibc
+	// ipconfig lease the address before casper-bottom runs; the
+	// interface state survives pivot_root, so wget in the chroot
+	// reaches 10.0.2.2 despite the missing dhclient (probe-verified:
+	// without it wget never even attempts the connection; with it
+	// the fetch reaches the host). Harmless where dhclient exists —
+	// the lease is simply already in place.
 	edits["boot_args"] = fmt.Sprintf(
 		"boot=casper automatic-ubiquity only-ubiquity noprompt noshell "+
-			"auto=true priority=critical "+
+			"auto=true priority=critical ip=dhcp "+
 			"console=ttyS0 hostname=%s "+
 			"url=http://10.0.2.2:%d/preseed.cfg "+
 			"preseed/url=http://10.0.2.2:%d/preseed.cfg",

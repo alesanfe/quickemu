@@ -312,6 +312,12 @@ func TestUbiquityPreseedPrepare(t *testing.T) {
 		"preseed.cfg",
 		"hostname=h1",
 		"console=ttyS0",
+		// ip=dhcp leases the interface in the initramfs so the
+		// preseed fetch works on casper media whose live rootfs
+		// lacks dhclient (zorin 18 ships dhcpcd instead — the
+		// casper start_network chroot call fails and wget never
+		// attempts the connection without this).
+		"ip=dhcp",
 	} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("conf missing %s:\n%s", want, s)
