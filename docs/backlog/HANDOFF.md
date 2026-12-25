@@ -1,5 +1,55 @@
 # HANDOFF — estado al cierre de la sesión 15 (2026-12-25, tarde)
 
+## Sesión 15c — Fileshare multicall root-cause + migración go1.26
+
+### TestFileshareFallbackDoesNotStopDaemonInPlanMode — RESUELTO
+
+Las forenses de stderr (añadidas en d1aac20a) nombraron al culpable en
+la primera generación: stderr "coreutils: unknown program virtiofsd",
+con /bin/sleep siendo symlink a ../lib/cargo/bin/coreutils/sleep. Los
+runners de GitHub tienen el coreutils Rust (uutils) instalado vía cargo
+como binario MULTICALL que despacha por argv[0] — al copiarlo como
+virtiofsd no corresponde a ningún applet y muere con exit 1 al instante.
+El daemon jamás vivió; la muerte a ~2ms era simplemente el runtime de
+fileshareArgs antes del select. Ubuntu stock (la réplica docker) tiene
+GNU sleep real — por eso jamás se reprodujo fuera del runner.
+
+Fix: el daemon falso es el propio binario de tests re-ejecutado
+(QE_FAKE_VIRTIOFSD_SLEEPER=1 despachado en TestMain) — patrón
+helper-process estándar, independiente de la semántica de binarios del
+host. Validado: módulo quickemu-launch completo verde (45s, 0 fallos).
+Lección reutilizable: en tests que copian binarios del host, NINGÚN
+binario de coreutils es seguro — usar siempre self-reexec.
+
+### Migración go1.26 — IMPLEMENTADA (commit 6265b461)
+
+go1.25 quedó fuera de la ventana de soporte (go1.27 existe): sin
+backports de seguridad, hardening jamás podría pasar. La migración era
+forzada desde tres direcciones: x/crypto>=v0.56.0 exige go1.26.0 como
+mínimo; govulncheck v1.8.0+/staticcheck v0.8.x necesitan go1.26 para
+compilar — y la inversión es peor: los clientes pre-1.26 no pueden ni
+parsear paquetes con directiva go1.26 (verificado: v1.7.0 falla el
+scan entero). Cambios: directiva go 1.26.0 en go.work+23 módulos,
+x/crypto v0.52.0->v0.62.0 (con x/sys v0.51.0, x/text v0.45.0), vendor
+reconstruido, pins CI 1.26, govulncheck v1.10.0, staticcheck v0.8.2,
+debian/control floor 1.26. Validación local: build completo RC=0, vet
+limpio, quickget-vm verde end-to-end (163s), CVEs crypto eliminados
+del scan. Ojo: quedan 2 findings stdlib de patch-level (el toolchain
+local go1.27.3 < fix go1.27.5) — CI resuelve el último patch 1.26.x
+automáticamente.
+
+### nix build — dos capas desmontadas
+
+GOWORK=on era inválido (primera capa, nunca pasó desde su introducción);
+con eso arreglado emergió la segunda: HOME=/homeless-shelter en el
+sandbox y go exige GOCACHE escribible — fijado a $NIX_BUILD_TOP.
+Validación solo posible en CI (no hay nix local).
+
+### coverage.yml timeout
+
+quickemu-net panicka a 10m en runners starved — el loop de coverage
+llevaba go test sin -timeout. Añadido 20m consistente con platforms.
+
 ## Sesión 15b — TestDriveWizardExits root-caused (vga-mbr mode clobber)
 
 TestDriveWizardExits flaked only on CI runners (qemu 8.2) while passing
