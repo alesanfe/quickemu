@@ -11,8 +11,8 @@ require (
 	github.com/pierrec/lz4/v4 v4.1.26
 	github.com/simia-tech/crypt v0.5.1
 	github.com/ulikunitz/xz v0.5.15
-	golang.org/x/crypto v0.46.0
-	golang.org/x/sys v0.43.0
+	golang.org/x/crypto v0.52.0
+	golang.org/x/sys v0.45.0
 )
 
 require (
