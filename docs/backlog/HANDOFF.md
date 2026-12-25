@@ -1,3 +1,64 @@
+# HANDOFF — estado al cierre de la sesión 13 (2026-12-25)
+
+## Sesión 13 — frontera cirros-0.3.x cerrada + boot-viewer root-cause + seguridad deps
+
+| Commit | Contenido |
+|---|---|
+| b5f5a18d | fix(quickprovision): batería envcheck por stdin — dropbear-2014 cierra conexiones con exec >~950B; validado 0/215 → 215/215 en cirros-0-3-3, regresión 0-6-3 PASS |
+| f0779c78 | fix(quickprovision): cpu-arch con grep anclado — busybox-1.20 tiene `grep -x` roto incluso para matches exactos |
+| edea603a | test(qespec): excusas release-scoped cirros-0.3.x — los 7 fallos restantes son propiedades estructurales de la era verificadas empíricamente, no probe-bugs |
+| c88b0c07 | fix(deps): x/crypto v0.52.0 (5 CVEs, 3×9.1 — go1.25-compatible contra el análisis previo) + brotli v1.2.7 + govulncheck pin v1.7.0 |
+| 03c9260e | fix(quickemu): viewer GUI solo exigible con display=spice — root-cause de los boot-tests jamás verdes en CI |
+| e4fd47eb | fix(quickprovision): resume en launch-step no rebobina al launch anterior — confirmado in-vivo por fallo openbsd pre-fix |
+
+### Boot-tests en CI — root-cause definitivo (sesión 13)
+
+`TestQMPSocketAppears`/`TestLifecycleStartStop`/`TestGoCLIBootCycle` jamás pasaron en CI
+(ci.yml nunca fue verde en la historia del fork). Los tests pasaban local en <1s porque
+WSL tiene `/usr/bin/spicy` instalado. Cadena causal: `checkViewer` exigía el binario del
+viewer en TODA ejecución del launch path, pero `startViewer` solo lo adjunta cuando
+`display=spice` — un boot headless `display=none` moría con `ERROR! Requested 'spicy' as
+viewer, but 'spicy' is not installed` antes de que qemu arrancara. Diagnosticado en una
+réplica docker fiel del runner (ubuntu-24.04 + qemu-8.2.2 sin spice-gtk) en la primera
+corrida tras instrumentar `quickemuBoot` para capturar la salida del launcher — la técnica
+de réplica docker queda disponible para cualquier diagnóstico CI-ambiente futuro sin quemar
+minutos de runner. Los tres tests pasan en ~0.5s cada uno en la réplica con el fix.
+
+### cirros-0.3.x — CLOSED (sesión 13)
+
+Pipeline completo verde end-to-end (379s): boot → ssh → verify → seal. Los siete checks
+que quedaban tras el fix de transporte son todos propiedades reales correctamente detectadas
+del guest de 2014, verificadas empíricamente contra la imagen sealed (busybox v1.20.1):
+
+- virtio-bound: kernel 3.x no bindea virtio_console para el dispositivo serial que el
+  pipeline adjunta (evidencia `virtio1 device=0x0003`); net/blk sí bindean — el probe
+  documenta console como must-bind para guests era-qga, así que la excepción es por-era
+  y no se debilita la sonda para filas modernas.
+- disk-write/fs-free/boot-space: rootfs de 23.2MB al 100% — la partición crece pero la
+  imagen no incluye resize2fs EN ABSOLUTO; el fs es inmutable de fábrica.
+- disk-discard: `lsblk -D` reporta 0B — virtio-blk discard no existe en el stack de la era.
+- net-dns6: el nslookup de busybox-1.20 no tiene sintaxis de tipo de query
+  (`usage: nslookup [HOST] [SERVER]`) — la herramienta no puede expresar AAAA.
+- auth-perms: la imagen ships /etc/passwd 664 — wart genuino correctamente detectado.
+
+El mecanismo nuevo `envFailByOSRelease` (e2e_provision_test.go) pinea las excusas al
+prefijo de release `0.3.` — cirros-0.6.x queda completamente gated (excusar a nivel
+familia enmascararía regresiones modernas reales). Test unitario de scoping incluido.
+
+### Seguridad de dependencias — estado exacto (sesión 13)
+
+- x/crypto 0.46.0→0.52.0 en quickprovision y quickget-vm: fija GO-2026-5013/5017/5018/
+  5019/5020 (tres severity 9.1). **El análisis de la sesión previa era incorrecto**:
+  el mínimo fijador 0.52.0 solo requiere go1.25 — se verificó contra el proxy.
+- Quedan GO-2026-6354/6355 (fijados en 0.56.0 — ese SÍ requiere go1.26) — osv-scanner
+  seguirá rojo con 2 rows hasta la decisión de migración de toolchain.
+- brotli 1.2.2→1.2.7 (GO-2026-6888) — go1.22-compatible.
+- govulncheck v1.9.0→v1.7.0: v1.8.0+ requieren go1.26 para INSTALARSE (mismo muro que
+  staticcheck) — el job moría antes de escanear. La DB de vulns es server-side, siempre
+  actual.
+
+---
+
 # HANDOFF — estado al cierre de la sesión 12 (2026-12-24)
 
 ## Sesión 12 — reactivación de CI + verificación quickprovision
