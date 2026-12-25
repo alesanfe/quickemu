@@ -94,19 +94,26 @@ fuzz local + cirros real-ISO E2E + deb build en curso al cierre de la sesión.
   x3 en WSL, fallan en CI ubuntu-latest. Solo en CI porque jamás corrieron allí antes.
 - TestRunEndToEndRealGuest (docker) y TestDriveWizardExits (VGA/qemu) — fallan en WSL,
   no en CI (unit CI verde salvo los 2 flakes) — específicos del entorno WSL.
-- cirros 0.3.3 no inyecta la key ni para el usuario cirros (seed NoCloud sin soporte
-  real en cirros-init viejo) — filas 0.3.x probablemente imposibles; la matriz CI
-  producirá la evidencia de dónde está la frontera exacta.
+- cirros 0.3.3: el transporte ssh SÍ funciona vía bootstrap de cuenta fija (la sesión-12
+  conjeturó filas 0.3.x imposibles — REFUTADO por la sonda e2e: el run completa
+  wait-ssh/provision/verify/seal). El fallo real de 0.3.3 es la batería de entorno
+  incompleta (checks que no ejecutan en el busybox antiguo) — la frontera es de
+  cobertura de batería, no de acceso ssh. Veredicto final pendiente de la evidencia
+  KEEP preservada (sonda c033final).
 - gen-matrix-cases.py referenciado en headers de los ficheros generados AUSENTE del repo —
   las filas son de facto mantenidas a mano hasta restaurar el generador.
-- **Defecto de resumibilidad en retry (nuevo, documentado, NO arreglado)**: el retry-once
-  del harness re-invoca el pipeline con runid NUEVO → estado de pasos no se hereda →
-  prepare se re-ejecuta. Pero el primer intento ya consumió iso= del conf (confSet con
-  valor "" la elimina tras el consumo, provider.go:428) → el retry muere en prepare con
-  `conf has no iso=` que ENMASCARA el fallo original. Visto en openbsd: el fallo real era
-  ram=4G en launch-installed; el retry reportó el error de prepare. Para arreglarlo hay
-  que decidir diseño: reutilizar runid en retry, o hacer prepare idempotente (re-derivar
-  iso= de la caché de descarga en vez del conf).
+- **Defecto de resumibilidad en retry — ARREGLADO (e4fd47eb)**: el mecanismo real
+  (reconstruido en vivo con el lane openbsd-8-0, distinto de la hipótesis sesión-12):
+  resume SÍ hereda estado; el fallo era el rewind de arranque — cuando el resume point
+  ES él mismo un launch step (launch-installed), `lastLaunchBefore` encontraba el
+  launch-install ANTERIOR y re-entraba al instalador con el conf ya scrubbed por
+  reconfigure; el visual-fallback re-ejecutaba prepare contra un conf sin iso= →
+  error espurio que enmascaraba el fallo real (guardia de memoria). Fix:
+  `resumeRewindTarget` (runner.go) — el rewind nunca dispara cuando el resume point
+  es un launch step; re-ejecutarlo ES el relanzamiento. Regresión cubierta en
+  TestResumeRewindTarget. Nota: en el escenario observado el retry habría fallado
+  igualmente (la guardia ram=4G era real) pero con el error honesto — y cuando la
+  memoria transitoria se libera, la reanudación ahora funciona de verdad.
 - **power-s3 flaky bajo carga de host (nuevo, documentado, NO arreglado)**: mismo cirros
   0.6.3, misma fila — rc alterna 0/1 entre runs (evidencia: artifacts6 rc=0, artifacts7
   rc=1). El check es solo dry-run (`rtcwake -n`) con guardas 77 correctas, pero la capa
@@ -167,11 +174,34 @@ fuzz local + cirros real-ISO E2E + deb build en curso al cierre de la sesión.
    el botón exacto, workflows disparando en push y dispatch).
 3. **Lo que queda — follow-ups dedicados**:
    - Bump de deps vulnerables (x/crypto/x/sys/x/text/brotli) — bloqueado por decisión
-     de toolchain go1.26, análisis completo en el inventario de fallos.
-   - Flakes CI unit/race (TempDir cleanup) y defecto de resumibilidad en retry —
-     documentados con mecanismo exacto.
+     de toolchain go1.26, análisis completo en el inventario de fallos. Misma pared
+     para staticcheck: v0.8.x exige go1.26 — pineado v0.7.0 en quickprovision-quality
+     (22ae5bb9) mientras el repo siga en go1.25.
+   - Flakes CI unit/race (TempDir cleanup) — documentados con mecanismo exacto.
    - power-s3 si flakea también en CI limpio — endurecer con reintentos, no excusar.
    - Restaurar gen-matrix-cases.py o formalizar el mantenimiento a mano de las filas.
+   - Hang intermitente del suite quickprovision en WSL: NO es TestHmpScreenChangedTimeout
+     en aislamiento (pasa 2.4s solo y en par) — requiere el contexto acumulado del suite
+     completo (docenas de qemus spawn/kill). Repro completo pendiente con memoria libre.
+4. **Sesión 13 (2026-12-25 madrugada) — master rojo diagnosticado y arreglado**:
+   - Los 3 fallos de tests CI (TestBatchDryRunPassthrough/plan_envelope/OpsFlagsContract)
+     NO eran mi regresión: los jobs coverage/go-backend nunca instalaron qemu y los tests
+     de contrato del launcher shell-ean qemu-img/qemu-system incluso en dry-run. Fallaban
+     desde siempre — latentes hasta que esos workflows corrieron por primera vez tras
+     60 días dormidos. Fix: receta qemu de ci.yml espejada en coverage.yml+go.yml (22ae5bb9).
+   - staticcheck: pin v0.7.0 (último compatible go1.25; v0.8.x exige go1.26) — verificado
+     limpio con go1.25.5 exacto vía GOTOOLCHAIN.
+   - Supply-chain hardening ×4 jobs rojos: osv-scanner ya funcionaba (true-positive de
+     vulns documentadas); zizmor-action v0.4.0 roto upstream (faltaba support/versions en
+     el paquete) → pin v0.9.2; actionlint ×3 shellcheck findings reales (SC2069 redirect
+     order en ci.yml, SC2126 grep|wc en provision-deep, SC2012 ls en release) — todos
+     corregidos y verificados con actionlint v1.7.9+shellcheck v0.11.0 locales (d0eecb0a).
+   - **GitHub re-throttle**: a la ~1h de uso intensivo, GitHub deshabilitó Actions del fork
+     "due to the scale of GitHub Actions usage" — distinto del kill-switch de consentimiento:
+     la API reporta enabled=true pero runtime bloqueado; solo-UI o reset temporal. Los pushes
+     NO disparan workflows mientras tanto — verificación CI de los fixes queda pendiente del
+     re-enable (usuario) o del reset.
+   - Fix resumibilidad e4fd47eb (ver inventario).
 4. El texto maestro exacto se perdió del historial — los items se implementaron
    verificando el hueco real contra el código (interpretaciones documentadas en
    AUDIT.md). Si quedan items por priorizar, pedir al usuario que re-pegue el maestro.
