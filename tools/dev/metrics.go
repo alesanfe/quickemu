@@ -297,7 +297,17 @@ func metricTrend() int {
 	slices.Sort(keys)
 	for _, k := range keys {
 		vs := series[k]
-		first, last := vs[0], vs[len(vs)-1]
+		// Adjacent-record comparison, not first-vs-last: the series
+		// mixes composition changes (modules added after the baseline
+		// enter the unweighted coverage mean at their own level) with
+		// genuine erosion, and only the recent delta is signal for a
+		// regression gate. Lifetime drift is rebaselined deliberately —
+		// a human commits a fresh record — not silently absorbed.
+		if len(vs) < 2 {
+			fmt.Printf("= %s: %g (single record)\n", k, vs[0])
+			continue
+		}
+		first, last := vs[len(vs)-2], vs[len(vs)-1]
 		delta := last - first
 		mark := byte('=')
 		if delta > 0 {

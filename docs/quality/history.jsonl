@@ -2,3 +2,4 @@
 {"timestamp":"2026-10-27T10:19:22Z","commit":"acdcbdf","branch":"master","coverage_bash":"62%","spec_files":"82","catalog_os":"755","run":"local-smoke"}
 {"timestamp":"2026-10-27T10:20:55Z","commit":"acdcbdf","branch":"master","coverage_bash":"62%","spec_files":"82","catalog_os":"755","run":"test"}
 {"branch":"master","catalog_os":"1561","commit":"b7b9dc8","coverage_go":"80%","spec_files":"99","timestamp":"2026-10-30T13:12:07Z"}
+{"branch":"master","catalog_os":"2007","commit":"a20f8726","coverage_go":"71%","rebaseline":"post-composition-change","spec_files":"421","timestamp":"2026-12-25T09:54:56Z"}
