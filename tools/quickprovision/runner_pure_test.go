@@ -46,6 +46,50 @@ func TestLastLaunchBefore(t *testing.T) {
 	}
 }
 
+// resumeRewindTarget must never rewind PAST the resume point's own
+// launch step: a run that failed AT launch-installed resumes into the
+// installed-system boot directly — rewinding to launch-install
+// re-enters the installer boot with a conf reconfigure already
+// scrubbed (no kernel/initrd/iso), and the visual fallback's prepare
+// then dies on "conf has no iso=" (openbsd-8-0 e2e, session-12).
+func TestResumeRewindTarget(t *testing.T) {
+	steps := planSteps(&ubuntuAutoinstall{}, &Profile{})
+	at := func(name string) int {
+		for i, s := range steps {
+			if s == name {
+				return i
+			}
+		}
+		t.Fatalf("plan %v has no %s", steps, name)
+		return -1
+	}
+	li := at("launch-install")
+	ld := at("launch-installed")
+	ws := at("wait-ssh")
+	// Failed AT launch-installed, guest dead: resume IS the relaunch.
+	if got := resumeRewindTarget(steps, ld, false); got != ld {
+		t.Fatalf("resume at launch-installed must not rewind: %d", got)
+	}
+	// Failed AT launch-install, guest dead: same — no earlier launch
+	// exists, but the guard must hold regardless.
+	if got := resumeRewindTarget(steps, li, false); got != li {
+		t.Fatalf("resume at launch-install must not rewind: %d", got)
+	}
+	// Failed at wait-ssh, guest dead: rewind to launch-installed —
+	// the boot the ssh wait depends on.
+	if got := resumeRewindTarget(steps, ws, false); got != ld {
+		t.Fatalf("wait-ssh resume must rewind to launch-installed: %d", got)
+	}
+	// Live guest: never rewind, whatever the resume point.
+	if got := resumeRewindTarget(steps, ws, true); got != ws {
+		t.Fatalf("live guest must not rewind: %d", got)
+	}
+	// Host-side tail (shutdown/seal): no guest need, no rewind.
+	if got := resumeRewindTarget(steps, len(steps)-1, false); got != len(steps)-1 {
+		t.Fatalf("host-side tail must not rewind: %d", got)
+	}
+}
+
 // Positive guest-step list: a missed id degrades to the old
 // dead-port wait rather than forcing an unneeded relaunch.
 func TestPlanNeedsGuest(t *testing.T) {

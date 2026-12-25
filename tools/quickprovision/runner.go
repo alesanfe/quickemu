@@ -470,14 +470,9 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM, deleteVM bool, pri
 		}
 		// Volatile side effect: a completed launch step only means its
 		// qemu was running back then — failure cleanup kills it before
-		// the process exits. Resuming straight into wait-ssh would burn
-		// the whole SSH timeout against a dead port, so when any
-		// remaining step still needs a live guest and the pidfile's
-		// qemu is gone, rewind to that launch step so the guest boots
-		// again first.
-		if li := lastLaunchBefore(steps, start); li >= 0 &&
-			planNeedsGuest(steps[start:]) &&
-			!vmProcessAlive(r.vmDir, r.vmName) {
+		// the process exits — see resumeRewindTarget for the policy.
+		if li := resumeRewindTarget(steps, start,
+			vmProcessAlive(r.vmDir, r.vmName)); li != start {
 			r.e.emit("warning", map[string]any{
 				"code": "RESUME_RELAUNCH",
 				"message": "guest from the previous run is no longer " +
@@ -655,6 +650,34 @@ func lastLaunchBefore(steps []string, start int) int {
 		}
 	}
 	return -1
+}
+
+// resumeRewindTarget decides where a resume starting at index start
+// really begins: when the remaining steps still need a live guest and
+// the previous run's qemu is gone, the resume point rewinds to the
+// launch step whose boot the tail depends on — otherwise the resume
+// starts exactly at start.
+//
+// The rewind never fires when the resume point is itself a launch
+// step: re-running it IS the relaunch. Rewinding further back would
+// re-enter an earlier installer boot whose conf wiring a completed
+// reconfigure already scrubbed (kernel/initrd/boot_args/iso all
+// dropped) — the visual fallback then re-runs prepare against a conf
+// with no iso= and the run dies on a spurious media error instead of
+// retrying the installed-system boot (openbsd-8-0 e2e, session-12).
+func resumeRewindTarget(steps []string, start int, guestAlive bool) int {
+	if start < 0 || start >= len(steps) || guestAlive {
+		return start
+	}
+	switch steps[start] {
+	case "launch", "launch-install", "launch-installed":
+		return start
+	}
+	if li := lastLaunchBefore(steps, start); li >= 0 &&
+		planNeedsGuest(steps[start:]) {
+		return li
+	}
+	return start
 }
 
 // planNeedsGuest reports whether any step in tail expects a guest
