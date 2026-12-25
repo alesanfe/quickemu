@@ -563,7 +563,11 @@ func newSerialRun(t *testing.T, logSeed string) (*runCtx, net.Conn, context.Cont
 	tap.set(c1)
 	r := &runCtx{artDir: dir, vmDir: dir, vmName: "vm",
 		e: newEmitter("r", "vm", dir, dir, true), p: &p, ser: tap, artPort: 1234}
-	return r, c2, context.Background()
+	// t.Context() over context.Background(): the driver's dialog
+	// goroutine must die with the test — a broken exchange otherwise
+	// leaks driveInstall for the whole install-timeout window and the
+	// suite's stragglers read as a hang.
+	return r, c2, t.Context()
 }
 
 // fakeSeedFetch records the guest's install.sh pull in the seed
