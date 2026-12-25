@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"net"
 	"os"
@@ -406,6 +407,11 @@ func TestFileshareFallbackDoesNotStopDaemonInPlanMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(bin, "60")
+	// stderr capture: the runner-only instant death (2ms, exit 1) needs
+	// the binary's own dying words — multicall-applet rejection, loader
+	// failure and missing-lib errors each look different here.
+	var daemonErr bytes.Buffer
+	cmd.Stderr = &daemonErr
 	if err := cmd.Start(); err != nil {
 		t.Skip("spawn: " + err.Error())
 	}
@@ -433,9 +439,17 @@ func TestFileshareFallbackDoesNotStopDaemonInPlanMode(t *testing.T) {
 			procState = "still-in-proc"
 		}
 		comm, _ := os.ReadFile("/proc/" + strconv.Itoa(cmd.Process.Pid) + "/comm")
+		sleepInfo := ""
+		if target, lerr := os.Readlink("/bin/sleep"); lerr == nil {
+			sleepInfo = " symlink->" + target
+		}
+		if fi, serr := os.Stat("/bin/sleep"); serr == nil {
+			sleepInfo += fmt.Sprintf(" size=%d", fi.Size())
+		}
 		t.Fatalf("plan-mode fallback stopped the existing daemon: %v "+
-			"(death after %s, /proc %s, comm %q)",
-			err, death, procState, strings.TrimSpace(string(comm)))
+			"(death after %s, /proc %s, comm %q, stderr %q, /bin/sleep%s)",
+			err, death, procState, strings.TrimSpace(string(comm)),
+			strings.TrimSpace(daemonErr.String()), sleepInfo)
 	case <-time.After(150 * time.Millisecond):
 	}
 
