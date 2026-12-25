@@ -56,6 +56,14 @@ familia enmascararía regresiones modernas reales). Test unitario de scoping inc
 - govulncheck v1.9.0→v1.7.0: v1.8.0+ requieren go1.26 para INSTALARSE (mismo muro que
   staticcheck) — el job moría antes de escanear. La DB de vulns es server-side, siempre
   actual.
+- **HALLAZGO MAYOR — la migración de toolchain ya no es opcional**: con govulncheck
+  funcional, el scan revela que la mayoría de findings son de la **standard library**
+  (p.ej. GO-2026-7052 en net/http@go1.25.14 — fixed solo en go1.26.12). Como go1.27 ya
+  existe, go1.25 quedó FUERA de la ventana de soporte de dos releases — no recibe
+  backports de seguridad en absoluto: los CVEs de stdlib se acumulan sin parche posible
+  mientras CI pinee 1.25. La decisión go1.26 (¿o directamente go1.27?) es ya un requisito
+  de seguridad, no una modernización. Superficie cuantificada en la sección original:
+  12 workflows + 22 go-directives + nix.
 
 ---
 
