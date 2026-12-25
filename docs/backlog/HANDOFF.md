@@ -163,6 +163,26 @@ fuzz local + cirros real-ISO E2E + deb build en curso al cierre de la sesión.
   manual de cualquier sealed 0.3.3. NOTA: las filas 0.6.x VALIDAN el transporte
   stdin cada noche — si esta triage no se completa, el smoke nocturno sigue
   verde en 0.6.x y rojo solo en 0.3.x por contenido.
+  **TRIAJE COMPLETADO contra el guest vivo rebooteado (sesión-13 cierre):**
+  - cpu-arch = PROBE BUG: busybox-1.20 grep tiene `-x` ROTO — incluso
+    `echo x86_64 | grep -x x86_64` retorna rc=1 sobre input idéntico; sin -x
+    matchea bien. Workaround validado en el guest: anclas explícitas
+    `grep -qE "^(x86_64|amd64)$"` → rc=0. Fix real: sweep de la batería
+    reemplazando grep -x/-qxE por anclas (compatible con grep moderno y
+    antiguo) — ~media docena de uses de grep -x en envchecks_tables.go
+    (cuidado: los pgrep -x son herramienta distinta, no evaluados).
+  - fs-free + boot-space + disk-write = ESTRUCTURAL DE IMAGEN: rootfs de
+    cirros-0.3.3 es una partición de 24MB al 100% (df: 23797 bloques, 0
+    disponibles) — la imagen no expande al disk_size=1G en 0.3.x. Genuine:
+    no hay donde escribir 8MB. Clase: gap excusable de imagen o filas
+    impossibles para esos checks — decisión de matriz.
+  - net-dns6 = ipv6 inexistente en cirros 2012 — gap de imagen.
+  - disk-discard = virtio-legacy sin soporte discard (device 0x0003
+    transitional) — la config quickemu no pasa discard=on y el kernel 3.x
+    no lo tendría — gap estructural.
+  - virtio-bound = el check no reconoce device-ids legacy/transitional
+    (out "virtio1 device=0x0003") — probable probe logic gap, revisar.
+  - auth-perms = sin investigar (menor).
 - gen-matrix-cases.py referenciado en headers de los ficheros generados AUSENTE del repo —
   las filas son de facto mantenidas a mano hasta restaurar el generador.
 - **Defecto de resumibilidad en retry — ARREGLADO (e4fd47eb)**: el mecanismo real

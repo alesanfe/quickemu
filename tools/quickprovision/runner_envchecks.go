@@ -56,8 +56,11 @@ func (r *runCtx) envPlanFor() ([]envCheck, string) {
 	}
 	if arch, ok := map[string]string{"amd64": `x86_64|amd64`,
 		"arm64": `aarch64|arm64`}[r.p.System.Arch]; ok {
+		// Anchored -E instead of -x: busybox-1.20 grep (cirros 0.3.x,
+		// 2014) has whole-line -x matching broken — even a literally
+		// identical line fails — while ^…$ anchors behave everywhere.
 		checks = append(checks, envCheck{"cpu-arch",
-			`uname -m 2>/dev/null | grep -qxE "` + arch + `"`})
+			`uname -m 2>/dev/null | grep -qE "^(` + arch + `)$"`})
 	}
 	if mb := ramMB(r.p.Machine.RAM); mb > 0 {
 		checks = append(checks, envCheck{"mem-total",
