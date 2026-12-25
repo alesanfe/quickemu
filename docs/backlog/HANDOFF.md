@@ -50,17 +50,35 @@ launch (happens-before del retorno → anterior a cualquier cleanup). Irrefutabl
 construcción — era el ÚNICO escritor async en artDir del path (emitter/shutdownVM/appendFile
 todos síncronos).
 
-### TestRunEndToEndRealGuest — investigación en curso, instrumentación añadida
+### TestRunEndToEndRealGuest — RESUELTO (5d6963d3): `docker exec` sin `-i` jamás ejecutó el setup
 
-Síntoma CI: `wait-ssh` 3min con `read: connection reset by peer` — TCP acepta pero el
-handshake muere. Descubrimiento clave: el dial-test previo era VACUO — docker-proxy acepta
-en el puerto publicado aunque el sshd del contenedor esté muerto. Instrumentación añadida
-(sin commitear aún): (1) banner-probe real `SSH-2.0` — distingue sshd vivo de proxy vacuo;
-(2) forensics cleanup en fallo — docker inspect/logs/ps del contenedor. La siguiente
-generación CI dirá la verdad. Hipótesis abiertas: sshd hijo muere post-daemonize (invisible
-al setup), o colisión hostfwd qemu-slirp (firstFreePortMode retorna ssh_port configurado SIN
-chequear disponibilidad — qemu hostfwd al mismo puerto que docker ya tiene; efecto real
-pendiente de experimento).
+**El test nunca funcionó en ningún entorno desde que se escribió.** Root cause definitivo,
+verificado experimentalmente: el setup del contenedor pipeaba guestScript a
+`docker exec` SIN `-i` — docker descarta stdin no-interactivo por completo, `sh -s` leía
+EOF inmediato y salía 0 con el script sin ejecutar. La instalación "tenía éxito" vacuamente,
+sshd jamás se instalaba, y docker-proxy aceptaba TCP en el puerto publicado para luego
+resetear cada handshake (no hay backend) — exactamente el `connection reset by peer` de 3
+minutos del CI. El readiness probe original (TCP accept vacuo) no podía distinguirlo porque
+docker-proxy acepta independientemente de la salud del backend.
+
+Cadena de verificación: script exacto en contenedor manual funcionaba → diferencia era el
+transporte stdin → experimento `echo x | docker exec c sh -s` sin `-i` no ejecuta NADA
+(probe file nunca creado), con `-i` sí. Fix de tres partes, **validado end-to-end en WSL:
+PASS 205s** con provisioning real (apt install, hostname, verify-over-ssh):
+
+- `docker exec -i` — el script realmente corre (el fix raíz)
+- `--cap-add SYS_ADMIN` — el contenedor es stand-in de VM; `hostname` falla sin la cap
+  incluso como root (verificado experimentalmente) — el verify hostname-applied lo exige
+- banner-probe SSH-2.0 real + forensics cleanup en fallo (state/oom/sshd-procs/logs)
+
+El mismo fix sana `TestRunEndToEnd` (matriz multi-distro) que comparte startDistroGuest.
+OJO: la matriz ahora corre DE VERDAD en CI — varios contenedores con install real serial —
+vigilar el timeout de paquete (go test default 10min) en la próxima generación.
+
+Dato colateral verificado: qemu MUERE (no solo avisa) cuando un hostfwd slirp colisiona con
+un puerto ya bound — probado en la réplica docker. En este test no aplica porque
+firstFreePortMode retorna el ssh_port configurado sin chequear y docker lo tiene, pero el
+lanzador nunca llega a arrancar qemu con forward conflictivo en el flujo que funciona.
 
 ### x86 restante sin atacar
 
