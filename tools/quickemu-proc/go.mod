@@ -1,6 +1,6 @@
 module github.com/alesanfe/quickemu/tools/quickemu-proc
 
-go 1.25.0
+go 1.26.0
 
 require (
 	github.com/prometheus/procfs v0.15.1

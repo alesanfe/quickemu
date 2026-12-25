@@ -45,7 +45,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
         with:
-          go-version: '1.25'
+          go-version: '1.26'
       - name: gofmt gate
         run: |
           out=$(gofmt -l .)
@@ -58,9 +58,9 @@ jobs:
         run: go test -count=1 -timeout 15m -coverprofile=coverage.out ./...
       - name: staticcheck
         run: |
-          # v0.8.x (2026.x tags) requires go 1.26 to build; the repo
-          # pins go 1.25 — v0.7.0 is the newest compatible release.
-          go install honnef.co/go/tools/cmd/staticcheck@v0.7.0
+          # v0.8.x is required once the repo pins go 1.26 — pre-1.26
+          # staticcheck builds cannot parse go1.26-language packages.
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
           staticcheck ./...
       - name: upload coverage
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
@@ -77,7 +77,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
         with:
-          go-version: '1.25'
+          go-version: '1.26'
       - name: race detector — full suite
         working-directory: tools/quickprovision
         run: go test -race -count=1 -timeout 40m ./...
@@ -110,7 +110,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
         with:
-          go-version: '1.25'
+          go-version: '1.26'
       - name: fuzz ${{ matrix.target }} (${FUZZ_SECONDS}s)
         working-directory: tools/quickprovision
         run: go test -run='^$' -fuzz='${{ matrix.target }}' -fuzztime="${FUZZ_SECONDS}s" .
@@ -130,7 +130,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
         with:
-          go-version: '1.25'
+          go-version: '1.26'
       - name: benchmarks (1s, regression smoke)
         working-directory: tools/quickprovision
         run: go test -run='^$' -bench=. -benchtime=1s -benchmem -timeout 20m . 2>&1 | tee bench.out
@@ -181,7 +181,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
         with:
-          go-version: '1.25'
+          go-version: '1.26'
       - name: install gremlins
         run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
       - name: mutation testing — quickprovision

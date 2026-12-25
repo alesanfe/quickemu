@@ -4,9 +4,9 @@
 github.com/BurntSushi/toml
 github.com/BurntSushi/toml/internal
 # github.com/alesanfe/quickemu/tools/qelib v0.0.0 => ./tools/qelib
-## explicit; go 1.25.0
+## explicit; go 1.26.0
 # github.com/alesanfe/quickemu/tools/quickemu-qga v0.0.0 => ./tools/quickemu-qga
-## explicit; go 1.22
+## explicit; go 1.26.0
 # github.com/anchore/go-lzo v0.1.0
 ## explicit; go 1.24.0
 github.com/anchore/go-lzo
@@ -188,30 +188,30 @@ github.com/yusufpapurcu/wmi
 # go4.org v0.0.0-20260112195520-a5071408f32f
 ## explicit; go 1.24.0
 go4.org/readerutil
-# golang.org/x/crypto v0.52.0
-## explicit; go 1.25.0
+# golang.org/x/crypto v0.62.0
+## explicit; go 1.26.0
 golang.org/x/crypto/argon2
 golang.org/x/crypto/blake2b
 golang.org/x/crypto/blowfish
 golang.org/x/crypto/chacha20
+golang.org/x/crypto/cryptobyte
+golang.org/x/crypto/cryptobyte/asn1
 golang.org/x/crypto/curve25519
 golang.org/x/crypto/internal/alias
 golang.org/x/crypto/internal/poly1305
 golang.org/x/crypto/ssh
 golang.org/x/crypto/ssh/internal/bcrypt_pbkdf
 # golang.org/x/sys v0.43.0
-## explicit; go 1.25.0
-# golang.org/x/sys v0.45.0
-## explicit; go 1.25.0
-# golang.org/x/sys v0.46.0
-## go 1.25.0
+## explicit; go 1.26.0
+# golang.org/x/sys v0.51.0
+## explicit; go 1.26.0
 golang.org/x/sys/cpu
 golang.org/x/sys/unix
 golang.org/x/sys/windows
 # golang.org/x/text v0.14.0
-## explicit; go 1.25.0
-# golang.org/x/text v0.40.0
-## explicit; go 1.25.0
+## explicit; go 1.26.0
+# golang.org/x/text v0.45.0
+## explicit; go 1.26.0
 golang.org/x/text/encoding
 golang.org/x/text/encoding/internal
 golang.org/x/text/encoding/internal/identifier

@@ -54,7 +54,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
         with:
-          go-version: '1.25'
+          go-version: '1.26'
       # Self-contained prefix layout: bin/<entry> resolves its tools
       # via ../libexec/quickemu/<name> and data via ../share/quickemu,
       # so `sudo tar -C /usr/local -xzf ...` works at any prefix.
@@ -147,7 +147,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
         with:
-          go-version: '1.25'
+          go-version: '1.26'
       - name: Build .deb
         run: |
           sudo apt-get -y update
@@ -224,7 +224,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
         with:
-          go-version: '1.25'
+          go-version: '1.26'
       - name: Build .pkg
         env:
           REL_VER: ${{ github.ref_name }}
