@@ -491,3 +491,66 @@ QE-003, QE-007.
   (AllowedOps, HealthForState — precedente para futuros rollups compartidos).
 - `go:embed` no cruza módulos: specs/docs servidos por un daemon viven junto a su código
   (tools/quickemu-api/openapi.json), no en schemas/.
+
+---
+
+## Sesión 14 — desenmascaramiento de la población nunca-verde + gate de métricas
+
+| Commit | Contenido |
+|---|---|
+| a20f8726 | test(quickemu-launch): pinning ambiental gtkAvailable (var patrón wanDial) + CPU_MODEL prefix-semántico (topoext AMD) |
+| 779ef4cc | fix(dev): trend gate compara registros adyacentes + rebaseline coverage_go documentado |
+
+### Hallazgo estructural: los tests nunca corrieron en CI hasta esta sesión
+
+La instalación de qemu en los runners (sesión anterior) desenmascaró una
+población de tests que **jamás fueron verdes en CI** — se auto-skippeaban
+sin qemu. Inventario tras los fixes de esta sesión:
+
+**x86_64 leg — 2 restantes:**
+- `TestFileshareFallbackDoesNotStopDaemonInPlanMode` (quickemu-launch): el
+  daemon sleep copiado muere `exit status 1` en <40ms SOLO en el runner.
+  Irreproducible en docker-réplica (ubuntu-24.04+qemu-8.2.2, root y non-root
+  ambos PASS) ni en WSL. Necesita repro instrumentada en el runner real
+  (workflow_dispatch con logging del comm/pidfile state).
+- `TestRunEndToEndRealGuest` (quickprovision, 218s): `wait-ssh: handshake
+  failed` en 3min — el guest arranca pero ssh nunca completa. Posible TCG
+  bajo carga extrema o slirp hostfwd en el netns del runner. Misma clase
+  de investigación.
+
+**ARM64 leg — 23 fallos (campaña propia):** host-probes x86-céntricos
+(hostCPUVendor lee vendor x86, probes qemu-system-x86_64 en host aarch64,
+asunciones de topology). Recomendación: triage dedicado — posiblemente
+skip-on-arm donde el probe es conceptualmente x86 + pinning donde es
+portable. NO mezclar con el trabajo x86.
+
+**quickprovision:** `TestDriveWizardExits` — wizard macOS screen-scraping
+no avanza Language page en 3.9s (qemu 8.2 vs 6.2 timing/rendering?).
+
+### Gate de métricas — diseño reparado, no relajado
+
+El gate CMMI-4 comparaba first-ever vs actual con historia que CI nunca
+commitea — medía 2 meses de drift composicional (quickemu-net 27.7% y
+quickprovision entraron a la media DESPUÉS del baseline Oct-30, verificado
+con git log) en vez de regresión. Ahora compara registros adyacentes:
+CI añade 1 registro por run → la comparación es siempre contra el último
+baseline humano-commiteado. Verificado bidireccional (71→72 pasa, 71→69
+falla). **Deuda real expuesta: quickemu-net 27.7% cobertura** — item de
+backlog propio, el rebaseline no la excusa.
+
+### Técnica validada: réplica docker del runner
+
+`docker run -v tree:/src qeci-rep` (ubuntu-24.04 + qemu 8.2.2 headless)
+reproduce los fallos ambiente-sensibles sin quemar minutos CI. Limitación:
+ciego a CPU-vendor (comparte la CPU del host — Intel aquí, AMD en runners)
+y a las particularidades de red/netns del runner.
+
+### Estado lanes/pendientes al cierre
+
+- openbsd-8-0: el pipeline llega a await-install correctamente; la install
+  TCG excede 30min locales — pertenece a la matriz provision CI (timeout 6h)
+  no a lanes locales. No relanzar localmente.
+- Hardening rojo es el estado conocido: 2 CVEs x/crypto (0.56.0 exige
+  go1.26) + stdlib vulns — go1.25 fuera de ventana de soporte seguridad.
+  **La migración go1.26 es decisión pendiente del usuario.**
+- zizmor baseline: pendiente documentado.
