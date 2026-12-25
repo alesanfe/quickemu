@@ -1576,7 +1576,7 @@ var provisionMatrixBase = []provisionCase{
 	},
 	// --- visual: representative sample of the manual-install bucket ---
 	{
-		name: "mxlinux-xfce", os: "mxlinux", release: "25.3", edition: "Xfce",
+		name: "mxlinux-xfce", os: "mxlinux", release: "latest", edition: "Xfce",
 		wantProvide: "live-clone",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "25G",
