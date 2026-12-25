@@ -1,5 +1,36 @@
 # HANDOFF — estado al cierre de la sesión 15 (2026-12-25, tarde)
 
+## Sesión 15b — TestDriveWizardExits root-caused (vga-mbr mode clobber)
+
+TestDriveWizardExits flaked only on CI runners (qemu 8.2) while passing
+locally (qemu 6.2). Root cause chain, pinned with a frame-probe booting
+the handcrafted VGA guest in both qemu versions:
+
+1. The wizard generic-advance sends ret/tab/ret keystrokes into the
+   guest. testdata/vga-mbr.bin mode 1 (animate) is DOCUMENTED as pure
+   animation — hex counter only, no key echo (echo is mode 2's job).
+2. BUG in vga-mbr.s: putnum clobbers %al, so the keychk comparison
+   used the low byte of the tick counter — echo active whenever
+   tickv%256 >= 2 (~99% of wakes). Mode 1 behaved like mode 2.
+3. Echoed keys accumulated shell-like text rows; classifyWizard reads
+   the 12-39 textEdges band as wizLanguage; the shell-detector early-
+   exit (5 consecutive Language polls) raced the band crossing.
+4. Band-crossing speed depends on TCG key/interrupt timing — stable
+   in qemu 6.2, a coin flip in qemu 8.2 (reproduced: 2/3 failures in
+   the docker replica, passes interleaved).
+
+Fix: reload mode before keychk (1 instruction). Rebuilt with
+as --32 + ld -m elf_i386 --oformat=binary -Ttext=0x7c00 — validated
+byte-identical reproduction of the unmodified source first. After the
+fix: probe shows textEdges 3-7 with keys pressed (was 20-105),
+TestDriveWizardExits count=3 green in the qemu 8.2.2 replica, and the
+full hmp+wizard family green in both qemu versions (mode 2 echo
+intact — TestHmpShellProbe/TestHmpWizardAdvance unaffected).
+
+Commit 95052cc0. Frame-probe technique documented: boot the VGA guest,
+sample scr.grab() frames with classifyWizard/ppmTextEdges per frame —
+decisive for qemu-version rendering divergences without burning CI.
+
 ## Sesión 15 — leg ARM desmontado (23→1) + teardown-races + jiffy-collision root-caused
 
 | Commit | Contenido |
