@@ -173,7 +173,14 @@ func startDistroGuest(t *testing.T, workdir string, spec guestSpec) *dockerGuest
 		port++
 	}
 	name := fmt.Sprintf("qp-real-guest-%d-%d", os.Getpid(), time.Now().UnixNano()%1_000_000)
+	// --cap-add SYS_ADMIN: the container stands in for a full VM guest
+	// and the provisioning pipeline applies hostname/sysctl/mount-level
+	// changes for real — without the capability `hostname` fails even
+	// as root (no CAP_SYS_ADMIN in the default set) and the verify step
+	// correctly reports the guest was never configured. Verified:
+	// `hostname` inside a default container errors; with the cap it works.
 	run := exec.Command("docker", "run", "-d", "--name", name,
+		"--cap-add", "SYS_ADMIN",
 		"-v", workdir+":/keys:ro",
 		"-p", fmt.Sprintf("127.0.0.1:%d:22", port),
 		spec.image, "sleep", "infinity")
@@ -185,23 +192,56 @@ func startDistroGuest(t *testing.T, workdir string, spec guestSpec) *dockerGuest
 	t.Cleanup(func() {
 		exec.Command("docker", "rm", "-f", name).Run()
 	})
-	setup := exec.Command("docker", "exec", name, "sh", "-s")
+	// CI forensics: when the run fails, the difference between "sshd
+	// never ran", "sshd died mid-run" and "container died" is the whole
+	// diagnosis — capture it before the rm cleanup (LIFO) destroys the
+	// evidence.
+	t.Cleanup(func() {
+		if !t.Failed() {
+			return
+		}
+		logs, _ := exec.Command("docker", "logs", "--tail", "30", name).CombinedOutput()
+		state, _ := exec.Command("docker", "inspect", "-f",
+			"running={{.State.Running}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}",
+			name).CombinedOutput()
+		procs, _ := exec.Command("docker", "exec", name, "sh", "-c",
+			"ps aux 2>/dev/null | grep -c [s]shd; ls /run/sshd 2>&1 | head -1").CombinedOutput()
+		t.Logf("guest container forensics:\nstate: %s\nsshd-procs/run-sshd: %s\nlogs:\n%s",
+			strings.TrimSpace(string(state)), strings.TrimSpace(string(procs)),
+			tailLines(string(logs), 30))
+	})
+	// -i is not optional here: without it docker exec discards piped
+	// stdin entirely — `sh -s` reads immediate EOF and exits 0 with the
+	// script UNEXECUTED, so the install vacuously "succeeds" and the
+	// published port resets every SSH handshake forever (docker-proxy
+	// accepts even with no backend). This was the CI wait-ssh RST.
+	setup := exec.Command("docker", "exec", "-i", name, "sh", "-s")
 	setup.Stdin = strings.NewReader(guestScript(spec))
 	if out, err := setup.CombinedOutput(); err != nil {
 		t.Skipf("guest sshd setup failed: %v: %s", err, tailLines(string(out), 10))
 	}
-	// sshd daemonizes during setup; wait for the published port to
-	// accept so wait-ssh doesn't burn its first poll interval.
+	// sshd daemonizes during setup; wait for the published port to serve
+	// the SSH BANNER — a bare TCP accept proves nothing here: docker's
+	// userland proxy accepts on the published port even when the
+	// container's sshd is dead, then resets every handshake (the exact
+	// CI failure mode this probe exists to catch early).
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
 		if err == nil {
+			conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+			buf := make([]byte, 64)
+			n, _ := conn.Read(buf)
 			conn.Close()
-			return g
+			if n > 0 && strings.HasPrefix(string(buf[:n]), "SSH-") {
+				return g
+			}
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	t.Skip("guest sshd never started listening")
+	logs, _ := exec.Command("docker", "logs", "--tail", "20", name).CombinedOutput()
+	t.Skipf("guest sshd never served an SSH banner; container logs:\n%s",
+		tailLines(string(logs), 20))
 	return nil
 }
 
