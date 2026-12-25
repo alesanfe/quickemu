@@ -130,6 +130,10 @@ func (r *runCtx) provision(ctx context.Context) error {
 	// install lands — running earlier skipped spice-vdagent on the
 	// exact guests that needed it (proven on the Alpine install).
 	r.installDesktopAgent(c, priv)
+	// OEM-style convergence: the XDG user dirs exist before first
+	// login, so the xdg-dirs envCheck is pass/fail evidence rather
+	// than a permanent n/a on freshly provisioned desktops.
+	r.precreateXdgDirs(c, priv)
 	cerr := r.provisionCommands(ctx, c, priv)
 	// Last of all: scrub leftovers ANY earlier step created —
 	// package installs can drop .ucf-dist/.dpkg-new conffile

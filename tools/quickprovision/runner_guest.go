@@ -686,6 +686,27 @@ func (r *runCtx) installDesktopAgent(c *ssh.Client, priv string) {
 		Reason: mgr + " matched but no spice-vdagent unit name enabled"})
 }
 
+// precreateXdgDirs materialises the XDG user directories (~/Desktop,
+// ~/Documents, ...) ahead of the first graphical login — what OEM
+// installers do. xdg-user-dirs-update normally fires at the first GUI
+// session start, so the xdg-dirs envCheck could only ever report n/a
+// on a freshly provisioned desktop; running it here over the same ssh
+// user the battery later probes makes the check honest pass/fail
+// evidence instead of a permanent skip. Gated on desktopExpected like
+// the check itself, self-gated on the tool existing (absent on
+// server/minimal installs — a silent no-op there).
+func (r *runCtx) precreateXdgDirs(c *ssh.Client, priv string) {
+	if !desktopExpected(r.p.System.OS, r.p.System.Edition) {
+		return
+	}
+	out, rc, _ := sshExec(c,
+		"command -v xdg-user-dirs-update >/dev/null 2>&1 || exit 3; "+
+			"xdg-user-dirs-update >/dev/null 2>&1 && echo xdg-created")
+	if rc == 0 && strings.Contains(out, "xdg-created") {
+		r.e.progress("provision", "xdg user dirs pre-created (~/Desktop et al.)")
+	}
+}
+
 // installGuestAgent lands qemu-guest-agent on every guest where a
 // supported package manager exists — the QMP guest channel (clean
 // shutdown, IP reporting) should be present on any provisioned VM,

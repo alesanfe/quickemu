@@ -827,6 +827,67 @@ func TestDesktopAgentWayland(t *testing.T) {
 	}
 }
 
+// precreateXdgDirs runs xdg-user-dirs-update on desktop-expected
+// profiles so the xdg-dirs envCheck is real pass/fail evidence
+// instead of a permanent n/a before first GUI login.
+func TestPrecreateXdgDirsDesktop(t *testing.T) {
+	var cmds []string
+	srv := startSSHServer(t, func(cmd string) (string, int) {
+		cmds = append(cmds, cmd)
+		if strings.Contains(cmd, "xdg-user-dirs-update") {
+			return "xdg-created\n", 0
+		}
+		return "", 0
+	})
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	r.sshPort = srv.port()
+	r.p.System.OS = "ubuntu"
+
+	c, err := r.dialSSH()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	r.precreateXdgDirs(c, "sudo -n ")
+
+	joined := strings.Join(cmds, "|")
+	if !strings.Contains(joined, "xdg-user-dirs-update") {
+		t.Fatalf("xdg-user-dirs-update never issued on a desktop profile: %s", joined)
+	}
+}
+
+// precreateXdgDirs stays silent on non-desktop profiles — a server
+// guest has no use for ~/Desktop and the tool is usually absent there.
+func TestPrecreateXdgDirsServerSkip(t *testing.T) {
+	var cmds []string
+	srv := startSSHServer(t, func(cmd string) (string, int) {
+		cmds = append(cmds, cmd)
+		return "", 0
+	})
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	r.sshPort = srv.port()
+	r.p.System.OS = "ubuntu-server"
+
+	c, err := r.dialSSH()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	r.precreateXdgDirs(c, "sudo -n ")
+
+	if strings.Contains(strings.Join(cmds, "|"), "xdg-user-dirs-update") {
+		t.Fatalf("xdg-user-dirs-update issued on a server profile: %s", strings.Join(cmds, "|"))
+	}
+}
+
 // provision() wires desktop autologin: profile with autologin on a
 // guest answering gdm ends the run with the DM configured.
 func TestProvisionDesktopEndToEnd(t *testing.T) {
