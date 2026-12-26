@@ -640,6 +640,10 @@ printf 'supersede domain-name-servers ` + hostUpstreamDNS() + `;\n' > /mnt/etc/d
 printf '[Resolve]\nDNS=` + hostUpstreamDNS() + `\n' > /mnt/etc/systemd/resolved.conf.d/qp-dns.conf 2>/dev/null || true
 chroot /mnt xbps-reconfigure -fa
 echo 'hostname=` + host + `' >> /mnt/etc/rc.conf
+# The hostname must resolve locally — sudo/cron/mail warn loudly
+# otherwise and net-selfname has nothing to find: void's base
+# /etc/hosts carries only localhost.
+printf '127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost\n127.0.1.1\t` + host + `\n' > /mnt/etc/hosts
 ln -sf /usr/share/zoneinfo/` + tz + ` /mnt/etc/localtime
 chroot /mnt useradd -m -G wheel -s /bin/bash ` + user + `
 chroot /mnt usermod -p '` + hash + `' ` + user + `
