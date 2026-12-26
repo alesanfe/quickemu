@@ -200,8 +200,15 @@ func driveSerialScript(ctx context.Context, r *runCtx, sp serialPrompt) error {
 	if fetch == "" {
 		// Minimal live/installer envs ship no curl (gparted-live,
 		// gnulinex): fall back through wget/busybox before declaring
-		// no route. stderr stays out of the script stream.
-		fetch = `sh -c 'curl -sf "$1" || wget -qO- "$1" || busybox wget -qO- "$1"' _`
+		// no route. python3 closes the chain — void-live ships NO
+		// fetcher of any kind (curl/wget/busybox all absent) but does
+		// ship python3, whose urllib is a self-contained http client
+		// immune to the rolling-repo dependency rot that killed the
+		// xbps-bootstrapped curl (probe-verified on 20250202: live
+		// libssh2 too old for repo curl, transaction hell). stderr
+		// stays out of the script stream.
+		fetch = `sh -c 'curl -sf "$1" || wget -qO- "$1" || busybox wget -qO- "$1" || ` +
+			`python3 -c "import sys,urllib.request;sys.stdout.write(urllib.request.urlopen(sys.argv[1],timeout=30).read().decode())" "$1"' _`
 	}
 	line := fmt.Sprintf(
 		"%s http://10.0.2.2:%d/install.sh | sh", fetch, r.artPort)

@@ -93,15 +93,19 @@ func (v *voidXbps) driveInstall(ctx context.Context, r *runCtx) error {
 		// safe here because the boot chatter never emits it: the motd
 		// banner is 79 consecutive hashes (no hash-space) and the
 		// scan of a real boot log shows zero pre-login hits.
-		prompt: `root@void-live|\n# `,
-		// void-live ships no http fetcher at all — curl, wget and
-		// busybox are ALL absent from the live rootfs (probe-verified
-		// on 20250202: the fetch chain died with three not-founds).
-		// xbps itself is the only network client, so bootstrap curl
-		// from the repo before the fetch chain runs; the noise is
-		// trimmed to keep the serial log scannable.
-		pre: "export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; " +
-			"xbps-install -Sy curl 2>&1 | tail -2"})
+		prompt: `root@void-live|\n# `})
+	// No pre/fetch override needed: void-live ships no curl/wget/
+	// busybox at all (probe-verified on 20250202 — the stock chain
+	// died with three not-founds), but it DOES ship python3 and the
+	// default chain now closes with a python3-urllib fallback that
+	// needs no installs. The alternative — bootstrapping curl over
+	// xbps — was abandoned after two probe-verified dependency-hell
+	// escalations: xbps refuses to install until xbps itself updates
+	// (fine), then repo curl/libcurl demand newer libssh2 than the
+	// live rootfs carries and the transaction aborts with unresolved
+	// dependencies; the rolling repo cannot be satisfied against a
+	// frozen live image without a full system upgrade that would
+	// blow the tmpfs budget.
 }
 
 // firstOf returns the extracted path for the first key present.
