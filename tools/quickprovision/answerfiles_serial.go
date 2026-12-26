@@ -599,6 +599,22 @@ func renderVoidInstall(p *Profile, hash string, keys []string, musl bool) string
 	if musl {
 		repo += "/musl"
 	}
+	// Desktop editions pull the graphical stack in the same target
+	// transaction — the matrix's void-xfce case can never pass the
+	// desktopChecks otherwise: the base-system-only install left
+	// session-up/de-apps failing structurally (evidence-verified on
+	// the first end-to-end void run). Package names verified against
+	// the live x86_64-repodata index: xfce4/xorg-minimal/lightdm/
+	// mesa-dri/spice-vdagent/dejavu-fonts-ttf all exist; font-dejavu
+	// and xf86-video-virtio do NOT (modesetting covers virtio-gpu).
+	desktop := ""
+	svcs := "sshd dhcpcd"
+	if strings.Contains(p.System.Edition, "xfce") {
+		desktop = " xfce4 xorg-minimal xorg-fonts lightdm lightdm-gtk-greeter" +
+			" mesa-dri xdg-user-dirs pipewire wireplumber alsa-utils" +
+			" spice-vdagent dejavu-fonts-ttf dbus elogind xf86-video-qxl"
+		svcs += " dbus elogind lightdm"
+	}
 	return `#!/bin/sh
 set -e
 REPO=` + repo + `
@@ -615,7 +631,7 @@ mkdir -p /mnt/boot
 i=0; until mount /dev/vda1 /mnt/boot; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
 mkdir -p /mnt/var/db/xbps/keys
 cp -a /var/db/xbps/keys/* /mnt/var/db/xbps/keys/
-xbps-install -Sy -R $REPO -r /mnt base-system openssh sudo dhcpcd grub grub-x86_64-efi qemu-ga
+xbps-install -Sy -R $REPO -r /mnt base-system openssh sudo dhcpcd grub grub-x86_64-efi qemu-ga` + desktop + `
 for d in dev proc sys run; do mount --rbind /$d /mnt/$d; done
 cp /etc/resolv.conf /mnt/etc/ 2>/dev/null
 echo 'nameserver ` + hostUpstreamDNS() + `' > /mnt/etc/resolv.conf
@@ -635,10 +651,10 @@ cat > /mnt/home/` + user + `/.ssh/authorized_keys <<'KEYS'
 chmod 700 /mnt/home/` + user + `/.ssh
 chmod 600 /mnt/home/` + user + `/.ssh/authorized_keys
 chroot /mnt chown -R ` + user + `:` + user + ` /home/` + user + `/.ssh
-for s in sshd dhcpcd; do ln -sf /etc/sv/$s /mnt/etc/runit/runsvdir/default/; done
+for s in ` + svcs + `; do ln -sf /etc/sv/$s /mnt/etc/runit/runsvdir/default/ 2>/dev/null; done
 # void names the runit service qemu-ga on some releases,
 # qemu-guest-agent on others — link whichever shipped.
-for s in qemu-ga qemu-guest-agent; do
+for s in qemu-ga qemu-guest-agent spice-vdagentd spice-vdagent; do
   [ -d /mnt/etc/sv/$s ] && ln -sf /etc/sv/$s /mnt/etc/runit/runsvdir/default/
 done
 # Firmware-aware bootloader — the chroot's grub package ships both
