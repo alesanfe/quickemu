@@ -615,7 +615,7 @@ mkdir -p /mnt/boot
 i=0; until mount /dev/vda1 /mnt/boot; do i=$((i+1)); [ "$i" -ge 6 ] && exit 1; sleep 2; done
 mkdir -p /mnt/var/db/xbps/keys
 cp -a /var/db/xbps/keys/* /mnt/var/db/xbps/keys/
-xbps-install -Sy -R $REPO -r /mnt base-system openssh sudo dhcpcd grub qemu-guest-agent
+xbps-install -Sy -R $REPO -r /mnt base-system openssh sudo dhcpcd grub qemu-ga
 for d in dev proc sys run; do mount --rbind /$d /mnt/$d; done
 cp /etc/resolv.conf /mnt/etc/ 2>/dev/null
 echo 'nameserver ` + hostUpstreamDNS() + `' > /mnt/etc/resolv.conf
