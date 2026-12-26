@@ -429,7 +429,7 @@ var liveCloneLogin = map[string]string{
 	"porteus":  "root\ntoor\n",
 	"minios":   "root\ntoor\n",
 	"antix":    "root\nroot\n",
-	"mxlinux":  "root\nroot\n",
+	"mxlinux":  "root\n",
 	"pentoo":   "root\n",
 	"finnix":   "root\n",
 	"grml":     "root\n",
@@ -478,6 +478,7 @@ var liveClonePassword = map[string]string{
 	"nyarch":  "live\n",
 	"garuda":  "garuda\n",
 	"manjaro": "manjaro\n",
+	"mxlinux": "root\n",
 	// Empty password — a bare newline answers Password: when the
 	// getty asks; skipped entirely when nullok lets root straight in.
 	"pclinuxos": "\n",
@@ -516,10 +517,16 @@ var liveCloneInitSh = map[string]bool{
 // sudo on the live media) before the fetch line can run as root.
 var liveCloneElevate = map[string]string{
 	"endeavouros": "sudo -i\n",
-	// sudo wants the live password on these — -S reads it from the
-	// echoed pipe instead of prompting on the tty.
-	"garuda":  "echo garuda | sudo -S -i\n",
-	"manjaro": "echo manjaro | sudo -S -i\n",
+	// sudo may or may not want the live password on these — either way a
+	// bare echo-pipe is broken: the pipe EOFs right after the password line
+	// and the freshly-minted root shell dies on EOF before the install line
+	// ever arrives (probe-verified on garuda-xfce: sudo opened the root
+	// session, the shell exited instantly, the driver timed out; on NOPASSWD
+	// media the uneaten password line also executes in the root shell as a
+	// bogus command). The cat keeps the pipe open forever, forwarding the
+	// tty into the root shell whichever sudo variant answers.
+	"garuda":  "{ echo garuda; cat; } | sudo -S -i\n",
+	"manjaro": "{ echo manjaro; cat; } | sudo -S -i\n",
 	// Fedora live's liveuser has passwordless sudo — plain -i.
 	"canaima": "sudo -i\n",
 	// Nyarch's live user has NOPASSWD sudo (etc/sudoers in the
