@@ -72,7 +72,7 @@ var pkgUpdateCmds = map[string][2]string{
 	"zypper": {`command -v zypper >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s zypper -n ref`, `zypper -n --no-refresh lu >/dev/null 2>&1`},
 	"pacman": {`command -v pacman >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s pacman -Sy --noconfirm`, `pacman -Qu >/dev/null 2>&1`},
 	"apk":    {`command -v apk >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s apk update`, `apk upgrade --simulate >/dev/null 2>&1`},
-	"xbps":   {`command -v xbps-install >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s xbps-install -S`, `xbps-install -n >/dev/null 2>&1`},
+	"xbps":   {`command -v xbps-install >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s xbps-install -S`, `xbps-install -un >/dev/null 2>&1`},
 	"eopkg":  {`command -v eopkg >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s eopkg update-repo >/dev/null 2>&1 || $s eopkg ur`, `eopkg lu >/dev/null 2>&1`},
 	"emerge": {`command -v emerge >/dev/null 2>&1 || exit 77; ` + pmSudo + `$s emerge --sync --quiet`, `emerge -pvq --update @world >/dev/null 2>&1`},
 	"nix":    {`command -v nix-channel >/dev/null 2>&1 || exit 77; nix-channel --update >/dev/null 2>&1`, `nix-env -q >/dev/null 2>&1`},

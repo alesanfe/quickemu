@@ -644,6 +644,11 @@ echo 'hostname=` + host + `' >> /mnt/etc/rc.conf
 # otherwise and net-selfname has nothing to find: void's base
 # /etc/hosts carries only localhost.
 printf '127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost\n127.0.1.1\t` + host + `\n' > /mnt/etc/hosts
+# fstab must carry the ESP or it never mounts in the running system:
+# kernel+initramfs install into /boot while it IS the mounted ESP, so
+# an unmounted /boot leaves xbps-pkgdb reporting them missing forever
+# (probe-verified live: pkgdb rc=1 unmounted, rc=0 once mounted).
+printf '/dev/vda2\t/\text4\tdefaults\t0 1\n/dev/vda1\t/boot\tvfat\tdefaults\t0 2\n' >> /mnt/etc/fstab
 ln -sf /usr/share/zoneinfo/` + tz + ` /mnt/etc/localtime
 chroot /mnt useradd -m -G wheel -s /bin/bash ` + user + `
 chroot /mnt usermod -p '` + hash + `' ` + user + `

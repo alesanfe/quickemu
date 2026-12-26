@@ -197,6 +197,7 @@ type serialPrompt struct {
 func driveSerialScript(ctx context.Context, r *runCtx, sp serialPrompt) error {
 	timeout := time.Duration(r.p.Automation.InstallTimeoutMin) * time.Minute
 	fetch := sp.fetch
+	var line string
 	if fetch == "" {
 		// Minimal live/installer envs ship no curl (gparted-live,
 		// gnulinex): fall back through wget/busybox before declaring
@@ -205,13 +206,24 @@ func driveSerialScript(ctx context.Context, r *runCtx, sp serialPrompt) error {
 		// ship python3, whose urllib is a self-contained http client
 		// immune to the rolling-repo dependency rot that killed the
 		// xbps-bootstrapped curl (probe-verified on 20250202: live
-		// libssh2 too old for repo curl, transaction hell). stderr
-		// stays out of the script stream.
-		fetch = `sh -c 'curl -sf "$1" || wget -qO- "$1" || busybox wget -qO- "$1" || ` +
-			`python3 -c "import sys,urllib.request;sys.stdout.write(urllib.request.urlopen(sys.argv[1],timeout=30).read().decode())" "$1"' _`
+		// libssh2 too old for repo curl, transaction hell).
+		// The download lands in a FILE before execution: streaming
+		// `curl | sh` leaves sh blocked mid-script forever when the
+		// slirp connection stalls silently (probe-verified on
+		// mxlinux-25.4: trace died after blockdev with the disk
+		// untouched — wr_bytes=4096 total). --speed-time/--speed-limit
+		// cut stalls at 15s so the next fetcher in the chain can try.
+		line = fmt.Sprintf(
+			`sh -c 'f=/tmp/qp-install.sh; rm -f $f; `+
+				`curl -sf --speed-time 15 --speed-limit 100 -o $f "$1" || `+
+				`wget -q -T 25 -O $f "$1" || `+
+				`busybox wget -T 25 -q -O $f "$1" || `+
+				`python3 -c "import sys,urllib.request;open(sys.argv[2],\"wb\").write(urllib.request.urlopen(sys.argv[1],timeout=30).read())" "$1" $f; `+
+				`[ -s $f ] && exec sh $f' _ http://10.0.2.2:%d/install.sh`, r.artPort)
+	} else {
+		line = fmt.Sprintf(
+			"%s http://10.0.2.2:%d/install.sh | sh", fetch, r.artPort)
 	}
-	line := fmt.Sprintf(
-		"%s http://10.0.2.2:%d/install.sh | sh", fetch, r.artPort)
 	if sp.pre != "" {
 		line = sp.pre + "; " + line
 	}
@@ -221,9 +233,13 @@ func driveSerialScript(ctx context.Context, r *runCtx, sp serialPrompt) error {
 	// command AND the seed-server fetch — a dropped keystroke
 	// ('curl'→'ur') echoes a line that contains "install.sh|sh"
 	// yet never fetches anything, which used to read as started.
-	if b, err := os.ReadFile(log); err == nil &&
-		strings.Contains(squashWS(string(b)), "install.sh|sh") &&
-		seedFetchedInstall(r.artDir) {
+	// The download-to-file line echoes qp-install.sh instead —
+	// either shape corroborates.
+	b, err := os.ReadFile(log)
+	sq := squashWS(string(b))
+	echoed := strings.Contains(sq, "install.sh|sh") ||
+		strings.Contains(sq, "qp-install.sh")
+	if err == nil && echoed && seedFetchedInstall(r.artDir) {
 		r.e.progress("await-install", "install already started — waiting for poweroff")
 		return r.awaitSerialDone(ctx, sp, timeout)
 	}
