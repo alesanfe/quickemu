@@ -377,8 +377,15 @@ func (p *liveClone) prepare(r *runCtx) error {
 		// systemd.* tokens outright — the vendor grub ships a
 		// systemd entry (probe-verified in 25.4's grub.cfg), so
 		// ride it: with systemd as PID1 the debug shell above
-		// actually spawns.
-		spec.args += " init=/lib/systemd/systemd"
+		// actually spawns. But systemd ALSO instantiates
+		// serial-getty@ttyS0 for the console= device — the getty
+		// and the debug shell then split typed input between
+		// them (tty echo stays coherent either way, so a clean
+		// echo proves nothing): one run fetched+partitioned fine,
+		// the next ate the whole fetch line with zero output.
+		// Masking the getty gives the debug shell exclusive
+		// ownership of ttyS0.
+		spec.args += " init=/lib/systemd/systemd systemd.mask=serial-getty@ttyS0.service"
 	}
 	if r.p.System.OS == "adelie" && label != "" {
 		// Vendor GRUB.CFG names the payload explicitly — dracut's
