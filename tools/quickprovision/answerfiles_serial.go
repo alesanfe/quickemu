@@ -648,7 +648,10 @@ printf '127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost\n127.0.1.1\t` + host 
 # kernel+initramfs install into /boot while it IS the mounted ESP, so
 # an unmounted /boot leaves xbps-pkgdb reporting them missing forever
 # (probe-verified live: pkgdb rc=1 unmounted, rc=0 once mounted).
-printf '/dev/vda2\t/\text4\tdefaults\t0 1\n/dev/vda1\t/boot\tvfat\tdefaults\t0 2\n' >> /mnt/etc/fstab
+# UUID= form, not /dev/vdaN — the fstab-uuid envcheck rejects bare
+# device paths (v9 probe: the only fail left standing).
+printf 'UUID=%s\t/\text4\tdefaults\t0 1\nUUID=%s\t/boot\tvfat\tdefaults\t0 2\n' \
+  "$(blkid -s UUID -o value /dev/vda2)" "$(blkid -s UUID -o value /dev/vda1)" >> /mnt/etc/fstab
 ln -sf /usr/share/zoneinfo/` + tz + ` /mnt/etc/localtime
 chroot /mnt useradd -m -G wheel -s /bin/bash ` + user + `
 chroot /mnt usermod -p '` + hash + `' ` + user + `
