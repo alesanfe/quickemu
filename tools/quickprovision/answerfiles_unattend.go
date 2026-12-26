@@ -445,10 +445,23 @@ func winOpenSSHCommand(osName, release string) string {
 	// installing nothing (no C:\openssh.msi, no sshd service). Retry
 	// the download for up to ~5min, verify the MSI is a real payload
 	// (>1MB; it's ~7MB), and only then install + generate host keys.
+	// …yet even a good download did not guarantee sshd: probe-verified
+	// on windows-11 (build 26100) — C:\openssh.msi sat complete at
+	// 6.1MB with no sshd service at all, while the same msiexec line
+	// run interactively installed and started it cleanly. Whatever
+	// transient the FirstLogon invocation hit (install timing, service
+	// control manager still converging), the only robust contract is
+	// self-healing: loop the whole dance until the sshd service
+	// actually exists, and log every msiexec pass so the next failure
+	// is diagnosable from the guest instead of silent.
 	return `powershell -NoProfile -ExecutionPolicy Bypass -Command "` +
-		`for($i=0;$i -lt 30;$i++){ try{ Invoke-WebRequest -Uri 'https://github.com/PowerShell/Win32-OpenSSH/releases/download/v9.8.3.0p2-Preview/OpenSSH-Win64-v9.8.3.0.msi' -OutFile C:\openssh.msi -UseBasicParsing -TimeoutSec 60; if((Get-Item C:\openssh.msi).Length -gt 1000000){ break } }catch{ Start-Sleep -Seconds 10 } }; ` +
-		`if(Test-Path C:\openssh.msi){ Start-Process msiexec -ArgumentList '/i C:\openssh.msi /qn /norestart' -Wait }; ` +
-		`if(Test-Path 'C:\Program Files\OpenSSH\ssh-keygen.exe'){ & 'C:\Program Files\OpenSSH\ssh-keygen.exe' -A }"`
+		`for($i=0;$i -lt 40;$i++){ if(Get-Service sshd -ErrorAction SilentlyContinue){ break }; ` +
+		`try{ if(-not (Test-Path C:\openssh.msi) -or (Get-Item C:\openssh.msi).Length -lt 1000000){ ` +
+		`Invoke-WebRequest -Uri 'https://github.com/PowerShell/Win32-OpenSSH/releases/download/v9.8.3.0p2-Preview/OpenSSH-Win64-v9.8.3.0.msi' -OutFile C:\openssh.msi -UseBasicParsing -TimeoutSec 60 }; ` +
+		`if((Get-Item C:\openssh.msi).Length -gt 1000000){ ` +
+		`Start-Process msiexec -ArgumentList '/i C:\openssh.msi /qn /norestart /L*v C:\openssh-install.log' -Wait }; ` +
+		`if(Test-Path 'C:\Program Files\OpenSSH\ssh-keygen.exe'){ & 'C:\Program Files\OpenSSH\ssh-keygen.exe' -A } }catch{}; ` +
+		`if(-not (Get-Service sshd -ErrorAction SilentlyContinue)){ Start-Sleep -Seconds 10 } }"`
 }
 
 // winAuthKeysCmd emits the FirstLogonCommands CommandLine that installs
