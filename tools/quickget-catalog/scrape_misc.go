@@ -100,8 +100,12 @@ var miscResolvers = map[string]osResolver{
 		u := fmt.Sprintf("https://sourceforge.net/projects/mx-linux/files/Final/%s/%s", edition, iso)
 		sha := ""
 		if b, err := fetchString(u + ".sha256"); err == nil {
-			if f := strings.Fields(b); len(f) > 0 {
-				sha = f[0]
+			// sourceforge answers hash probes with interstitial HTML
+			// often enough that f[0] can be the literal '<!doctype' —
+			// a non-hex 'digest' vacates checksum verification and
+			// poisons downstream consumers (probe-verified 25.4).
+			if f := strings.Fields(b); len(f) > 0 && hexRe.MatchString(f[0]) {
+				sha = strings.ToLower(f[0])
 			}
 		}
 		return u, sha, nil
