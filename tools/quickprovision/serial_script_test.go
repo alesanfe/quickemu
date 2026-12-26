@@ -54,7 +54,7 @@ func TestDriveSerialScriptLoginDance(t *testing.T) {
 	// Guest accepts credentials and prints its prompt.
 	appendSerial(t, r, "root@void-live ~]#")
 	cmd := readSerial(t, c2)
-	if !strings.Contains(cmd, "install.sh | sh") || !strings.Contains(cmd, "1234") {
+	if !strings.Contains(cmd, "qp-install.sh") || !strings.Contains(cmd, "1234") {
 		t.Fatalf("install cmd %q lacks install.sh/port", cmd)
 	}
 	fakeSeedFetch(t, r)
@@ -78,7 +78,7 @@ func TestDriveSerialScriptSkipsLoginWhenPromptSeeded(t *testing.T) {
 	if strings.Contains(cmd, "root\n") && !strings.Contains(cmd, "install.sh") {
 		t.Fatalf("spurious login reply sent to ready shell: %q", cmd)
 	}
-	if !strings.Contains(cmd, "install.sh | sh") {
+	if !strings.Contains(cmd, "qp-install.sh") {
 		t.Fatalf("first wire bytes should be install.sh, got %q", cmd)
 	}
 	fakeSeedFetch(t, r)
@@ -105,7 +105,7 @@ func TestDriveSerialScriptEmptyLoginReply(t *testing.T) {
 
 	appendSerial(t, r, "livecd ~ #")
 	cmd := readSerial(t, c2)
-	if !strings.Contains(cmd, "install.sh | sh") {
+	if !strings.Contains(cmd, "qp-install.sh") {
 		t.Fatalf("install cmd %q lacks install.sh", cmd)
 	}
 	fakeSeedFetch(t, r)
