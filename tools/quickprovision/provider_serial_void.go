@@ -93,7 +93,15 @@ func (v *voidXbps) driveInstall(ctx context.Context, r *runCtx) error {
 		// safe here because the boot chatter never emits it: the motd
 		// banner is 79 consecutive hashes (no hash-space) and the
 		// scan of a real boot log shows zero pre-login hits.
-		prompt: `root@void-live|\n# `})
+		prompt: `root@void-live|\n# `,
+		// void-live ships no http fetcher at all — curl, wget and
+		// busybox are ALL absent from the live rootfs (probe-verified
+		// on 20250202: the fetch chain died with three not-founds).
+		// xbps itself is the only network client, so bootstrap curl
+		// from the repo before the fetch chain runs; the noise is
+		// trimmed to keep the serial log scannable.
+		pre: "export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; " +
+			"xbps-install -Sy curl 2>&1 | tail -2"})
 }
 
 // firstOf returns the extracted path for the first key present.
