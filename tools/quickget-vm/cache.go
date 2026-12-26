@@ -213,7 +213,20 @@ func cacheRevalidate(url, data, meta string, m *cacheMeta, wantSHA string) (stri
 	if resp.StatusCode != http.StatusOK {
 		return data, nil
 	}
-	return cacheStore(url, data, meta, m, resp, wantSHA)
+	// A failed revalidation store must not cost the good artifact
+	// already in hand: sourceforge's mirror lottery can answer the
+	// unconditional-200 replace with interstitial HTML, which the PVD
+	// gate rightly rejects — but the cached copy passed every gate
+	// when it was stored, so falling back to it is strictly better
+	// than failing the acquire outright (mxlinux-25.4 probe: good
+	// cache + one bad revalidate roll = spurious hard failure).
+	stored, err := cacheStore(url, data, meta, m, resp, wantSHA)
+	if err != nil {
+		m.LastUsed = time.Now().Unix()
+		cacheWrite(meta, m)
+		return data, nil
+	}
+	return stored, nil
 }
 
 // cacheStore drains resp into <key>.part, verifies wantSHA (when the
@@ -270,9 +283,6 @@ func cacheStore(url, data, meta string, m *cacheMeta, resp *http.Response, wantS
 // semantics match the plain fetch path.
 func cacheDownload(url, data, meta, key string, m *cacheMeta, wantSHA string) (string, error) {
 	part := data + ".part"
-	if fetchOnce(url, part, wantSHA) != 0 {
-		return "", fmt.Errorf("download failed: %s", url)
-	}
 	// The PVD gate is unconditional for .iso URLs — a digest in hand
 	// buys nothing here: sourceforge's interstitial HTML answered BOTH
 	// the hash probe (wantSHA became the literal "<!doctype", which no
@@ -280,9 +290,33 @@ func cacheDownload(url, data, meta, key string, m *cacheMeta, wantSHA string) (s
 	// ISO fetch, and the wantSHA != "" carve-out waved the poison into
 	// the cache — every later acquire evicted, re-downloaded the same
 	// HTML and re-poisoned itself (mxlinux-25.4, probe-verified).
-	if isoURL(url) && !isoPVDat16(part) {
+	//
+	// The interstitial is a mirror lottery, not a verdict — probing
+	// the same URL seconds apart flips between text/html and real
+	// octet-stream bytes. Re-rolling the redirect chain a few times
+	// with backoff rides the lottery out; each attempt fails fast
+	// (the interstitial is ~130KB), so the cost of a bad roll is
+	// seconds rather than a re-downloaded gigabyte.
+	attempts := 1
+	if isoURL(url) {
+		attempts = 4
+	}
+	var err error
+	for try := 0; try < attempts; try++ {
+		if try > 0 {
+			time.Sleep(time.Duration(try*3) * time.Second)
+		}
+		if fetchOnce(url, part, wantSHA) != 0 {
+			return "", fmt.Errorf("download failed: %s", url)
+		}
+		if !isoURL(url) || isoPVDat16(part) {
+			break
+		}
 		os.Remove(part)
-		return "", fmt.Errorf("%s is not an ISO 9660 image (no primary volume descriptor at sector 16)", url)
+		err = fmt.Errorf("%s is not an ISO 9660 image (no primary volume descriptor at sector 16)", url)
+	}
+	if err != nil {
+		return "", err
 	}
 	if err := os.Rename(part, data); err != nil {
 		return "", err
