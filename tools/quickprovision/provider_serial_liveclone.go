@@ -372,6 +372,14 @@ func (p *liveClone) prepare(r *runCtx) error {
 		// the tokens.
 		spec.args += " systemd.debug_shell=ttyS0 systemd.debug-shell=ttyS0"
 	}
+	if r.p.System.OS == "mxlinux" {
+		// sysvinit is MX live's default init and ignores the
+		// systemd.* tokens outright — the vendor grub ships a
+		// systemd entry (probe-verified in 25.4's grub.cfg), so
+		// ride it: with systemd as PID1 the debug shell above
+		// actually spawns.
+		spec.args += " init=/lib/systemd/systemd"
+	}
 	if r.p.System.OS == "adelie" && label != "" {
 		// Vendor GRUB.CFG names the payload explicitly — dracut's
 		// default *.squashfs scan can't see X86_64.SQU otherwise.
@@ -429,7 +437,10 @@ var liveCloneLogin = map[string]string{
 	"porteus":  "root\ntoor\n",
 	"minios":   "root\ntoor\n",
 	"antix":    "root\nroot\n",
-	"mxlinux":  "root\n",
+	// mxlinux carries no login reply: its live boots graphical-only
+	// (no serial getty at all), so the debug-shell route is the sole
+	// way in — and that shell is already root, a typed "root" line
+	// would be junk noise (siduction precedent).
 	"pentoo":   "root\n",
 	"finnix":   "root\n",
 	"grml":     "root\n",
@@ -478,7 +489,6 @@ var liveClonePassword = map[string]string{
 	"nyarch":  "live\n",
 	"garuda":  "garuda\n",
 	"manjaro": "manjaro\n",
-	"mxlinux": "root\n",
 	// Empty password — a bare newline answers Password: when the
 	// getty asks; skipped entirely when nullok lets root straight in.
 	"pclinuxos": "\n",
@@ -494,6 +504,13 @@ var liveCloneDebugShell = map[string]bool{
 	// siduction FLL: sddm on graphical.target, getty.target.wants
 	// holds only getty@tty1 (probe of the 2026.1.0 squashfs).
 	"siduction": true,
+	// MX Linux live boots sysvinit straight into X (autologin demo
+	// session) — the serial console shows the antiX live-init chatter
+	// then clears and stays mute forever (probe-verified on 25.4:
+	// await-install timed out at 15m with a blank serial). The vendor
+	// grub ships a systemd entry (init=/lib/systemd/systemd), so the
+	// debug-shell route applies once systemd is PID1.
+	"mxlinux": true,
 }
 
 // liveCloneInitSh lists Slackware-live media (build-slackware-live.sh
