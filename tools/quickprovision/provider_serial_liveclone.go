@@ -1001,6 +1001,20 @@ done
 // the guest-native package manager first (pmTryScript) and fails the
 // install loudly instead of surfacing as a boot-time timeout.
 func emitLiveCloneServices(b *strings.Builder, osName, fam string) {
+	if osName == "deepin" {
+		// deepin 25's live ships /etc/apt/sources.list EMPTY by upstream
+		// design — deepin forum moderators confirm the defect (fix
+		// promised in a future image). A cloned root inherits the void
+		// and every apt transaction reports 'no installation candidate'
+		// (probe-verified: the sweep's deepin run died at nosshd through
+		// the whole pm fallthrough chain). Write the canonical crimson
+		// suite — probe-verified to carry openssh-server — unless the
+		// payload already mentions crimson somewhere (fixed images).
+		b.WriteString(`
+grep -rsq crimson /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null ||
+  echo 'deb https://community-packages.deepin.com/beige/ crimson main commercial community' > /etc/apt/sources.list
+`)
+	}
 	b.WriteString(`# apt expects its cache skeleton even on live-cloned roots
 # that never ran a real install — syslinuxos died at nosshd because
 # apt-get aborted on the missing archives dir before any pm probe
