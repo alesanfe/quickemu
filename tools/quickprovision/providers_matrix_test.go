@@ -499,8 +499,9 @@ func TestArtixBasestrapDriveInstall(t *testing.T) {
 	go func() { errCh <- (&artixBasestrap{}).driveInstall(ctx, r) }()
 
 	cmd := readSerial(t, c2)
-	if !strings.Contains(cmd, "install.sh | sh") {
-		t.Fatalf("fetch cmd %q", cmd)
+	if !strings.Contains(cmd, "qp-install.sh") ||
+		!strings.Contains(cmd, "--speed-time") {
+		t.Fatalf("stall-proof fetch cmd %q", cmd)
 	}
 	if !strings.Contains(cmd, "ip addr add 10.0.2.15") {
 		t.Fatalf("pre-network preamble missing: %q", cmd)

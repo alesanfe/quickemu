@@ -61,7 +61,7 @@ var pkgCheckCmds = map[string][2]string{
 // path, not just db coherence: pm-refresh syncs the package index
 // from its repos (apt-get update, dnf makecache, pacman -Sy,
 // pkg update…), pm-updates proves an upgrade transaction resolves
-// (apt-get -s upgrade, dnf check-update rc≤100, xbps-install -n,
+// (apt-get -s upgrade, dnf check-update rc≤100, xbps-install -un,
 // rpm-ostree upgrade --check…). Families whose update path is
 // absent or too heavy for a probe get no entry — absence is honest.
 var pkgUpdateCmds = map[string][2]string{

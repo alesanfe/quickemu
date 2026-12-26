@@ -455,15 +455,19 @@ func TestDriveSerialScriptSendsInstallCmd(t *testing.T) {
 	go func() {
 		errCh <- driveSerialScript(context.Background(), r, serialPrompt{prompt: "#"})
 	}()
-	got := make([]byte, 256)
+	got := make([]byte, 1024)
 	c2.SetReadDeadline(time.Now().Add(10 * time.Second))
 	n, err := c2.Read(got)
 	if err != nil {
 		t.Fatalf("serial read: %v", err)
 	}
 	cmd := string(got[:n])
-	if !strings.Contains(cmd, "install.sh | sh") || !strings.Contains(cmd, "4242") {
+	if !strings.Contains(cmd, "install.sh") || !strings.Contains(cmd, "4242") {
 		t.Fatalf("guest cmd %q lacks install.sh/port", cmd)
+	}
+	if !strings.Contains(cmd, "qp-install.sh") ||
+		!strings.Contains(cmd, "--speed-time") {
+		t.Fatalf("guest cmd %q lacks the stall-proof fetch shape", cmd)
 	}
 	fakeSeedFetch(t, r)
 	if err := <-errCh; err != nil {
@@ -615,8 +619,14 @@ func TestSerialDriversSharedPath(t *testing.T) {
 			errCh := make(chan error, 1)
 			go func() { errCh <- d.d.driveInstall(ctx, r) }()
 			cmd := readSerial(t, c2)
-			if !strings.Contains(cmd, "install.sh | sh") {
-				t.Fatalf("cmd %q lacks install.sh", cmd)
+			if d.name == "slackware" {
+				// slackware overrides sp.fetch with a streaming
+				// wget — the legacy pipe shape stays.
+				if !strings.Contains(cmd, "install.sh | sh") {
+					t.Fatalf("cmd %q lacks install.sh", cmd)
+				}
+			} else if !strings.Contains(cmd, "qp-install.sh") {
+				t.Fatalf("cmd %q lacks the stall-proof fetch file", cmd)
 			}
 			if d.marker != "" {
 				// doneMarker providers gate poweroff on the guest
