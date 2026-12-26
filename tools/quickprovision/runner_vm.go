@@ -239,28 +239,65 @@ func (r *runCtx) launch(ctx context.Context) error {
 		"boot wiring: kernel=%q initrd=%q args=%q",
 		confGet(r.confPath, "kernel"), confGet(r.confPath, "initrd"),
 		confGet(r.confPath, "boot_args")))
-	stdout, stderr, err := toolOutStreams(ctx, "quickemu", "--vm", r.confPath)
-	// Persist the FULL launcher output — stdout carries the boot
-	// banner, stderr the real qemu diagnostics. Append mode keeps
-	// every launch of a multi-boot run (install + installed) in one
-	// chronological log; the 8-line error tail alone left "qemu died
-	// on start" undiagnosable.
-	if lerr := appendFile(filepath.Join(r.artDir, "launch.log"),
-		fmt.Sprintf("=== quickemu --vm %s @ %s ===\n--- stdout ---\n%s\n--- stderr ---\n%s\n",
-			r.confPath, time.Now().UTC().Format(time.RFC3339),
-			stdout, stderr)); lerr != nil {
-		r.e.progress("launch", fmt.Sprintf("launch.log write: %v", lerr))
+	var stdout, stderr string
+	err := error(nil)
+	// The RAM guard is transient by nature — host memory pressure
+	// comes and goes with whatever else runs — yet a single refusal
+	// used to kill hours-long pipelines: ubuntustudio completed a
+	// 71-minute install and then died at launch-installed because a
+	// parallel workload dipped available memory below ram= for one
+	// moment. Retry the guard signature with backoff for a bounded
+	// window; every other launch failure stays fatal on first sight.
+	const memGuardRetryWindow = 15 * time.Minute
+	memDeadline := time.Now().Add(memGuardRetryWindow)
+	backoff := 20 * time.Second
+	// QP_MEMRETRY_BACKOFF_SEC overrides the initial backoff — the
+	// pipeline tests cannot afford real 20s+ waits (same escape
+	// hatch as QP_BOOT_PROBE_SEC).
+	if v := os.Getenv("QP_MEMRETRY_BACKOFF_SEC"); v != "" {
+		if n, perr := strconv.Atoi(v); perr == nil && n >= 0 {
+			backoff = time.Duration(n) * time.Second
+		}
 	}
-	if err != nil {
-		// The launcher's failure envelope holds the real reason
-		// (qemu stderr, missing firmware, RAM guard) — an exit
-		// status alone leaves triage blind. stderr carries it;
-		// fall back to stdout when stderr is empty.
+	for attempt := 1; ; attempt++ {
+		stdout, stderr, err = toolOutStreams(ctx, "quickemu", "--vm", r.confPath)
+		// Persist the FULL launcher output — stdout carries the boot
+		// banner, stderr the real qemu diagnostics. Append mode keeps
+		// every launch of a multi-boot run (install + installed) in one
+		// chronological log; the 8-line error tail alone left "qemu died
+		// on start" undiagnosable.
+		if lerr := appendFile(filepath.Join(r.artDir, "launch.log"),
+			fmt.Sprintf("=== quickemu --vm %s @ %s ===\n--- stdout ---\n%s\n--- stderr ---\n%s\n",
+				r.confPath, time.Now().UTC().Format(time.RFC3339),
+				stdout, stderr)); lerr != nil {
+			r.e.progress("launch", fmt.Sprintf("launch.log write: %v", lerr))
+		}
+		if err == nil {
+			break
+		}
 		detail := stderr
 		if strings.TrimSpace(detail) == "" {
 			detail = stdout
 		}
-		return fmt.Errorf("quickemu --vm: %w: %s", err, tailLines(detail, 8))
+		if !strings.Contains(detail, "exceeds available memory") ||
+			time.Now().After(memDeadline) {
+			// The launcher's failure envelope holds the real reason
+			// (qemu stderr, missing firmware, RAM guard) — an exit
+			// status alone leaves triage blind. stderr carries it;
+			// fall back to stdout when stderr is empty.
+			return fmt.Errorf("quickemu --vm: %w: %s", err, tailLines(detail, 8))
+		}
+		r.e.progress("launch", fmt.Sprintf(
+			"RAM guard — host memory tight, retrying in %s (attempt %d, window %s)",
+			backoff, attempt, memGuardRetryWindow))
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("quickemu --vm: %w: %s", err, tailLines(detail, 8))
+		case <-time.After(backoff):
+		}
+		if backoff < 2*time.Minute {
+			backoff *= 2
+		}
 	}
 	// wait for the pidfile/sockets to materialise — and remember the
 	// pid WE spawned: a stale quickprovision sharing the VM must never

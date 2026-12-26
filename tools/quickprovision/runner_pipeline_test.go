@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -879,3 +880,60 @@ func TestRunStepsVisualFallback(t *testing.T) {
 
 // acquireMacPayload is a thin toolRunEnv wrapper — a stub
 // quickget-vm on PATH covers both its progress filter and error path.
+
+// The RAM-guard retry: quickemu refusing launch on transient memory
+// pressure must not kill the pipeline — the stub fails twice with the
+// guard signature, then launches; the run completes and the retry
+// progress lines land in the event stream.
+func TestRunStepsMemGuardRetry(t *testing.T) {
+	t.Setenv("QP_MEMRETRY_BACKOFF_SEC", "0")
+	stub := `#!/bin/sh
+conf=""
+while [ $# -gt 0 ]; do
+	if [ "$1" = "--vm" ]; then conf="$2"; shift 2; continue; fi
+	shift
+done
+[ -n "$conf" ] || exit 1
+name=$(basename "$conf" .conf)
+vmdir=$(dirname "$conf")
+countf="$vmdir/.launchcount"
+n=0
+[ -f "$countf" ] && n=$(cat "$countf")
+n=$((n+1))
+echo "$n" > "$countf"
+if [ "$n" -le 2 ]; then
+	echo "ERROR! ram=2G exceeds available memory (300M free) — refusing to launch a guest that would thrash the host." >&2
+	exit 1
+fi
+sleep 0.01 & p=$!
+wait $p 2>/dev/null
+echo "$p" > "$vmdir/$name.pid"
+exit 0
+`
+	workdir, confPath, srv := pipelineEnv(t, stub)
+	vmDir := filepath.Dir(confPath)
+
+	rc := runSteps(pipelineProfile(srv), "", workdir, false, false, nil,
+		fakePipeProvider{})
+	if rc != 0 {
+		t.Fatalf("runSteps rc=%d — mem-guard retries should not fail the run", rc)
+	}
+	b, err := os.ReadFile(filepath.Join(vmDir, ".launchcount"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// two guard refusals then at least one success per launch phase —
+	// the pipeline launches twice (install + installed), so 4+ total.
+	n, cerr := strconv.Atoi(strings.TrimSpace(string(b)))
+	if cerr != nil || n < 4 {
+		t.Fatalf("launchcount=%d err=%v — want guard retries absorbed then both launches", n, cerr)
+	}
+	ad := runArtifactsDir(t, vmDir)
+	ev, err := os.ReadFile(filepath.Join(ad, "events.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(ev), "RAM guard") {
+		t.Fatal("events.jsonl lacks the RAM-guard retry progress lines")
+	}
+}
