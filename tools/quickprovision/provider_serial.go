@@ -285,10 +285,17 @@ func driveSerialScript(ctx context.Context, r *runCtx, sp serialPrompt) error {
 	// characters at prompt boundaries. The seed log is ground truth:
 	// no /install.sh fetch within the grace window means the command
 	// never ran, so resend it once before burning the install timeout.
+	// A bare leading \n does NOT recover the real loss mode: when the
+	// first send fragments, the shell can sit at a continuation prompt
+	// (open quote/brace — mxlinux sweep run probe-verified: fragment
+	// executed, "bash: syntax error", then the resend was absorbed
+	// into the broken multiline input and nothing ever ran). \x03
+	// aborts any continuation or partial line in every shell state —
+	// THEN the retyped command starts from a clean prompt.
 	if !r.awaitSeedFetch(ctx, seedFetchGrace) {
 		r.e.progress("await-install",
 			"no install.sh fetch seen — resending command once")
-		if err := r.ser.write("\n" + cmd); err != nil {
+		if err := r.ser.write("\x03\n" + cmd); err != nil {
 			return fmt.Errorf("serial resend: %w", err)
 		}
 		if !r.awaitSeedFetch(ctx, seedFetchGrace) {
