@@ -525,8 +525,8 @@ var liveCloneElevate = map[string]string{
 	// media the uneaten password line also executes in the root shell as a
 	// bogus command). The cat keeps the pipe open forever, forwarding the
 	// tty into the root shell whichever sudo variant answers.
-	"garuda":  "{ echo garuda; cat; } | sudo -S -i\n",
-	"manjaro": "{ echo manjaro; cat; } | sudo -S -i\n",
+	"garuda":  "{ echo garuda; printf 'echo QP%s\\n' ROOTREADY; cat; } | sudo -S -i\n",
+	"manjaro": "{ echo manjaro; printf 'echo QP%s\\n' ROOTREADY; cat; } | sudo -S -i\n",
 	// Fedora live's liveuser has passwordless sudo — plain -i.
 	"canaima": "sudo -i\n",
 	// Nyarch's live user has NOPASSWD sudo (etc/sudoers in the
@@ -611,7 +611,13 @@ func (p *liveClone) driveInstall(ctx context.Context, r *runCtx) error {
 		// the post-login wait times out before elevate can run.
 		sp.elevate = el
 		sp.prompt += `|\]\$ `
-		sp.rootPrompt = `root.{0,60}@.{0,60}#|]# |(^|\n)# |[a-zA-Z0-9][a-zA-Z0-9._-]{0,40}# `
+		// QPROOTREADY leads: the pipe-fed elevate shell is
+		// non-interactive and prints no prompt at all — the marker
+		// echo injected into the elevate line is the only reliable
+		// readiness signal on garuda/manjaro; the classic prompt
+		// shapes stay for plain sudo -i media (canaima/nyarch
+		// NOPASSWD keep tty stdin, hence interactive prompts).
+		sp.rootPrompt = `QPROOTREADY|root.{0,60}@.{0,60}#|]# |(^|\n)# |[a-zA-Z0-9][a-zA-Z0-9._-]{0,40}# `
 	}
 	return driveSerialScript(ctx, r, sp)
 }
