@@ -444,9 +444,13 @@ var liveCloneLogin = map[string]string{
 	"endeavouros": "liveuser\n",
 	// Garuda/Manjaro dropped the archiso root autologin on serial —
 	// the getty asks for the live user and its password (both printed
-	// on the login banner). The reply carries the password line.
-	"garuda":  "garuda\ngaruda\n",
-	"manjaro": "manjaro\nmanjaro\n",
+	// on the login banner). The reply must NOT carry the password line: agetty flushes
+	// pending input at the login->password transition and a user+pass
+	// blob loses the password wholesale (probe-verified on garuda-xfce:
+	// user echoed, Password: printed, login timed out twice). The
+	// password goes via liveClonePassword exactly like nyarch/void.
+	"garuda":  "garuda\n",
+	"manjaro": "manjaro\n",
 	// Canaima 9.0 is Fedora live media — no serial autologin, the
 	// getty wants the liveuser credentials (passwordless account).
 	"canaima": "liveuser\n",
@@ -471,7 +475,9 @@ var liveCloneLogin = map[string]string{
 // the username-only loginReply above pairs with passwordReply here
 // (serialPrompt.passwordHint/passwordReply).
 var liveClonePassword = map[string]string{
-	"nyarch": "live\n",
+	"nyarch":  "live\n",
+	"garuda":  "garuda\n",
+	"manjaro": "manjaro\n",
 	// Empty password — a bare newline answers Password: when the
 	// getty asks; skipped entirely when nullok lets root straight in.
 	"pclinuxos": "\n",
