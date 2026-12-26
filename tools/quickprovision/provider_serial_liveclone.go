@@ -1009,9 +1009,17 @@ func emitLiveCloneServices(b *strings.Builder, osName, fam string) {
 		// (probe-verified: the sweep's deepin run died at nosshd through
 		// the whole pm fallthrough chain). Write the canonical crimson
 		// suite — probe-verified to carry openssh-server — unless the
-		// payload already mentions crimson somewhere (fixed images).
+		// payload already carries the real repo (fixed images). The
+		// guard must match the community-packages host specifically,
+		// never bare "crimson": the live's appstore.list ships
+		// 'deb https://com-store-packages.uniontech.com/appstore-V25
+		// crimson appstore' — a narrow commercial index without
+		// openssh-server — and a bare-crimson grep waves it through
+		// as if the real repo existed (probe-verified on the 25.2.0
+		// squashfs: both validations died at nosshd with the guard
+		// satisfied by the appstore line alone).
 		b.WriteString(`
-grep -rsq crimson /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null ||
+grep -rsq 'community-packages.deepin.com' /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null ||
   echo 'deb https://community-packages.deepin.com/beige/ crimson main commercial community' > /etc/apt/sources.list
 `)
 	}
