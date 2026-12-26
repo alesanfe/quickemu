@@ -240,7 +240,10 @@ func cacheStore(url, data, meta string, m *cacheMeta, resp *http.Response, wantS
 			return "", fmt.Errorf("%s failed checksum verification", url)
 		}
 		sum = wantSHA
-	} else if isoURL(url) && !isoPVDat16(part) {
+	}
+	// Unconditional like cacheDownload's — a vacuously-passed garbage
+	// digest must not wave interstitial HTML into the cache.
+	if isoURL(url) && !isoPVDat16(part) {
 		os.Remove(part)
 		return "", fmt.Errorf("%s is not an ISO 9660 image (no primary volume descriptor at sector 16)", url)
 	}
@@ -270,7 +273,14 @@ func cacheDownload(url, data, meta, key string, m *cacheMeta, wantSHA string) (s
 	if fetchOnce(url, part, wantSHA) != 0 {
 		return "", fmt.Errorf("download failed: %s", url)
 	}
-	if wantSHA == "" && isoURL(url) && !isoPVDat16(part) {
+	// The PVD gate is unconditional for .iso URLs — a digest in hand
+	// buys nothing here: sourceforge's interstitial HTML answered BOTH
+	// the hash probe (wantSHA became the literal "<!doctype", which no
+	// hex length classifies so verification silently vacated) and the
+	// ISO fetch, and the wantSHA != "" carve-out waved the poison into
+	// the cache — every later acquire evicted, re-downloaded the same
+	// HTML and re-poisoned itself (mxlinux-25.4, probe-verified).
+	if isoURL(url) && !isoPVDat16(part) {
 		os.Remove(part)
 		return "", fmt.Errorf("%s is not an ISO 9660 image (no primary volume descriptor at sector 16)", url)
 	}
