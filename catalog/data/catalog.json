@@ -1812,8 +1812,8 @@
       "arch": [
         "amd64"
       ],
-      "url": "https://archive.org/download/beos-5-pe",
-      "iso": "beos-5-pe.iso",
+      "url": "https://archive.org/download/Beos5.0screen",
+      "iso": "BeOs%205%20PE.iso",
       "status": "discontinued",
       "image_type": "iso",
       "download_mode": "archived",
