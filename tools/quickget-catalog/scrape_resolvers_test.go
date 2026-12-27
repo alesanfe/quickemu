@@ -268,14 +268,18 @@ func TestScrapeGnomeos(t *testing.T) {
 }
 
 func TestScrapeMxlinux(t *testing.T) {
+	// The digest must satisfy the hex-hygiene gate (32/40/64/128
+	// chars) — shorter fakes vacate verification exactly like the
+	// sourceforge interstitial HTML the gate exists to reject.
+	sha := strings.Repeat("ab", 32)
 	fakeFetch(t, map[string]string{
-		"https://sourceforge.net/projects/mx-linux/files/Final/Fluxbox/MX-25.3_fluxbox_x64.iso.sha256": "aabbccdd  MX-25.3_fluxbox_x64.iso",
+		"https://sourceforge.net/projects/mx-linux/files/Final/Fluxbox/MX-25.3_fluxbox_x64.iso.sha256": sha + "  MX-25.3_fluxbox_x64.iso",
 	})
 	r19, err := scrape("mxlinux", "25.3", "Fluxbox", "x86_64")
 	u := r19.URL
 	h := r19.Integrity.Digest
 	// Fluxbox is lowercase in the filename (not %EDITION%).
-	if err != nil || u != "https://sourceforge.net/projects/mx-linux/files/Final/Fluxbox/MX-25.3_fluxbox_x64.iso" || h != "aabbccdd" {
+	if err != nil || u != "https://sourceforge.net/projects/mx-linux/files/Final/Fluxbox/MX-25.3_fluxbox_x64.iso" || h != sha {
 		t.Fatalf("mxlinux u=%q h=%q err=%v", u, h, err)
 	}
 }
