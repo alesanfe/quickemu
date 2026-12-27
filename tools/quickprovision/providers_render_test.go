@@ -84,6 +84,32 @@ func TestRenderAutounattend(t *testing.T) {
 	}
 }
 
+func TestRenderAutounattendEvalDropsKeys(t *testing.T) {
+	var p Profile
+	p.System.OS, p.System.Release = "windows", "10"
+	p.System.WindowsEval = true
+	p.Identity.Hostname, p.Identity.Username = "win10-eval", "dev"
+	doc := renderAutounattend(&p, "ssh-ed25519 AAAA key")
+	if strings.Contains(doc, "<ProductKey>") {
+		t.Fatalf("eval unattend must omit every ProductKey element")
+	}
+	dec := xmlenc.NewDecoder(strings.NewReader(doc))
+	for {
+		_, err := dec.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatalf("eval autounattend is not well-formed XML: %v", err)
+		}
+	}
+	// Non-eval keeps both keys — guards the conditional itself.
+	p.System.WindowsEval = false
+	if doc := renderAutounattend(&p, "k"); !strings.Contains(doc, "<ProductKey>") {
+		t.Fatal("non-eval unattend lost its ProductKey elements")
+	}
+}
+
 func TestWinHelpers(t *testing.T) {
 	if winDriverDir("windows", "11") != "w11" ||
 		winDriverDir("windows-server", "2019") != "2k19" {
