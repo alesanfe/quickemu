@@ -11,5 +11,5 @@ func statfsAvailKB(dir string) (int64, bool) {
 	if err := syscall.Statfs(dir, &st); err != nil {
 		return 0, false
 	}
-	return int64(st.Bavail) * st.Bsize / 1024, true
+	return int64(st.Bavail) * int64(st.Bsize) / 1024, true
 }
