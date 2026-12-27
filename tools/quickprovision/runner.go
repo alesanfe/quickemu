@@ -90,6 +90,14 @@ type runCtx struct {
 	// deleted. Both persist in state.json so resume honours intent.
 	deleteVM   bool
 	ownsVM     bool
+	// vmPID/vmStart pin the qemu generation this run launched — the
+	// pid alone cannot discriminate overlapping runs sharing the same
+	// vmDir (a retry rewrites the same pidfile), so kill paths must
+	// verify both before signalling: a newer run's qemu is never this
+	// run's to kill (deepin v4/v5 — the dying v4 runner SIGTERMed the
+	// v5 install seconds in).
+	vmPID      int
+	vmStart    uint64
 	srcHash    map[string]string // AUT-FILE-004: dest → "size:sha256" at run start
 	privPrefix string            // cached "sudo "|"doas " probed on first priv() call
 	pkgMgrName string            // cached detectPkgMgr result ("" = none found)
@@ -230,6 +238,11 @@ type runState struct {
 	// events.jsonl only on emitted progress), but the process is
 	// either alive or not regardless of which step it sits in.
 	WorkerPID int `json:"workerPid,omitempty"`
+	// VMPID/VMStart pin the qemu generation this run launched (pid +
+	// /proc starttime) so kill paths never hit a newer overlapping
+	// run's qemu when both share the vmDir pidfile.
+	VMPID   int    `json:"vmPid,omitempty"`
+	VMStart uint64 `json:"vmStart,omitempty"`
 	// OwnsVM/DeleteVM ride state so a resumed run keeps the original
 	// run's disposal intent — the resume command doesn't re-pass
 	// --delete-vm, and ownership must never be re-derived (a conf
@@ -274,6 +287,19 @@ func (r *runCtx) redact(s string) string {
 }
 
 func (r *runCtx) saveState(completed int, status string) {
+	// Lazy generation capture: once the launch steps have run, the
+	// pidfile names this run's qemu — pin pid+starttime so the kill
+	// paths can tell it apart from any overlapping retry's qemu. The
+	// capture keys on the atomic qemuPID (the pid THIS run's launch
+	// stored) — never the bare pidfile, which pre-launch steps could
+	// read while it still names a foreign or stale qemu.
+	if r.vmPID == 0 {
+		if pid := int(r.qemuPID.Load()); pid > 0 {
+			if start := qemuStartTime(pid); start != 0 {
+				r.vmPID, r.vmStart = pid, start
+			}
+		}
+	}
 	st := runState{
 		RunID: r.runID, Profile: r.p.sourcePath,
 		Workdir: r.workdir, SSHPort: r.sshPort, OpID: r.opID,
@@ -289,6 +315,8 @@ func (r *runCtx) saveState(completed int, status string) {
 		WorkerPID:       os.Getpid(),
 		OwnsVM:          r.ownsVM,
 		DeleteVM:        r.deleteVM,
+		VMPID:           r.vmPID,
+		VMStart:         r.vmStart,
 	}
 	if !r.installLaunchedAt.IsZero() {
 		st.InstallLaunchedAt = r.installLaunchedAt.Format(time.RFC3339)
@@ -497,6 +525,13 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM, deleteVM bool, pri
 		r.sshPort = prior.SSHPort
 		if t, perr := time.Parse(time.RFC3339, prior.InstallLaunchedAt); perr == nil {
 			r.installLaunchedAt = t
+		}
+		// Carry the recorded qemu generation forward: a resumed run
+		// whose guest still lives from the prior incarnation may need
+		// to shut it down, and only the pid+starttime pin tells that
+		// qemu apart from an overlapping retry's.
+		if prior.VMPID > 0 {
+			r.vmPID, r.vmStart = prior.VMPID, prior.VMStart
 		}
 	} else {
 		r.e.emit("run.started", map[string]any{

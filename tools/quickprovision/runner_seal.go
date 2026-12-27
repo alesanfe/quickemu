@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -52,7 +53,19 @@ func (r *runCtx) shutdownVM() {
 	// name a qemu a *different* run just launched (resume overlap).
 	pid := int(r.qemuPID.Load())
 	if pid <= 0 {
-		pid = readPidFile(r.vmDir, r.vmName)
+		cand := readPidFile(r.vmDir, r.vmName)
+		// Generation gate on the pidfile fallback: the pidfile is
+		// shared per-vmDir, so a pid read now can name a qemu a newer
+		// overlapping run just launched (deepin v4/v5 — the dying v4
+		// runner SIGTERMed the v5 install seconds in). Only a pid the
+		// run itself recorded — same number, same /proc starttime —
+		// is safe to signal. With no recorded generation the run has
+		// no evidence it ever launched this qemu: a leak is
+		// recoverable, a killed retry is not.
+		if r.vmPID <= 0 || cand != r.vmPID || qemuStartTime(cand) != r.vmStart {
+			cand = 0
+		}
+		pid = cand
 	}
 	if pid > 0 && qemuProc(pid) {
 		// give ACPI 30s, then TERM, then KILL
@@ -95,6 +108,37 @@ func qemuProc(pid int) bool {
 		return true
 	}
 	return strings.Contains(filepath.Base(exe), "qemu")
+}
+
+// qemuStartTime reads the process start time (field 22 of
+// /proc/pid/stat, clock ticks since boot) — the generation token
+// that distinguishes two qemus that reused the same pid number or
+// share one pidfile across overlapping runs. 0 when unreadable
+// (non-Linux, process gone) — callers treat 0 as "no generation
+// information" and never as a match.
+func qemuStartTime(pid int) uint64 {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return 0
+	}
+	// Field 2 (comm) is parenthesised and may itself contain spaces
+	// or parens — split after its closing paren, then index the
+	// remaining fields: starttime is field 22 overall, i.e. index
+	// 19 of the post-comm tail.
+	s := string(b)
+	i := strings.LastIndexByte(s, ')')
+	if i < 0 || i+2 >= len(s) {
+		return 0
+	}
+	fields := strings.Fields(s[i+2:])
+	if len(fields) < 20 {
+		return 0
+	}
+	v, err := strconv.ParseUint(fields[19], 10, 64)
+	if err != nil {
+		return 0
+	}
+	return v
 }
 
 // seal snapshots the disk and writes the run manifest — the

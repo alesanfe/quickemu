@@ -66,6 +66,8 @@ func janitorMain(args []string) int {
 			ConfPath  string `json:"confPath"`
 			OwnsVM    bool   `json:"ownsVM"`
 			DeleteVM  bool   `json:"deleteVM"`
+			VMPID     int    `json:"vmPid"`
+			VMStart   uint64 `json:"vmStart"`
 		}
 		b, err := os.ReadFile(filepath.Join(runDir, "state.json"))
 		if err != nil || json.Unmarshal(b, &st) != nil || st.Status != "running" {
@@ -85,7 +87,7 @@ func janitorMain(args []string) int {
 		if st.WorkerPID != wp {
 			return 0
 		}
-		killed := reapRunVMs(work)
+		killed := reapRunVMs(work, st.VMPID, st.VMStart)
 		janitorMarkFailed(runDir, fmt.Sprintf(
 			"runner pid %d died with run still running — janitor reaped %d VM process(es)",
 			wp, killed))
@@ -113,9 +115,18 @@ func janitorMain(args []string) int {
 
 // reapRunVMs kills every qemu process named by a *.pid file under the
 // run workdir. Pid reuse is defended by checking /proc cmdline first —
-// an innocent process that recycled the pid is left alone. Returns
-// how many were signaled.
-func reapRunVMs(workdir string) int {
+// an innocent process that recycled the pid is left alone. vmPid and
+// vmStart pin the qemu generation the dead run recorded: a pidfile
+// naming anything else belongs to a newer overlapping run sharing the
+// vmDir — signalling it would kill the retry's install, so the reap
+// skips it (a leaked QEMU is recoverable, a killed install is not).
+// Runs that never recorded a generation reap nothing: they either
+// died before launching or before the first post-launch state save,
+// and the wrong-kill risk outweighs the leak.
+func reapRunVMs(workdir string, vmPid int, vmStart uint64) int {
+	if vmPid <= 0 || vmStart == 0 {
+		return 0
+	}
 	killed := 0
 	_ = filepath.Walk(workdir, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() || !strings.HasSuffix(info.Name(), ".pid") {
@@ -127,6 +138,9 @@ func reapRunVMs(workdir string) int {
 		}
 		pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
 		if err != nil || pid <= 1 {
+			return nil
+		}
+		if pid != vmPid || qemuStartTime(pid) != vmStart {
 			return nil
 		}
 		cl, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))

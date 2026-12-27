@@ -40,9 +40,25 @@ func janitorFixture(t *testing.T, status string) (runDir, work string) {
 	return runDir, work
 }
 
+// pinGeneration rewrites the fixture state.json with the qemu
+// generation (pid + /proc starttime) the runner would have recorded —
+// the janitor refuses to reap anything it cannot pin to the dead
+// run's own generation, so a fixture without the pin tests nothing.
+func pinGeneration(t *testing.T, runDir string, pid int) {
+	t.Helper()
+	st, _ := json.Marshal(map[string]any{
+		"status": "running", "WorkerPID": 1,
+		"vmPid": pid, "vmStart": qemuStartTime(pid),
+	})
+	if err := os.WriteFile(filepath.Join(runDir, "state.json"), st, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestJanitorReapsOrphanedRun(t *testing.T) {
 	runDir, work := janitorFixture(t, "running")
 	vm := realQemu(t)
+	pinGeneration(t, runDir, vm.Process.Pid)
 	pidFile := filepath.Join(work, "orphan.pid")
 	if err := os.WriteFile(pidFile,
 		[]byte(strconv.Itoa(vm.Process.Pid)), 0o600); err != nil {
@@ -92,12 +108,15 @@ func TestJanitorLeavesFinishedRunAlone(t *testing.T) {
 func TestJanitorIgnoresPidReuse(t *testing.T) {
 	runDir, work := janitorFixture(t, "running")
 	// A pidfile pointing at an innocent process — cmdline check must
-	// refuse to kill it even though the run is condemned.
+	// refuse to kill it even though the run is condemned. The
+	// generation pin matches so ONLY the cmdline defense stands
+	// between the janitor and the innocent process.
 	innocent := exec.Command("sleep", "60")
 	if err := innocent.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { innocent.Process.Kill(); innocent.Wait() })
+	pinGeneration(t, runDir, innocent.Process.Pid)
 	if err := os.WriteFile(filepath.Join(work, "stale.pid"),
 		[]byte(strconv.Itoa(innocent.Process.Pid)), 0o600); err != nil {
 		t.Fatal(err)
@@ -105,6 +124,42 @@ func TestJanitorIgnoresPidReuse(t *testing.T) {
 	janitorMain([]string{"--rundir", runDir, "--workdir", work, "--watch", "1"})
 	if err := innocent.Process.Signal(syscall.Signal(0)); err != nil {
 		t.Fatal("janitor killed a pid-reused innocent process")
+	}
+}
+
+// deepin v4/v5 regression: the dying run's pidfile was rewritten by
+// the overlapping retry before the reaper fired — the pid it names
+// belongs to the NEW run's qemu. The generation pin must protect it:
+// pid mismatch (or same number, different starttime) means hands off.
+func TestJanitorSparesNewerGeneration(t *testing.T) {
+	runDir, work := janitorFixture(t, "running")
+	vm := realQemu(t)
+	pinGeneration(t, runDir, vm.Process.Pid)
+	// Two pidfiles: one names the dead run's own qemu (the pinned
+	// generation — must be reaped), the other names the overlapping
+	// retry's qemu (different generation — must be spared).
+	other := realQemu(t)
+	if err := os.WriteFile(filepath.Join(work, "vm.pid"),
+		[]byte(strconv.Itoa(vm.Process.Pid)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "retry.pid"),
+		[]byte(strconv.Itoa(other.Process.Pid)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rc := janitorMain([]string{"--rundir", runDir, "--workdir", work, "--watch", "1"})
+	if rc != 0 {
+		t.Fatalf("janitorMain rc=%d", rc)
+	}
+	if err := other.Process.Signal(syscall.Signal(0)); err != nil {
+		t.Fatal("janitor reaped the overlapping retry's qemu")
+	}
+	// The pinned generation's own qemu must be gone, though — the
+	// reap still covers the dead run's actual guest.
+	time.Sleep(300 * time.Millisecond)
+	pstat, err := os.ReadFile("/proc/" + strconv.Itoa(vm.Process.Pid) + "/stat")
+	if err == nil && !strings.Contains(string(pstat), ") Z ") {
+		t.Fatal("the dead run's own qemu was not reaped")
 	}
 }
 
