@@ -2,8 +2,100 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"strings"
 )
+
+// winTimeZoneIANA maps the common IANA zone names to their Windows
+// time-zone ids (CLDR windowsZones canonical mappings). Windows setup
+// applies unattend TimeZone values verbatim, and evaluation media
+// default to Pacific Time — with qemu's `-rtc base=localtime` the wall
+// clock then reads correctly but every UTC derivation (TLS validity
+// windows, Kerberos, event timestamps) lands hours off true UTC.
+// Probe-verified on the win10 eval sweep run: clockSkewSec 32398 (the
+// exact CET-vs-Pacific 9h gap) and curl.exe aborting TLS handshakes
+// with rc 35. Only zones whose Windows counterpart genuinely exists
+// ship here; unknown hosts simply omit the element (media default —
+// never worse than the pre-fix behaviour).
+var winTimeZoneIANA = map[string]string{
+	"UTC":                            "UTC",
+	"Etc/UTC":                        "UTC",
+	"Etc/Universal":                  "UTC",
+	"Europe/London":                  "GMT Standard Time",
+	"Europe/Dublin":                  "GMT Standard Time",
+	"Europe/Lisbon":                  "GMT Standard Time",
+	"Europe/Madrid":                  "Romance Standard Time",
+	"Europe/Paris":                   "Romance Standard Time",
+	"Europe/Brussels":                "Romance Standard Time",
+	"Europe/Berlin":                  "W. Europe Standard Time",
+	"Europe/Amsterdam":               "W. Europe Standard Time",
+	"Europe/Rome":                    "W. Europe Standard Time",
+	"Europe/Stockholm":               "W. Europe Standard Time",
+	"Europe/Vienna":                  "W. Europe Standard Time",
+	"Europe/Oslo":                    "W. Europe Standard Time",
+	"Europe/Copenhagen":              "Romance Standard Time",
+	"Europe/Warsaw":                  "Central European Standard Time",
+	"Europe/Prague":                  "Central Europe Standard Time",
+	"Europe/Budapest":                "Central Europe Standard Time",
+	"Europe/Athens":                  "GTB Standard Time",
+	"Europe/Bucharest":               "GTB Standard Time",
+	"Europe/Helsinki":                "FLE Standard Time",
+	"Europe/Kyiv":                    "FLE Standard Time",
+	"Europe/Istanbul":                "Turkey Standard Time",
+	"Europe/Moscow":                  "Russian Standard Time",
+	"America/New_York":               "Eastern Standard Time",
+	"America/Toronto":                "Eastern Standard Time",
+	"America/Chicago":                "Central Standard Time",
+	"America/Denver":                 "Mountain Standard Time",
+	"America/Phoenix":                "US Mountain Standard Time",
+	"America/Los_Angeles":            "Pacific Standard Time",
+	"America/Vancouver":              "Pacific Standard Time",
+	"America/Anchorage":              "Alaskan Standard Time",
+	"Pacific/Honolulu":               "Hawaiian Standard Time",
+	"America/Halifax":                "Atlantic Standard Time",
+	"America/St_Johns":               "Newfoundland Standard Time",
+	"America/Mexico_City":            "Central Standard Time (Mexico)",
+	"America/Bogota":                 "SA Pacific Standard Time",
+	"America/Lima":                   "SA Pacific Standard Time",
+	"America/Santiago":               "Pacific SA Standard Time",
+	"America/Caracas":                "Venezuela Standard Time",
+	"America/Sao_Paulo":              "E. South America Standard Time",
+	"America/Argentina/Buenos_Aires": "Argentina Standard Time",
+	"Asia/Dubai":                     "Arabian Standard Time",
+	"Asia/Jerusalem":                 "Israel Standard Time",
+	"Asia/Kolkata":                   "India Standard Time",
+	"Asia/Bangkok":                   "SE Asia Standard Time",
+	"Asia/Shanghai":                  "China Standard Time",
+	"Asia/Hong_Kong":                 "Hong Kong Standard Time",
+	"Asia/Singapore":                 "Singapore Standard Time",
+	"Asia/Tokyo":                     "Tokyo Standard Time",
+	"Asia/Seoul":                     "Korea Standard Time",
+	"Australia/Perth":                "W. Australia Standard Time",
+	"Australia/Brisbane":             "E. Australia Standard Time",
+	"Australia/Sydney":               "AUS Eastern Standard Time",
+	"Australia/Melbourne":            "AUS Eastern Standard Time",
+	"Pacific/Auckland":               "New Zealand Standard Time",
+	"Africa/Cairo":                   "Egypt Standard Time",
+	"Africa/Lagos":                   "W. Central Africa Standard Time",
+	"Africa/Johannesburg":            "South Africa Standard Time",
+}
+
+// winHostTimeZone resolves the provisioning host's zone to a Windows
+// tz id; "" when the host zone is unknown or unmapped. Linux hosts
+// expose the IANA name through the /etc/localtime symlink; TZ wins
+// when exported (containers, odd distro layouts).
+func winHostTimeZone() string {
+	iana := strings.TrimPrefix(os.Getenv("TZ"), ":")
+	if tz := winTimeZoneIANA[iana]; tz != "" {
+		return tz
+	}
+	if target, err := os.Readlink("/etc/localtime"); err == nil {
+		if idx := strings.Index(target, "zoneinfo/"); idx >= 0 {
+			iana = target[idx+len("zoneinfo/"):]
+		}
+	}
+	return winTimeZoneIANA[iana]
+}
 
 func xmlEscape(s string) string {
 	r := strings.NewReplacer(
@@ -291,6 +383,16 @@ func renderAutounattendVariant(p *Profile, pubkey string, bios bool) string {
 		specKey = `
       <ProductKey>` + winProductKey(p.System.OS, p.System.Release) + `</ProductKey>`
 	}
+	// Pin the guest zone to the provisioning host's: evaluation media
+	// default to Pacific Time, and with qemu's localtime RTC the UTC
+	// derivations then land hours off (clockSkewSec 32398 and TLS rc 35
+	// in the win10 sweep run). Unknown host zones omit the element —
+	// the media default is never worse than pre-fix behaviour.
+	tz := ""
+	if hostTZ := winHostTimeZone(); hostTZ != "" {
+		tz = `
+      <TimeZone>` + hostTZ + `</TimeZone>`
+	}
 
 	return `<?xml version="1.0" encoding="utf-8"?>
 <unattend xmlns="urn:schemas-microsoft-com:unattend"
@@ -408,7 +510,7 @@ func renderAutounattendVariant(p *Profile, pubkey string, bios bool) string {
         <VMModeOptimizations>
           <SkipWinREInitialization>true</SkipWinREInitialization>
         </VMModeOptimizations>
-      </OOBE>
+      </OOBE>` + tz + `
       <UserAccounts>
         <LocalAccounts>
           <LocalAccount wcm:action="add">
