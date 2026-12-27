@@ -1592,7 +1592,7 @@ var provisionMatrixBase = []provisionCase{
 		// same reason. The squashfs clone writes ~18GB+ before apt
 		// even starts (sweep-observed), so the earlier 4G/25G row
 		// could never have passed regardless of provider correctness.
-		installMin: 150, sshMin: 30, minRAM: "8G", minDisk: "64G",
+		installMin: 150, sshMin: 30, minRAM: "8G", minDisk: "64G", minFreeGB: 40,
 		notes: "deepin desktop live — squashfs clone, no GUI installer",
 	},
 	{
