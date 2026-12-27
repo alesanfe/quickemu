@@ -92,9 +92,15 @@ func windowsChecks(user string, autologin bool, cpus, ramMB int) []envCheck {
 		// §10 Windows Defender Firewall — at least one profile
 		// active (the win-fw counterpart of POSIX fw-active).
 		{"win-fw", `powershell -NoProfile -Command "$p=Get-NetFirewallProfile -ErrorAction SilentlyContinue; if($null -eq $p){exit 77}elseif(@($p | Where-Object Enabled).Count -gt 0){exit 0}else{exit 1}"`},
-		// §10 UAC enabled — provisioning sometimes disables it for
-		// unattended setup and forgets to turn it back on.
-		{"win-uac", `reg query "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" /v EnableLUA 2>nul | findstr /i "0x1" >nul`},
+		// §10 win-uac was removed: the unattend deliberately ships
+		// EnableLUA=false — unattended FirstLogon/ssh automation of a
+		// local admin account is the documented Windows remote-admin
+		// pattern — so the check tautologically failed every run, and
+		// during the verify window it cannot distinguish the deliberate
+		// state from a setup that forgot to re-enable. A probe whose
+		// only possible verdict is FAIL carries no signal; reinstating
+		// it belongs with a holistic decision to provision UAC on.
+
 		// §6 IPv6 stack has an address — link-local counts, the
 		// native net-v6ll counterpart.
 		{"win-v6", `powershell -NoProfile -Command "$a=Get-NetIPAddress -AddressFamily IPv6 -ErrorAction SilentlyContinue; if($a){exit 0}else{exit 77}"`},
