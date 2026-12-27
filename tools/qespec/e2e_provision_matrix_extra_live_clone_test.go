@@ -2777,14 +2777,14 @@ var provisionMatrixExtraLiveClone = []provisionCase{
 		notes: "coverage expansion — generic live squashfs-clone variant",
 	},
 	{
-		name: "mxlinux-25-3-fluxbox", os: "mxlinux", release: "25.3", edition: "Fluxbox",
+		name: "mxlinux-25-3-fluxbox", os: "mxlinux", release: "latest", edition: "Fluxbox",
 		wantProvide: "live-clone",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "25G",
 		notes: "coverage expansion — generic live squashfs-clone variant",
 	},
 	{
-		name: "mxlinux-25-3-kde", os: "mxlinux", release: "25.3", edition: "KDE",
+		name: "mxlinux-25-3-kde", os: "mxlinux", release: "latest", edition: "KDE",
 		wantProvide: "live-clone",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
 		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "25G",

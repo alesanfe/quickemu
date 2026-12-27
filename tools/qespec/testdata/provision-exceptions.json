@@ -340,6 +340,15 @@
       "workaround": "provision reactos latest; download 0.4.10 media directly",
       "closureCondition": "a campaign tier selects versioned reactos releases explicitly",
       "upstreamReference": ""
+    },
+    {
+      "id": "mxlinux-churning-releases",
+      "scope": {
+        "os": "mxlinux"
+      },
+      "type": "upstream",
+      "description": "MX Linux deletes every prior release from sourceforge the day a new one ships (probe-verified: MX-25.3 ISOs 404 within weeks of the 25.4 release). The matrix covers mxlinux through latest-pin cases that resolve upstream at plan time; exact-release cells churn underneath any concrete pin, so exact-cell bijection coverage is unmaintainable by design.",
+      "expiresAt": "2027-06-27"
     }
   ]
 }
