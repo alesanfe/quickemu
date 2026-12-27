@@ -322,3 +322,37 @@ func TestLiveCloneDeepinCrimsonSeed(t *testing.T) {
 		t.Fatal("crimson seed leaked into a non-deepin script")
 	}
 }
+
+// TestLiveCloneStaticGrubFallback pins the immutable-family grub
+// contract: deepin 25 replaces 10_linux with 15_immutable, whose
+// deepin-immutable-grub-generate only writes entries for /ostree/deploy
+// deployments — the flat clone carries /ostree/repo but no deployment,
+// so grub-mkconfig dies with "no deploy dirs found" and the install
+// failed nogrubcfg even though the clone boots fine flat (probe-verified:
+// direct kernel boot of the cloned disk reaches sshd end-to-end). The
+// fallback must synthesize static entries keyed on the deterministic
+// filesystem label, gated on the cfg being absent so working generation
+// is never overwritten.
+func TestLiveCloneStaticGrubFallback(t *testing.T) {
+	p := &Profile{}
+	p.Identity.Username = "u1"
+	p.System.OS = "deepin"
+	script := renderLiveCloneInstall(p, "$6$x$deadbeef",
+		[]string{"k"}, "modular", "http://10.0.2.2:8000/install.sh")
+	for _, want := range []string{
+		"if [ ! -s /boot/grub/grub.cfg ] && [ ! -s /boot/grub2/grub.cfg ]; then",
+		"menuentry 'linux-$V' {",
+		"root=LABEL=livecloneroot rw console=ttyS0",
+		`echo "  initrd $INIR"`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("static grub fallback missing %q", want)
+		}
+	}
+	// The fallback is inside the chroot heredoc and keyed to kernel
+	// pairs — pin the pairing loop so an empty /boot never emits
+	// entries for a missing initrd.
+	if !strings.Contains(script, `[ -n "$INIR" ] || continue`) {
+		t.Fatal("initrd pairing guard gone — entries could reference absent ramdisks")
+	}
+}

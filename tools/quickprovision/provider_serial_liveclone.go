@@ -1369,6 +1369,37 @@ esac
 (update-grub 2>&1 || grub-mkconfig -o /boot/grub/grub.cfg 2>&1 || \
   grub2-mkconfig -o /boot/grub2/grub.cfg 2>&1 || \
   grub-mkconfig -o /boot/grub2/grub.cfg 2>&1) | tail -5 || true
+# Immutable/OSTree families (deepin 25): grub-mkconfig delegates to
+# deepin-immutable-grub-generate, which only writes entries for
+# /ostree/deploy/* deployments — the flat clone carries /ostree/repo
+# but no deployment, so generation dies with "no deploy dirs found"
+# and grub.cfg never appears. The flat clone itself boots fine
+# (probe-verified: direct kernel boot of the cloned disk reaches
+# sshd end-to-end) — synthesize the entries statically instead of
+# failing here. LABEL=livecloneroot is the deterministic label the
+# pipeline formats the target with, so the root spec needs no
+# device-name or UUID plumbing inside the chroot.
+if [ ! -s /boot/grub/grub.cfg ] && [ ! -s /boot/grub2/grub.cfg ]; then
+  mkdir -p /boot/grub
+  {
+    echo 'set default=0'
+    echo 'set timeout=5'
+    for K in /boot/vmlinuz-*; do
+      [ -f "$K" ] || continue
+      V=${K##*/vmlinuz-}
+      INIR=
+      for IC in "/boot/initrd.img-$V" "/boot/initramfs-$V.img"                 "/boot/initrd-$V" "/boot/initramfs-$V"; do
+        [ -f "$IC" ] && { INIR=$IC; break; }
+      done
+      [ -n "$INIR" ] || continue
+      echo "menuentry 'linux-$V' {"
+      echo "  linux $K root=LABEL=livecloneroot rw console=ttyS0"
+      echo "  initrd $INIR"
+      echo '}'
+    done
+  } > /boot/grub/grub.cfg
+  [ -s /boot/grub/grub.cfg ] &&     echo "static grub.cfg synthesized — immutable/ostree fallback"
+fi
 [ -s /boot/grub/grub.cfg ] || [ -s /boot/grub2/grub.cfg ] || \
   { echo "${TM}FAIL__ nogrubcfg"; exit 1; }
 # A non-empty grub.cfg can still lack a Linux entry — 10_linux emits
