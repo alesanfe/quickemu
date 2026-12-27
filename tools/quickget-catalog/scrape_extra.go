@@ -7,7 +7,6 @@ package main
 
 import (
 	"fmt"
-	"strings"
 )
 
 // scrapeExtra handles the niche-OS additions. Returns errScrapeSkip
@@ -21,27 +20,18 @@ func scrapeExtra(osName, release, edition, arch string) (string, string, error) 
 		base := "https://download.opensuse.org/tumbleweed/appliances/"
 		return indexISOsum(base, `Aeon-Installer\.x86_64\.raw\.xz`, ".sha256")
 	case "aros":
-		// SourceForge nightly2/<date>/Binaries/AROS-<build>-pc-
-		// x86_64[-smp]-boot-iso.zip — nightly builds of AROS ABIv11.
-		dir, err := sfLatestDir("aros", "nightly2/", `[0-9]{8}`)
-		if err != nil {
-			return "", "", err
-		}
-		base := strings.TrimRight(dir, "/") + "/Binaries/"
-		body, err := fetchString(base)
-		if err != nil {
-			return "", "", err
-		}
-		sfx := "-x86_64-boot-iso.zip"
+		// deadwood2/AROS publishes the ABIv11 release line as GitHub
+		// assets: AROS-<yyyymm>-pc-x86_64-boot-iso.zip. The SourceForge
+		// nightly2 tree stopped carrying pc-x86_64 builds entirely
+		// (the 2026-11 SMP task rework broke that target upstream —
+		// recent nightlies ship only amiga-m68k/pc-i386/sam440-ppc
+		// plus hosted linux/mingw tarballs), so the release line is
+		// now the only working pc-x86_64 source. No checksum asset —
+		// integrity grades like the other hashless scrapes.
 		if edition == "x86_64-smp" {
-			sfx = "-x86_64-smp-boot-iso.zip"
+			return "", "", fmt.Errorf("aros: x86_64-smp only shipped as nightlies, discontinued upstream")
 		}
-		iso := latestMatch(body, `AROS-[0-9]+-pc-`+strings.TrimPrefix(sfx, "-"))
-		if iso == "" {
-			return "", "", fmt.Errorf("aros: no boot iso matching %s", sfx)
-		}
-		u := base + iso + "/download"
-		return u, sumAt(base + iso + ".md5/download"), nil
+		return ghISO("deadwood2/AROS", `AROS-[0-9]+-pc-x86_64-boot-iso\.zip`)
 	case "webos-ose":
 		// webosose/build-webos publishes prebuilt QEMU images as
 		// release assets: webos-ose-<ver>-qemux86-64[-devel].tar.bz2.
