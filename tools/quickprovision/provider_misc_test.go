@@ -27,6 +27,12 @@ func TestWinOpenSSHCommandMatrix(t *testing.T) {
 		c := winOpenSSHCommand(tc[0], tc[1])
 		for _, want := range []string{
 			"OpenSSH-Win64-v9.8.3.0.msi", "msiexec", "ssh-keygen.exe' -A",
+			// Connectivity-gated retries: probe-verified on the win10
+			// Enterprise-eval sweep run — the post-OOBE NIC/NLA bring-up
+			// window outlasted all 40 ungated passes, every IWR failed
+			// fast inside it, and nothing was left to retry when the
+			// network came up minutes later.
+			"Test-NetConnection github.com -Port 443",
 		} {
 			if !strings.Contains(c, want) {
 				t.Fatalf("%s/%s missing %q:\n%s", tc[0], tc[1], want, c)

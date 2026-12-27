@@ -515,8 +515,20 @@ func winOpenSSHCommand(osName, release string) string {
 	// self-healing: loop the whole dance until the sshd service
 	// actually exists, and log every msiexec pass so the next failure
 	// is diagnosable from the guest instead of silent.
+	//
+	// The retry budget itself proved burnable: probe-verified on the
+	// windows-10 Enterprise-eval sweep run (22H2, 19045.2006) — the
+	// post-OOBE NIC/NLA bring-up window outlasted all 40 passes, every
+	// IWR failed fast inside it, and minutes later github.com answered
+	// a manual probe with nothing left to retry (no C:\openssh.msi, no
+	// sshd service, no powershell alive). A connectivity gate keeps
+	// iterations from burning while the network is still converging —
+	// Test-NetConnection's own timeout doubles as backoff — and the
+	// wider cap covers the slowest first-boot bring-up without turning
+	// truly-unreachable networks into an infinite loop.
 	return `powershell -NoProfile -ExecutionPolicy Bypass -Command "` +
-		`for($i=0;$i -lt 40;$i++){ if(Get-Service sshd -ErrorAction SilentlyContinue){ break }; ` +
+		`for($i=0;$i -lt 90;$i++){ if(Get-Service sshd -ErrorAction SilentlyContinue){ break }; ` +
+		`if(-not (Test-NetConnection github.com -Port 443 -InformationLevel Quiet -WarningAction SilentlyContinue)){ Start-Sleep -Seconds 10; continue }; ` +
 		`try{ if(-not (Test-Path C:\openssh.msi) -or (Get-Item C:\openssh.msi).Length -lt 1000000){ ` +
 		`Invoke-WebRequest -Uri 'https://github.com/PowerShell/Win32-OpenSSH/releases/download/v9.8.3.0p2-Preview/OpenSSH-Win64-v9.8.3.0.msi' -OutFile C:\openssh.msi -UseBasicParsing -TimeoutSec 60 }; ` +
 		`if((Get-Item C:\openssh.msi).Length -gt 1000000){ ` +
