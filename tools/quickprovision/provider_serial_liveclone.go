@@ -440,10 +440,10 @@ func (p *liveClone) prepare(r *runCtx) error {
 // slax/porteus/minios modular stack and antiX prompt for credentials.
 // Values are "user\npassword\n" pairs sent verbatim.
 var liveCloneLogin = map[string]string{
-	"slax":     "root\ntoor\n",
-	"porteus":  "root\ntoor\n",
-	"minios":   "root\ntoor\n",
-	"antix":    "root\nroot\n",
+	"slax":    "root\ntoor\n",
+	"porteus": "root\ntoor\n",
+	"minios":  "root\ntoor\n",
+	"antix":   "root\nroot\n",
 	// mxlinux carries no login reply: its live boots graphical-only
 	// (no serial getty at all), so the debug-shell route is the sole
 	// way in — and that shell is already root, a typed "root" line
