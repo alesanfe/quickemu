@@ -43,7 +43,7 @@ jobs:
       - name: Install QEMU + guest firmware
         run: |
           sudo apt-get -y update
-          sudo apt-get -y install qemu-utils qemu-system-x86 ovmf swtpm socat iproute2 openssh-client
+          sudo apt-get -y install qemu-utils qemu-system-x86 qemu-system-arm qemu-efi-aarch64 ovmf swtpm socat iproute2 openssh-client
       - name: Enable KVM
         run: |
           # Same guard as ci.yml — udevadm hard-fails where no udev
