@@ -77,15 +77,22 @@ func TestDownloadWindowsWorkstation(t *testing.T) {
 	if err == nil {
 		t.Fatal("unknown language should fail")
 	}
-	// blocked flow: empty link response → continue-with-error path
+	// blocked flow: empty link response — the connector is dead but
+	// the run must not be: evalcenter scraping yields nothing behind
+	// the WAF and the static eval ISO carries the install instead
+	// (probe-verified live on the Sentinel-blocked sweep host: win10
+	// ENTERPRISEEVAL media downloaded and installed end to end).
 	stubProbe(t, map[string]string{
 		"software-download/windows": `<option value="1234">Windows 11`,
 		"getskuinformation":         `{"Skus":[{"Id":1234,"LocalizedLanguage":"English International"}]}`,
 		"GetProductDownloadLinks":   "",
 	})
-	_, err = downloadWindowsWorkstation("10", "English International", dir)
-	if err == nil {
-		t.Fatal("blocked flow should return error")
+	name, err = downloadWindowsWorkstation("10", "English International", dir)
+	if err != nil {
+		t.Fatalf("blocked flow should recover via static eval ISO: %v", err)
+	}
+	if !strings.Contains(strings.ToUpper(name), "ENTERPRISEEVAL") {
+		t.Fatalf("blocked flow should land the eval ISO, got %q", name)
 	}
 }
 
