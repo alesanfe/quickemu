@@ -12,6 +12,60 @@ func xmlEscape(s string) string {
 	return r.Replace(s)
 }
 
+// winNetBIOSName coerces an arbitrary hostname into the shape Windows
+// setup accepts for ComputerName: at most 15 bytes, letters/digits/
+// hyphens only, not all digits, no leading or trailing hyphen. Setup
+// hard-fails the offlineServicing pass otherwise — a VM named e.g.
+// "windows-server-2019" (19 chars) dies at first boot with "Windows
+// could not apply unattend settings during pass [offlineServicing]"
+// and sits on a modal dialog until the install watchdog times out.
+func winNetBIOSName(host string) string {
+	var b []byte
+	for i := 0; i < len(host); i++ {
+		c := host[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' {
+			b = append(b, c)
+		}
+	}
+	name := strings.Trim(string(b), "-")
+	fallback := strings.TrimRight(name[:min(len(name), 15)], "-")
+	if len(name) <= 15 {
+		if name == "" || winAllDigits(name) {
+			return "quickemu-vm"
+		}
+		return name
+	}
+	// Preserve a trailing digit run (release years distinguish VM
+	// names) when one exists: head + '-' + digits within 15 bytes.
+	digits := 0
+	for i := len(name) - 1; i >= 0 && name[i] >= '0' && name[i] <= '9'; i-- {
+		digits++
+	}
+	if digits > 0 && digits < 14 {
+		head := 15 - digits - 1
+		cand := strings.TrimRight(name[:head], "-") + "-" + name[len(name)-digits:]
+		if len(cand) <= 15 && !winAllDigits(cand) {
+			return cand
+		}
+	}
+	if fallback == "" || winAllDigits(fallback) {
+		return "quickemu-vm"
+	}
+	return fallback
+}
+
+func winAllDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // winPassword resolves the account password for the unattend file —
 // Windows (and especially Server) enforces complexity, so an empty
 // profile password gets a compliant default rather than a weak one
@@ -227,7 +281,7 @@ func renderAutounattendVariant(p *Profile, pubkey string, bios bool) string {
 	drv := winDriverDir(p.System.OS, p.System.Release)
 	user := xmlEscape(p.Identity.Username)
 	pass := xmlEscape(winPassword(p))
-	host := xmlEscape(p.Identity.Hostname)
+	host := xmlEscape(winNetBIOSName(p.Identity.Hostname))
 	pubkey = strings.TrimSpace(pubkey)
 
 	return `<?xml version="1.0" encoding="utf-8"?>

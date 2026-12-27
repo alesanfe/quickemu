@@ -20,7 +20,7 @@ import (
 func TestRenderAutounattend(t *testing.T) {
 	var p Profile
 	p.System.OS, p.System.Release = "windows-server", "2022"
-	p.Identity.Hostname = "srv&x"
+	p.Identity.Hostname = "srv&x" // '&' is not NetBIOS-valid — stripped by winNetBIOSName before escaping
 	p.Identity.Username = "dev"
 	p.Identity.Password = ""
 	p.Locale.Lang = "es_ES.UTF-8"
@@ -38,7 +38,7 @@ func TestRenderAutounattend(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"<ComputerName>srv&amp;x</ComputerName>",
+		"<ComputerName>srvx</ComputerName>",
 		"<Name>dev</Name>",
 		"Quickemu#2026", // default compliant password
 		"shutdown /s /t 5",
@@ -101,6 +101,31 @@ func TestWinHelpers(t *testing.T) {
 	}
 	if xmlEscape(`a<b"&`) != `a&lt;b&quot;&amp;` {
 		t.Fatal("xmlEscape")
+	}
+}
+
+func TestWinNetBIOSName(t *testing.T) {
+	for in, want := range map[string]string{
+		"windows":             "windows",      // short names pass through
+		"windows-server":      "windows-server", // 14 chars — the case that already worked
+		"windows-server-2019": "windows-se-2019", // 19 chars: digit-preserving truncation
+		"windows-server-2025": "windows-se-2025",
+		"windows-server-2016": "windows-se-2016",
+		"myhost.example.com":  "myhostexampleco", // dots stripped → 16 chars → truncated to 15
+		"srv&x":               "srvx",             // invalid chars stripped
+		"-lead-trail-":        "lead-trail",       // edge hyphens trimmed
+		"":                    "quickemu-vm",      // empty falls back
+		"123456":              "quickemu-vm",      // all-digits invalid per DnsValidateName
+		"averylonghostnamewithnodigits": "averylonghostna", // plain 15-char truncation
+	} {
+		if got := winNetBIOSName(in); got != want {
+			t.Fatalf("winNetBIOSName(%q) = %q, want %q", in, got, want)
+		}
+	}
+	for _, in := range []string{"windows-server-2019", "averylonghostnamewithnodigits", "x"} {
+		if n := winNetBIOSName(in); len(n) > 15 {
+			t.Fatalf("winNetBIOSName(%q) = %q exceeds 15 bytes", in, n)
+		}
 	}
 }
 
