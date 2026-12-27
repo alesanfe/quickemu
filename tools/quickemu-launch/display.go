@@ -369,6 +369,21 @@ func audioArgs(c Conf, osName string, t OsTuning) []string {
 	if t.SoundCard != "" {
 		sc = t.SoundCard
 	}
+	// virtio-sound-pci only exists in QEMU ≥ 7.1 — older builds (the
+	// qemu 6.2 in Ubuntu 22.04 WSL) kill the VM at startup with
+	// "'virtio-sound-pci' is not a valid device model name", which
+	// made every macOS Monterey+ launch die on start. Probe the
+	// binary and degrade to the universal ich9 HDA pair: audio is a
+	// convenience, a silent VM beats one that never boots. An
+	// unresolvable qemu (empty help) keeps the configured card —
+	// the launch error will name the real problem.
+	if arch := c.get("arch", "x86_64"); sc != "none" && sc != "" {
+		if help := qemuDeviceHelp(arch); help != "" &&
+			!strings.Contains(help, `"`+sc+`"`) &&
+			sc != "ich9-intel-hda" && sc != "intel-hda" {
+			sc = "ich9-intel-hda"
+		}
+	}
 	duplex := c.get("sound_duplex", "hda-micro")
 	// configure_audio prints this unconditionally — even for none.
 	fmt.Printf(" - Sound:    %s (%s)\n", sc, duplex)
