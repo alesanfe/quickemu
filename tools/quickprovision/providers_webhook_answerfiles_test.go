@@ -409,9 +409,9 @@ func TestAutounattendServerReleases(t *testing.T) {
 		// Every server release uses the Win32-OpenSSH MSI — the
 		// OpenSSH.Server FoD capability proved unreliable on real
 		// eval media (Windows-Update dependency, no sshd on 2019).
-		{"2016", "OpenSSH-Win64-v9.8.3.0.msi", "Add-WindowsCapability"},
-		{"2019", "OpenSSH-Win64-v9.8.3.0.msi", "Add-WindowsCapability"},
-		{"2022", "OpenSSH-Win64-v9.8.3.0.msi", "Add-WindowsCapability"},
+		{"2016", "provision-chain.ps1", "Add-WindowsCapability"},
+		{"2019", "provision-chain.ps1", "Add-WindowsCapability"},
+		{"2022", "provision-chain.ps1", "Add-WindowsCapability"},
 	} {
 		var p Profile
 		p.Identity.Username = "Admin"
