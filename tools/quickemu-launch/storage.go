@@ -470,7 +470,15 @@ func emitSystemDisk(a []string, c Conf, dir, d, sys, sq, dev string, ioth int, o
 			a = append(a, sq)
 		}
 	case osn == "windows-server":
-		sysDevice("ide-hd,drive=SystemDisk")
+		// bus=ide.0,unit=0 pinned explicitly: the install boot fills
+		// every other IDE slot with cdrom indices 1-3 (virtio-win,
+		// install ISO, unattended.iso), and QEMU auto-placement does
+		// not fall back across buses — with ide.1 full it dies with
+		// "IDE unit 1 is in use" and the VM never starts (verified
+		// live on windows-server-2016: launch-install no-pidfile).
+		// ide.0 unit 0 is free in every windows-server layout: the
+		// cdrom indices start at 1 and nothing else claims the slot.
+		sysDevice("ide-hd,bus=ide.0,unit=0,drive=SystemDisk")
 	case c.get("arch", "x86_64") == "aarch64":
 		sysDevice(iothreadAttach("virtio-blk-pci,drive=SystemDisk,bootindex=2", 0, ioth))
 	default:

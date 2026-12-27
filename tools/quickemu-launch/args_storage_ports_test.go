@@ -594,7 +594,7 @@ func TestSystemDiskMatrix(t *testing.T) {
 		want   string
 		absent string
 	}{
-		{"windows-server", "x86_64", "ide-hd,drive=SystemDisk", "virtio-blk-pci,drive=SystemDisk"},
+		{"windows-server", "x86_64", "ide-hd,bus=ide.0,unit=0,drive=SystemDisk", "virtio-blk-pci,drive=SystemDisk"},
 		{"reactos", "x86_64", "if=ide,index=0,media=disk", "drive=SystemDisk"},
 		{"templeos", "x86_64", "if=ide,index=0,media=disk", "drive=SystemDisk"},
 		{"linux", "aarch64", "bootindex=2", ""},
