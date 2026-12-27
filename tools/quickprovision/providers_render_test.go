@@ -1491,4 +1491,80 @@ func TestNeedsBIOSFirmware(t *testing.T) {
 	if w.needsBIOSFirmware(r) {
 		t.Fatal("windows 11 must not auto-select BIOS (UEFI required)")
 	}
+	// Server 2016 media never boots OVMF — the malformed El Torito UEFI
+	// image defect — so it takes the BIOS path even under KVM, while
+	// newer server media stays UEFI.
+	p.System.OS, p.System.Release = "windows-server", "2016"
+	write("qemu_accel=\"kvm\"\n")
+	if !w.needsBIOSFirmware(r) {
+		t.Fatal("windows-server 2016 must select BIOS even under KVM (UEFI boot broken on 14393 media)")
+	}
+	p.System.Release = "2022"
+	if w.needsBIOSFirmware(r) {
+		t.Fatal("windows-server 2022 must keep the UEFI path under KVM")
+	}
+	p.System.Release = ""
+}
+
+// Timezone pinning: eval media default to Pacific Time, and with
+// qemu's localtime RTC every UTC derivation (TLS validity windows,
+// event timestamps) lands hours off — probe-verified as the win10
+// sweep clockSkewSec 32398 / curl rc 35 chain. The unattend must pin
+// the guest zone to the provisioning host whenever the host zone has
+// a known Windows counterpart.
+func TestWinTimeZoneMapping(t *testing.T) {
+	for iana, want := range map[string]string{
+		"Europe/Madrid":       "Romance Standard Time",
+		"Europe/London":       "GMT Standard Time",
+		"America/New_York":    "Eastern Standard Time",
+		"America/Los_Angeles": "Pacific Standard Time",
+		"Asia/Tokyo":          "Tokyo Standard Time",
+		"UTC":                 "UTC",
+		"Etc/UTC":             "UTC",
+	} {
+		if got := winTimeZoneIANA[iana]; got != want {
+			t.Fatalf("winTimeZoneIANA[%q]=%q want %q", iana, got, want)
+		}
+	}
+	// Every mapped Windows id must be non-empty and carry the
+	// documented shape — no IANA names leaking through verbatim.
+	for iana, win := range winTimeZoneIANA {
+		if win == "" {
+			t.Fatalf("winTimeZoneIANA[%q] is empty", iana)
+		}
+		if strings.Contains(win, "/") {
+			t.Fatalf("winTimeZoneIANA[%q]=%q looks like an IANA name", iana, win)
+		}
+	}
+}
+
+func TestRenderAutounattendTimeZoneWiring(t *testing.T) {
+	var p Profile
+	p.System.OS, p.System.Release = "windows", "11"
+	p.Identity.Hostname = "w11"
+	p.Identity.Username = "dev"
+	doc := renderAutounattend(&p, "ssh-ed25519 AAAA key")
+	hostTZ := winHostTimeZone()
+	if hostTZ == "" {
+		// Host zone unmapped — the element must be absent rather than
+		// guessed wrong.
+		if strings.Contains(doc, "<TimeZone>") {
+			t.Fatalf("unmapped host zone must omit <TimeZone>, got one in render")
+		}
+		return
+	}
+	if !strings.Contains(doc, "<TimeZone>"+hostTZ+"</TimeZone>") {
+		t.Fatalf("render missing <TimeZone>%s</TimeZone> for mapped host zone", hostTZ)
+	}
+	// XML well-formedness with the interpolation in place.
+	dec := xmlenc.NewDecoder(strings.NewReader(doc))
+	for {
+		_, err := dec.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatalf("autounattend with TimeZone is not well-formed XML: %v", err)
+		}
+	}
 }
