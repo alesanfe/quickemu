@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -99,7 +100,8 @@ func TestUnameFields(t *testing.T) {
 	if len(fs) != 3 {
 		t.Fatalf("want 3 fields, got %q", fs)
 	}
-	if fs[0] != "Linux" {
+	wantSys := map[string]string{"linux": "Linux", "darwin": "Darwin"}[runtime.GOOS]
+	if wantSys != "" && fs[0] != wantSys {
 		t.Fatalf("sysname %q", fs[0])
 	}
 	if got := UnameFields(""); got != "" {
