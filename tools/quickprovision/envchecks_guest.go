@@ -29,9 +29,23 @@ func windowsChecks(user string, autologin bool, cpus, ramMB int) []envCheck {
 		{"win-diskfree", `fsutil volume diskfree c: | findstr /i "free" >nul`},
 		{"win-events", `wevtutil qe System "/q:*[System[(Level=1)]]" /c:3 /rd:true /f:text 2>nul | findstr /i "Event." >nul && exit /b 1 || exit /b 0`},
 		{"win-fs-dirty", `fsutil dirty query c: | findstr /i "NOT Dirty" >nul`},
-		{"win-services", `powershell -NoProfile -Command "if((Get-Service | Where-Object {$_.StartType -eq 'Automatic' -and $_.Status -ne 'Running'}).Count -gt 0){exit 1}else{exit 0}"`},
+		// Trigger-start services report StartType Automatic yet sit
+		// Stopped by design until their trigger event fires (WaaSMedic,
+		// edgeupdate, half the inbox services on a client SKU) — a bare
+		// automatic-and-stopped count false-fails every stock Windows.
+		// The TriggerInfo registry subkey is the documented shape of a
+		// trigger-start service; only a service without one that is
+		// automatic-and-stopped is a genuine start failure.
+		{"win-services", `powershell -NoProfile -Command "$b=Get-Service | Where-Object {$_.StartType -eq 'Automatic' -and $_.Status -ne 'Running'} | Where-Object {-not (Test-Path ('HKLM:\SYSTEM\CurrentControlSet\Services\' + $_.Name + '\TriggerInfo'))}; if(($b | Measure-Object).Count -gt 0){exit 1}else{exit 0}"`},
 		{"win-swap", `powershell -NoProfile -Command "if((Get-CimInstance Win32_PageFileUsage -ErrorAction SilentlyContinue) -eq $null){exit 1}else{exit 0}"`},
-		{"win-time", `w32tm /query /status >nul`},
+		// w32time is Manual (Trigger Start) and STOPPED by design on
+		// workgroup machines — Microsoft KB2385818 — so a bare
+		// 'w32tm /query /status' false-fails every quickprovision VM
+		// with 0x80070426 even when the clock is perfect (probe-verified
+		// on the win10 eval sweep run). Honest shape mirrors win-wu:
+		// the service must exist and not be Disabled; when it happens
+		// to be running, the status query must also succeed.
+		{"win-time", `powershell -NoProfile -Command "$s=Get-Service w32time -ErrorAction SilentlyContinue; if($null -eq $s){exit 77}elseif($s.StartType -eq 'Disabled'){exit 1}elseif($s.Status -eq 'Running'){w32tm /query /status >$null; if($LASTEXITCODE -ne 0){exit 1}else{exit 0}}else{exit 0}"`},
 		{"win-session", `query session 2>nul | findstr /i "Active" >nul || quser 2>nul | findstr /i "Active" >nul`},
 		// §10 AV + §8 updates: Defender present-and-running (absent =
 		// 77, never a fabricated pass), wuauserv not Disabled.
