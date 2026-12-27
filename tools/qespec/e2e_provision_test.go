@@ -1586,7 +1586,13 @@ var provisionMatrixBase = []provisionCase{
 		name: "deepin", os: "deepin", release: "25.2.0",
 		wantProvide: "live-clone",
 		wantSteps:   []string{"await-install", "wait-ssh", "verify", "seal"},
-		installMin:  90, sshMin: 30, minRAM: "4G", minDisk: "25G",
+		// deepin 25 documents 8GB RAM / 64GB disk minimums — "less
+		// leads to installation failure" per the official guide, and
+		// quickget's own conf quirk forces disk_size="64G" for the
+		// same reason. The squashfs clone writes ~18GB+ before apt
+		// even starts (sweep-observed), so the earlier 4G/25G row
+		// could never have passed regardless of provider correctness.
+		installMin: 150, sshMin: 30, minRAM: "8G", minDisk: "64G",
 		notes: "deepin desktop live — squashfs clone, no GUI installer",
 	},
 	{
