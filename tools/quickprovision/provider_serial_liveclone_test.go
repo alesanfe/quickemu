@@ -278,3 +278,47 @@ func TestLiveCloneSlackwareLive(t *testing.T) {
 		t.Fatal("placeholders leaked into rendered script")
 	}
 }
+
+// TestLiveCloneDeepinCrimsonSeed pins the deepin apt-repo seeding
+// contract: deepin 25's live ships /etc/apt/sources.list EMPTY, so
+// the in-chroot script must seed the beige/crimson repo (the only
+// deepin index carrying openssh-server) before the pm dance — but
+// the seed guard must key on the beige repo PATH, never the bare
+// host. Forensics on the 25.2.0 cloned disk showed two narrow
+// fragments that each defeated a looser guard in turn:
+// appstore.list carries a uniontech 'crimson' suite line, and
+// driver.list (written by dde-printer) carries a
+// community-packages.deepin.com/driver-25/ printer index — neither
+// has openssh-server, yet both contain the host/suite strings a
+// sloppy grep keys on. Two consecutive validation runs died at
+// nosshd with the seed never written because of those lookalikes.
+func TestLiveCloneDeepinCrimsonSeed(t *testing.T) {
+	p := &Profile{}
+	p.Identity.Username = "u1"
+	p.System.OS = "deepin"
+	script := renderLiveCloneInstall(p, "$6$x$deadbeef",
+		[]string{"k"}, "modular", "http://10.0.2.2:8000/install.sh")
+	for _, want := range []string{
+		"grep -rsq 'community-packages.deepin.com/beige'",
+		"deb https://community-packages.deepin.com/beige/ crimson main commercial community",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("deepin script missing %q", want)
+		}
+	}
+	// The regression shape: a bare-host guard matches the live's
+	// driver-25 printer repo and the seed never lands — pin it away.
+	if strings.Contains(script, "grep -rsq 'community-packages.deepin.com'") {
+		t.Fatal("bare-host crimson guard is back — driver.list false-positives it")
+	}
+
+	// Non-deepin live payloads keep their own repos untouched.
+	p2 := &Profile{}
+	p2.Identity.Username = "u1"
+	p2.System.OS = "archiso"
+	other := renderLiveCloneInstall(p2, "$6$x$deadbeef",
+		[]string{"k"}, "modular", "http://10.0.2.2:8000/install.sh")
+	if strings.Contains(other, "community-packages.deepin.com") {
+		t.Fatal("crimson seed leaked into a non-deepin script")
+	}
+}
