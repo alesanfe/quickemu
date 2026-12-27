@@ -408,7 +408,8 @@ var htmlAMResolvers = map[string]osResolver{
 		return base + "/" + iso, "", nil
 	},
 	"blankon": func(release, edition, arch string) (string, string, error) {
-		return "https://jahitan.blankonlinux.id/releases/current/blankon-sinambung-26.09-verbeek-amd64.iso", "", nil
+		base := "https://jahitan.blankonlinux.id/releases/praya/current/blankon-sinambung-26.09-verbeek-amd64.iso"
+		return base, sumAt(base + ".sha256sum"), nil
 	},
 	"bosslinux": func(release, edition, arch string) (string, string, error) {
 		return "https://sourceforge.net/projects/archiveos/files/b/boss/boss-8.0-amd64-DVD-301019.iso/download", "", nil

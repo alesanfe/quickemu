@@ -181,7 +181,7 @@ func TestScrapeRescuedStatic(t *testing.T) {
 	cases := []struct{ os, rel, ed, want string }{
 		{"altlinux", "11", "workstation", "ftp.altlinux.org/pub/distributions/ALTLinux/images/p11/workstation/x86_64/alt-workstation-11.2-x86_64.iso"},
 		{"altlinux", "11", "kworkstation", "kworkstation/alt-kworkstation-11-live-x86_64.iso"},
-		{"blankon", "sinambung", "", "jahitan.blankonlinux.id/releases/current/blankon-sinambung-26.09-verbeek-amd64.iso"},
+		{"blankon", "sinambung", "", "jahitan.blankonlinux.id/releases/praya/current/blankon-sinambung-26.09-verbeek-amd64.iso"},
 		{"bosslinux", "8.0", "", "archiveos/files/b/boss/boss-8.0-amd64-DVD-301019.iso/download"},
 		{"canaima", "9.0", "full", "iso/wakupe/canaima-9.0-full-beta_amd64.iso"},
 		{"educaandos", "20.04", "", "educaandos-20.04-instalador-centros.iso"},
