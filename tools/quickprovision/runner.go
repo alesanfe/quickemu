@@ -88,8 +88,8 @@ type runCtx struct {
 	// ownsVM is only set when the run created the VM itself (no conf
 	// existed at start): an attached or pre-existing VM is never
 	// deleted. Both persist in state.json so resume honours intent.
-	deleteVM   bool
-	ownsVM     bool
+	deleteVM bool
+	ownsVM   bool
 	// vmPID/vmStart pin the qemu generation this run launched — the
 	// pid alone cannot discriminate overlapping runs sharing the same
 	// vmDir (a retry rewrites the same pidfile), so kill paths must

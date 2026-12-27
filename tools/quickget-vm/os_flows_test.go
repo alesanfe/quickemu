@@ -120,7 +120,7 @@ func TestDownloadWindowsServer(t *testing.T) {
 	// empty page + known release + en-us → static ISO fallback
 	// (evalcenter is a JS app now — the scrape yields nothing).
 	stubProbe(t, map[string]string{
-		"fwlink": "→https://dl.example.com/win-srv-2022.iso",
+		"fwlink":                       "→https://dl.example.com/win-srv-2022.iso",
 		"SERVER_EVAL_x64FRE_en-us.iso": "→https://dl.example.com/win-srv-2022.iso",
 	})
 	if name, err = downloadWindowsServer("2022", "English", dir, ""); err != nil || name == "" {
