@@ -259,6 +259,7 @@ func (r *runCtx) launch(ctx context.Context) error {
 			backoff = time.Duration(n) * time.Second
 		}
 	}
+	vncRetries := 0
 	for attempt := 1; ; attempt++ {
 		stdout, stderr, err = toolOutStreams(ctx, "quickemu", "--vm", r.confPath)
 		// Persist the FULL launcher output — stdout carries the boot
@@ -278,6 +279,23 @@ func (r *runCtx) launch(ctx context.Context) error {
 		detail := stderr
 		if strings.TrimSpace(detail) == "" {
 			detail = stdout
+		}
+		// VNC display collision — vnc_listen was scanned when the conf
+		// was written and stays frozen across reuses, and even a fresh
+		// scan races another VM's bind (TOCTOU): deepin's reused conf
+		// pinned :0 while an e2e-test qemu took 5900, so every launch
+		// died in seconds. Rescan against the live port table and
+		// retry with the fresh display — each attempt rescans, so the
+		// retry converges as long as any display is free.
+		if strings.Contains(detail, "Failed to find an available port") &&
+			vncRetries < 4 && confGet(r.confPath, "vnc_listen") != "" {
+			vncRetries++
+			fresh := freeVNCDisplay()
+			r.e.progress("launch", fmt.Sprintf(
+				"VNC display collision — rescanning, trying %s (attempt %d)",
+				fresh, vncRetries))
+			_ = confSet(r.confPath, map[string]string{"vnc_listen": fresh})
+			continue
 		}
 		if !strings.Contains(detail, "exceeds available memory") ||
 			time.Now().After(memDeadline) {
