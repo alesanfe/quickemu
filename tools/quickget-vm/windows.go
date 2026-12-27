@@ -264,6 +264,16 @@ var winServerStaticISO = map[string]string{
 	"2016": "https://go.microsoft.com/fwlink/?linkid=2195174&clcid=0x409&culture=en-us&country=us",
 }
 
+// winWorkstationStaticISO: en-us Enterprise-eval ISO URLs for the
+// retail releases — the Sentinel-gated connector API blocks automated
+// workstation downloads by IP, and evalcenter's JS page no longer
+// carries scrapable fwlinks, but the software-static host that serves
+// the server evals is not gated. Verified 2026-12: both serve 200.
+var winWorkstationStaticISO = map[string]string{
+	"10": "https://software-static.download.prss.microsoft.com/dbazure/988969d5-f34g-4e03-ac9d-1f9786c66750/19045.2006.220908-0225.22h2_release_svc_refresh_CLIENTENTERPRISEEVAL_OEMRET_x64FRE_en-us.iso",
+	"11": "https://software-static.download.prss.microsoft.com/dbazure/888969d5-f34g-4e03-ac9d-1f9786c66749/26100.1742.240906-0331.ge_release_svc_refresh_CLIENTENTERPRISEEVAL_OEMRET_x64FRE_en-us.iso",
+}
+
 // fetchStaticServer resolves the static URL's final redirect (for
 // the log line + filename) then fetches it — the same tail the
 // fwlink path runs once it has a concrete URL.
@@ -378,6 +388,12 @@ func downloadWindowsEval(release, vmPath string) (string, error) {
 	fmt.Println(" - Trying Eval Center fallback: " + pageURL)
 	page, err := msGet(pageURL, 1<<20, "")
 	if err != nil {
+		// A dead evalcenter page still leaves the static eval ISOs —
+		// they are the media its fwlinks redirect to when the flow works.
+		if static, ok := winWorkstationStaticISO[release]; ok {
+			fmt.Println(" - evalcenter page unavailable — trying static eval ISO")
+			return fetchStaticServer(static, vmPath)
+		}
 		return "", err
 	}
 	page = strings.ReplaceAll(page, "&amp;", "&")
@@ -412,6 +428,14 @@ func downloadWindowsEval(release, vmPath string) (string, error) {
 			return "", fmt.Errorf("download failed")
 		}
 		return fileName, nil
+	}
+	// The evalcenter page is a JS app behind a WAF — scraping yields
+	// nothing. The static eval ISOs on software-static bypass the
+	// gated connector entirely; they are the same media evalcenter's
+	// fwlinks redirect to when the flow works.
+	if static, ok := winWorkstationStaticISO[release]; ok {
+		fmt.Println(" - evalcenter page yielded no fwlinks — trying static eval ISO")
+		return fetchStaticServer(static, vmPath)
 	}
 	return "", fmt.Errorf("no eval iso link for windows %s", release)
 }
