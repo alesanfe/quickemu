@@ -98,6 +98,17 @@ func (w *windowsAutounattend) needsBIOSFirmware(r *runCtx) bool {
 	if !strings.EqualFold(r.p.System.OS, "windows-server") {
 		return false
 	}
+	// Server 2016 media (build 14393) ships a malformed El Torito UEFI
+	// boot image — the documented era defect: OVMF finds nothing
+	// bootable and drops the VM into the UEFI interactive shell, where
+	// the install watchdog burns its whole budget on a black screen.
+	// Probe-verified on the sweep run: screendump shows the shell
+	// mapping table with the install ISO attached and never mounted.
+	// The BIOS boot path on the same media is well-formed, so 2016
+	// installs take the MBR autounattend even under KVM.
+	if r.p.System.Release == "2016" {
+		return true
+	}
 	return guestEmulates(r.confPath)
 }
 
