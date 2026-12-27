@@ -63,9 +63,16 @@ func (w *windowsAutounattend) prepare(r *runCtx) error {
 	// The launcher auto-attaches any unattended.iso in the VM dir as
 	// cdrom index=2 — no conf key needed, and postInstallFiles drops
 	// it after install.
+	chain := filepath.Join(r.artDir, "provision-chain.ps1")
+	if err := os.WriteFile(chain, []byte(winProvisionChainScript(r.p, pub)), 0o644); err != nil {
+		return err
+	}
 	iso := filepath.Join(r.vmDir, "unattended.iso")
 	if err := writeFilesISO(iso, "unattended",
-		map[string]string{"/autounattend.xml": ans}); err != nil {
+		map[string]string{
+			"/autounattend.xml":    ans,
+			"/provision-chain.ps1": chain,
+		}); err != nil {
 		return err
 	}
 	edits := commonConfEdits(r)

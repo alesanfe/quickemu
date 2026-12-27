@@ -13,64 +13,75 @@ import (
 
 // ---- windows unattend helpers ---------------------------------------
 
-func TestWinOpenSSHCommandMatrix(t *testing.T) {
+func TestWinProvisionChainScriptContent(t *testing.T) {
 	// Every Windows release installs the Win32-OpenSSH MSI — the
 	// in-box OpenSSH.Server capability is a Windows-Update FoD that
-	// failed outright on the Server 2019 eval e2e (no sshd at all).
-	// The MSI is a synchronous GitHub download + msiexec, so the sshd
-	// service is registered before cmd4 runs.
-	for _, tc := range [][2]string{
-		{"windows-server", "2016"}, {"windows-server", "2019"},
-		{"windows-server", "2022"}, {"windows-server", "2025"},
-		{"windows", "10"}, {"windows", "11"},
+	// failed outright on the Server 2019 eval e2e. The chain now lives
+	// in a .ps1 on the unattend ISO because three independent inline
+	// transports failed on real media (the cmd→powershell quoting
+	// handoff ate variables, a cmd redirect group produced no file,
+	// and the mega-command loop shipped no artifacts with zero
+	// observability) — pin the script's load-bearing pieces.
+	p := &Profile{}
+	p.System.OS = "windows-server"
+	p.System.Release = "2019"
+	s := winProvisionChainScript(p, "ssh-ed25519 AAAA k1")
+	for _, want := range []string{
+		"OpenSSH-Win64-v9.8.3.0.msi", "msiexec", "ssh-keygen.exe' -A",
+		// Connectivity-gated retries: probe-verified on the win10
+		// Enterprise-eval sweep run — the post-OOBE NIC/NLA bring-up
+		// window outlasted all 40 ungated passes, every IWR failed
+		// fast inside it, and nothing was left to retry when the
+		// network came up minutes later.
+		"Test-NetConnection github.com -Port 443",
+		// The transcript is the whole point — the next failure must
+		// be self-evidencing from the guest.
+		"Start-Transcript -Path C:\\provision-chain.log",
+		// Self-healing loop contract: iterate until sshd exists.
+		"if(Get-Service sshd -ErrorAction SilentlyContinue){ $installed = $true; break }",
+		// Remaining chain steps.
+		"New-NetFirewallRule -Name sshd",
+		"Start-Service sshd",
+		"DefaultShell",
+		"administrators_authorized_keys",
+		"net accounts /maxpwage:unlimited",
+		"shutdown /s /t 5 /f",
 	} {
-		c := winOpenSSHCommand(tc[0], tc[1])
-		for _, want := range []string{
-			"OpenSSH-Win64-v9.8.3.0.msi", "msiexec", "ssh-keygen.exe' -A",
-			// Connectivity-gated retries: probe-verified on the win10
-			// Enterprise-eval sweep run — the post-OOBE NIC/NLA bring-up
-			// window outlasted all 40 ungated passes, every IWR failed
-			// fast inside it, and nothing was left to retry when the
-			// network came up minutes later.
-			"Test-NetConnection github.com -Port 443",
-		} {
-			if !strings.Contains(c, want) {
-				t.Fatalf("%s/%s missing %q:\n%s", tc[0], tc[1], want, c)
-			}
+		if !strings.Contains(s, want) {
+			t.Fatalf("chain script missing %q", want)
 		}
-		if strings.Contains(c, "Add-WindowsCapability") {
-			t.Fatalf("%s/%s must not use the FoD capability path:\n%s",
-				tc[0], tc[1], c)
-		}
+	}
+	if strings.Contains(s, "Add-WindowsCapability") {
+		t.Fatal("chain script must not use the FoD capability path")
+	}
+	// The script is pure ASCII-safe PowerShell executed with -File —
+	// pin away the inline -Command transport's failure shape.
+	if strings.Contains(s, "powershell -NoProfile") {
+		t.Fatal("chain script must not nest powershell invocations")
 	}
 }
 
-func TestWinAuthKeysCmdShape(t *testing.T) {
-	one := winAuthKeysCmd("ssh-ed25519 AAAA k1")
+func TestWinProvisionChainKeysShape(t *testing.T) {
+	p := &Profile{}
+	p.System.OS = "windows"
+	p.System.Release = "11"
+	multi := winProvisionChainScript(p, "ssh-ed25519 AAAA k1\nssh-rsa BBBB k2\n\n  \n")
+	if !strings.Contains(multi, "'ssh-ed25519 AAAA k1'") ||
+		!strings.Contains(multi, "'ssh-rsa BBBB k2'") {
+		t.Fatalf("multi-key dropped a line")
+	}
+	// One @() array — the keys land as elements, one line each.
+	if strings.Count(multi, "@(") != 1 {
+		t.Fatalf("keys must join into one @(...) array")
+	}
 	for _, want := range []string{
 		"New-Item -ItemType Directory -Force 'C:\\ProgramData\\ssh'",
 		"Set-Content -LiteralPath 'C:\\ProgramData\\ssh\\administrators_authorized_keys'",
-		"@('ssh-ed25519 AAAA k1')",
 		"*S-1-5-32-544:F", "*S-1-5-18:F", "icacls",
 	} {
-		if !strings.Contains(one, want) {
-			t.Fatalf("authkeys cmd missing %q:\n%s", want, one)
+		if !strings.Contains(multi, want) {
+			t.Fatalf("chain keys section missing %q", want)
 		}
-	}
-	// Multi-key profiles land every line as its own @() array element.
-	multi := winAuthKeysCmd("ssh-ed25519 AAAA k1\nssh-rsa BBBB k2\n\n  \n")
-	if !strings.Contains(multi, "'ssh-ed25519 AAAA k1'") ||
-		!strings.Contains(multi, "'ssh-rsa BBBB k2'") {
-		t.Fatalf("multi-key dropped a line:\n%s", multi)
-	}
-	if strings.Count(multi, "@(") != 1 ||
-		!strings.Contains(multi, "'ssh-ed25519 AAAA k1','ssh-rsa BBBB k2'") {
-		t.Fatalf("multi-key must join into one @(...) array:\n%s", multi)
-	}
-	// No $ variables and no cmd redirect operators — both transports
-	// already failed on real Server media.
-	if strings.Contains(multi, "$") || strings.Contains(multi, ">C:") {
-		t.Fatalf("authkeys cmd must avoid $vars and cmd redirects:\n%s", multi)
 	}
 }
 

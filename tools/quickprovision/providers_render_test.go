@@ -41,7 +41,6 @@ func TestRenderAutounattend(t *testing.T) {
 		"<ComputerName>srvx</ComputerName>",
 		"<Name>dev</Name>",
 		"Quickemu#2026", // default compliant password
-		"shutdown /s /t 5",
 		"E:\\viostor\\2k22\\amd64",
 		"es-ES",
 		"WX4NM-KYWYW-QJJR4-XV3QB-6VM33", // Server 2022 GVLK
@@ -51,30 +50,36 @@ func TestRenderAutounattend(t *testing.T) {
 			t.Fatalf("autounattend missing %q", want)
 		}
 	}
-	// FirstLogonCommands travel as plain cmd/powershell CommandLines —
-	// assert the real scripts survived XML-escaping intact. cmd6 writes
-	// administrators_authorized_keys via literal-path Set-Content (no
-	// $vars, no cmd redirects) — both earlier transports dropped the
-	// file on real Server media.
+	// The provisioning chain lives in provision-chain.ps1 on the ISO —
+	// the inline transports failed three independent ways on real media
+	// — so the xml now carries only the qemu-ga install, the script
+	// invocation, and the safety poweroff. The chain script's own
+	// content is pinned in TestWinProvisionChainScriptContent.
 	scripts := commandLines(t, doc)
 	joined := strings.Join(scripts, "\n")
 	for _, want := range []string{
-		"OpenSSH-Win64-v9.8.3.0.msi",
-		"ssh-ed25519 AAAA key",
-		"administrators_authorized_keys",
-		"New-Item -ItemType Directory -Force 'C:\\ProgramData\\ssh'",
-		"Get-Service sshd -ErrorAction SilentlyContinue",
 		"guest-agent\\qemu-ga-x86_64.msi",
+		"provision-chain.ps1",
+		"shutdown /s /t 5",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("FirstLogonCommands missing %q", want)
 		}
 	}
-	// cmd6 must not regress to a $variable assignment (the "$p"→"="
-	// bug) or a cmd.exe redirect group — both dropped the file for real.
-	if strings.Contains(joined, "Set-Content -Path $p") ||
-		strings.Contains(joined, ")>C:\\ProgramData") {
-		t.Fatalf("authorized-keys command regressed to fragile form:\n%s", joined)
+	// The chain invocation must reference the script on an optical
+	// drive — a hardcoded letter broke when the media mix shifted.
+	if !strings.Contains(joined, "$s=$d+':\\provision-chain.ps1'") {
+		t.Fatalf("chain invocation lost drive discovery:\n%s", joined)
+	}
+	// No inline mega-commands may come back — the OpenSSH download,
+	// the keys write and the loop logic all belong to the .ps1.
+	for _, banned := range []string{
+		"OpenSSH-Win64", "administrators_authorized_keys",
+		"Test-NetConnection github.com",
+	} {
+		if strings.Contains(joined, banned) {
+			t.Fatalf("inline chain content is back in the xml — belongs to the ps1: %q", banned)
+		}
 	}
 	// driver dir per release
 	var w Profile

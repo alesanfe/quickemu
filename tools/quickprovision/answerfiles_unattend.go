@@ -532,39 +532,14 @@ func renderAutounattendVariant(p *Profile, pubkey string, bios bool) string {
           <Order>1</Order>
         </SynchronousCommand>
         <SynchronousCommand wcm:action="add">
-          <CommandLine>` + xmlEscape(winOpenSSHCommand(p.System.OS, p.System.Release)) + `</CommandLine>
-          <Description>Install OpenSSH Server</Description>
+          <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -Command "foreach($d in 'D','E','F','G','H'){ $s=$d+':\provision-chain.ps1'; if(Test-Path $s){ &amp; $s; break } }"</CommandLine>
+          <Description>Run the provisioning chain script (OpenSSH, firewall, keys, poweroff)</Description>
           <Order>2</Order>
         </SynchronousCommand>
         <SynchronousCommand wcm:action="add">
-          <CommandLine>powershell -NoProfile -Command "New-NetFirewallRule -Name sshd -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 | Out-Null"</CommandLine>
-          <Description>Allow SSH through the firewall</Description>
-          <Order>3</Order>
-        </SynchronousCommand>
-        <SynchronousCommand wcm:action="add">
-          <CommandLine>powershell -NoProfile -Command "for($i=0;$i -lt 240 -and -not (Get-Service sshd -ErrorAction SilentlyContinue);$i++){Start-Sleep -Seconds 2}; Set-Service sshd -StartupType Automatic -ErrorAction SilentlyContinue; Start-Service sshd -ErrorAction SilentlyContinue"</CommandLine>
-          <Description>Enable and start sshd</Description>
-          <Order>4</Order>
-        </SynchronousCommand>
-        <SynchronousCommand wcm:action="add">
-          <CommandLine>reg add "HKLM\SOFTWARE\OpenSSH" /v DefaultShell /t REG_SZ /d "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" /f</CommandLine>
-          <Description>PowerShell as the SSH default shell</Description>
-          <Order>5</Order>
-        </SynchronousCommand>
-        <SynchronousCommand wcm:action="add">
-          <CommandLine>` + xmlEscape(winAuthKeysCmd(pubkey)) + `</CommandLine>
-          <Description>Install the run's SSH authorized key</Description>
-          <Order>6</Order>
-        </SynchronousCommand>
-        <SynchronousCommand wcm:action="add">
-          <CommandLine>cmd /c net accounts /maxpwage:unlimited</CommandLine>
-          <Description>Local account passwords never expire</Description>
-          <Order>7</Order>
-        </SynchronousCommand>
-        <SynchronousCommand wcm:action="add">
           <CommandLine>shutdown /s /t 5 /f</CommandLine>
-          <Description>Power off — the run's install-complete signal</Description>
-          <Order>8</Order>
+          <Description>Safety poweroff — only fires if the chain script never ran (synchronous ordering means the chain's own shutdown wins otherwise)</Description>
+          <Order>3</Order>
         </SynchronousCommand>
       </FirstLogonCommands>
     </component>
@@ -590,78 +565,80 @@ func winUserDataKey(osName, release string, eval bool) string {
         </ProductKey>`
 }
 
-// winOpenSSHCommand emits the FirstLogonCommands CommandLine that
-// brings up sshd. Every Windows release installs the Win32-OpenSSH MSI
-// from GitHub rather than the in-box OpenSSH.Server capability: the
-// capability is a Feature on Demand that downloads through Windows
-// Update, and the Server 2019 eval e2e proved it can fail outright —
-// no C:\Program Files\OpenSSH, no sshd service, SSH dead. The MSI is a
-// direct GitHub download installed synchronously via msiexec, so the
-// sshd service is registered the moment the command returns (cmd4's
-// Get-Service wait then finds it immediately). ssh-keygen -A generates
-// the host keys the MSI does not create. QEMU user-net gives the guest
-// outbound HTTPS for the download.
-func winOpenSSHCommand(osName, release string) string {
-	// FirstLogon races the network: the virtio NIC comes up but
-	// slirp DHCP/DNS may still be converging when the command fires —
-	// observed live as IWR throwing instantly and msiexec then
-	// installing nothing (no C:\openssh.msi, no sshd service). Retry
-	// the download for up to ~5min, verify the MSI is a real payload
-	// (>1MB; it's ~7MB), and only then install + generate host keys.
-	// …yet even a good download did not guarantee sshd: probe-verified
-	// on windows-11 (build 26100) — C:\openssh.msi sat complete at
-	// 6.1MB with no sshd service at all, while the same msiexec line
-	// run interactively installed and started it cleanly. Whatever
-	// transient the FirstLogon invocation hit (install timing, service
-	// control manager still converging), the only robust contract is
-	// self-healing: loop the whole dance until the sshd service
-	// actually exists, and log every msiexec pass so the next failure
-	// is diagnosable from the guest instead of silent.
-	//
-	// The retry budget itself proved burnable: probe-verified on the
-	// windows-10 Enterprise-eval sweep run (22H2, 19045.2006) — the
-	// post-OOBE NIC/NLA bring-up window outlasted all 40 passes, every
-	// IWR failed fast inside it, and minutes later github.com answered
-	// a manual probe with nothing left to retry (no C:\openssh.msi, no
-	// sshd service, no powershell alive). A connectivity gate keeps
-	// iterations from burning while the network is still converging —
-	// Test-NetConnection's own timeout doubles as backoff — and the
-	// wider cap covers the slowest first-boot bring-up without turning
-	// truly-unreachable networks into an infinite loop.
-	return `powershell -NoProfile -ExecutionPolicy Bypass -Command "` +
-		`for($i=0;$i -lt 90;$i++){ if(Get-Service sshd -ErrorAction SilentlyContinue){ break }; ` +
-		`if(-not (Test-NetConnection github.com -Port 443 -InformationLevel Quiet -WarningAction SilentlyContinue)){ Start-Sleep -Seconds 10; continue }; ` +
-		`try{ if(-not (Test-Path C:\openssh.msi) -or (Get-Item C:\openssh.msi).Length -lt 1000000){ ` +
-		`Invoke-WebRequest -Uri 'https://github.com/PowerShell/Win32-OpenSSH/releases/download/v9.8.3.0p2-Preview/OpenSSH-Win64-v9.8.3.0.msi' -OutFile C:\openssh.msi -UseBasicParsing -TimeoutSec 60 }; ` +
-		`if((Get-Item C:\openssh.msi).Length -gt 1000000){ ` +
-		`Start-Process msiexec -ArgumentList '/i C:\openssh.msi /qn /norestart /L*v C:\openssh-install.log' -Wait }; ` +
-		`if(Test-Path 'C:\Program Files\OpenSSH\ssh-keygen.exe'){ & 'C:\Program Files\OpenSSH\ssh-keygen.exe' -A } }catch{}; ` +
-		`if(-not (Get-Service sshd -ErrorAction SilentlyContinue)){ Start-Sleep -Seconds 10 } }"`
-}
 
-// winAuthKeysCmd emits the FirstLogonCommands CommandLine that installs
-// administrators_authorized_keys for the run's key(s). Two transport
-// forms already failed on real Server media: a powershell -Command that
-// assigned a $path variable lost the "$p" token through the cmd→powershell
-// handoff ("=C:\ProgramData…"), and a cmd.exe "if not exist … & (echo …)>"
-// group produced no file at all on the Server 2019 e2e. This form uses
-// only literal paths and a @() array — no $ variables, no cmd redirect
-// operators — on the powershell -Command transport the other commands
-// already prove works. Every key lands as its own array element → one
-// line each. The caller XML-escapes the result.
-func winAuthKeysCmd(pubkey string) string {
-	var vals []string
+// winProvisionChainScript renders the provisioning chain as a .ps1
+// carried on the unattended.iso, replacing the inline FirstLogon
+// mega-commands. Three independent transport failures motivated the
+// move: a powershell -Command assignment lost "$p" tokens through the
+// cmd->powershell handoff, a cmd.exe redirect group produced no file
+// at all, and the connectivity-gated self-healing loop — correct in
+// isolation, probe-verified — still shipped no artifacts on Server
+// 2019's e2e with no observability into which clause died. A -File
+// invocation carries no cmd quoting surface at all, and the transcript
+// makes the next failure self-evidencing at C:\provision-chain.log.
+func winProvisionChainScript(p *Profile, pubkey string) string {
+	var keys []string
 	for _, k := range strings.Split(strings.TrimSpace(pubkey), "\n") {
 		if k = strings.TrimSpace(k); k != "" {
-			vals = append(vals, "'"+k+"'")
+			keys = append(keys, "'"+k+"'")
 		}
 	}
-	return `powershell -NoProfile -Command "New-Item -ItemType Directory -Force 'C:\ProgramData\ssh' | Out-Null; ` +
-		`Set-Content -LiteralPath 'C:\ProgramData\ssh\administrators_authorized_keys' ` +
-		`-Value @(` + strings.Join(vals, ",") + `) -Encoding ascii; ` +
-		`icacls 'C:\ProgramData\ssh\administrators_authorized_keys' /inheritance:r ` +
-		`/grant '*S-1-5-32-544:F' /grant '*S-1-5-18:F' | Out-Null"`
+	keyArr := strings.Join(keys, ",\n  ")
+	_ = p
+	return `Start-Transcript -Path C:\provision-chain.log -Force | Out-Null
+Write-Output "chain: start"
+# Connectivity-gated self-healing OpenSSH install — same contract as
+# the former inline loop: never burn iterations while the network is
+# still converging, loop the whole dance until sshd actually exists.
+$installed = $false
+for($i=0; $i -lt 90 -and -not $installed; $i++){
+  if(Get-Service sshd -ErrorAction SilentlyContinue){ $installed = $true; break }
+  if(-not (Test-NetConnection github.com -Port 443 -InformationLevel Quiet -WarningAction SilentlyContinue)){
+    Write-Output "chain: iter $i — network not ready"
+    Start-Sleep -Seconds 10
+    continue
+  }
+  try{
+    if(-not (Test-Path C:\openssh.msi) -or (Get-Item C:\openssh.msi).Length -lt 1000000){
+      Write-Output "chain: iter $i — downloading openssh msi"
+      Invoke-WebRequest -Uri 'https://github.com/PowerShell/Win32-OpenSSH/releases/download/v9.8.3.0p2-Preview/OpenSSH-Win64-v9.8.3.0.msi' -OutFile C:\openssh.msi -UseBasicParsing -TimeoutSec 60
+    }
+    if((Get-Item C:\openssh.msi).Length -gt 1000000){
+      Write-Output "chain: iter $i — msiexec install pass"
+      Start-Process msiexec -ArgumentList '/i C:\openssh.msi /qn /norestart /L*v C:\openssh-install.log' -Wait
+    }
+    if(Test-Path 'C:\Program Files\OpenSSH\ssh-keygen.exe'){
+      & 'C:\Program Files\OpenSSH\ssh-keygen.exe' -A
+    }
+  }catch{
+    Write-Output "chain: iter $i — error: $($_.Exception.Message)"
+  }
+  if(Get-Service sshd -ErrorAction SilentlyContinue){
+    $installed = $true
+  } else {
+    Start-Sleep -Seconds 10
+  }
 }
+Write-Output "chain: openssh loop done — installed=$installed"
+New-NetFirewallRule -Name sshd -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 -ErrorAction SilentlyContinue | Out-Null
+for($i=0; $i -lt 240 -and -not (Get-Service sshd -ErrorAction SilentlyContinue); $i++){ Start-Sleep -Seconds 2 }
+Set-Service sshd -StartupType Automatic -ErrorAction SilentlyContinue
+Start-Service sshd -ErrorAction SilentlyContinue
+Write-Output "chain: sshd service state=" + (Get-Service sshd -ErrorAction SilentlyContinue).Status
+New-Item -Path 'HKLM:\SOFTWARE\OpenSSH' -Force -ErrorAction SilentlyContinue | Out-Null
+New-ItemProperty -Path 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell -Value 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' -PropertyType String -Force -ErrorAction SilentlyContinue | Out-Null
+New-Item -ItemType Directory -Force 'C:\ProgramData\ssh' | Out-Null
+Set-Content -LiteralPath 'C:\ProgramData\ssh\administrators_authorized_keys' -Value @(
+  ` + keyArr + `
+) -Encoding ascii
+icacls 'C:\ProgramData\ssh\administrators_authorized_keys' /inheritance:r /grant '*S-1-5-32-544:F' /grant '*S-1-5-18:F' | Out-Null
+cmd /c net accounts /maxpwage:unlimited | Out-Null
+Write-Output "chain: complete — powering off"
+Stop-Transcript | Out-Null
+shutdown /s /t 5 /f
+`
+}
+
 
 // winInstallFrom pins the image index on server eval media. Without
 // it, Setup filters the edition list by the GVLK product key (volume
