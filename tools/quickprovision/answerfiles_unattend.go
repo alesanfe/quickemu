@@ -283,6 +283,14 @@ func renderAutounattendVariant(p *Profile, pubkey string, bios bool) string {
 	pass := xmlEscape(winPassword(p))
 	host := xmlEscape(winNetBIOSName(p.Identity.Hostname))
 	pubkey = strings.TrimSpace(pubkey)
+	// Eval media is single-edition and pre-licensed — an explicit
+	// product key mismatches the image and aborts setup, exactly the
+	// reason server evals omit it.
+	specKey := ""
+	if !p.System.WindowsEval {
+		specKey = `
+      <ProductKey>` + winProductKey(p.System.OS, p.System.Release) + `</ProductKey>`
+	}
 
 	return `<?xml version="1.0" encoding="utf-8"?>
 <unattend xmlns="urn:schemas-microsoft-com:unattend"
@@ -309,8 +317,7 @@ func renderAutounattendVariant(p *Profile, pubkey string, bios bool) string {
       <SkipAutoActivation>true</SkipAutoActivation>
     </component>
     <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
-      <ComputerName>` + host + `</ComputerName>
-      <ProductKey>` + winProductKey(p.System.OS, p.System.Release) + `</ProductKey>
+      <ComputerName>` + host + `</ComputerName>` + specKey + `
     </component>
     <component name="Microsoft-Windows-SQMApi" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
       <CEIPEnabled>0</CEIPEnabled>
@@ -370,7 +377,7 @@ func renderAutounattendVariant(p *Profile, pubkey string, bios bool) string {
         <AcceptEula>true</AcceptEula>
         <FullName>` + user + `</FullName>
         <Organization>Quickemu Project</Organization>
-` + winUserDataKey(p.System.OS, p.System.Release) + `
+` + winUserDataKey(p.System.OS, p.System.Release, p.System.WindowsEval) + `
       </UserData>
     </component>
     <component name="Microsoft-Windows-PnpCustomizationsWinPE" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" processorArchitecture="amd64" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
@@ -470,8 +477,8 @@ func renderAutounattendVariant(p *Profile, pubkey string, bios bool) string {
 // while an empty <Key/> is an invalid value that aborts setup with
 // "cannot find the Microsoft Software License Terms". Omit the element
 // — InstallFrom selects the image and eval needs no key.
-func winUserDataKey(osName, release string) string {
-	if osName == "windows-server" {
+func winUserDataKey(osName, release string, eval bool) string {
+	if osName == "windows-server" || eval {
 		return ""
 	}
 	return `

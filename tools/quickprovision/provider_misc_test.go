@@ -319,12 +319,16 @@ func TestWinUnattendHelpers(t *testing.T) {
 		}
 	}
 
-	// Server SKUs carry no product key; client SKUs do.
-	if got := winUserDataKey("windows-server", "2022"); got != "" {
+	// Server SKUs carry no product key; client SKUs do — except on
+	// eval media, which is single-edition and pre-licensed.
+	if got := winUserDataKey("windows-server", "2022", false); got != "" {
 		t.Fatalf("server key=%q", got)
 	}
-	if got := winUserDataKey("windows-11", "24h2"); !strings.Contains(got, "<Key>") {
+	if got := winUserDataKey("windows-11", "24h2", false); !strings.Contains(got, "<Key>") {
 		t.Fatalf("client key missing: %q", got)
+	}
+	if got := winUserDataKey("windows", "10", true); got != "" {
+		t.Fatalf("eval key must be omitted: %q", got)
 	}
 }
 

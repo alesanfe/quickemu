@@ -32,6 +32,15 @@ type Profile struct {
 		// both prompts otherwise stall the install on a device
 		// question even fully unattended.
 		DebianDiskDev string `toml:"-"`
+		// WindowsEval is runtime-only (toml:"-"): windowsAutounattend.
+		// prepare stamps it when the downloaded ISO is Enterprise-eval
+		// media (quickget's static fallback lands there when the
+		// Sentinel-gated connector API blocks the retail flow). Eval
+		// media is single-edition and pre-licensed — an explicit Pro
+		// KMS key mismatches the image and aborts setup, so the
+		// unattend omits product keys entirely on eval media, the
+		// same philosophy the server evals already use.
+		WindowsEval bool `toml:"-"`
 	} `toml:"system"`
 	Machine struct {
 		CPUs     int    `toml:"cpus"`

@@ -36,6 +36,10 @@ func (w *windowsAutounattend) prepare(r *runCtx) error {
 	if confGet(r.confPath, "iso") == "" {
 		return fmt.Errorf("conf %s has no iso= — is this a Windows ISO VM?", r.confPath)
 	}
+	// Eval media is single-edition Enterprise and pre-licensed — the
+	// unattend must drop product keys or setup aborts on the mismatch.
+	r.p.System.WindowsEval = strings.Contains(
+		strings.ToUpper(filepath.Base(confGet(r.confPath, "iso"))), "ENTERPRISEEVAL")
 	virtio := filepath.Join(r.vmDir, "virtio-win.iso")
 	if _, err := os.Stat(virtio); err != nil {
 		r.e.progress("prepare", "downloading virtio-win.iso")
