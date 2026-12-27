@@ -24,7 +24,8 @@ jobs:
     name: "Detect distros 🔍"
     runs-on: ubuntu-22.04
     outputs:
-      distros: ${{ steps.get-distros.outputs.distros }}
+      distros-a: ${{ steps.get-distros.outputs.distros-a }}
+      distros-b: ${{ steps.get-distros.outputs.distros-b }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
       - name: "Setup Go 🐹"
@@ -38,12 +39,21 @@ jobs:
         run: |
           # Get unique distros, excluding windows variants
           DISTROS=$(./bin/quickget --list | tail -n +2 | cut -d' ' -f1 | sort -u | grep -v '^windows$' | grep -v '^windows-server$')
-          # Convert to JSON array
-          JSON=$(echo "$DISTROS" | jq -R -s -c 'split("\n") | map(select(length > 0))')
-          echo "distros=${JSON}" >> "$GITHUB_OUTPUT"
-          echo "Found $(echo "$DISTROS" | wc -l | tr -d ' ') distros to test"
+          # GitHub caps matrix expansion at 256 jobs per workflow run —
+          # the catalogue passed that (390+ entries) long ago, the
+          # expansion then failed silently, zero matrix jobs ever
+          # spawned and every push reported failure inside a minute.
+          # Shard round-robin into two legs; each stays under the cap
+          # until the catalogue doubles again.
+          HALF_A=$(echo "$DISTROS" | awk 'NR % 2 == 1')
+          HALF_B=$(echo "$DISTROS" | awk 'NR % 2 == 0')
+          JSON_A=$(echo "$HALF_A" | jq -R -s -c 'split("\n") | map(select(length > 0))')
+          JSON_B=$(echo "$HALF_B" | jq -R -s -c 'split("\n") | map(select(length > 0))')
+          echo "distros-a=${JSON_A}" >> "$GITHUB_OUTPUT"
+          echo "distros-b=${JSON_B}" >> "$GITHUB_OUTPUT"
+          echo "Found $(echo "$DISTROS" | wc -l | tr -d ' ') distros to test (A=$(echo "$HALF_A" | wc -l) B=$(echo "$HALF_B" | wc -l))"
 
-  test-distro:
+  test-distro-a:
     name: "Test ${{ matrix.distro }} 🧪"
     needs: detect-distros
     runs-on: ubuntu-22.04
@@ -51,7 +61,89 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        distro: ${{ fromJson(needs.detect-distros.outputs.distros) }}
+        distro: ${{ fromJson(needs.detect-distros.outputs.distros-a) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - name: "Setup Go 🐹"
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
+        with:
+          go-version: '1.26'
+      - name: "Build Go tools 🔨"
+        run: go run ./tools/dev build
+      - name: "Install dependencies 📦️"
+        run: |
+          sudo apt-get -y update
+          sudo apt-get -y install curl qemu-utils
+      - name: "Check ${{ matrix.distro }} downloads 💿️"
+        id: check
+        env:
+          DISTRO: ${{ matrix.distro }}
+        run: |
+          mkdir -p results
+          ./bin/quickget --check-all-arch "$DISTRO" | tee results/check.txt
+
+          # Count results (the || true guards against grep -c's exit code
+          # when there are no matches)
+          PASSED=$(grep -c '^PASS' results/check.txt || true)
+          FAILED=$(grep -c '^FAIL' results/check.txt || true)
+          SKIPPED=$(grep -c '^SKIP' results/check.txt || true)
+
+          {
+            echo "passed=${PASSED}"
+            echo "failed=${FAILED}"
+            echo "skipped=${SKIPPED}"
+          } >> "$GITHUB_OUTPUT"
+
+          # Extract failed URLs for reporting
+          grep '^FAIL' results/check.txt > results/failed.txt || true
+
+          echo "Results for $DISTRO: PASS=${PASSED} FAIL=${FAILED} SKIP=${SKIPPED}"
+      - name: "Create result JSON 📝"
+        env:
+          DISTRO: ${{ matrix.distro }}
+          PASSED_OUT: ${{ steps.check.outputs.passed }}
+          FAILED_OUT: ${{ steps.check.outputs.failed }}
+          SKIPPED_OUT: ${{ steps.check.outputs.skipped }}
+        run: |
+          mkdir -p result
+          jq -n \
+            --arg distro "$DISTRO" \
+            --argjson passed "${PASSED_OUT:-0}" \
+            --argjson failed "${FAILED_OUT:-0}" \
+            --argjson skipped "${SKIPPED_OUT:-0}" \
+            '{distro: $distro, passed: $passed, failed: $failed, skipped: $skipped}' \
+            > result/result.json
+
+          # Include failed URLs if any
+          if [ -s results/failed.txt ]; then
+            cp results/failed.txt result/failed.txt
+          fi
+
+          cat result/result.json
+      - name: "Upload result artifact 📤"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: result-${{ matrix.distro }}
+          path: result/
+          retention-days: 1
+      - name: "Fail if any failures ❌"
+        if: steps.check.outputs.failed != '0'
+        env:
+          DISTRO: ${{ matrix.distro }}
+          FAILED_OUT: ${{ steps.check.outputs.failed }}
+        run: |
+          echo "::error::$DISTRO has $FAILED_OUT failed downloads"
+          exit 1
+
+  test-distro-b:
+    name: "Test ${{ matrix.distro }} 🧪"
+    needs: detect-distros
+    runs-on: ubuntu-22.04
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: ${{ fromJson(needs.detect-distros.outputs.distros-b) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
       - name: "Setup Go 🐹"
@@ -127,7 +219,7 @@ jobs:
 
   report-results:
     name: "Report results 📊"
-    needs: test-distro
+    needs: [test-distro-a, test-distro-b]
     runs-on: ubuntu-22.04
     if: always()
     steps:
