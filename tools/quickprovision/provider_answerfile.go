@@ -64,7 +64,15 @@ func (w *windowsAutounattend) prepare(r *runCtx) error {
 	// cdrom index=2 — no conf key needed, and postInstallFiles drops
 	// it after install.
 	chain := filepath.Join(r.artDir, "provision-chain.ps1")
-	if err := os.WriteFile(chain, []byte(winProvisionChainScript(r.p, pub)), 0o644); err != nil {
+	// Windows PowerShell 5.1 reads BOM-less .ps1 files as ANSI, not
+	// UTF-8 — any non-ASCII byte then mangles into smart-quote
+	// characters the lexer accepts as string delimiters, corrupting
+	// the parse into valid-but-different code that runs silently
+	// wrong (the server-2019 e2e failure: the loop iterated 15min
+	// doing nothing). The BOM forces the correct UTF-8 read; the
+	// template itself stays pure ASCII as a second line of defense.
+	chainContent := append([]byte("\xef\xbb\xbf"), winProvisionChainScript(r.p, pub)...)
+	if err := os.WriteFile(chain, chainContent, 0o644); err != nil {
 		return err
 	}
 	iso := filepath.Join(r.vmDir, "unattended.iso")

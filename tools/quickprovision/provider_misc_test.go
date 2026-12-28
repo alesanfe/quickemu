@@ -59,6 +59,20 @@ func TestWinProvisionChainScriptContent(t *testing.T) {
 	if strings.Contains(s, "powershell -NoProfile") {
 		t.Fatal("chain script must not nest powershell invocations")
 	}
+	// Pure ASCII is load-bearing, not cosmetic: Windows PowerShell 5.1
+	// reads BOM-less .ps1 files as ANSI, where a UTF-8 em-dash's 0x94
+	// byte becomes a smart-quote character the lexer accepts as a
+	// string delimiter. The parse then corrupts into valid-but-
+	// different code that runs silently wrong — the server-2019 e2e
+	// looped 15 minutes without ever downloading (transcript evidence:
+	// 180 impossible Get-Item errors, zero iter output lines). The
+	// writer also prepends a BOM; this pin is the second line of
+	// defense so a stray non-ASCII edit can never rearm the trap.
+	for i, r := range s {
+		if r > 127 {
+			t.Fatalf("chain script must stay pure ASCII — non-ASCII rune %U at byte %d", r, i)
+		}
+	}
 }
 
 func TestWinProvisionChainKeysShape(t *testing.T) {

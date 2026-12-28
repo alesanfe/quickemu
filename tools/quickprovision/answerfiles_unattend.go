@@ -9,13 +9,13 @@ import (
 // winTimeZoneIANA maps the common IANA zone names to their Windows
 // time-zone ids (CLDR windowsZones canonical mappings). Windows setup
 // applies unattend TimeZone values verbatim, and evaluation media
-// default to Pacific Time — with qemu's `-rtc base=localtime` the wall
+// default to Pacific Time - with qemu's `-rtc base=localtime` the wall
 // clock then reads correctly but every UTC derivation (TLS validity
 // windows, Kerberos, event timestamps) lands hours off true UTC.
 // Probe-verified on the win10 eval sweep run: clockSkewSec 32398 (the
 // exact CET-vs-Pacific 9h gap) and curl.exe aborting TLS handshakes
 // with rc 35. Only zones whose Windows counterpart genuinely exists
-// ship here; unknown hosts simply omit the element (media default —
+// ship here; unknown hosts simply omit the element (media default -
 // never worse than the pre-fix behaviour).
 var winTimeZoneIANA = map[string]string{
 	"UTC":                            "UTC",
@@ -107,7 +107,7 @@ func xmlEscape(s string) string {
 // winNetBIOSName coerces an arbitrary hostname into the shape Windows
 // setup accepts for ComputerName: at most 15 bytes, letters/digits/
 // hyphens only, not all digits, no leading or trailing hyphen. Setup
-// hard-fails the offlineServicing pass otherwise — a VM named e.g.
+// hard-fails the offlineServicing pass otherwise - a VM named e.g.
 // "windows-server-2019" (19 chars) dies at first boot with "Windows
 // could not apply unattend settings during pass [offlineServicing]"
 // and sits on a modal dialog until the install watchdog times out.
@@ -158,7 +158,7 @@ func winAllDigits(s string) bool {
 	return true
 }
 
-// winPassword resolves the account password for the unattend file —
+// winPassword resolves the account password for the unattend file -
 // Windows (and especially Server) enforces complexity, so an empty
 // profile password gets a compliant default rather than a weak one
 // that would make the specialize pass fail silently.
@@ -192,7 +192,7 @@ func winCulture(lang string) (culture, langID string) {
 // directory flavour used in the unattend DriverPaths.
 func winDriverDir(osName, release string) string {
 	if osName == "windows-server" {
-		// virtio-win server dirs are 2kXX (no 'w' prefix — that is the
+		// virtio-win server dirs are 2kXX (no 'w' prefix - that is the
 		// client flavour w10/w11). Verified against virtio-win.iso.
 		switch release {
 		case "2025":
@@ -213,7 +213,7 @@ func winDriverDir(osName, release string) string {
 
 // winDriverPaths emits the DriverPaths entries. Windows assigns
 // optical-drive letters by device-enumeration order, which shifts
-// with the media mix (install ISO, virtio-win, unattended.iso) — a
+// with the media mix (install ISO, virtio-win, unattended.iso) - a
 // single hardcoded letter silently drops every virtio driver when it
 // guesses wrong. Only virtio-win.iso carries these directories, so
 // listing each driver under every plausible letter (D:–H:) costs a
@@ -245,14 +245,14 @@ func winDriverPaths(drv string) string {
 
 // renderAutounattend adapts quickget-vm's proven template: profile
 // identity/locale substituted, virtio DriverPaths kept (the installer
-// disk is virtio — without these the setup sees no target disk), and
+// disk is virtio - without these the setup sees no target disk), and
 // FirstLogonCommands extended to bring up OpenSSH before powering
-// off — the qemu exit is the run's install-complete signal.
+// off - the qemu exit is the run's install-complete signal.
 func renderAutounattend(p *Profile, pubkey string) string {
 	return renderAutounattendVariant(p, pubkey, false)
 }
 
-// renderAutounattendBIOS is the MBR/BIOS variant — required when the
+// renderAutounattendBIOS is the MBR/BIOS variant - required when the
 // run boots SeaBIOS (TCG Windows Server: OVMF's optical boot times
 // out under emulation, a documented QEMU+OVMF bug). GPT partition
 // types (EFI/MSR) are meaningless on MBR and Setup would refuse the
@@ -318,7 +318,7 @@ const autounattendDiskUEFI = `      <DiskConfiguration>
       </DiskConfiguration>`
 
 // autounattendDiskMBR is the BIOS layout: WinRE + System Reserved +
-// Windows — no EFI/MSR (GPT-only types), no TypeID GUIDs.
+// Windows - no EFI/MSR (GPT-only types), no TypeID GUIDs.
 const autounattendDiskMBR = `      <DiskConfiguration>
         <Disk wcm:action="add">
           <DiskID>0</DiskID>
@@ -375,7 +375,7 @@ func renderAutounattendVariant(p *Profile, pubkey string, bios bool) string {
 	pass := xmlEscape(winPassword(p))
 	host := xmlEscape(winNetBIOSName(p.Identity.Hostname))
 	pubkey = strings.TrimSpace(pubkey)
-	// Eval media is single-edition and pre-licensed — an explicit
+	// Eval media is single-edition and pre-licensed - an explicit
 	// product key mismatches the image and aborts setup, exactly the
 	// reason server evals omit it.
 	specKey := ""
@@ -386,7 +386,7 @@ func renderAutounattendVariant(p *Profile, pubkey string, bios bool) string {
 	// Pin the guest zone to the provisioning host's: evaluation media
 	// default to Pacific Time, and with qemu's localtime RTC the UTC
 	// derivations then land hours off (clockSkewSec 32398 and TLS rc 35
-	// in the win10 sweep run). Unknown host zones omit the element —
+	// in the win10 sweep run). Unknown host zones omit the element -
 	// the media default is never worse than pre-fix behaviour.
 	tz := ""
 	if hostTZ := winHostTimeZone(); hostTZ != "" {
@@ -538,7 +538,7 @@ func renderAutounattendVariant(p *Profile, pubkey string, bios bool) string {
         </SynchronousCommand>
         <SynchronousCommand wcm:action="add">
           <CommandLine>shutdown /s /t 5 /f</CommandLine>
-          <Description>Safety poweroff — only fires if the chain script never ran (synchronous ordering means the chain's own shutdown wins otherwise)</Description>
+          <Description>Safety poweroff - only fires if the chain script never ran (synchronous ordering means the chain's own shutdown wins otherwise)</Description>
           <Order>3</Order>
         </SynchronousCommand>
       </FirstLogonCommands>
@@ -553,7 +553,7 @@ func renderAutounattendVariant(p *Profile, pubkey string, bios bool) string {
 // filters the setup image list to zero ("No images are available"),
 // while an empty <Key/> is an invalid value that aborts setup with
 // "cannot find the Microsoft Software License Terms". Omit the element
-// — InstallFrom selects the image and eval needs no key.
+// - InstallFrom selects the image and eval needs no key.
 func winUserDataKey(osName, release string, eval bool) string {
 	if osName == "windows-server" || eval {
 		return ""
@@ -571,8 +571,8 @@ func winUserDataKey(osName, release string, eval bool) string {
 // mega-commands. Three independent transport failures motivated the
 // move: a powershell -Command assignment lost "$p" tokens through the
 // cmd->powershell handoff, a cmd.exe redirect group produced no file
-// at all, and the connectivity-gated self-healing loop — correct in
-// isolation, probe-verified — still shipped no artifacts on Server
+// at all, and the connectivity-gated self-healing loop - correct in
+// isolation, probe-verified - still shipped no artifacts on Server
 // 2019's e2e with no observability into which clause died. A -File
 // invocation carries no cmd quoting surface at all, and the transcript
 // makes the next failure self-evidencing at C:\provision-chain.log.
@@ -587,31 +587,31 @@ func winProvisionChainScript(p *Profile, pubkey string) string {
 	_ = p
 	return `Start-Transcript -Path C:\provision-chain.log -Force | Out-Null
 Write-Output "chain: start"
-# Connectivity-gated self-healing OpenSSH install — same contract as
+# Connectivity-gated self-healing OpenSSH install - same contract as
 # the former inline loop: never burn iterations while the network is
 # still converging, loop the whole dance until sshd actually exists.
 $installed = $false
 for($i=0; $i -lt 90 -and -not $installed; $i++){
   if(Get-Service sshd -ErrorAction SilentlyContinue){ $installed = $true; break }
   if(-not (Test-NetConnection github.com -Port 443 -InformationLevel Quiet -WarningAction SilentlyContinue)){
-    Write-Output "chain: iter $i — network not ready"
+    Write-Output "chain: iter $i - network not ready"
     Start-Sleep -Seconds 10
     continue
   }
   try{
     if(-not (Test-Path C:\openssh.msi) -or (Get-Item C:\openssh.msi).Length -lt 1000000){
-      Write-Output "chain: iter $i — downloading openssh msi"
+      Write-Output "chain: iter $i - downloading openssh msi"
       Invoke-WebRequest -Uri 'https://github.com/PowerShell/Win32-OpenSSH/releases/download/v9.8.3.0p2-Preview/OpenSSH-Win64-v9.8.3.0.msi' -OutFile C:\openssh.msi -UseBasicParsing -TimeoutSec 60
     }
     if((Get-Item C:\openssh.msi).Length -gt 1000000){
-      Write-Output "chain: iter $i — msiexec install pass"
+      Write-Output "chain: iter $i - msiexec install pass"
       Start-Process msiexec -ArgumentList '/i C:\openssh.msi /qn /norestart /L*v C:\openssh-install.log' -Wait
     }
     if(Test-Path 'C:\Program Files\OpenSSH\ssh-keygen.exe'){
       & 'C:\Program Files\OpenSSH\ssh-keygen.exe' -A
     }
   }catch{
-    Write-Output "chain: iter $i — error: $($_.Exception.Message)"
+    Write-Output "chain: iter $i - error: $($_.Exception.Message)"
   }
   if(Get-Service sshd -ErrorAction SilentlyContinue){
     $installed = $true
@@ -619,7 +619,7 @@ for($i=0; $i -lt 90 -and -not $installed; $i++){
     Start-Sleep -Seconds 10
   }
 }
-Write-Output "chain: openssh loop done — installed=$installed"
+Write-Output "chain: openssh loop done - installed=$installed"
 New-NetFirewallRule -Name sshd -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 -ErrorAction SilentlyContinue | Out-Null
 for($i=0; $i -lt 240 -and -not (Get-Service sshd -ErrorAction SilentlyContinue); $i++){ Start-Sleep -Seconds 2 }
 Set-Service sshd -StartupType Automatic -ErrorAction SilentlyContinue
@@ -633,7 +633,7 @@ Set-Content -LiteralPath 'C:\ProgramData\ssh\administrators_authorized_keys' -Va
 ) -Encoding ascii
 icacls 'C:\ProgramData\ssh\administrators_authorized_keys' /inheritance:r /grant '*S-1-5-32-544:F' /grant '*S-1-5-18:F' | Out-Null
 cmd /c net accounts /maxpwage:unlimited | Out-Null
-Write-Output "chain: complete — powering off"
+Write-Output "chain: complete - powering off"
 Stop-Transcript | Out-Null
 shutdown /s /t 5 /f
 `
@@ -658,7 +658,7 @@ func winInstallFrom(osName string) string {
           </InstallFrom>`
 }
 
-// winProductKey picks the KMS client-setup key for the edition —
+// winProductKey picks the KMS client-setup key for the edition -
 // these are Microsoft's documented GVLK keys (no activation, they
 // only let setup proceed; the user activates their own licence).
 func winProductKey(osName, release string) string {
