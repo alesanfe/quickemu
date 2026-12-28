@@ -565,7 +565,6 @@ func winUserDataKey(osName, release string, eval bool) string {
         </ProductKey>`
 }
 
-
 // winProvisionChainScript renders the provisioning chain as a .ps1
 // carried on the unattended.iso, replacing the inline FirstLogon
 // mega-commands. Three independent transport failures motivated the
@@ -638,7 +637,6 @@ Stop-Transcript | Out-Null
 shutdown /s /t 5 /f
 `
 }
-
 
 // winInstallFrom pins the image index on server eval media. Without
 // it, Setup filters the edition list by the GVLK product key (volume
