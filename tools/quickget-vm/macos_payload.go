@@ -486,6 +486,12 @@ func macosFetchInstallPayload(release, dir string) int {
 		}
 		return 0
 	}
+	// Delisted releases skip the catalog round-trip entirely —
+	// probe-verified dead in every index, their installers ride the
+	// direct-download rescue instead.
+	if _, legacy := macosLegacyDirect[release]; legacy {
+		return macosLegacyPayload(release, dir)
+	}
 	fmt.Printf("Resolving %s installer product in sucatalog\n", release)
 	cat, err := sucatalogFetch(catName)
 	if err != nil {

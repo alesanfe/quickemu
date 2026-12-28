@@ -5,6 +5,19 @@ Versioning follows the structured-contract version in `schemas/v1/`.
 
 ## Unreleased
 
+### Fixed — legacy macOS installers rescued (lion..sierra)
+
+- Apple purged every pre-High-Sierra installer product from the
+  software-update catalog between September and November 2019, and
+  the catalog purge is terminal (payloads are deleted server-side,
+  not just delisted) — quickget could no longer fetch lion,
+  mountainlion, mavericks, yosemite, elcapitan or sierra at all.
+  quickget-vm now falls back to the direct-download installers Apple
+  still serves (the HT211683 dmg re-releases, plus the archived App
+  Store zip for mavericks), peeling dmg/xar/zip container layers down
+  to the InstallESD.dmg payload with a pure-Go xar reader, and pins
+  the extracted payload sha1 end-to-end.
+
 ### Added — lifecycle hooks (QE-438)
 
 - **Four conf keys run shell commands at lifecycle points**:
