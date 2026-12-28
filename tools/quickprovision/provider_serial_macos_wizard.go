@@ -267,16 +267,18 @@ func macWizardInstallCommand(sizeGB string) string {
 			`echo "QSCMD disk=$d"; `+
 			`[ -n "$d" ] && diskutil eraseDisk JHFS+ MACOS "$d"; `+
 			`sleep 2; `+
-			// Launch InstallAssistant detached (nohup) so it survives the
-			// shells below, then quit BOTH covering apps: direct exec does
+			// Launch InstallAssistant detached so it survives the shells
+			// below, then quit BOTH covering apps: direct exec does
 			// not activate a GUI app the way LaunchServices/`open` does,
 			// so the wizard only takes keyboard focus once it is the sole
 			// frontmost window. usb-tablet never reaches this guest and
 			// osascript/open are absent from the minimal BaseSystem, so a
 			// lone window is the only reliable focus path.
-			`nohup "$a/Contents/MacOS/InstallAssistant" >/tmp/ia.log 2>&1 & `+
+			`"$a/Contents/MacOS/InstallAssistant" >/tmp/ia.log 2>&1 & disown; `+
 			`sleep 5; killall Terminal 2>/dev/null; `+
-			`killall "macOS Utilities" 2>/dev/null`,
+			`killall "macOS Utilities" 2>/dev/null; `+
+			`kill $(ps ax 2>/dev/null | awk `+
+			`'/Terminal\.app|Utilities\.app/ && !/awk/{print $1}') 2>/dev/null`,
 		sizeGB)
 }
 

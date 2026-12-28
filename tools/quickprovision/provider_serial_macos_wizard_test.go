@@ -133,6 +133,19 @@ func TestMacWizardInstallCommand(t *testing.T) {
 	if strings.Contains(cmd, "startosinstall") {
 		t.Errorf("wizard command references startosinstall:\n%s", cmd)
 	}
+	// nohup and killall are absent from the recoveryOS BaseSystem —
+	// probe-verified on a live mojave guest: the install never
+	// launched ("nohup: command not found" in ia.log) and the case
+	// burned the whole timeout on a bare disk. disown is a bash
+	// builtin; the ps|awk sweep covers the killall gap.
+	if strings.Contains(cmd, "nohup") {
+		t.Errorf("wizard command uses nohup — absent from recoveryOS:\n%s", cmd)
+	}
+	for _, want := range []string{"& disown", "ps ax", "Terminal\\.app|Utilities\\.app"} {
+		if !strings.Contains(cmd, want) {
+			t.Errorf("wizard command missing %q:\n%s", want, cmd)
+		}
+	}
 	if strings.Contains(cmd, "disk0") {
 		t.Errorf("wizard command hardcodes disk0:\n%s", cmd)
 	}
