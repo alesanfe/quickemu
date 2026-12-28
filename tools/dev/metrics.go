@@ -129,7 +129,18 @@ func countSpecs(r string) int {
 }
 
 func countCatalogOS(r string) int {
-	out, err := execCommand(filepath.Join(r, "bin", "quickget"), "--list").Output()
+	// QUICKGET_OFFLINE pins the count to the static catalog: --list
+	// otherwise folds in live-scraped releases/editions, so the metric
+	// would measure upstream network reachability (CI runner egress,
+	// github rate limits) rather than the product's catalog breadth.
+	// Network health is catalog-health.yml's job; the trend gate must
+	// be deterministic.
+	cmd := execCommand(filepath.Join(r, "bin", "quickget"), "--list")
+	if cmd.Env == nil {
+		cmd.Env = os.Environ()
+	}
+	cmd.Env = append(cmd.Env, "QUICKGET_OFFLINE=1")
+	out, err := cmd.Output()
 	if err != nil {
 		return 0
 	}

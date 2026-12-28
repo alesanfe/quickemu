@@ -72,6 +72,28 @@ func TestCsvRows(t *testing.T) {
 	}
 }
 
+// TestOfflineMode: QUICKGET_OFFLINE=1 makes the default live
+// resolvers answer nil without forking the catalog sibling, so list
+// output is deterministic and network-independent. The seams are
+// still the package defaults here — sibling tests restore them via
+// t.Cleanup in sequential flow.
+func TestOfflineMode(t *testing.T) {
+	t.Setenv("QUICKGET_OFFLINE", "1")
+	if !offlineMode() {
+		t.Fatal("offlineMode false with QUICKGET_OFFLINE=1")
+	}
+	if got := liveReleasesAll(); got != nil {
+		t.Fatalf("offline liveReleasesAll = %v", got)
+	}
+	if got := liveEditionsAll(); got != nil {
+		t.Fatalf("offline liveEditionsAll = %v", got)
+	}
+	t.Setenv("QUICKGET_OFFLINE", "0")
+	if offlineMode() {
+		t.Fatal("offlineMode true with QUICKGET_OFFLINE=0")
+	}
+}
+
 // TestCsvRowsLive: releases-all output drives the row set — an OS
 // with empty static releases but live-scraped ones must appear, a
 // live superset replaces the static list, and a missing map entry

@@ -3,3 +3,4 @@
 {"timestamp":"2026-10-27T10:20:55Z","commit":"acdcbdf","branch":"master","coverage_bash":"62%","spec_files":"82","catalog_os":"755","run":"test"}
 {"branch":"master","catalog_os":"1561","commit":"b7b9dc8","coverage_go":"80%","spec_files":"99","timestamp":"2026-10-30T13:12:07Z"}
 {"branch":"master","catalog_os":"2007","commit":"a20f8726","coverage_go":"71%","rebaseline":"post-composition-change","spec_files":"421","timestamp":"2026-12-25T09:54:56Z"}
+{"branch":"master","catalog_os":"1567","commit":"026c514f","coverage_go":"na","rebaseline":"offline-deterministic-catalog-count","spec_files":"425","timestamp":"2026-12-28T22:58:48Z"}

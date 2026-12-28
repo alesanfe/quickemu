@@ -35,6 +35,13 @@ func iconFunc(osName string) string {
 // (30s), so 60s covers the slowest legit run with margin.
 const releasesAllTimeout = 60 * time.Second
 
+// offlineMode reports QUICKGET_OFFLINE=1 — the list paths skip live
+// scrape overrides and answer from the static catalog only. Besides
+// offline operation this gives callers that need a deterministic,
+// network-independent answer (the dev metrics trend gate) a supported
+// way to get one.
+func offlineMode() bool { return os.Getenv("QUICKGET_OFFLINE") == "1" }
+
 // liveReleasesAll resolves merged static+live release lists for the
 // whole catalog in one `quickget-catalog releases-all` process —
 // scrape:true entries (artixlinux, pureos, slitaz, …) have empty
@@ -43,6 +50,9 @@ const releasesAllTimeout = 60 * time.Second
 // the static Entry.Releases (offline, old sibling binary, timeout).
 // Var seam: tests stub it instead of forking the tool.
 var liveReleasesAll = func() map[string][]string {
+	if offlineMode() {
+		return nil
+	}
 	out, err := qelib.ToolT("quickget-catalog", releasesAllTimeout, nil, "releases-all")
 	if err != nil {
 		return nil
@@ -117,6 +127,9 @@ var liveEditionVariants = func() map[string]editionVariant {
 // instead of a single blank one. Nil → csvRows falls back to the
 // static Entry.Editions. Var seam: tests stub it.
 var liveEditionsAll = func() map[string][]string {
+	if offlineMode() {
+		return nil
+	}
 	out, err := qelib.ToolT("quickget-catalog", releasesAllTimeout, nil, "editions-all")
 	if err != nil {
 		return nil
