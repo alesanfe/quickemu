@@ -263,9 +263,12 @@ func metricTrend() int {
 	}
 	defer f.Close()
 	series := map[string][]float64{}
+	seriesRow := map[string][]int{}
+	rebaseRows := map[int]bool{}
 	var rows int
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	rowIdx := 0
 	for sc.Scan() {
 		l := strings.TrimSpace(sc.Text())
 		if l == "" {
@@ -276,14 +279,19 @@ func metricTrend() int {
 		if json.Unmarshal([]byte(l), &rec) != nil {
 			continue
 		}
+		if _, ok := rec["rebaseline"]; ok {
+			rebaseRows[rowIdx] = true
+		}
 		for k, v := range rec {
 			if k == "timestamp" || k == "commit" || k == "branch" || k == "run" {
 				continue
 			}
 			if f := num(v); f != nil {
 				series[k] = append(series[k], *f)
+				seriesRow[k] = append(seriesRow[k], rowIdx)
 			}
 		}
+		rowIdx++
 	}
 	if rows < 2 {
 		fmt.Println("need >=2 records for trend")
@@ -310,15 +318,24 @@ func metricTrend() int {
 		first, last := vs[len(vs)-2], vs[len(vs)-1]
 		delta := last - first
 		mark := byte('=')
+		note := ""
 		if delta > 0 {
 			mark = '+'
 		} else if delta < 0 {
 			mark = '-'
 			if growMetrics[k] {
-				regress = 1
+				// A drop landing ON a rebaseline row is the deliberate
+				// human reset the series design calls for — the fresh
+				// floor against which future records are compared — not
+				// a regression. Flag it, don't fail it.
+				if rebaseRows[seriesRow[k][len(seriesRow[k])-1]] {
+					note = " (rebaselined)"
+				} else {
+					regress = 1
+				}
 			}
 		}
-		fmt.Printf("%c %s: %g -> %g (%+g)\n", mark, k, first, last, delta)
+		fmt.Printf("%c %s: %g -> %g (%+g)%s\n", mark, k, first, last, delta, note)
 	}
 	return regress
 }

@@ -216,6 +216,48 @@ func TestMetricTrendSeries(t *testing.T) {
 	}
 }
 
+func TestMetricTrendRebaseline(t *testing.T) {
+	write := func(rows ...string) {
+		f := filepath.Join(t.TempDir(), "history.jsonl")
+		body := strings.Join(rows, "\n") + "\n"
+		if err := os.WriteFile(f, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("QEDEV_HISTORY", f)
+	}
+
+	t.Run("drop on rebaseline row is not a regression", func(t *testing.T) {
+		write(
+			`{"commit":"a","coverage_go":"80"}`,
+			`{"commit":"b","coverage_go":"71","rebaseline":"post-composition-change"}`,
+		)
+		if rc := metricTrend(); rc != 0 {
+			t.Fatalf("rc=%d — drop landing on a rebaseline row must not regress", rc)
+		}
+	})
+
+	t.Run("drop without rebaseline is a regression", func(t *testing.T) {
+		write(
+			`{"commit":"a","coverage_go":"80"}`,
+			`{"commit":"b","coverage_go":"71"}`,
+		)
+		if rc := metricTrend(); rc != 1 {
+			t.Fatalf("rc=%d — plain coverage drop must regress", rc)
+		}
+	})
+
+	t.Run("rebaseline does not immunise later measurements", func(t *testing.T) {
+		write(
+			`{"commit":"a","coverage_go":"80"}`,
+			`{"commit":"b","coverage_go":"71","rebaseline":"x"}`,
+			`{"commit":"c","coverage_go":"60"}`,
+		)
+		if rc := metricTrend(); rc != 1 {
+			t.Fatalf("rc=%d — drop after the rebaseline row is a real regression", rc)
+		}
+	})
+}
+
 func TestIsMainAndGoTool(t *testing.T) {
 	stubExec(t, "main", 0)
 	if !isMain(t.TempDir()) {
