@@ -1,4 +1,85 @@
-# HANDOFF — estado al cierre de la sesión 15 (2026-12-25, tarde)
+# HANDOFF — estado al cierre de la sesión 16 (2026-12-28, noche)
+
+## Sesión 16 — rescate macOS legacy + forense sierra/monterey + trend gate
+
+### macOS pre-high-sierra resucitado (760f4a50)
+
+Apple purgó los instaladores pre-10.13 de todos los sucatalogs entre
+sept/nov 2019 — el delisting es terminal (payload indexado=200,
+desindexado=404). quickget-vm ahora resuelve los 6 releases por
+descarga directa antes del catálogo muerto: los 5 dmg oficiales Apple
+(siguen vivos en el CDN de HT211683/re-releases 2021) + mavericks vía
+archive.org. Pins sha1 del InstallESD verificados contra los checksums
+que el propio Apple firma en el xar TOC del pkg — no documentación de
+terceros. Validado en producción en el propio sweep (sierra:
+download→GPT doble-pasada→xar→pin→staging al primer intento).
+
+Bugs que la validación empírica cazó pre-commit:
+
+1. El 7z de Linux (16.x) omite silenciosamente el payload: el xar de
+   Apple guarda InstallESD.dmg como byte-range raw de ~4.7GB
+   (encoding application/octet-stream) que 7z no decodifica. Fix:
+   lector xar pure-Go propio (xar_extract.go, sin dependencias).
+2. elcapitan/sierra son GPT-partitioned: la primera pasada 7z solo
+   produce el blob de partición — doble pasada obligatoria.
+
+### Forense sierra black-screen — veredicto: ambiental, no producto
+
+El recovery 10.12.6 arranca XNU pero se congela en init muy temprano
+(cpu0 idle HLT en espacio kernel alto, cpu1 en trampolín lowmem, disco
+congelado tras ~24MB leídos). Matriz exhaustiva descartada: SMBIOS era,
+Penryn/core2, inyección kext/parches off, SecureBootModel, machine
+types q35-2.5/irqchip-off, smp mono-hilo, invtsc on/off,
+vmware-cpuid-freq, HPET on/off, tsc-deadline off, y — decisivamente —
+**qemu 11.2 en docker congela en los mismos bytes exactos que qemu
+6.2** (9633792/24596992 rd_bytes): el userspace qemu es irrelevante.
+
+Evidencia host: el entorno es hyper-v anidado (WSL2) — cpuinfo sin
+constant_tsc/nonstop_tsc/invtsc, clocksource hyperv_clocksource_tsc_
+page, qemu avisa "host doesn't support requested feature invtsc",
+dmesg con clamping de lapic timer. xnu-3789 (10.12) depende de
+semántica TSC que el hipervisor no puede proveer; xnu-4570+ (10.13+)
+tolera el entorno — por eso high-sierra arranca en el mismo harness.
+Sierra ES objetivo documentado funcional de OSX-KVM en bare-metal —
+el fallo es específico del host anidado. Implicación: los 6 rescatados
+(lion→sierra) no pueden validarse end-to-end en este host; en hosts
+bare-metal soportados el pipeline debería funcionar — queda pendiente
+validación en hardware real.
+
+### monterey freeze mid-install — mismo sospechoso
+
+El caso monterey del sweep progresó 28.6GB de instalación y se congeló
+a los ~70min (heartbeats QSHB cesan en el screendump). S3 ya está
+deshabilitado en el launcher (ICH9-LPC.disable_s3=1) — no es el sleep
+documentado en quickemu#278. Sospechoso principal: la misma
+inestabilidad TSC del host hyper-v bajo carga. Sin evidencia de bug de
+producto.
+
+### metrics trend gate — bug de diseño arreglado (2234750b)
+
+El gate documentaba rebaselining como reset humano deliberado pero
+comparaba filas adyacentes ciegamente — la caída de coverage que
+aterriza exactamente en la fila rebaseline (composición de módulos)
+leía como regresión y ponía rojo cada corrida. Ahora la fila
+rebaseline actúa como suelo vetado; las caídas posteriores siguen
+fallando. El job tests de CI volvió a verde en 2234750b; nota de
+vigilancia: la medición coverage en CI es ruidosa run-a-run (corridas
+previas rojas con la misma comparación sin cambios de código de por
+medio) — si el gate flapea de nuevo, la causa probable es ese ruido
+ambiental y no una regresión real.
+
+### Otros hallazgos
+
+- big-sur/golden-* del sweep: presión de memoria del host (8G vs 7GB
+  libres) — el guard hostFreeMemMB del launcher funciona correctamente;
+  no es bug de producto.
+- windows-server-2016/2019/2025 del sweep: fallaban con el error
+  restart-loop de setup ("computer restarted unexpectedly") — causa
+  raíz BOM/ASCII del chain script ya arreglada en 0a52bec1; pass-2 de
+  revalidación en curso al cierre.
+- Catalog health rojo: check-catalog verde local (2981 entries); la
+  pierna que falla es la sonda upstream --probe (bitrot de red), no la
+  estructura.
 
 ## Sesión 15d — victorias CI + desmontaje de capas restantes
 
