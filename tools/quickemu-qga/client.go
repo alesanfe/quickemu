@@ -263,10 +263,13 @@ func (cl *Client) Execute(ctx context.Context, cmd string, args map[string]any) 
 
 	cl.seq++
 	id := fmt.Sprintf("qga-%d", cl.seq)
-	if err := cl.writeReq(cmd, args, id); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrAgentUnreachable, err)
-	}
 
+	// The deadline must be armed BEFORE the write: writeReq otherwise
+	// runs against whatever deadline the previous roundtrip left on
+	// the conn, and a write that starts after that stale deadline (or
+	// crosses it mid-payload) fails spuriously — the op never even got
+	// its own budget. One deadline covers the whole exchange, write
+	// and read alike.
 	deadline := time.Now().Add(cl.timeout)
 	if dl, ok := ctx.Deadline(); ok && dl.Before(deadline) {
 		deadline = dl
@@ -274,9 +277,23 @@ func (cl *Client) Execute(ctx context.Context, cmd string, args map[string]any) 
 	cl.c.SetDeadline(deadline)
 	if ctx.Done() != nil {
 		stop := context.AfterFunc(ctx, func() {
-			cl.c.SetDeadline(time.Now()) // force blocked Read to fail
+			cl.c.SetDeadline(time.Now()) // force blocked Read/Write to fail
 		})
 		defer stop()
+	}
+	if err := cl.writeReq(cmd, args, id); err != nil {
+		// A timeout here is the caller's budget firing mid-write —
+		// classify it like the read path does: ErrTimeout, not the
+		// agent being unreachable.
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("%w: %v", ErrTimeout, ctx.Err())
+		default:
+		}
+		if isTimeout(err) {
+			return nil, fmt.Errorf("%w: %s", ErrTimeout, cmd)
+		}
+		return nil, fmt.Errorf("%w: %v", ErrAgentUnreachable, err)
 	}
 	for skipped := 0; skipped < 64; skipped++ {
 		m, err := cl.readMsg()

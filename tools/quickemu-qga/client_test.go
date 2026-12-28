@@ -38,6 +38,25 @@ func TestDialHandshakeAndPing(t *testing.T) {
 	}
 }
 
+// A completed op leaves its deadline armed on the conn; the next op
+// must overwrite it before writing. Before Execute armed the deadline
+// ahead of writeReq, an op starting after the previous op's deadline
+// had already passed saw its write fail immediately — spuriously,
+// with its full budget untouched.
+func TestExecuteNoDeadlineLeakAcrossOps(t *testing.T) {
+	srv := qgatest.Serve(t, qgatest.Static(nil))
+	cl := dial(t, srv.Sock, 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	if _, err := cl.Execute(ctx, "guest-ping", nil); err != nil {
+		t.Fatalf("first op: %v", err)
+	}
+	cancel()
+	time.Sleep(150 * time.Millisecond) // let the first op's deadline pass
+	if _, err := cl.Execute(context.Background(), "guest-ping", nil); err != nil {
+		t.Fatalf("stale deadline poisoned the second op: %v", err)
+	}
+}
+
 func TestDialSocketMissing(t *testing.T) {
 	_, err := Dial(filepath.Join(t.TempDir(), "nope.sock"), time.Second)
 	if !errors.Is(err, ErrSocketMissing) {
