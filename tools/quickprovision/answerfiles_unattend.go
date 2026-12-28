@@ -586,6 +586,11 @@ func winProvisionChainScript(p *Profile, pubkey string) string {
 	_ = p
 	return `Start-Transcript -Path C:\provision-chain.log -Force | Out-Null
 Write-Output "chain: start"
+# Server 2016-era PowerShell 5.1 negotiates TLS 1.0/1.1 by default and
+# every HTTPS fetch dies with "Could not create SSL/TLS secure channel"
+# against endpoints that require TLS 1.2+ (github.com and the mirrors
+# it redirects to). Opt the session into TLS 1.2 before any download.
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 # Connectivity-gated self-healing OpenSSH install - same contract as
 # the former inline loop: never burn iterations while the network is
 # still converging, loop the whole dance until sshd actually exists.

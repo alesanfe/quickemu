@@ -37,6 +37,11 @@ func TestWinProvisionChainScriptContent(t *testing.T) {
 		// The transcript is the whole point — the next failure must
 		// be self-evidencing from the guest.
 		"Start-Transcript -Path C:\\provision-chain.log",
+		// TLS 1.2 opt-in — probe-verified on the server-2016 pass-2
+		// run: PS 5.1 defaults to TLS 1.0/1.1 and every github fetch
+		// died with "Could not create SSL/TLS secure channel", the
+		// loop burned all 90 iterations and sshd never existed.
+		"[Net.SecurityProtocolType]::Tls12",
 		// Self-healing loop contract: iterate until sshd exists.
 		"if(Get-Service sshd -ErrorAction SilentlyContinue){ $installed = $true; break }",
 		// Remaining chain steps.
