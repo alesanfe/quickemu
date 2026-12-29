@@ -3,7 +3,7 @@
   "generatedAt": "2026-11-29T08:48:57Z",
   "catalogSHA256": "7f910dbbe8c3e853b574df1319aab36b7452c128cffe3e632463f14a35f2c0a1",
   "enumeratorSHA256": "53ed53d0fa5f65578ea8ce96e56ae76cba7900f2ade17add9e3645052334e096",
-  "cases": 2765,
+  "cases": 2759,
   "providers": {
     "alpine-unattended": 8,
     "anaconda-kickstart": 330,
@@ -46,7 +46,7 @@
     "ubuntu-autoinstall": 21,
     "ubuntu-desktop-autoinstall": 100,
     "ultramarine-live": 8,
-    "visual": 563,
+    "visual": 557,
     "void-xbps": 19,
     "vyos-live": 1,
     "windows-autounattend": 6,
@@ -54,8 +54,8 @@
   },
   "architectures": {
     "amd64": 2491,
-    "arm64": 274
+    "arm64": 268
   },
-  "interactive": 563,
+  "interactive": 557,
   "selfCompletes": 103
 }

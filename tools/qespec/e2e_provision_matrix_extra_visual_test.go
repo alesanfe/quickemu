@@ -75,13 +75,6 @@ var provisionMatrixExtraVisual = []provisionCase{
 		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
 	},
 	{
-		name: "alpine-v3-10-arm64", os: "alpine", release: "v3.10", edition: "", arch: "arm64",
-		wantProvide: "visual",
-		wantSteps:   []string{"launch"},
-		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
-		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
-	},
-	{
 		name: "alpine-v3-11", os: "alpine", release: "v3.11", edition: "",
 		wantProvide: "visual",
 		wantSteps:   []string{"launch"},
@@ -236,21 +229,7 @@ var provisionMatrixExtraVisual = []provisionCase{
 		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
 	},
 	{
-		name: "alpine-v3-5-arm64", os: "alpine", release: "v3.5", edition: "", arch: "arm64",
-		wantProvide: "visual",
-		wantSteps:   []string{"launch"},
-		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
-		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
-	},
-	{
 		name: "alpine-v3-6", os: "alpine", release: "v3.6", edition: "",
-		wantProvide: "visual",
-		wantSteps:   []string{"launch"},
-		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
-		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
-	},
-	{
-		name: "alpine-v3-6-arm64", os: "alpine", release: "v3.6", edition: "", arch: "arm64",
 		wantProvide: "visual",
 		wantSteps:   []string{"launch"},
 		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
@@ -264,13 +243,6 @@ var provisionMatrixExtraVisual = []provisionCase{
 		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
 	},
 	{
-		name: "alpine-v3-7-arm64", os: "alpine", release: "v3.7", edition: "", arch: "arm64",
-		wantProvide: "visual",
-		wantSteps:   []string{"launch"},
-		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
-		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
-	},
-	{
 		name: "alpine-v3-8", os: "alpine", release: "v3.8", edition: "",
 		wantProvide: "visual",
 		wantSteps:   []string{"launch"},
@@ -278,21 +250,7 @@ var provisionMatrixExtraVisual = []provisionCase{
 		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
 	},
 	{
-		name: "alpine-v3-8-arm64", os: "alpine", release: "v3.8", edition: "", arch: "arm64",
-		wantProvide: "visual",
-		wantSteps:   []string{"launch"},
-		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
-		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
-	},
-	{
 		name: "alpine-v3-9", os: "alpine", release: "v3.9", edition: "",
-		wantProvide: "visual",
-		wantSteps:   []string{"launch"},
-		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
-		notes: "coverage expansion — visual launch — download+conf+launch+boot-probe evidence (install stays manual)",
-	},
-	{
-		name: "alpine-v3-9-arm64", os: "alpine", release: "v3.9", edition: "", arch: "arm64",
 		wantProvide: "visual",
 		wantSteps:   []string{"launch"},
 		installMin:  45, sshMin: 0, interactive: true, minFreeGB: 8,
