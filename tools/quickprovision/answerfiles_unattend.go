@@ -374,7 +374,6 @@ func renderAutounattendVariant(p *Profile, pubkey string, bios bool) string {
 	user := xmlEscape(p.Identity.Username)
 	pass := xmlEscape(winPassword(p))
 	host := xmlEscape(winNetBIOSName(p.Identity.Hostname))
-	pubkey = strings.TrimSpace(pubkey)
 	// Eval media is single-edition and pre-licensed - an explicit
 	// product key mismatches the image and aborts setup, exactly the
 	// reason server evals omit it.
