@@ -1,4 +1,83 @@
-# HANDOFF — estado al cierre de la sesión 17 (2026-12-28/29, madrugada)
+# HANDOFF — estado al cierre de la sesión 18 (2026-12-29, mañana)
+
+## Sesión 18 — lock race arm64 + capa darwin descubierta + provision matrix
+
+### lock race boot-vs-status — el flake arm64 (bd70f8ba)
+
+`TestLifecycleStartStop` fallaba ~50% en linux-arm64 con "vm is locked
+by another operation". Causa raíz en dos piezas:
+
+1. El boot (`actLaunch`) ejecuta trabajo antes del acquire
+   (machineReconcile, confKV, checkViewer) — ventana de 100-500ms en
+   un runner cargado durante la cual el test ya pollea `--status`.
+2. El protocolo two-phase del lock hacía al writer retroceder ante
+   cualquier reader vivo — pero los writers tienen **1 solo intento**
+   (VM_LOCK_TRIES=1, paridad Bash), así que el retry diseñado nunca
+   ocurría. Un `--status` momentáneo solapando el acquire del boot lo
+   mataba con falso lock-busy. En Bash esto no existía: su lock era
+   mkdir-exclusivo sin backoff de readers.
+
+Fix semántico RW correcto: una vez logrado el mkdir exclusivo, el
+writer **retiene el dir y drena los readers en vuelo** (máx 2s) — los
+readers nuevos ya retroceden solos al ver el claim exclusivo vivo, así
+que el drenaje converge en milisegundos. Contienda writer-writer sigue
+fail-fast. `TestExclusiveWaitsOutTransientSharedReader` falla en 40ms
+contra el código viejo y pasa en 180ms con el fix. Validado en CI:
+linux-arm64 verde en el primer run post-fix.
+
+### fail-fast cascades (a1cf8d7c)
+
+El matrix de plataformas de go.yml heredaba fail-fast:true — una
+pierna fallando (o starvation macos) cancelaba las demás en vuelo;
+arm64 moría a los 7min con qemu corriendo. `fail-fast: false` como el
+resto de workflows del repo.
+
+### La capa darwin — nunca había compilado ni testeado (d4328a79, b11db827, 2ca99e98)
+
+La pierna darwin del CI llevaba semanas sin completar (starvation) —
+y cuando corría, fallaba en compilación. Nadie lo veía. Tres bugs:
+
+- **quickemu-archive**: `int64(st.Bavail) * st.Bsize` no typecheckea
+  en darwin (Bsize uint32 vs int64 linux). quickemu-api ya tenía la
+  conversión correcta.
+- **quickemu-net**: constraint `unix` cubriendo netns/ioctls
+  linux-only — nunca compiló en macOS. Retagged linux, stub `!linux`.
+- **patrón case roto**: `*/qespec` no casa con `tools/qespec/` — la
+  suite linux-only qespec corría en darwin acumulando 15 tests rojos
+  (ELF magic, socket unix 104-byte bajo /var/folders profundos,
+  fingerprint procfs). Todos los fallos eran qespec; los unit tests
+  de los demás módulos pasaban.
+
+Verificado por cross-build GOOS=darwin/arm64+amd64+windows de todos
+los módulos (sweep limpio salvo qespec-windows, tooling sin target).
+
+**Gap darwin documentado, no fixeado**: `qelib.Alive` detecta zombies
+vía /proc — inexistente en macOS, donde un zombie responde kill(0) y
+parece vivo eternamente; `procStartTimeJ` igual. El reclaim de locks
+stale en hosts macOS es más débil (liveness pura). La vía correcta es
+`unix.SysctlKinfoProc` (disponible en vendor) — implementación ciega
+sin tests ejecutables en darwin = riesgo; pendiente con evidencia.
+
+### provision matrix — frontier con evidencia parcial
+
+Fallos sistemáticos del nightly analizados (envFailByOS solo excusa
+openwrt/cirros — el resto es señal real):
+
+- **cirros auth-perms (0.4/0.5)**: evidencia offline de las imágenes
+  publicadas — 0.5.2 lleva `/etc/passwd` 664 root:root (CIS exige
+  ≤644), 0.6.3 lleva 644 (fixeado upstream). cirros-init no ejecuta
+  user-data → imposible de reparar en provision. Excuse era-scoped
+  añadido en envFailByOSRelease (2ca99e98).
+- **ubuntu-cloud fw-active (20.04→25.10 uniforme)**: gap real de
+  producto — el path nocloud (pre-imaged) no provisionaba firewall
+  mientras autoinstall sí. Fix 87e232d2: ufw enable en runcmd con
+  ssh-first, guard command-v, ordering validada contra
+  `cloud-init status --wait` que la cadena ya ejecuta antes de verify.
+- **pendientes sin evidencia** (requieren boot-forensic dedicado):
+  openbsd-8.0 virtio-bound (el check grepea dmesg — posible formato
+  mismatch BSD), opensuse-cloud net-selfname/svc-systemd/logrotate,
+  ubuntu-server-daily-live svc-systemd, cirros-0.5.0 net-link-up,
+  cirros-0.4.0 entropy/net-dns6/disk-discard/fstab-verify.
 
 ## Sesión 17 — cadena Windows curada E2E + CI determinista + qga deadline
 
