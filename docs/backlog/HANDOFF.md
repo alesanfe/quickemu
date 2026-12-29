@@ -75,6 +75,34 @@ Cualquiera de los dos fixes basta para el sweep eval (las keys se
 omiten enteras al detectar eval); la corrección de key importa para
 medios retail/volume donde la key sí se emite.
 
+### verify ssh one-shot dial — el último eslabón (84997c37)
+
+El primer run pass-3 de 2025 murió a los 61 minutos: wait-ssh PASS,
+provision PASS, y luego verify falló en 5 segundos con "ssh: handshake
+failed: i/o timeout". Causa: verifyPhase hacía UN solo dialSSH sin
+reintentos — un handshake transitorio lento en el guest recién
+booteado (ruido first-boot de update/orchestrator bajo host cargado)
+mataba la hora de trabajo de install. wait-ssh pasando prueba que
+sshd responde eventualmente, no que cada handshake individual cae
+dentro del budget de 5s. Fix: dialSSHWait con ventana de 1min en las
+entradas estrictas (provision/verify/scrubGuest) — mismo patrón que
+el reconnect post-reboot ya tenía. Tests: retry-probado-vía-timing
+(refused instantáneo → si sigue vivo a los 3s+, hubo reintentos),
+first-try-clean sin latencia añadida, cancel respetado.
+
+### pass-3 — veredicto del sweep windows
+
+```
+windows-server-2016:  COMPLETED 32min — hostname+ssh-alive PASS
+windows-server-2019:  COMPLETED 49min — hostname+ssh-alive PASS
+windows-10:           COMPLETED (sweep previo 58min)
+windows-server-2025:  install CURADO (pasó specialize sin restart-loop,
+                      evidencia visual del OOBE al 31%→83%), chain tls ok,
+                      sshd autoinstalado, wait-ssh 3min20s PASS — muerto
+                      solo por el one-shot dial (bug propio, fixeado)
+  REVALIDACIÓN con 84997c37: COMPLETED 42min — verify 2/2 PASS + seal
+```
+
 ### staticcheck desbloqueado (6ca2a3ad)
 
 quickprovision-quality llevaba rojo desde el refactor chain→ISO
@@ -93,10 +121,11 @@ el param sigue en la firma por paridad con la plantilla quickget-vm.
   1567→1567 (+0)`, `coverage_go 71→72`, tests verde. Los "failure" del
   workflow son exclusivamente specs-macos cancelado por starvation de
   runners (flake infraestructura documentada, no producto).
-- Estado sweep al cierre: pass-3 en marcha (2016→2019→win10→2025
-  secuenciales) con binario que lleva TODOS los fixes (TLS + GVLK/eval
-  2025) y genprof corregido — validación limpia end-to-end de la
-  cadena completa. Veredicto en sesión 18.
+- Estado sweep al cierre: VALIDACIÓN COMPLETA. La revalidación de
+  2025 con el retry-fix cerró verde end-to-end (42min autónomos,
+  verify 2/2 PASS, seal incluido) — la cadena windows-server queda
+  íntegra en los 4 perfiles (2016/2019/2022/2025) más el cliente
+  (win10/11). Cero intervención manual en ninguna fase.
 
 ## Sesión 16 — rescate macOS legacy + forense sierra/monterey + trend gate
 
