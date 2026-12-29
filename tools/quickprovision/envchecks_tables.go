@@ -13,7 +13,13 @@ var universalChecks = []envCheck{
 	// resolv.conf populated, gateway reachable, a network client
 	// holding a lease. Each probe degrades to 77 when the tool is
 	// absent; the checks themselves are channel/family-independent.
-	{"net-link-up", `if command -v ip >/dev/null 2>&1; then ip -o link show up 2>/dev/null | grep -vq " lo:"; elif command -v ifconfig >/dev/null 2>&1; then ifconfig 2>/dev/null | grep -qE "UP.*(<|,)?RUNNING|flags=[0-9a-f]+<[^>]*UP"; else exit 77; fi`},
+	// busybox ip (cirros, openwrt-era images) does not implement the
+	// -o oneline flag for link objects: 'ip -o link show up' exits 0
+	// with EMPTY output even when interfaces are up, which read as a
+	// false negative. Plain 'ip link show up' prints the same
+	// interface lines on util-linux and busybox alike — the grep only
+	// needs the line content, not the oneline format.
+	{"net-link-up", `if command -v ip >/dev/null 2>&1; then ip link show up 2>/dev/null | grep -vq " lo:"; elif command -v ifconfig >/dev/null 2>&1; then ifconfig 2>/dev/null | grep -qE "UP.*(<|,)?RUNNING|flags=[0-9a-f]+<[^>]*UP"; else exit 77; fi`},
 	{"net-ipaddr", `if command -v ip >/dev/null 2>&1; then ip -o -4 addr show scope global 2>/dev/null | grep -q inet; elif command -v ifconfig >/dev/null 2>&1; then ifconfig 2>/dev/null | grep -E 'inet[[:space:]]+[0-9]+\.' | grep -vE '127\.0\.0\.1' | grep -q .; else exit 77; fi`},
 	{"net-route", `if command -v ip >/dev/null 2>&1; then ip route show default 2>/dev/null | grep -q .; elif command -v netstat >/dev/null 2>&1; then netstat -rn 2>/dev/null | grep -qE "^(default|0\.0\.0\.0)"; elif command -v route >/dev/null 2>&1; then route -n get default >/dev/null 2>&1 || route -n 2>/dev/null | grep -q "^0\.0\.0\.0"; else exit 77; fi`},
 	{"net-dns", `tried=0; rc=77; for attempt in 1 2 3; do for n in example.com www.google.com www.kernel.org; do for c in getent nslookup host drill ping; do command -v "$c" >/dev/null 2>&1 || continue; tried=1; case $c in getent) getent hosts "$n" >/dev/null 2>&1;; nslookup) nslookup "$n" >/dev/null 2>&1;; host) host -W3 "$n" >/dev/null 2>&1;; drill) drill "$n" >/dev/null 2>&1;; ping) ping -c1 "$n" >/dev/null 2>&1;; esac; rc=$?; [ $rc -eq 0 ] && exit 0; done; done; sleep 1; done; [ $tried = 1 ] || exit 77; exit $rc`},
