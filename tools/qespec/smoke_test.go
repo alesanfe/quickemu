@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -80,18 +81,36 @@ var smokeContracts = []struct {
 	}},
 }
 
-// TestSmokeContract probes every shipped binary: ELF magic (the
-// suite is Linux-only — helpers already require /proc and unix
-// sockets), then each canonical flag must exit 0, print something,
-// and contain the expected marker when one is declared.
+// TestSmokeContract probes every shipped binary: the host-native
+// executable magic first (ELF on linux, Mach-O on darwin — the suite
+// is primarily linux-oriented, but this probe is portable), then
+// each canonical flag must exit 0, print something, and contain the
+// expected marker when one is declared.
 func TestSmokeContract(t *testing.T) {
+	// Mach-O magics: 0xfeedface (32-bit), 0xfeedfacf (64-bit) and
+	// the fat-binary 0xcafebabe — all big-endian, unlike ELF's
+	// byte-order-independent \x7fELF header.
+	wantMagic := [][]byte{{'\x7f', 'E', 'L', 'F'}}
+	if runtime.GOOS == "darwin" {
+		wantMagic = [][]byte{
+			{0xfe, 0xed, 0xfa, 0xce}, {0xfe, 0xed, 0xfa, 0xcf},
+			{0xca, 0xfe, 0xba, 0xbe}, {0xcf, 0xfa, 0xed, 0xfe},
+		}
+	}
 	for _, c := range smokeContracts {
 		bin := Bin(t, c.name)
 		b, err := os.ReadFile(bin)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(b) < 4 || string(b[:4]) != "\x7fELF" {
+		magicOK := false
+		for _, m := range wantMagic {
+			if len(b) >= 4 && string(b[:4]) == string(m) {
+				magicOK = true
+				break
+			}
+		}
+		if !magicOK {
 			t.Errorf("%s is not a compiled binary", c.name)
 			continue
 		}

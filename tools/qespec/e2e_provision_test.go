@@ -174,6 +174,15 @@ var envFailByOSRelease = []struct {
 		"virtio-bound", "disk-write", "fs-free", "boot-space",
 		"disk-discard", "net-dns6", "auth-perms",
 	}},
+	// cirros 0.4/0.5 ship /etc/passwd mode 664 root:root in the
+	// initrd (verified offline against the published images: 0.5.2
+	// carries 664, 0.6.3 carries 644). Group-writable passwd is a
+	// real CIS defect auth-perms must keep flagging where provision
+	// can fix it — but cirros-init runs no user-data scripts, so
+	// nothing in the pipeline can repair these images. Era-scoped:
+	// 0.6.x fixed the mode upstream and stays fully gated.
+	{"cirros", "0.4.", []string{"auth-perms"}},
+	{"cirros", "0.5.", []string{"auth-perms"}},
 }
 
 // envFailForCase returns the envChecks ids excused for a case: its

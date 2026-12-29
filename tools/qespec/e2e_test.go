@@ -228,6 +228,12 @@ func TestUATScenarios(t *testing.T) {
 // ---- e2e/contracts/ops_flags_spec.sh ----
 
 func TestOpsFlagsContract(t *testing.T) {
+	if !QemuImgAvailable() {
+		// The fixture disk is a stand-in byte file without qemu-img,
+		// and snapshot-verify/echo probe real qcow2 behavior — the
+		// contract this test pins only exists with the toolchain.
+		t.Skip("qemu-img unavailable")
+	}
 	d := t.TempDir()
 	conf := VMFixture(t, d)
 
