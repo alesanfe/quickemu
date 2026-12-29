@@ -33,6 +33,18 @@ func bootMediaArgs(c Conf, dir string) []string {
 			// bootindex=1: UEFI boots the installer before the disk.
 			a = append(a, "-device", "scsi-cd,drive=cd0,bus=scsi0.0,bootindex=1",
 				"-drive", "id=cd0,if=none,format=raw,media=cdrom,readonly=on,file="+qemuOptEsc(joinConf(dir, d)))
+		} else if osn == "openbsd" {
+			// OpenBSD 7.3+ install kernels panic mid-extraction when the
+			// ISO rides the piix3-IDE cdrom under KVM — wdc_atapi_start:
+			// not ready, then a fatal protection fault (documented
+			// openbsd-bugs May-2023, Wesley Moore Sep-2023; reproduced
+			// live: base80.tgz died at 71% with that exact signature).
+			// The documented workaround is a SATA cdrom — ahci(4)
+			// handles ATAPI without the wdc layer entirely.
+			a = append(a,
+				"-device", "ahci,id=qecd",
+				"-device", "ide-cd,drive=cd0,bus=qecd.0",
+				"-drive", "id=cd0,if=none,format=raw,media=cdrom,readonly=on,file="+qemuOptEsc(joinConf(dir, d)))
 		} else {
 			// index=2 (the AHCI cdrom → guest /dev/sr0): index=0 lands
 			// the media on ide0-cd0 while QEMU still creates an empty
