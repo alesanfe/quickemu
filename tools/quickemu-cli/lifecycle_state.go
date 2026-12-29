@@ -138,23 +138,11 @@ func procStateChar(pid int) byte {
 	return f[0][0]
 }
 
-// procStartTimeJ: /proc/<pid>/stat starttime (jiffies) — the field the
-// launcher records into runtime.json "processStartTime".
-func procStartTimeJ(pid int) string {
-	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
-	if err != nil {
-		return ""
-	}
-	i := strings.LastIndexByte(string(b), ')')
-	if i < 0 || i+2 >= len(b) {
-		return ""
-	}
-	f := strings.Fields(string(b[i+2:]))
-	if len(f) <= 19 {
-		return ""
-	}
-	return f[19]
-}
+// procStartTimeJ: the process start-time fingerprint — procfs jiffies
+// on linux, kern.proc.pid timeval on darwin, empty (degraded
+// fingerprint) elsewhere. The launcher records it into runtime.json
+// "processStartTime"; lock owner records carry it as the pid-recycle
+// bit. Implementations live in procstart_<platform>.go.
 
 // runtimeRec: the runtime.json identity record as the launcher
 // publishes it, plus the strong-fingerprint fields the CLI augments
