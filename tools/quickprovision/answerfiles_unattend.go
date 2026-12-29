@@ -667,8 +667,14 @@ func winInstallFrom(osName string) string {
 func winProductKey(osName, release string) string {
 	if osName == "windows-server" {
 		switch release {
-		case "2025", "2022":
-			return "WX4NM-KYWYW-QJJR4-XV3QB-6VM33" // Server Datacenter
+		case "2025":
+			// Server 2025 keys differ from 2022 — documented in
+			// microsoft.com/en-us/windows-server/get-started/
+			// kms-client-activation-keys. The 2022 key on 2025 media
+			// dies in specialize with the restart-loop setup error.
+			return "D764K-2NDRG-47T6Q-P8T8W-YP6DF" // 2025 Datacenter
+		case "2022":
+			return "WX4NM-KYWYW-QJJR4-XV3QB-6VM33" // 2022 Datacenter
 		case "2019":
 			return "N69G4-B89J2-4G8F4-WWYCC-J464C"
 		default:

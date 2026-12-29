@@ -113,7 +113,11 @@ func TestWinInstallFromAndProductKey(t *testing.T) {
 		t.Fatalf("server InstallFrom wrong:\n%s", got)
 	}
 	for _, tc := range []struct{ os, rel, want string }{
-		{"windows-server", "2025", "WX4NM-KYWYW-QJJR4-XV3QB-6VM33"},
+		// Server GVLKs are version-specific — Microsoft's
+		// kms-client-activation-keys table. 2025 keys differ from
+		// 2022; the wrong-version key dies in specialize with the
+		// restart-loop setup error.
+		{"windows-server", "2025", "D764K-2NDRG-47T6Q-P8T8W-YP6DF"},
 		{"windows-server", "2022", "WX4NM-KYWYW-QJJR4-XV3QB-6VM33"},
 		{"windows-server", "2019", "N69G4-B89J2-4G8F4-WWYCC-J464C"},
 		{"windows-server", "2016", "WC2BQ-8NRM3-FDDYY-2BFGV-KHKQY"},
@@ -125,6 +129,31 @@ func TestWinInstallFromAndProductKey(t *testing.T) {
 		if got := winProductKey(tc.os, tc.rel); got != tc.want {
 			t.Fatalf("winProductKey(%s,%s)=%q want %q",
 				tc.os, tc.rel, got, tc.want)
+		}
+	}
+}
+
+func TestWindowsEvalISO(t *testing.T) {
+	for _, tc := range []struct {
+		base string
+		want bool
+	}{
+		// The sweep's actual server eval ISOs — the naive
+		// ENTERPRISEEVAL probe missed every one of these.
+		{"17763.3650.221105-1748.rs5_release_svc_refresh_SERVER_EVAL_x64FRE_en-us.iso", true},
+		{"26100.1742.240906-0331.ge_release_svc_refresh_SERVER_EVAL_x64FRE_en-us.iso", true},
+		{"20348.169.210806-2348.fe_release_svc_refresh_SERVER_EVAL_x64FRE_en-us.iso", true},
+		// Client eval spellings.
+		{"10240.16384.150709-1700.TH1_CLIENTENTERPRISEEVAL_X64FRE_EN-US.ISO", true},
+		{"windows_10_enterprise_eval.iso", true},
+		// Retail/volume media — no eval marker.
+		{"26100.1742.240906-0331.ge_release_svc_refresh_SERVER_OEM_x64FRE_en-us.iso", false},
+		{"en_windows_server_2025_x64_dvd_eval.iso", true}, // lowercase eval word in a server name — still eval
+		{"Win11_24H2_English_x64.iso", false},
+		{"en_windows_10_22h2_x64.iso", false},
+	} {
+		if got := windowsEvalISO(tc.base); got != tc.want {
+			t.Fatalf("windowsEvalISO(%q)=%v want %v", tc.base, got, tc.want)
 		}
 	}
 }

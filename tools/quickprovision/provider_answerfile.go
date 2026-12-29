@@ -32,14 +32,35 @@ func (w *windowsAutounattend) dropConfKeys() []string {
 }
 func (w *windowsAutounattend) sshUser(p *Profile) string { return p.Identity.Username }
 
+// windowsEvalISO reports whether the ISO basename belongs to
+// evaluation media — pre-licensed images whose unattend must drop
+// every product key or setup aborts on the channel/edition mismatch.
+// Matched against the separator-stripped uppercase basename: client
+// eval ISOs spell CLIENTENTERPRISEEVAL, server eval ISOs spell
+// SERVER_EVAL (rs5_release_svc_refresh_SERVER_EVAL_x64FRE,
+// ge_release_svc_refresh_SERVER_EVAL_x64FRE). The naive
+// ENTERPRISEEVAL-only probe silently missed every server eval image,
+// re-arming the GVLK the omission exists to drop.
+func windowsEvalISO(base string) bool {
+	up := strings.ToUpper(base)
+	compact := make([]rune, 0, len(up))
+	for _, ch := range up {
+		if ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' {
+			compact = append(compact, ch)
+		}
+	}
+	// Any EVAL marker in the normalized name is evaluation media —
+	// client spellings (CLIENTENTERPRISEEVAL), server spellings
+	// (SERVER_EVAL) and eval-center suffixes (…_x64_dvd_eval) alike.
+	// No retail or volume ISO family carries the substring.
+	return strings.Contains(string(compact), "EVAL")
+}
+
 func (w *windowsAutounattend) prepare(r *runCtx) error {
 	if confGet(r.confPath, "iso") == "" {
 		return fmt.Errorf("conf %s has no iso= — is this a Windows ISO VM?", r.confPath)
 	}
-	// Eval media is single-edition Enterprise and pre-licensed — the
-	// unattend must drop product keys or setup aborts on the mismatch.
-	r.p.System.WindowsEval = strings.Contains(
-		strings.ToUpper(filepath.Base(confGet(r.confPath, "iso"))), "ENTERPRISEEVAL")
+	r.p.System.WindowsEval = windowsEvalISO(filepath.Base(confGet(r.confPath, "iso")))
 	virtio := filepath.Join(r.vmDir, "virtio-win.iso")
 	if _, err := os.Stat(virtio); err != nil {
 		r.e.progress("prepare", "downloading virtio-win.iso")
