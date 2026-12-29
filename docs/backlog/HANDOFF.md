@@ -1,4 +1,102 @@
-# HANDOFF — estado al cierre de la sesión 16 (2026-12-28, noche)
+# HANDOFF — estado al cierre de la sesión 17 (2026-12-28/29, madrugada)
+
+## Sesión 17 — cadena Windows curada E2E + CI determinista + qga deadline
+
+### windows-server: cadena de provisioning validada end-to-end
+
+El pass-2 del sweep produjo la primera validación completa de la
+cadena windows-server. Dos bugs reales cazados y corregidos:
+
+1. **TLS 1.2 en el chain script** (026c514f) — la evidencia llegó por
+   qemu-ga guest-exec sobre el guest vivo: `C:\provision-chain.log`
+   mostraba las 90 iteraciones del loop muriendo con "Could not create
+   SSL/TLS secure channel" — Server 2016 PS 5.1 negocia TLS 1.0 por
+   defecto y github exige 1.2. OpenSSH jamás se instalaba; wait-ssh
+   era imposible. Fix de una línea (`SecurityProtocol=Tls12` antes de
+   cualquier descarga) + contrato pineado en test.
+   **Validación E2E en server-2019**: await-install 18.7min →
+   wait-ssh completado en **18.7 SEGUNDOS** (sshd ya arriba al bootear,
+   instalado autónomamente por el chain en first-logon) → ssh-alive
+   verify PASS. Sin intervención manual.
+2. **Hostname NetBIOS en verify** — el check fallaba comparando el
+   hostname del perfil (`windows-server-2019`, 19 chars) contra el que
+   el guest realmente tiene (`windows-se-2019`): el propio pipeline
+   trunca ComputerName a 15 bytes NetBIOS correctamente desde siempre.
+   Era bug del genprof del sweep (expect naive), NO del producto —
+   genprof corregido con la coerción winNetBIOSName espejada, y el gap
+   de documentación cerrado en quickprovision-operators.md §4.
+
+### metrics trend gate — la causa raíz final (5ae10361)
+
+Tras el fix rebaseline (2234750b, sesión 16) el gate seguía rojo:
+`catalog_os 2007→1987` sistemático en CI vs 2007/2008 local. Causa
+raíz: countCatalogOS medía `quickget --list`, que resuelve releases
+scrapeando la red en vivo (github rate-limits en IPs compartidas de
+runners) — el gate medía reachability upstream, no el producto. Fix:
+`QUICKGET_OFFLINE=1` (modo offline genuino del producto — las rutas
+list omiten overrides scrapeados) + medición determinista + fila
+rebaseline 1567 en history.jsonl. La salud de red queda en
+catalog-health.yml, que ya existía para eso. Simulación del flujo CI
+post-merge: catalog 1567→1567, coverage anotado-no-fallado, verde.
+
+### qga: deadline leak + misclasificación (9be916a6)
+
+El flake de Coverage (TestPullStallTimeout) resultó bug real:
+Execute escribía el request contra el deadline RESIDUAL del roundtrip
+anterior en la conexión — una op empezando tras expirar ese deadline
+moría en el write con su propio budget intacto; y el error de write se
+envolvía como ErrAgentUnreachable cuando era el ctx del caller
+(semánticamente ErrTimeout). Fix: deadline armado ANTES de writeReq +
+clasificación simétrica write/read. Regresión
+TestExecuteNoDeadlineLeakAcrossOps — falla contra el código viejo,
+pasa con el fix.
+
+### windows-server-2025 restart-loop — GVLK equivocada + detección eval rota (a3f59e3a)
+
+El pass-2 de 2025 murió en el restart-loop "computer restarted
+unexpectedly" — el MISMO síntoma del bug BOM pero con causa nueva
+(2019 completó con el mismo binario/unattend shape). Screendump del
+guest + análisis del unattend + verificación contra la tabla oficial
+Microsoft kms-client-activation-keys:
+
+1. `windowsEvalISO` solo buscaba ENTERPRISEEVAL — los ISOs eval de
+   servidor se llaman SERVER_EVAL (rs5/ge_release_svc_refresh
+   SERVER_EVAL_x64FRE) — toda imagen eval de servidor pasaba el filtro
+   como no-eval, y la unattend re-armaba la product key que la omisión
+   eval existe para quitar. Detección ahora por marcador EVAL en el
+   basename uppercase sin separadores.
+2. `winProductKey` pineaba 2025 a la GVLK Datacenter de 2022 — 2025
+   tiene keys propias (D764K-2NDRG-47T6Q-P8T8W-YP6DF). Key de versión
+   incorrecta en specialize es fatal para setup; las correctas se
+   toleran — por eso 2019 completó. El test pineaba el mismo valor
+   incorrecto, así sobrevivía el bug.
+
+Cualquiera de los dos fixes basta para el sweep eval (las keys se
+omiten enteras al detectar eval); la corrección de key importa para
+medios retail/volume donde la key sí se emite.
+
+### staticcheck desbloqueado (6ca2a3ad)
+
+quickprovision-quality llevaba rojo desde el refactor chain→ISO
+(27-dic): al moverse el chain fuera del XML, `pubkey` dejó de
+consumirse en renderAutounattendVariant y el trim quedó huérfano
+(SA4006/SA4017). Eliminado — el chain script trimmea internamente;
+el param sigue en la firma por paridad con la plantilla quickget-vm.
+
+### Cabos atados
+
+- `-no-hpet` en qemu 11.2: NO es bug de producto — quickemu ya emite
+  `-machine hpet=off` para qemu≥7.0 y `-no-hpet` solo para versiones
+  viejas donde es válido. El rechazo vino de un script forense copiado
+  a mano entre versiones, no del launcher.
+- metrics gate VALIDADO en CI real: run 52404448761 — `catalog_os
+  1567→1567 (+0)`, `coverage_go 71→72`, tests verde. Los "failure" del
+  workflow son exclusivamente specs-macos cancelado por starvation de
+  runners (flake infraestructura documentada, no producto).
+- Estado sweep al cierre: pass-3 en marcha (2016→2019→win10→2025
+  secuenciales) con binario que lleva TODOS los fixes (TLS + GVLK/eval
+  2025) y genprof corregido — validación limpia end-to-end de la
+  cadena completa. Veredicto en sesión 18.
 
 ## Sesión 16 — rescate macOS legacy + forense sierra/monterey + trend gate
 

@@ -206,6 +206,11 @@ Reglas duras:
 - `safeHostname` (DNS-safe, minúsculas) y `safeUsername` (subset
   POSIX válido en shell/Nix/sudoers/JSON) se aplican SIEMPRE en
   `loadProfile`, incluidos valores explícitos.
+- Windows trunca el `ComputerName` a 15 bytes NetBIOS
+  (`winNetBIOSName`): un perfil con `hostname = "windows-server-2019"`
+  produce un guest cuyo hostname real es `windows-se-2019`. Los checks
+  `[[verify]]` que comparen hostname deben esperar la forma truncada —
+  el valor del perfil no es lo que el guest reporta.
 - Locale, keyboard, timezone, RAM, boot y disk_size se sanitizan antes
   de renderizar.
 - Passwords: CR/LF eliminados (se teclean verbatim en diálogos
