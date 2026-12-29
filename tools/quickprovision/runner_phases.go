@@ -53,6 +53,32 @@ func (r *runCtx) dialSSH() (*ssh.Client, error) {
 	return sshDialAuth(r.sshPort, r.prov.sshUser(r.p), ssh.PublicKeys(r.kp.signers...))
 }
 
+// dialSSHWait is dialSSH with bounded retries. wait-ssh passing
+// proves sshd answers eventually — not that every individual
+// handshake lands inside the 5s dial budget: a freshly booted guest
+// (Windows most of all, with first-boot update/orchestrator noise)
+// can stall or drop single handshakes under host load, and one
+// transitory timeout must not kill a run that cost an hour of
+// install work. The reconnect-after-reboot loop already retries the
+// same way; the phase-entry dials now match it.
+func (r *runCtx) dialSSHWait(ctx context.Context, window time.Duration) (*ssh.Client, error) {
+	deadline := time.Now().Add(window)
+	for {
+		c, err := r.dialSSH()
+		if err == nil {
+			return c, nil
+		}
+		if time.Now().After(deadline) {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(3 * time.Second):
+		}
+	}
+}
+
 // provisionSkip is one provision item the guest dialect could not
 // honour — exported to provision-results.json so "the machine is
 // configured" stays measurable instead of anecdotal: a declared
@@ -95,7 +121,7 @@ func (r *runCtx) writeProvisionSkips() {
 // package manager is detected on the guest — a guest without one
 // gets a warning, not a failure (CirrOS has no apt).
 func (r *runCtx) provision(ctx context.Context) error {
-	c, err := r.dialSSH()
+	c, err := r.dialSSHWait(ctx, time.Minute)
 	if err != nil {
 		return err
 	}
@@ -542,7 +568,7 @@ func (r *runCtx) provisionEnvPrefix() string {
 // so clones don't share machine-id and SSH host keys. Every item is
 // best-effort: partial failures are reported per item, never fatal.
 func (r *runCtx) scrubGuest(ctx context.Context) error {
-	c, err := r.dialSSH()
+	c, err := r.dialSSHWait(ctx, time.Minute)
 	if err != nil {
 		return err
 	}

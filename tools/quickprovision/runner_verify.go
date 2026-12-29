@@ -100,7 +100,7 @@ func (r *runCtx) verifyPhase(ctx context.Context, phase string) error {
 		r.e.progress("verify", "no checks declared for phase "+phase)
 		return nil
 	}
-	c, err := r.dialSSH()
+	c, err := r.dialSSHWait(ctx, time.Minute)
 	if err != nil {
 		return err
 	}
