@@ -1,3 +1,5 @@
+//go:build linux
+
 package main
 
 // Live smoke over real userns+netns — skipped where the kernel
