@@ -2135,6 +2135,29 @@ func provisionWorkDir(t *testing.T) string {
 	return t.TempDir()
 }
 
+// provisionResumableVMDir locates the vm dir holding quickprovision
+// run state under work — <work>/<vm>/.quickprovision/<run>/state.json —
+// so a retry can resume the unfinished run instead of starting fresh.
+// Newest state wins when several exist (mirrors latestUnfinishedRun).
+func provisionResumableVMDir(work string) string {
+	matches, _ := filepath.Glob(filepath.Join(
+		work, "*", ".quickprovision", "*", "state.json"))
+	if len(matches) == 0 {
+		return ""
+	}
+	best, bestMod := "", int64(-1)
+	for _, m := range matches {
+		if fi, err := os.Stat(m); err == nil && fi.ModTime().UnixNano() > bestMod {
+			best, bestMod = m, fi.ModTime().UnixNano()
+		}
+	}
+	if best == "" {
+		return ""
+	}
+	// state.json → run dir → .quickprovision → vm dir
+	return filepath.Dir(filepath.Dir(filepath.Dir(best)))
+}
+
 // provisionOnly parses QESPEC_PROVISION_ONLY: comma-separated case
 // names, provider ids or OS families. A token starting with "@" names
 // a manifest file whose tokens (comma/whitespace/newline separated)
@@ -2349,7 +2372,38 @@ func TestProvisionRunE2E(t *testing.T) {
 			if fail != nil && fail["recoverable"] == true {
 				t.Logf("run.failed recoverable (step=%v code=%v err=%v) — retrying once",
 					fail["step"], fail["code"], fail["error"])
-				r, evs, fail = runOnce()
+				// The retry must RESUME when the first attempt left run
+				// state: a fresh `run` re-executes prepare over a conf whose
+				// install keys (iso= and friends) the first run's
+				// reconfigure already dropped, dying with a misleading
+				// "conf has no iso=" before adding any signal — the
+				// openbsd 2026-12-27 nightly retry is the case in point.
+				if vmdir := provisionResumableVMDir(work); vmdir != "" {
+					t.Logf("resuming prior run in %s", vmdir)
+					// A resume re-emits only the steps it re-runs — keep
+					// the first attempt's history prepended or the step
+					// contract below goes blind to everything before the
+					// rewind point (acquire/prepare/install completions).
+					evsFirst := evs
+					r = RunArgv(t, bin, []RunOpt{
+						InDir(work),
+						Env("QE_DL_CACHE=" + filepath.Join(work, ".dlcache")),
+						Timeout(time.Duration(installMin+sshMin+30) * time.Minute),
+					}, "resume", "--vmdir", vmdir)
+					// fail-scan covers ONLY the resume's own events —
+					// the merged history still carries the first attempt's
+					// run.failed, which must not fail a successful retry.
+					evsResume := parseRunEvents(r.Stdout)
+					fail = nil
+					for _, e := range evsResume {
+						if e["event"] == "run.failed" {
+							fail = eventData(e)
+						}
+					}
+					evs = append(evsFirst, evsResume...)
+				} else {
+					r, evs, fail = runOnce()
+				}
 			}
 
 			// 3. fast-fail on an explicit failure before asserting the

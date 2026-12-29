@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestStashProvisionArtifacts(t *testing.T) {
@@ -241,5 +242,39 @@ func TestKVMUsableIsStable(t *testing.T) {
 	a, b := KVMUsable(), KVMUsable()
 	if a != b {
 		t.Fatal("KVMUsable flipped between calls")
+	}
+}
+
+func TestProvisionResumableVMDir(t *testing.T) {
+	work := t.TempDir()
+	if got := provisionResumableVMDir(work); got != "" {
+		t.Fatalf("empty work: got %q", got)
+	}
+	// <work>/<vm>/.quickprovision/<run>/state.json → vm dir is the
+	// .quickprovision parent, not the run dir nor work itself.
+	state := filepath.Join(work, "openbsd-8.0", ".quickprovision",
+		"20261227-131502-x", "state.json")
+	os.MkdirAll(filepath.Dir(state), 0o755)
+	os.WriteFile(state, []byte("{}"), 0o600)
+	want := filepath.Join(work, "openbsd-8.0")
+	if got := provisionResumableVMDir(work); got != want {
+		t.Fatalf("got %q want %q", got, want)
+	}
+}
+
+func TestProvisionResumableVMDirNewest(t *testing.T) {
+	work := t.TempDir()
+	// Two vms with state — the newer mtime must win (the first run's
+	// state is stale evidence once a second vm appears).
+	for _, vm := range []string{"alpha-1.0", "beta-2.0"} {
+		state := filepath.Join(work, vm, ".quickprovision", "run-1", "state.json")
+		os.MkdirAll(filepath.Dir(state), 0o755)
+		os.WriteFile(state, []byte("{}"), 0o600)
+	}
+	old := filepath.Join(work, "alpha-1.0", ".quickprovision", "run-1", "state.json")
+	past := time.Now().Add(-time.Hour)
+	os.Chtimes(old, past, past)
+	if got := provisionResumableVMDir(work); got != filepath.Join(work, "beta-2.0") {
+		t.Fatalf("newest state not picked: %q", got)
 	}
 }
