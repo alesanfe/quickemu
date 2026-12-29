@@ -202,24 +202,21 @@ func sshDialAuth(port int, user string, methods ...ssh.AuthMethod) (*ssh.Client,
 	return ssh.NewClient(c, chans, reqs), nil
 }
 
+// sshExecDefaultTimeout bounds probe-class commands run through
+// sshExec. The timeout exists for the wedged-channel case, not the
+// slow-command case: era sshds (dropbear 2015/2017 validated against
+// cirros 0.4.0) silently drop concurrent channel-open requests, and
+// x/crypto waits for the open confirmation forever — an unbounded
+// sshExec turned one lost open into a permanently wedged run. Every
+// probe caller expects seconds; two minutes is generous slack for a
+// loaded guest, and genuinely long operations already pass their own
+// explicit deadlines to sshExecDeadline.
+const sshExecDefaultTimeout = 2 * time.Minute
+
 // sshExec runs cmd over a fresh session and returns combined output
 // and the remote exit status.
 func sshExec(c *ssh.Client, cmd string) (string, int, error) {
-	s, err := c.NewSession()
-	if err != nil {
-		return "", -1, err
-	}
-	defer s.Close()
-	out, err := s.CombinedOutput(cmd)
-	rc := 0
-	if err != nil {
-		if ee, ok := err.(*ssh.ExitError); ok {
-			rc = ee.ExitStatus()
-		} else {
-			return string(out), -1, err
-		}
-	}
-	return string(out), rc, nil
+	return sshExecDeadline(c, cmd, sshExecDefaultTimeout)
 }
 
 var errSSHDeadline = errors.New("ssh: command deadline exceeded")

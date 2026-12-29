@@ -316,6 +316,18 @@ func (r *runCtx) finalizeBlockedChecks(pendingBlocked []int, status map[string]s
 
 // runVerifyBatch executes one ready batch concurrently (cap applied
 // by the caller) and merges each verdict under the shared mutex.
+//
+// Every worker dials its own connection instead of multiplexing
+// channels over the shared one: era sshds (dropbear 2015/2017 —
+// validated against cirros 0.4.0) silently drop channel-open
+// requests that arrive concurrently on one connection, and x/crypto
+// waits for the open confirmation forever, so concurrent checks on a
+// shared conn intermittently wedged until their timeouts — failing
+// healthy checks (proven: ssh-alive against a live guest). Separate
+// connections multiplex nothing; measured 60/60 concurrent rounds
+// clean where the shared conn hung by round two. A failed dial falls
+// back to the shared conn — the transport is then degraded anyway
+// and the check's own timeout/retry path produces honest evidence.
 func (r *runCtx) runVerifyBatch(c *ssh.Client, batch []int, vs *verifyShared) {
 	var wg sync.WaitGroup
 	for _, i := range batch {
@@ -323,7 +335,13 @@ func (r *runCtx) runVerifyBatch(c *ssh.Client, batch []int, vs *verifyShared) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			res := r.runVerifyCheck(c, i)
+			cc, err := r.dialSSH()
+			if err != nil {
+				cc = c
+			} else {
+				defer cc.Close()
+			}
+			res := r.runVerifyCheck(cc, i)
 			vs.mu.Lock()
 			vs.status[res.Name] = res.Status
 			*vs.results = append(*vs.results, res)

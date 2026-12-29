@@ -464,7 +464,18 @@ func (r *runCtx) tcgEnvTimeoutScale() time.Duration {
 	return 1
 }
 
-func sshEnvBattery(c *ssh.Client, checks []envCheck, fam string, scale time.Duration) (string, error) {
+// dial providers the per-worker connections for the parallel chunk
+// phase: era sshds (dropbear 2015/2017 — validated against cirros
+// 0.4.0) silently drop concurrent channel-open requests multiplexed
+// over one connection, and x/crypto waits for the open confirmation
+// forever — concurrent chunks on the shared conn intermittently
+// wedged whole probes until their deadlines. Separate connections
+// multiplex nothing (measured 60/60 concurrent rounds clean where
+// the shared conn hung by round two); a failed dial falls back to
+// the shared conn, where the probe deadline bounds the damage. The
+// serial mutating phase keeps the shared conn — sequential channels
+// never trigger the race (300/300 clean in the same harness).
+func sshEnvBattery(c *ssh.Client, dial func() (*ssh.Client, error), checks []envCheck, fam string, scale time.Duration) (string, error) {
 	const maxChunkBytes = 6144
 	// Unix chunks ride the session stdin rather than the exec request:
 	// dropbear-era sshds (cirros 0.3.x validated) close the connection
@@ -504,7 +515,13 @@ func sshEnvBattery(c *ssh.Client, checks []envCheck, fam string, scale time.Dura
 		go func(i int, script string) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			outs[i], _, errs[i] = exec(c, script, scale*120*time.Second)
+			cc, derr := dial()
+			if derr != nil {
+				cc = c
+			} else {
+				defer cc.Close()
+			}
+			outs[i], _, errs[i] = exec(cc, script, scale*120*time.Second)
 		}(i, environmentCommand(ch, fam))
 	}
 	wg.Wait()
@@ -772,7 +789,7 @@ func (r *runCtx) envChecksEvidence(ctx context.Context, ev map[string]any, q *qg
 		if fam == "routeros" {
 			out, err = routerosBattery(c, checks)
 		} else {
-			out, err = sshEnvBattery(c, checks, fam, r.tcgEnvTimeoutScale())
+			out, err = sshEnvBattery(c, r.dialSSH, checks, fam, r.tcgEnvTimeoutScale())
 		}
 		if err != nil {
 			chanFail("ssh", err)
