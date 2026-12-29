@@ -181,7 +181,19 @@ var envFailByOSRelease = []struct {
 	// can fix it — but cirros-init runs no user-data scripts, so
 	// nothing in the pipeline can repair these images. Era-scoped:
 	// 0.6.x fixed the mode upstream and stays fully gated.
-	{"cirros", "0.4.", []string{"auth-perms"}},
+	// cirros 0.4.x additionally cannot perform two more checks,
+	// verified offline against the published 0.4.0 image:
+	//   - net-dns6: the only resolver tool in the image is busybox
+	//     v1.23.2 nslookup (no getent/host/drill — verified), and
+	//     v1.23 usage is 'nslookup [HOST] [SERVER]' — it prints usage
+	//     for -type=AAAA instead of querying. The era offers no way
+	//     to express an AAAA query at all; busybox v1.29 (0.5.x)
+	//     parses it fine, so the excuse stops at the era boundary.
+	//   - disk-discard: the image boots kernel 4.4.0 (lib/modules)
+	//     and virtio-blk discard support landed in kernel 4.19 — the
+	//     driver structurally cannot expose DISC-MAX regardless of
+	//     what qemu offers. 0.5.x boots 5.3 and passes.
+	{"cirros", "0.4.", []string{"auth-perms", "net-dns6", "disk-discard"}},
 	{"cirros", "0.5.", []string{"auth-perms"}},
 }
 
@@ -3195,6 +3207,29 @@ func TestEnvFailForCaseReleaseScoping(t *testing.T) {
 		if !has(era, want) {
 			t.Errorf("cirros-0.3.3 missing excuse %q (got %v)", want, era)
 		}
+	}
+	// cirros-0.4.x picks up its own era excuses — net-dns6 and
+	// disk-discard are unperformable on the 0.4 era specifically
+	// (busybox v1.23 cannot express AAAA; kernel 4.4 predates
+	// virtio-blk discard), verified offline against the published
+	// 0.4.0 image.
+	mid := envFailForCase(provisionCase{os: "cirros", release: "0.4.0"})
+	for _, want := range []string{"auth-perms", "net-dns6", "disk-discard"} {
+		if !has(mid, want) {
+			t.Errorf("cirros-0.4.0 missing excuse %q (got %v)", want, mid)
+		}
+	}
+	// …and the 0.5 boundary holds: busybox v1.29 parses -type=AAAA
+	// and kernel 5.3 binds virtio discard, so those two MUST NOT
+	// leak into the 0.5 era — only auth-perms is excused there.
+	five := envFailForCase(provisionCase{os: "cirros", release: "0.5.2"})
+	for _, banned := range []string{"net-dns6", "disk-discard"} {
+		if has(five, banned) {
+			t.Errorf("cirros-0.5.2 wrongly excused %q — era boundary leaked", banned)
+		}
+	}
+	if !has(five, "auth-perms") {
+		t.Error("cirros-0.5.2 lost its era auth-perms excuse")
 	}
 	// …but never on modern rows of the same family — the modern gate
 	// must not weaken: only the family-level excuses apply there.
