@@ -248,10 +248,18 @@ func vmLockAcquireOp(op string) bool {
 			acquired = reclaim()
 		}
 		if acquired {
-			// Phase two: a shared reader may have landed its file
-			// between our mkdir and now — that reader wins; drop the
-			// exclusive claim and retry.
-			if len(sharedHolders(true)) == 0 {
+			// Phase two: drain in-flight shared readers while HOLDING
+			// the dir — once the exclusive claim exists, new readers
+			// back off on their own phase-two check, so only readers
+			// already mid-flight compete and the drain converges in
+			// milliseconds. Dropping the claim and re-racing (the old
+			// behavior) loses against a poller that re-reads every
+			// few hundred ms: the boot died with a false lock-busy
+			// whenever a momentary --status overlapped its acquire.
+			// Only a reader that never finishes (hung process)
+			// exhausts the bounded wait — then the claim is dropped
+			// and the attempt fails as before.
+			if drainSharedReaders(lockReaderDrainBudget) {
 				cli.exclDepth = 0
 				return true
 			}
@@ -261,8 +269,40 @@ func vmLockAcquireOp(op string) bool {
 			time.Sleep(200 * time.Millisecond)
 		}
 	}
-	lockFail(exclusiveHolder(hd))
+	// Report the real blocker: persistent readers when they outlived
+	// the drain, the exclusive owner otherwise.
+	if holder := exclusiveHolder(hd); holder != "" {
+		lockFail(holder)
+	} else {
+		lockFail(sharedHolderDesc())
+	}
 	return false
+}
+
+// lockReaderDrainBudget bounds how long an exclusive acquirer waits
+// for in-flight shared readers to finish before giving up. Readers
+// are momentary by design (a --status process lives tens of ms), so
+// 2s is a generous margin — long enough for a heavily loaded host,
+// short enough that a hung reader still fails fast. A variable, not
+// a constant, so tests can shrink the wait instead of sleeping the
+// full budget.
+var lockReaderDrainBudget = 2 * time.Second
+
+// drainSharedReaders polls the shared claims until none are held by
+// a live process or the budget runs out. Dead or fingerprint-stale
+// claims are swept by the scan itself, so only genuinely live readers
+// can hold the drain open.
+func drainSharedReaders(budget time.Duration) bool {
+	deadline := time.Now().Add(budget)
+	for {
+		if len(sharedHolders(true)) == 0 {
+			return true
+		}
+		if !time.Now().Before(deadline) {
+			return false
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 func vmLockRelease() {

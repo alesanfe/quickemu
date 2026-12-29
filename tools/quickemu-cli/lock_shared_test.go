@@ -75,6 +75,12 @@ func TestExclusiveBlockedBySharedHolder(t *testing.T) {
 	fp, kill := liveForeignProc(t)
 	plantShared(t, fmt.Sprintf("shared.%d", fp),
 		fmt.Sprintf("%d %s %s", fp, procStartTimeJ(fp), "status"))
+	// The holder never dies within the (shrunken) drain wait — the
+	// refusal must still fire; the budget only rescues writers from
+	// readers that finish quickly.
+	savedBudget := lockReaderDrainBudget
+	lockReaderDrainBudget = 300 * time.Millisecond
+	defer func() { lockReaderDrainBudget = savedBudget }()
 	if vmLockAcquireOp("delete") {
 		vmLockRelease()
 		t.Fatal("exclusive acquire must refuse while a live shared holder exists")
@@ -85,6 +91,41 @@ func TestExclusiveBlockedBySharedHolder(t *testing.T) {
 		t.Fatal("exclusive acquire must reclaim dead shared claims")
 	}
 	defer vmLockRelease()
+}
+
+// A momentary shared reader overlapping the exclusive acquire must
+// not fail it: the writer drains in-flight readers while holding its
+// claim, so a --status process that finishes mid-acquire is waited
+// out instead of killing the boot with a false lock-busy (the arm64
+// CI flake — TestLifecycleStartStop's poller vs the boot launcher).
+func TestExclusiveWaitsOutTransientSharedReader(t *testing.T) {
+	setupLockVM(t)
+	fp, kill := liveForeignProc(t)
+	plantShared(t, fmt.Sprintf("shared.%d", fp),
+		fmt.Sprintf("%d %s %s", fp, procStartTimeJ(fp), "status"))
+	// The reader finishes 150ms into the acquire — the transient
+	// overlap window a polling monitor creates under load.
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		time.Sleep(150 * time.Millisecond)
+		kill()
+	}()
+	// Reap the killer goroutine before the cleanup chain reaches the
+	// helper's own kill — racing them trips the race detector on
+	// os/exec state. Defers run before cleanups, so this guarantees it.
+	defer func() { <-done }()
+	start := time.Now()
+	if !vmLockAcquireOp("start") {
+		t.Fatal("transient shared reader must not fail the exclusive acquire")
+	}
+	defer vmLockRelease()
+	// The acquire genuinely waited the reader out — an instant win
+	// would mean the drain never engaged (or the claim was swept
+	// before the reader actually finished).
+	if time.Since(start) < 100*time.Millisecond {
+		t.Fatal("acquire returned before the reader finished — no drain happened")
+	}
 }
 
 // A recycled pid must never hold a lock: same live pid, wrong
@@ -198,12 +239,19 @@ func TestSharedExclusiveMultiProcess(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	// Exclusive blocked by the child's shared claim.
+	// Exclusive blocked by the child's shared claim — the child holds
+	// for 1.5s, far beyond the shrunken drain budget, so the writer's
+	// reader-wait exhausts and the refusal fires as it must for a
+	// reader that never finishes in time.
 	t.Setenv("VM_LOCK_TRIES", "1")
+	savedBudget := lockReaderDrainBudget
+	lockReaderDrainBudget = 300 * time.Millisecond
+	defer func() { lockReaderDrainBudget = savedBudget }()
 	if vmLockAcquireOp("delete") {
 		vmLockRelease()
 		t.Fatal("exclusive must refuse while a live child holds shared")
 	}
+	lockReaderDrainBudget = savedBudget
 	// Shared joins concurrently — readers never starve readers.
 	if !vmLockAcquireShared("status") {
 		t.Fatal("shared must join a live shared lock")
