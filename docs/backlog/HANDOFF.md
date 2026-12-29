@@ -173,6 +173,16 @@ el fallo es específico del host anidado. Implicación: los 6 rescatados
 bare-metal soportados el pipeline debería funcionar — queda pendiente
 validación en hardware real.
 
+Post-script (sesión 18): la última palanca documentada sin probar,
+`kvm ignore_msrs=1` (requisito repetido en guías OSX-KVM/Proxmox para
+sierra), queda refutada experimentalmente — activado vía `wsl -u root`
+y reboot del recovery con medios frescos: rd_bytes congelado en
+2334720 durante 2+min, pantalla negra, vcpu girando en sitio (25
+jiffies/10s — idle-stall, no progreso). Idéntico al freeze sin el
+parámetro. La teoría MSR se descarta: es el TSC — el host carece de
+constant_tsc E invtsc en cpuinfo, capacidad que ningún parámetro de
+qemu/kvm puede sintetizar cuando hyper-v no la virtualiza.
+
 ### monterey freeze mid-install — mismo sospechoso
 
 El caso monterey del sweep progresó 28.6GB de instalación y se congeló
