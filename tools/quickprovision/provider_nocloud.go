@@ -312,5 +312,13 @@ func renderNoCloudUserData(p *Profile, hash string, keys []string) string {
 	// qemu-guest-agent rides along — clean host shutdown beats an ACPI
 	// nudge on every guest that has a package for it.
 	sb.WriteString("packages: [sudo, qemu-guest-agent]\n")
+	// fw-active parity with the autoinstall paths: ubuntu cloud
+	// images ship ufw present-but-inactive, and the envcheck battery
+	// treats a managed firewall left off as a defect of the sealed
+	// machine. ssh is allowed before enable so verification keeps
+	// its admin channel; the command-v guard makes this a no-op on
+	// images that ship no ufw at all.
+	sb.WriteString("runcmd:\n")
+	sb.WriteString("  - 'command -v ufw >/dev/null 2>&1 && ufw allow ssh && ufw --force enable || true'\n")
 	return sb.String()
 }
