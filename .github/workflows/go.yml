@@ -37,6 +37,11 @@ jobs:
   # only where the host allows.
   platforms:
     strategy:
+      # Platform legs are independent signals — a failure (or runner
+      # starvation cancellation) on one must not cancel the others
+      # mid-flight, or the surviving platform results are lost exactly
+      # when a platform-specific regression needs the comparison.
+      fail-fast: false
       matrix:
         include:
           - os: macos-latest
