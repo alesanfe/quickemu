@@ -97,6 +97,10 @@ jobs:
         with:
           name: provision-deep-${{ github.event_name == 'schedule' && format('w{0}', github.run_number) || 'manual' }}
           path: /tmp/prov-artifacts/
+          # v4 excludes dotfiles by default — the run evidence
+          # (serial.log, state.json, guest-evidence) lives under the
+          # vm dir's .quickprovision/ and would silently never upload.
+          include-hidden-files: true
           if-no-files-found: ignore
       - name: Assert no residual QEMU
         if: always()
