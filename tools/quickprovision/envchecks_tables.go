@@ -1065,7 +1065,15 @@ var universalChecks = []envCheck{
 			// no fstab entries at all — nothing to verify (flatcar and
 			// other generated-mount systems legitimately ship it empty).
 			`grep -vE '^[[:space:]]*#|^[[:space:]]*$' /etc/fstab 2>/dev/null | grep -q . || exit 77; ` +
-			`findmnt --verify 2>/dev/null | grep -q .`},
+			// util-linux older than ~2.31 has no --verify at all —
+			// the flag errors 'unrecognized option' onto stderr and
+			// stdout stays empty, which the bare grep read as a
+			// broken fstab (cirros 0.4 ships findmnt 2.27). A probe
+			// that cannot run on the guest's tooling is honest n/a,
+			// not a defect: skip there instead.
+			`o=$(findmnt --verify 2>&1); ` +
+			`printf '%s\n' "$o" | grep -qiE 'unrecognized option|invalid option' && exit 77; ` +
+			`printf '%s\n' "$o" | grep -q .`},
 	// §11 rsyslog config validates — rsyslogd -N1 is the config
 	// lint; a syntax error there = silent logging death.
 	{"rsyslog-cfg",

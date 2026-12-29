@@ -9,10 +9,12 @@ package main
 // prints, and must still fail when nothing but lo is up.
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -78,4 +80,56 @@ func TestNetLinkUpBusyboxIp(t *testing.T) {
 			t.Fatal("net-link-up must fail when no real interface is up")
 		}
 	})
+}
+
+// TestFstabVerifyUnsupportedFlag: cirros 0.4 ships findmnt from
+// util-linux 2.27 — 'findmnt --verify' does not exist there at all,
+// the error goes to stderr, stdout stays empty, and the bare output
+// grep read the missing flag as a broken fstab. A probe that cannot
+// run on the guest's tooling must skip (77), not fail. The probe reads
+// /etc/fstab by absolute path, so the test bind-mounts a controlled
+// one inside a user+mount namespace; skips where namespaces are
+// unavailable.
+func TestFstabVerifyUnsupportedFlag(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell probe harness")
+	}
+	if _, err := exec.LookPath("unshare"); err != nil {
+		t.Skip("unshare unavailable")
+	}
+	sh := netCheckSh(t, "fstab-verify")
+	dir := t.TempDir()
+
+	// findmnt stub mimicking util-linux 2.27: no --verify at all.
+	stub := `#!/bin/sh
+case "$*" in
+*--verify*) echo "findmnt: unrecognized option '--verify'" >&2; exit 1 ;;
+esac
+exit 0
+`
+	if err := os.WriteFile(filepath.Join(dir, "findmnt"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fstab := filepath.Join(dir, "fstab")
+	if err := os.WriteFile(fstab, []byte("/dev/root / auto rw,noauto 0 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// shq single-quotes for the shell — %q is Go quoting and would
+	// leave $ expandable inside the double quotes it emits.
+	shq := func(s string) string {
+		return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	}
+	probe := fmt.Sprintf(
+		"mount --bind %s /etc/fstab 2>/dev/null; PATH=%s:$PATH sh -c %s; rc=$?; echo rc=$rc",
+		shq(fstab), shq(dir), shq(sh))
+	cmd := exec.Command("unshare", "-rm", "sh", "-c", probe)
+	out, err := cmd.CombinedOutput()
+	t.Logf("probe: %s", out)
+	if err != nil {
+		t.Skipf("namespace unavailable: %v", err)
+	}
+	if !strings.Contains(string(out), "rc=77") {
+		t.Fatalf("unsupported --verify must skip (77), got: %s", out)
+	}
 }
