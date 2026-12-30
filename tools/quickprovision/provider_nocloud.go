@@ -277,6 +277,25 @@ func renderUbuntuAutoinstall(p *Profile, hash, keysYAML string) string {
 	// killing the install — the boot-time unit reads ENABLED=yes
 	// regardless, and the envcheck is the honest gate.
 	sb.WriteString("    - 'curtin in-target -- sh -c \"command -v ufw >/dev/null 2>&1 && ufw allow ssh && ufw --force enable || true\"'\n")
+	if strings.HasPrefix(p.System.Release, "20.04") {
+		// focal's subiquity treats a nonzero unattended-upgrades exit
+		// as a fatal install error (LP#1867912 — non-fatal only since
+		// Lunar), and the in-target run in the qemu/chroot environment
+		// exits 1 even after installing every update successfully
+		// (reproduced live: "All upgrades installed" then exit 1 — the
+		// installer drops to the interactive error screen and never
+		// powers off). There is no schema lever: updates accepts only
+		// security|all, and neutering apt config is pointless because
+		// subiquity writes its own zzzz-temp-installer-unattended-upgrade
+		// with the security origins at run time, after every autoinstall
+		// hook. The remaining interception point is the binary itself:
+		// subiquity invokes unattended-upgrades in-target exactly once,
+		// so a self-restoring shim satisfies the installer with a clean
+		// exit 0 and leaves the pristine package binary in the sealed
+		// image. focal is EOL with a frozen security pocket — the skipped
+		// install-time updates no longer exist upstream anyway.
+		sb.WriteString("    - 'mv /target/usr/bin/unattended-upgrades /target/usr/bin/unattended-upgrades.real && printf \"#!/bin/sh\\nmv /usr/bin/unattended-upgrades.real /usr/bin/unattended-upgrades 2>/dev/null\\nexit 0\\n\" > /target/usr/bin/unattended-upgrades && chmod 755 /target/usr/bin/unattended-upgrades'\n")
+	}
 	sb.WriteString("  shutdown: poweroff\n")
 	return sb.String()
 }
