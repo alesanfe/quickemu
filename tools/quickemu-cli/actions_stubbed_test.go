@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
 // stubTools installs fake quickemu-qmp/quickemu-launch/viewer tools.
@@ -109,7 +111,7 @@ func TestPauseResumeStop(t *testing.T) {
 
 func TestMonitorCmdBranches(t *testing.T) {
 	stubTools(t)
-	vd := withConf(t, "")
+	withConf(t, "")
 	old := cli.extra["monitor-cmd"]
 	defer func() { cli.extra["monitor-cmd"] = old }()
 	cli.extra["monitor-cmd"] = ""
@@ -123,16 +125,7 @@ func TestMonitorCmdBranches(t *testing.T) {
 		t.Fatal("missing monitor socket should warn+1")
 	}
 	// A live monitor socket flips it to the send path (rc 0).
-	ln, err := net.Listen("unix", filepath.Join(vd, vmname()+"-monitor.socket"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	go func() {
-		for c, err := ln.Accept(); err == nil; c, err = ln.Accept() {
-			c.Close()
-		}
-	}()
+	monSock(t, "monitor")
 	if rc := actMonitorCmd(); rc != 0 {
 		t.Fatal("socket send failed")
 	}
@@ -337,12 +330,16 @@ func TestDoctorStatsInventory(t *testing.T) {
 	vmVerifyInvariants()
 }
 
-// monSock binds a listening unix socket at the VM's channel path
-// (e.g. "-monitor.socket"), mimicking a live QEMU endpoint for
-// monitor_send_cmd/vm_control tests. Accepted conns close at once.
-func monSock(t *testing.T, name string) net.Listener {
+// monSock binds a listening unix socket at the VM's modern .s channel
+// path, mimicking a live QEMU endpoint for monitor_send_cmd/vm_control
+// tests. Accepted conns close at once.
+func monSock(t *testing.T, kind string) net.Listener {
 	t.Helper()
-	ln, err := net.Listen("unix", filepath.Join(vmdir(), vmname()+name))
+	sock := qelib.SockBind(vmdir(), kind)
+	if err := os.MkdirAll(filepath.Dir(sock), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,13 +372,13 @@ func TestVMControlChannels(t *testing.T) {
 		t.Fatalf("vmControl no-channel rc=%d", rc)
 	}
 	// Monitor socket up (no QMP) → the HMP send path accepts.
-	monSock(t, "-monitor.socket")
+	monSock(t, "monitor")
 	if rc := vmControl("sendkey ret", sendKeyQMP("ret")); rc != 0 {
 		t.Fatalf("vmControl monitor-socket rc=%d", rc)
 	}
 	// QMP socket also up → the qmp stub succeeds through the
 	// structured channel.
-	monSock(t, "-qmp.socket")
+	monSock(t, "qmp")
 	if rc := vmControl("sendkey ret", sendKeyQMP("ret")); rc != 0 {
 		t.Fatalf("vmControl qmp rc=%d", rc)
 	}
@@ -409,7 +406,7 @@ exit 0`
 	}
 	t.Setenv("PATH", d+string(os.PathListSeparator)+os.Getenv("PATH"))
 	withConf(t, "")
-	monSock(t, "-qmp.socket")
+	monSock(t, "qmp")
 
 	if rc := actReconnectDisks(); rc != 0 {
 		t.Fatalf("reconnect rc=%d", rc)
@@ -427,7 +424,7 @@ exit 0`
 func TestReconnectDisksNoFailures(t *testing.T) {
 	stubTools(t)
 	withConf(t, "")
-	monSock(t, "-qmp.socket")
+	monSock(t, "qmp")
 	// query-block returns STUB text (unparseable) — no; stub prints
 	// 'STUB ...' which fails json parse → exit 1. Use a clean stub.
 	if rc := actReconnectDisks(); rc != 1 {

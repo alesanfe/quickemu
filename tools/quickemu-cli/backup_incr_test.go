@@ -55,7 +55,7 @@ func TestBackupIncrBaselineThenIncremental(t *testing.T) {
 	incrStubs(t)
 	vd := withConf(t, "")
 	livePID(t, vd)
-	monSock(t, "-qmp.socket")
+	monSock(t, "qmp")
 	machineTransition(stRunning, "test", "t")
 	calls := filepath.Join(vd, "qmp-calls.log")
 	t.Setenv("QE_QMP_CALLS", calls)

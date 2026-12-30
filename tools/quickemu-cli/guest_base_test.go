@@ -457,7 +457,7 @@ func TestGuestPower(t *testing.T) {
 	guestVM(t)
 	// No agent: the QMP channel (live socket + stubbed quickemu-qmp)
 	// takes the ACPI fallback.
-	monSock(t, "-qmp.socket")
+	monSock(t, "qmp")
 	cli.guest.power = guestPowerOpts{noWait: true, timeout: time.Second}
 	if rc := actGuestPower(qga.ShutdownPowerdown); rc != 0 {
 		t.Fatalf("monitor fallback rc=%d", rc)

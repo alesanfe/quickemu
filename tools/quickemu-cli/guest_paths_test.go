@@ -311,7 +311,7 @@ func TestGuestPowerWaitForce(t *testing.T) {
 		t.Fatal("stopped VM power must fail")
 	}
 	guestVM(t)
-	monSock(t, "-qmp.socket")
+	monSock(t, "qmp")
 	// Agent refuses → warn + ACPI fallback through the live qmp sock
 	// (halt rides the same system_powerdown path).
 	agentSock(t, func(req map[string]any) qgatest.Reply {

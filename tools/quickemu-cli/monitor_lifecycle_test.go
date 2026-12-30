@@ -54,7 +54,11 @@ func monitorFixture(t *testing.T, onCmd func(string)) string {
 	t.Helper()
 	vd := withConf(t, "monitor=\"socket\"\n")
 	livePID(t, vd)
-	fakeMonitor(t, filepath.Join(vd, vmname()+"-monitor.socket"), onCmd)
+	sock := qelib.SockBind(vd, qelib.SockMonitor)
+	if err := os.MkdirAll(filepath.Dir(sock), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fakeMonitor(t, sock, onCmd)
 	return vd
 }
 

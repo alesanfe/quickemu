@@ -71,7 +71,7 @@ func TestSuspendHappyPath(t *testing.T) {
 	vd := withConf(t, "guest_os=\"linux\"\n")
 	pid := livePID(t, vd)
 	t.Setenv("QE_FAKE_QMP_PID", itoa(pid))
-	monSock(t, "-qmp.socket")
+	monSock(t, "qmp")
 	machineTransition(stRunning, "test", "t")
 	if rc := actSuspend(); rc != 0 {
 		t.Fatalf("suspend rc=%d", rc)

@@ -117,7 +117,7 @@ func TestSnapshotMemCreateHappyAndError(t *testing.T) {
 	snapMemStubs(t)
 	vd := withConf(t, "")
 	livePID(t, vd)
-	monSock(t, "-qmp.socket")
+	monSock(t, "qmp")
 	machineTransition(stRunning, "test", "t")
 	calls := filepath.Join(vd, "vm-calls.log")
 	t.Setenv("QE_VM_CALLS", calls)
@@ -178,7 +178,7 @@ func TestSnapshotMemApplyRunning(t *testing.T) {
 	snapMemStubs(t)
 	vd := withConf(t, "")
 	livePID(t, vd)
-	monSock(t, "-qmp.socket")
+	monSock(t, "qmp")
 	machineTransition(stRunning, "test", "t")
 	snapMemReset(t)
 	cli.snapshotTag = "m1"
@@ -196,7 +196,7 @@ func TestSnapshotMemDelete(t *testing.T) {
 	calls := filepath.Join(vd, "vm-calls.log")
 	t.Setenv("QE_VM_CALLS", calls)
 	livePID(t, vd)
-	monSock(t, "-qmp.socket")
+	monSock(t, "qmp")
 	machineTransition(stRunning, "test", "t")
 	snapMemReset(t)
 	cli.snapshotTag = "m1"
@@ -239,7 +239,7 @@ func TestSnapshotIsMemAndRouting(t *testing.T) {
 func TestHmpOutParse(t *testing.T) {
 	snapMemStubs(t)
 	withConf(t, "")
-	monSock(t, "-qmp.socket")
+	monSock(t, "qmp")
 	if out, err := hmpOut("savevm m1"); err != nil || out != "" {
 		t.Fatalf("savevm out=%q err=%v", out, err)
 	}
@@ -258,7 +258,7 @@ func TestSnapshotFlagFormMemRouting(t *testing.T) {
 	snapMemStubs(t)
 	vd := withConf(t, "")
 	livePID(t, vd)
-	monSock(t, "-qmp.socket")
+	monSock(t, "qmp")
 	machineTransition(stRunning, "test", "t")
 	calls := filepath.Join(vd, "vm-calls.log")
 	t.Setenv("QE_VM_CALLS", calls)
@@ -292,7 +292,7 @@ func TestSnapshotFlagFormApplyDeleteMem(t *testing.T) {
 	snapMemStubs(t)
 	vd := withConf(t, "")
 	livePID(t, vd)
-	monSock(t, "-qmp.socket")
+	monSock(t, "qmp")
 	machineTransition(stRunning, "test", "t")
 	calls := filepath.Join(vd, "vm-calls.log")
 	t.Setenv("QE_VM_CALLS", calls)

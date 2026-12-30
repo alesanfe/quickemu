@@ -7,9 +7,7 @@ package main
 
 import (
 	"encoding/json"
-	"net"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -80,21 +78,12 @@ func TestEmitStopKilledJSON(t *testing.T) {
 
 func TestEmitMonitorCmdJSON(t *testing.T) {
 	stubTools(t)
-	vd := withConf(t, "")
+	withConf(t, "")
 	withJSON(t)
 	old := cli.extra["monitor-cmd"]
 	defer func() { cli.extra["monitor-cmd"] = old }()
 	cli.extra["monitor-cmd"] = "info vms"
-	ln, err := net.Listen("unix", filepath.Join(vd, vmname()+"-monitor.socket"))
-	if err != nil {
-		t.Skip("no unix sockets: " + err.Error())
-	}
-	defer ln.Close()
-	go func() {
-		for c, err := ln.Accept(); err == nil; c, err = ln.Accept() {
-			c.Close()
-		}
-	}()
+	monSock(t, "monitor")
 	var rc int
 	env := envOut(t, func() { rc = actMonitorCmd() })
 	if rc != 0 || env["command"] != "vm.monitor-cmd" || env["success"] != true {
