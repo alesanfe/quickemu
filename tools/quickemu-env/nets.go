@@ -35,6 +35,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // portRange is the env allocation band — above the launcher's
@@ -94,9 +95,7 @@ func (e *Env) portsFind() int {
 	}
 	// Fallback: probe the band ourselves.
 	for p := portLo; p <= portHi; p++ {
-		ln, err := net.Listen("tcp4", ":"+strconv.Itoa(p))
-		if err == nil {
-			ln.Close()
+		if portBindFree(p) {
 			return p
 		}
 	}
@@ -125,12 +124,40 @@ func (e *Env) portsRelease(port int) {
 // portsFree reports whether a bind succeeds — used to revalidate
 // persisted assignments whose owner pid died.
 func portsFree(port int) bool {
-	ln, err := net.Listen("tcp4", ":"+strconv.Itoa(port))
-	if err != nil {
+	return portBindFree(port)
+}
+
+// portBindFree probes active listeners before attempting binds. A
+// bind-only probe is unreliable on macOS/BSD because Go listeners use
+// SO_REUSEADDR and wildcard binds can coexist with loopback listeners
+// there; connecting to loopback is the evidence that matters for the
+// QEMU monitor/SSH port users. The bind probes still catch conflicts
+// that do not answer loopback, with tcp4 explicit because dual-stack
+// wildcard binds can miss IPv4-only occupants on BSD.
+func portBindFree(port int) bool {
+	if portConnectBusy(port) {
 		return false
 	}
-	ln.Close()
+	for _, network := range []string{"tcp4", "tcp"} {
+		ln, err := net.Listen(network, ":"+strconv.Itoa(port))
+		if err != nil {
+			return false
+		}
+		ln.Close()
+	}
 	return true
+}
+
+func portConnectBusy(port int) bool {
+	p := strconv.Itoa(port)
+	for _, host := range []string{"127.0.0.1", "::1"} {
+		conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, p), 150*time.Millisecond)
+		if err == nil {
+			conn.Close()
+			return true
+		}
+	}
+	return false
 }
 
 // orphanSweep drops net assignments whose owner pid is dead — the
