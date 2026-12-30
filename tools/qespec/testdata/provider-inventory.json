@@ -29,7 +29,7 @@
     },
     "ubuntu-desktop-autoinstall": {
       "id": "ubuntu-desktop-autoinstall",
-      "families": 7,
+      "families": 8,
       "cases": 100,
       "arches": [
         "amd64",
@@ -55,7 +55,7 @@
     "nocloud-image": {
       "id": "nocloud-image",
       "families": 12,
-      "cases": 87,
+      "cases": 80,
       "arches": [
         "amd64",
         "arm64"
@@ -79,7 +79,7 @@
     },
     "debian-preseed": {
       "id": "debian-preseed",
-      "families": 12,
+      "families": 11,
       "cases": 53,
       "arches": [
         "amd64",
@@ -128,7 +128,7 @@
     },
     "anaconda-kickstart": {
       "id": "anaconda-kickstart",
-      "families": 21,
+      "families": 20,
       "cases": 330,
       "arches": [
         "amd64",
@@ -275,7 +275,7 @@
     },
     "nixos-serial": {
       "id": "nixos-serial",
-      "families": 1,
+      "families": 2,
       "cases": 29,
       "arches": [
         "amd64",
@@ -886,7 +886,7 @@
     },
     "live-clone": {
       "id": "live-clone",
-      "families": 113,
+      "families": 112,
       "cases": 625,
       "arches": [
         "amd64",
@@ -1079,8 +1079,8 @@
     },
     "appliance-image": {
       "id": "appliance-image",
-      "families": 24,
-      "cases": 103,
+      "families": 25,
+      "cases": 110,
       "arches": [
         "amd64",
         "arm64"
@@ -1105,7 +1105,7 @@
     "visual": {
       "id": "visual",
       "families": 136,
-      "cases": 563,
+      "cases": 557,
       "arches": [
         "amd64",
         "arm64"

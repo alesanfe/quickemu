@@ -1487,10 +1487,10 @@ var provisionMatrixBase = []provisionCase{
 	},
 	{
 		name: "debian-cloud-nocloud", os: "debian-cloud", release: "latest", edition: "nocloud",
-		wantProvide: "nocloud-image",
-		wantSteps:   []string{"acquire-image", "prepare", "launch", "wait-ssh", "verify", "seal"},
-		installMin:  30, sshMin: 20,
-		notes: "nocloud qcow2 vs genericcloud already covered — same datasource path",
+		wantProvide: "appliance-image",
+		wantSteps:   []string{"launch"},
+		installMin:  15, sshMin: 0, minFreeGB: 4, selfCompletes: true,
+		notes: "nocloud qcow2 ships neither cloud-init nor sshd by upstream design — evidence is download+launch+boot-probe",
 	},
 	{
 		name: "zorin-lite64", os: "zorin", release: "18", edition: "lite64",
