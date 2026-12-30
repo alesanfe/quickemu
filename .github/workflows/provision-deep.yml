@@ -105,4 +105,4 @@ jobs:
       - name: Assert no residual QEMU
         if: always()
         run: |
-          pgrep -af 'qemu-system|socat' && exit 1 || true
+          if pgrep -af 'qemu-system|socat'; then exit 1; fi

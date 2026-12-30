@@ -41,7 +41,7 @@ jobs:
       - name: Assert no residual processes
         if: always()
         run: |
-          pgrep -af 'socat|qemu-system' && exit 1 || true
+          if pgrep -af 'socat|qemu-system'; then exit 1; fi
       - name: Record quality metrics
         if: always()
         run: go run ./tools/dev metrics record ci_run=true
