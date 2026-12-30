@@ -639,7 +639,15 @@ mkdir -p /mnt/etc/dhcp /mnt/etc/systemd/resolved.conf.d 2>/dev/null || true
 printf 'supersede domain-name-servers ` + hostUpstreamDNS() + `;\n' > /mnt/etc/dhcp/dhclient.conf 2>/dev/null || true
 printf '[Resolve]\nDNS=` + hostUpstreamDNS() + `\n' > /mnt/etc/systemd/resolved.conf.d/qp-dns.conf 2>/dev/null || true
 chroot /mnt xbps-reconfigure -fa
+# glibc's package intentionally ships no /etc/ld.so.cache and xbps has
+# no general ldconfig trigger — minimal (non-python) installs otherwise
+# keep an empty cache even though every dynamic binary is healthy.
+chroot /mnt ldconfig 2>/dev/null || true
+# Current void-runit prefers /etc/hostname; older releases read the
+# lowercase rc.conf key. Write both so the name survives the post-install
+# reboot instead of reverting to the live image's void-live default.
 echo 'hostname=` + host + `' >> /mnt/etc/rc.conf
+echo '` + host + `' > /mnt/etc/hostname
 # The hostname must resolve locally — sudo/cron/mail warn loudly
 # otherwise and net-selfname has nothing to find: void's base
 # /etc/hosts carries only localhost.

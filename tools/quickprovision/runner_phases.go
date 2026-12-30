@@ -257,7 +257,8 @@ func (r *runCtx) provisionIdentity(c *ssh.Client, priv string) {
 			" || { hostname " + shellQ(h) + " && { [ -f /etc/myname ] && echo " + shellQ(h) + " > /etc/myname" +
 			" || { [ -f /etc/rc.conf ] && { grep -q '^hostname=' /etc/rc.conf && sed -i.bak 's/^hostname=.*/hostname=" + shellQ(h) + "/' /etc/rc.conf" +
 			" || echo hostname=" + shellQ(h) + " >> /etc/rc.conf; }; }" +
-			" || echo " + shellQ(h) + " > /etc/hostname; }; }"
+			" || echo " + shellQ(h) + " > /etc/hostname; }" +
+			" && { [ \"$(uname -s)\" = Linux ] && echo " + shellQ(h) + " > /etc/hostname; true; }; }"
 		out, rc, _ := sshExec(c, priv+"sh -c "+shellQ(cmd)+" 2>&1")
 		if rc == 0 {
 			r.e.progress("provision", "hostname: "+h)

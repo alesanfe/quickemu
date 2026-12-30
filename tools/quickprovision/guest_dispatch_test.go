@@ -393,6 +393,12 @@ func TestProvisionIdentityDispatch(t *testing.T) {
 		!strings.Contains(joined, "vm01") {
 		t.Fatalf("hostname never applied: %s", joined)
 	}
+	// The non-hostnamectl fallback must persist Linux hostnames through
+	// /etc/hostname as well as legacy rc.conf keys — void-runit otherwise
+	// reboots back to the live image's void-live default.
+	if !strings.Contains(joined, "$(uname -s)") || !strings.Contains(joined, "> /etc/hostname") {
+		t.Fatalf("hostname fallback lacks /etc/hostname persistence: %s", joined)
+	}
 	if !strings.Contains(joined, "timedatectl set-timezone") ||
 		!strings.Contains(joined, "Europe/Madrid") {
 		t.Fatalf("timezone never applied: %s", joined)

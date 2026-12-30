@@ -1074,6 +1074,23 @@ func TestRenderSerialInstallScripts(t *testing.T) {
 	}
 }
 
+func TestRenderVoidInstallBaseHygiene(t *testing.T) {
+	var p Profile
+	p.Identity.Hostname = "vm-dev"
+	p.Identity.Username = "dev"
+	sh := renderVoidInstall(&p, "$6$rounds/h", []string{"ssh-ed25519 AAAA"}, false)
+	for _, want := range []string{
+		"chroot /mnt ldconfig",
+		"echo 'vm-dev' > /mnt/etc/hostname",
+		"echo 'hostname=vm-dev' >> /mnt/etc/rc.conf",
+		"127.0.1.1\\tvm-dev",
+	} {
+		if !strings.Contains(sh, want) {
+			t.Fatalf("void install missing %q:\n%s", want, sh)
+		}
+	}
+}
+
 // renderHardenedBSDInstall is a 70-line dist-set installer — the
 // generic "#!/bin/sh" check can't see a dropped gpart branch or a
 // missing ESP copy. Pin the invariants that make it work: UEFI/BIOS
