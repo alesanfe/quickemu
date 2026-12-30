@@ -1,0 +1,66 @@
+name: Darwin arm64
+
+# Native Apple Silicon validation: the full darwin module gate plus
+# the portable spec subset, with real qemu and PyYAML installed —
+# the two dependencies the macos-intel leg cannot provide (Homebrew
+# dropped Intel bottles; arm64 bottles still pour in minutes).
+#
+# Why this is NOT a per-push leg of go.yml's matrix: hosted arm64
+# macOS capacity is constrained (GitHub confirmed; during peak hours
+# a significant share of jobs never acquires a runner and is cancelled
+# at the 15-minute queue limit). A blocking leg would flake red
+# independently of the code. Instead this runs nightly inside the
+# low-contention window (00:00-07:00 UTC has the best acquisition
+# rates) and on demand — dispatch it before cutting a release:
+#   gh workflow run darwin-arm64.yml
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '40 1 * * *'  # nightly 01:40 UTC — low-contention window
+
+permissions:
+  contents: read
+
+jobs:
+  darwin-arm64:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
+        with:
+          go-version: '1.26'
+      - name: Use short test tempdir
+        # Same sun_path constraint as the Intel leg — see go.yml.
+        run: |
+          mkdir -p /tmp/qe-tests
+          echo "TMPDIR=/tmp/qe-tests" >> "$GITHUB_ENV"
+      - name: Install qemu
+        # arm64 bottles pour from ghcr in minutes. DO NOT copy this
+        # step to an Intel macOS leg: Homebrew no longer publishes
+        # Intel bottles, so brew would compile qemu and its dep tree
+        # from source (~45+ min, known to hit job timeouts).
+        run: brew install qemu socat
+      - name: Install PyYAML
+        # Same rationale as the Intel leg in go.yml.
+        run: |
+          python3 -m venv /tmp/qe-pyenv
+          /tmp/qe-pyenv/bin/pip install --quiet pyyaml
+          echo "/tmp/qe-pyenv/bin" >> "$GITHUB_PATH"
+          /tmp/qe-pyenv/bin/python3 -c 'import yaml; print("pyyaml", yaml.__version__)'
+      - name: darwin-arm64 — build + vet + test all modules
+        # Same per-module loop as go.yml's darwin gate, but with qemu
+        # on PATH the image-manipulation and launch tests that skip on
+        # the Intel leg execute for real. x86_64 guests emulate under
+        # TCG (no cross-arch hvf), so the generous per-module timeout
+        # stays.
+        run: |
+          for d in tools/*/; do
+            [ -f "$d/go.mod" ] || continue
+            (cd "$d" && go build ./... && go vet ./... && \
+             case "$d" in */qespec/) true ;; *) go test -timeout 20m ./... ;; esac) || exit 1
+          done
+      - name: darwin-arm64 — portable spec subset
+        run: |
+          go run ./tools/dev build
+          go test ./tools/qespec/ -run 'Smoke|Contract|Schema' -v

@@ -66,6 +66,17 @@ jobs:
         run: |
           mkdir -p /tmp/qe-tests
           echo "TMPDIR=/tmp/qe-tests" >> "$GITHUB_ENV"
+      - name: Install PyYAML for answer-file validation on macOS
+        if: startsWith(matrix.os, 'macos')
+        # quickprovision validates rendered answer files with PyYAML —
+        # the parser cloud-init actually consumes — and skips without
+        # it. A venv shadowing python3 on PATH is immune to PEP 668
+        # externally-managed environments and runner-image python drift.
+        run: |
+          python3 -m venv /tmp/qe-pyenv
+          /tmp/qe-pyenv/bin/pip install --quiet pyyaml
+          echo "/tmp/qe-pyenv/bin" >> "$GITHUB_PATH"
+          /tmp/qe-pyenv/bin/python3 -c 'import yaml; print("pyyaml", yaml.__version__)'
       - name: ${{ matrix.label }} — build + vet all modules (darwin gate)
         if: startsWith(matrix.os, 'macos')
         # go.work modules don't match ./tools/... — enumerate like
