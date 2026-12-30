@@ -44,8 +44,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            label: darwin-arm64
+          - os: macos-15-intel
+            label: darwin-amd64
           - os: ubuntu-24.04-arm
             label: linux-arm64
           - os: ubuntu-latest
@@ -61,7 +61,7 @@ jobs:
         # go.work modules don't match ./tools/... — enumerate like
         # qedev check does (per-module dir), build+vet+test each.
         # darwin-only paths (hvf, cocoa, virt machine, AAVMF) are
-        # exercised natively on arm64; hardware-dependent tests skip.
+        # exercised natively on macOS; hardware-dependent tests skip.
         run: |
           for d in tools/*/; do
             [ -f "$d/go.mod" ] || continue

@@ -214,7 +214,7 @@ jobs:
         include:
           - runner: macos-14   # Apple Silicon
             pkgarch: arm64
-          - runner: macos-13   # Intel
+          - runner: macos-15-intel   # Intel
             pkgarch: amd64
     permissions:
       contents: write
