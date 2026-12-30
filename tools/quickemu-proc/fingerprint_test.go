@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -66,6 +67,9 @@ func TestVerifyExePathAndArgsHash(t *testing.T) {
 // recorded fingerprint is unverifiable, so verify fails EXE_DELETED
 // rather than trust the live pid.
 func TestVerifyExeDeleted(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("deleted-exe evidence is procfs-specific")
+	}
 	pid, p, kill := spawnSleep(t, "qedel2")
 	defer kill()
 	if err := os.Remove(p); err != nil {
