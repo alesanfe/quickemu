@@ -54,7 +54,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 f="$vmdir/ops/$id.json"
-[ -f "$f" ] && sed -i 's/"state":"running"/"state":"cancelRequested"/' "$f"
+[ -f "$f" ] && sed 's/"state":"running"/"state":"cancelRequested"/' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 exit 0
 `
 	p := filepath.Join(bin, "quickemu-ops")
