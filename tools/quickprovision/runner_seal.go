@@ -97,14 +97,14 @@ func readPidFile(vmDir, vm string) int {
 	return pid
 }
 
-// qemuProc reports whether pid still looks like a qemu process —
-// /proc absent (tests, non-Linux) fails open so real kills proceed.
-// The check must read /proc/pid/exe, not comm: QEMU renames itself
-// to the -name argument (e.g. "kubuntu-22.04.5"), so comm never
-// contains "qemu" and SIGTERM/SIGKILL were silently skipped.
+// qemuProc reports whether pid still looks like a qemu process — an
+// unreadable executable path fails open so real kills proceed. The
+// check must inspect exe, not comm: QEMU renames itself to the -name
+// argument (e.g. "kubuntu-22.04.5"), so comm never contains "qemu"
+// and SIGTERM/SIGKILL were silently skipped.
 func qemuProc(pid int) bool {
-	exe, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
-	if err != nil {
+	exe, ok := qelib.ProcExe(pid)
+	if !ok {
 		return true
 	}
 	return strings.Contains(filepath.Base(exe), "qemu")

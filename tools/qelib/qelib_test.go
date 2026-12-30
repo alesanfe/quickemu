@@ -47,6 +47,17 @@ func TestProcStartTime(t *testing.T) {
 	}
 }
 
+func TestProcExe(t *testing.T) {
+	if _, ok := ProcExe(0); ok {
+		t.Fatal("invalid pid produced an executable path")
+	}
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+		if ex, ok := ProcExe(os.Getpid()); !ok || ex == "" {
+			t.Fatal("own pid executable path unreadable")
+		}
+	}
+}
+
 func TestFindTool(t *testing.T) {
 	if _, err := FindTool("definitely-not-a-real-tool-xyz"); err == nil {
 		t.Fatal("missing tool resolved")

@@ -223,15 +223,7 @@ func checkExePath(pid int, wantExePath string, data map[string]any) string {
 }
 
 func procExePath(pid int) (string, bool) {
-	if ex, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid)); err == nil {
-		return ex, true
-	}
-	if pr, err := process.NewProcess(int32(pid)); err == nil {
-		if ex, err := pr.Exe(); err == nil && ex != "" {
-			return ex, true
-		}
-	}
-	return "", false
+	return qelib.ProcExe(pid)
 }
 
 // checkArgsHash compares sha256 of the RAW cmdline (QE fingerprint).
