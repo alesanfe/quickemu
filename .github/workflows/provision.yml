@@ -60,6 +60,16 @@ jobs:
           QESPEC_PROVISION_E2E: '1'
           QESPEC_PROVISION_SHARD: ${{ github.event_name == 'schedule' && '1/1' || inputs.shard }}
           QESPEC_PROVISION_ONLY: ${{ github.event_name == 'schedule' && 'cirros,alpine,debian-netinst,ubuntu-server,openbsd,mikrotik-chr' || inputs.only }}
+          # The ONLY tokens match by family, and the families have grown
+          # far past the canary intent (21 ubuntu-server rows, 35 alpine,
+          # 13 cirros — the serial expansion alone blows the 360min
+          # budget even when every row is green). The documented design
+          # is the base case per family plus one rotating deep case:
+          # FAMILY=1 keeps exactly the first matrix row per os, and base
+          # rows precede generated extras in matrix order. Manual shard
+          # dispatches must keep the full expansion, so this is
+          # schedule-only.
+          QESPEC_PROVISION_FAMILY: ${{ github.event_name == 'schedule' && '1' || '' }}
           QESPEC_PROVISION_DIR: /tmp/prov-artifacts
           # GH runners are themselves cloud VMs: nested KVM exposes a
           # TSC the guest kernel marks unstable regardless of which OS
