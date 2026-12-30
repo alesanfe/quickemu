@@ -153,6 +153,25 @@ func TestFindToolSiblingBeatsPath(t *testing.T) {
 	}
 }
 
+func TestResolveExecutablePreservesSymlinkedParents(t *testing.T) {
+	// macOS /tmp is itself a symlink to /private/tmp. Layout lookup
+	// must resolve the executable link without canonicalising every
+	// parent — callers and tests expect the path they invoked.
+	tmp := t.TempDir()
+	realBin := filepath.Join(tmp, "real", "bin")
+	os.MkdirAll(realBin, 0o755)
+	self := filepath.Join(realBin, "entry")
+	os.WriteFile(self, []byte("x"), 0o755)
+	linkRoot := filepath.Join(tmp, "linkroot")
+	if err := os.Symlink(filepath.Join(tmp, "real"), linkRoot); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	throughLink := filepath.Join(linkRoot, "bin", "entry")
+	if got := resolveExecutable(throughLink); got != throughLink {
+		t.Fatalf("parent canonicalised: got %q want %q", got, throughLink)
+	}
+}
+
 func TestLayoutLookupResolvesEntrypointSymlink(t *testing.T) {
 	// Darwin reports the symlink used at exec time, not its target.
 	// Both sibling tools and catalog data must still resolve against

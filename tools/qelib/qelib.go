@@ -109,12 +109,22 @@ func Fail(cmd, tool, code, msg string) {
 // resolution points at a fixture tree.
 var selfExe = os.Executable
 
-// resolveExecutable follows an executable symlink before layout
+// resolveExecutable follows executable symlinks before layout
 // lookups. Darwin reports the symlink used at exec time rather than
-// the link target, unlike Linux /proc/self/exe.
+// the link target, unlike Linux /proc/self/exe. Resolve only the
+// final link chain: filepath.EvalSymlinks would also canonicalise
+// symlinked parents such as macOS /tmp, needlessly rewriting every
+// reported dev-tree path.
 func resolveExecutable(exe string) string {
-	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
-		return resolved
+	for i := 0; i < 255; i++ {
+		target, err := os.Readlink(exe)
+		if err != nil {
+			return exe
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(exe), target)
+		}
+		exe = target
 	}
 	return exe
 }
