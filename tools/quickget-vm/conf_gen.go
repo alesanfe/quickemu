@@ -87,6 +87,14 @@ func osTweaks(osName, release, edition string, arch ...string) []string {
 			// applies under TCG, so native arm64 KVM hosts keep their
 			// host CPU.
 			t = append(t, `tcg_cpu_model="cortex-a57"`)
+			// The default ehci input controller panics the OpenBSD/
+			// arm64 kernel mid-attach — ehci0 at pci0, then uvm_fault
+			// before the irq line even prints (reproduced live on the
+			// 7.7 and 8.0 ramdisk kernels; real arm64 hardware is
+			// xhci-only, so the ehci path is effectively untested
+			// upstream). qemu-xhci attaches cleanly on the same media
+			// and keeps usb input working.
+			t = append(t, `usb_controller="xhci"`)
 		}
 	}
 	if osName == "ubuntu" && strings.Contains(release, "daily") {

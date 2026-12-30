@@ -96,9 +96,18 @@ func TestOsTweaksOpenbsdArm64PinsTcgCPU(t *testing.T) {
 	if !strings.Contains(got, `tcg_cpu_model="cortex-a57"`) {
 		t.Fatalf("openbsd arm64 lacks the tcg cpu pin: %q", got)
 	}
+	// The ehci input controller panics the ramdisk kernel mid-attach
+	// (uvm_fault at ehci0 — 7.7 and 8.0 alike); xhci is the working
+	// input path on the same media.
+	if !strings.Contains(got, `usb_controller="xhci"`) {
+		t.Fatalf("openbsd arm64 lacks the xhci input controller: %q", got)
+	}
 	got = strings.Join(osTweaks("openbsd", "", "", "amd64"), " ")
 	if strings.Contains(got, "tcg_cpu_model") {
 		t.Fatalf("openbsd amd64 must not pin the tcg cpu: %q", got)
+	}
+	if strings.Contains(got, "usb_controller") {
+		t.Fatalf("openbsd amd64 must keep the default input controller: %q", got)
 	}
 	got = strings.Join(osTweaks("netbsd", "", "", "arm64"), " ")
 	if strings.Contains(got, "tcg_cpu_model") {
