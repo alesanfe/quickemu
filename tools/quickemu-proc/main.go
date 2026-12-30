@@ -101,26 +101,41 @@ func run() int {
 	return emit(true, data, "")
 }
 
-// checkUID compares /proc/<pid>/status Uid against wantUID.
+// checkUID compares the process UID against wantUID — procfs on
+// Linux, gopsutil where procfs does not exist.
 func checkUID(pid, wantUID int, data map[string]any) string {
 	if wantUID <= 0 {
 		return ""
 	}
-	st, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
-	if err != nil {
+	uid, ok := procUID(pid)
+	if !ok {
 		return "PROC_UNREADABLE"
-	}
-	uid := -1
-	for _, l := range strings.Split(string(st), "\n") {
-		if f := strings.Fields(l); len(f) > 1 && f[0] == "Uid:" {
-			fmt.Sscanf(f[1], "%d", &uid)
-		}
 	}
 	if uid != wantUID {
 		data["uid"] = uid
 		return "UID_MISMATCH"
 	}
 	return ""
+}
+
+func procUID(pid int) (int, bool) {
+	if st, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid)); err == nil {
+		uid := -1
+		for _, l := range strings.Split(string(st), "\n") {
+			if f := strings.Fields(l); len(f) > 1 && f[0] == "Uid:" {
+				fmt.Sscanf(f[1], "%d", &uid)
+			}
+		}
+		if uid >= 0 {
+			return uid, true
+		}
+	}
+	if pr, err := process.NewProcess(int32(pid)); err == nil {
+		if uids, err := pr.Uids(); err == nil && len(uids) > 0 {
+			return int(uids[0]), true
+		}
+	}
+	return -1, false
 }
 
 // checkStartTime compares procfs (or gopsutil-fallback) starttime.
@@ -157,6 +172,10 @@ func checkComm(pid int, wantComm string, data map[string]any) string {
 	comm := ""
 	if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid)); err == nil {
 		comm = strings.TrimSpace(string(b))
+	} else if pr, err := process.NewProcess(int32(pid)); err == nil {
+		if name, err := pr.Name(); err == nil {
+			comm = name
+		}
 	}
 	data["comm"] = comm
 	if comm != wantComm && !strings.HasPrefix(comm, wantComm[:min(len(wantComm), 15)]) &&
@@ -171,8 +190,8 @@ func checkExe(pid int, wantExe string, data map[string]any) string {
 	if wantExe == "" {
 		return ""
 	}
-	ex, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
-	if err != nil {
+	ex, ok := procExePath(pid)
+	if !ok {
 		return "EXE_UNREADABLE"
 	}
 	base := ex[strings.LastIndex(ex, "/")+1:]
@@ -188,8 +207,8 @@ func checkExePath(pid int, wantExePath string, data map[string]any) string {
 	if wantExePath == "" {
 		return ""
 	}
-	ex, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
-	if err != nil {
+	ex, ok := procExePath(pid)
+	if !ok {
 		return "EXE_UNREADABLE"
 	}
 	if strings.HasSuffix(ex, " (deleted)") {
@@ -201,6 +220,18 @@ func checkExePath(pid int, wantExePath string, data map[string]any) string {
 		return "EXE_MISMATCH"
 	}
 	return ""
+}
+
+func procExePath(pid int) (string, bool) {
+	if ex, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid)); err == nil {
+		return ex, true
+	}
+	if pr, err := process.NewProcess(int32(pid)); err == nil {
+		if ex, err := pr.Exe(); err == nil && ex != "" {
+			return ex, true
+		}
+	}
+	return "", false
 }
 
 // checkArgsHash compares sha256 of the RAW cmdline (QE fingerprint).
