@@ -29,9 +29,13 @@ func readPID() int {
 // foreign owner's lock must never be reclaimed).
 func alive(pid int) bool { return qelib.Alive(pid) }
 
-// procComm: /proc/<pid>/comm (linux) — vm_proc_comm parity; empty on
-// non-linux hosts where the fallback is plain liveness.
+// procComm: /proc/<pid>/comm on Linux, kern.proc.pid on Darwin —
+// empty on hosts with neither interface, where ownership falls back
+// to plain liveness.
 func procComm(pid int) string {
+	if comm := procCommPlatform(pid); comm != "" {
+		return comm
+	}
 	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid))
 	if err != nil {
 		return ""
