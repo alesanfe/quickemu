@@ -47,6 +47,16 @@ func MemMB(s string) int {
 	return int(n * mult)
 }
 
+// HostTotalMemMB: total installed memory in MiB via gopsutil, so
+// non-Linux hosts do not depend on /proc/meminfo.
+func HostTotalMemMB() int {
+	v, err := mem.VirtualMemory()
+	if err != nil {
+		return 0
+	}
+	return int(v.Total / (1024 * 1024))
+}
+
 // HostFreeMemMB: host_free_mem_mb — available memory via gopsutil,
 // so macOS and the BSDs report real values, not only Linux
 // /proc/meminfo.

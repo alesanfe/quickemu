@@ -35,7 +35,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
+
+	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
 // portRange is the env allocation band — above the launcher's
@@ -135,7 +136,7 @@ func portsFree(port int) bool {
 // that do not answer loopback, with tcp4 explicit because dual-stack
 // wildcard binds can miss IPv4-only occupants on BSD.
 func portBindFree(port int) bool {
-	if portConnectBusy(port) {
+	if qelib.TCPPortConnectBusy(port) {
 		return false
 	}
 	for _, network := range []string{"tcp4", "tcp"} {
@@ -146,18 +147,6 @@ func portBindFree(port int) bool {
 		ln.Close()
 	}
 	return true
-}
-
-func portConnectBusy(port int) bool {
-	p := strconv.Itoa(port)
-	for _, host := range []string{"127.0.0.1", "::1"} {
-		conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, p), 150*time.Millisecond)
-		if err == nil {
-			conn.Close()
-			return true
-		}
-	}
-	return false
 }
 
 // orphanSweep drops net assignments whose owner pid is dead — the

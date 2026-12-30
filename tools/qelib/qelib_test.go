@@ -3,6 +3,7 @@ package qelib
 import (
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -44,6 +45,22 @@ func TestProcStartTime(t *testing.T) {
 	}
 	if (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && ProcStartTime(os.Getpid()) == "" {
 		t.Fatal("own pid start-time unreadable")
+	}
+}
+
+func TestTCPPortConnectBusy(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skip("loopback listen unavailable")
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+	if !TCPPortConnectBusy(port) {
+		t.Fatal("bound loopback port not detected")
+	}
+	ln.Close()
+	if TCPPortConnectBusy(port) {
+		t.Fatal("closed loopback port still busy")
 	}
 }
 

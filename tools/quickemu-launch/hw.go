@@ -732,7 +732,8 @@ func firstFreePortMode(p string, lo, hi int, vmname string, reserve bool, plan .
 	if !reserve {
 		rs := qelib.ReadPortRanges(portRegistry())
 		for port := lo; port <= hi; port++ {
-			if qelib.PortInRanges(rs, port) || registryTakenReadOnly(portRegistry(), port) || planPortClaimed(planConf, port) {
+			if qelib.PortInRanges(rs, port) || registryTakenReadOnly(portRegistry(), port) || planPortClaimed(planConf, port) ||
+				qelib.TCPPortConnectBusy(port) {
 				continue
 			}
 			ln, err := netListen("tcp", fmt.Sprintf(":%d", port))
@@ -750,7 +751,7 @@ func firstFreePortMode(p string, lo, hi int, vmname string, reserve bool, plan .
 		defer portRegistryUnlock()
 		rs := qelib.ReadPortRanges(portRegistry())
 		for port := lo; port <= hi; port++ {
-			if qelib.PortInRanges(rs, port) || portRegistryTaken(port) {
+			if qelib.PortInRanges(rs, port) || portRegistryTaken(port) || qelib.TCPPortConnectBusy(port) {
 				continue
 			}
 			ln, err := netListen("tcp", fmt.Sprintf(":%d", port))

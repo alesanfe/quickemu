@@ -217,15 +217,5 @@ func hostDefaultIface() string {
 // hostTotalMemMB: MemTotal in MiB (host_total_mem_mb). Var seam: tests
 // stub it to exercise the configure_ram tiering and min_ram gates.
 var hostTotalMemMB = func() int {
-	if b, err := os.ReadFile("/proc/meminfo"); err == nil {
-		for _, l := range strings.Split(string(b), "\n") {
-			if strings.HasPrefix(l, "MemTotal:") {
-				var kb int
-				if _, err := fmt.Sscanf(l, "MemTotal: %d kB", &kb); err == nil {
-					return kb / 1024
-				}
-			}
-		}
-	}
-	return 0
+	return qelib.HostTotalMemMB()
 }
