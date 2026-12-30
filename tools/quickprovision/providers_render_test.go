@@ -273,6 +273,37 @@ func TestRenderPreseed(t *testing.T) {
 	}
 }
 
+func TestRenderUbuntuAutoinstallFocalWorkarounds(t *testing.T) {
+	var p Profile
+	p.System.OS, p.System.Release = "ubuntu-server", "20.04.6"
+	p.Identity.Hostname = "focal1"
+	p.Identity.Username = "dev"
+	y := renderUbuntuAutoinstall(&p, "$6$salt$hash", "      - ssh-ed25519 K\n")
+	for _, want := range []string{
+		"  apt:\n    sources:\n      qp-focal-universe:\n        source: deb $MIRROR $RELEASE universe\n    preferences:\n      - package: ubuntu-advantage-tools\n        pin: \"version *\"\n        pin-priority: -1\n      - package: ubuntu-pro-client\n        pin: \"version *\"\n        pin-priority: -1\n",
+		"    - 'rm -f /target/etc/apt/preferences.d/90curtin.pref /target/etc/apt/sources.list.d/qp-focal-universe.list'\n",
+	} {
+		if !strings.Contains(y, want) {
+			t.Fatalf("focal autoinstall missing %q:\n%s", want, y)
+		}
+	}
+	for _, unwanted := range []string{
+		"99-qp-force-confold",
+		"unattended-upgrades.real",
+	} {
+		if strings.Contains(y, unwanted) {
+			t.Fatalf("focal autoinstall contains %q:\n%s", unwanted, y)
+		}
+	}
+
+	p.System.Release = "24.04.2"
+	y = renderUbuntuAutoinstall(&p, "$6$salt$hash", "      - ssh-ed25519 K\n")
+	if strings.Contains(y, "qp-focal-universe") || strings.Contains(y, "ubuntu-pro-client") ||
+		strings.Contains(y, "90curtin.pref") {
+		t.Fatalf("focal workarounds must stay focal-scoped:\n%s", y)
+	}
+}
+
 func TestRenderDesktopAutoinstall(t *testing.T) {
 	var p Profile
 	p.Identity.Hostname = "desk1"

@@ -252,8 +252,27 @@ func renderUbuntuAutoinstall(p *Profile, hash, keysYAML string) string {
 	sb.WriteString("    authorized-keys:\n")
 	sb.WriteString(keysYAML)
 	sb.WriteString("  storage:\n    layout:\n      name: lvm\n")
+	if strings.HasPrefix(p.System.Release, "20.04") {
+		// focal's install-window apt is only the CD-ROM pool whenever
+		// subiquity misdetects the network, and qemu-guest-agent lives in
+		// universe — the package step then exits 100 before the install can
+		// finish. Seed the release's universe pocket through the supported
+		// apt.sources input; unlike apt.conf (94curtin-config is rewritten by
+		// curthooks), sources.list.d entries survive into the install window.
+		// focal also hits the ubuntu-advantage-tools → ubuntu-pro-client
+		// rename during unattended-upgrades: the conffile prompt makes u-u
+		// exit 1 even after every other update installs, and focal subiquity
+		// treats that as fatal (LP#1867912, LP#2063268). Pin just that
+		// transition for the installer window — curtin deliberately keeps
+		// preferences for post-curthooks package installation — then the
+		// late-command below removes both temporary files before poweroff.
+		sb.WriteString("  apt:\n    sources:\n      qp-focal-universe:\n        source: deb $MIRROR $RELEASE universe\n    preferences:\n      - package: ubuntu-advantage-tools\n        pin: \"version *\"\n        pin-priority: -1\n      - package: ubuntu-pro-client\n        pin: \"version *\"\n        pin-priority: -1\n")
+	}
 	sb.WriteString("  packages:\n    - qemu-guest-agent\n")
 	sb.WriteString("  late-commands:\n")
+	if strings.HasPrefix(p.System.Release, "20.04") {
+		sb.WriteString("    - 'rm -f /target/etc/apt/preferences.d/90curtin.pref /target/etc/apt/sources.list.d/qp-focal-universe.list'\n")
+	}
 	fmt.Fprintf(&sb, "    - 'echo \"%s ALL=(ALL) NOPASSWD:ALL\" > /target/etc/sudoers.d/%s'\n", user, user)
 	fmt.Fprintf(&sb, "    - 'chmod 440 /target/etc/sudoers.d/%s'\n", user)
 	// Serial console survives into the installed system — otherwise the
@@ -277,25 +296,6 @@ func renderUbuntuAutoinstall(p *Profile, hash, keysYAML string) string {
 	// killing the install — the boot-time unit reads ENABLED=yes
 	// regardless, and the envcheck is the honest gate.
 	sb.WriteString("    - 'curtin in-target -- sh -c \"command -v ufw >/dev/null 2>&1 && ufw allow ssh && ufw --force enable || true\"'\n")
-	if strings.HasPrefix(p.System.Release, "20.04") {
-		// focal's subiquity treats a nonzero unattended-upgrades exit
-		// as a fatal install error (LP#1867912 — non-fatal only since
-		// Lunar), and the in-target run in the qemu/chroot environment
-		// exits 1 even after installing every update successfully
-		// (reproduced live: "All upgrades installed" then exit 1 — the
-		// installer drops to the interactive error screen and never
-		// powers off). There is no schema lever: updates accepts only
-		// security|all, and neutering apt config is pointless because
-		// subiquity writes its own zzzz-temp-installer-unattended-upgrade
-		// with the security origins at run time, after every autoinstall
-		// hook. The remaining interception point is the binary itself:
-		// subiquity invokes unattended-upgrades in-target exactly once,
-		// so a self-restoring shim satisfies the installer with a clean
-		// exit 0 and leaves the pristine package binary in the sealed
-		// image. focal is EOL with a frozen security pocket — the skipped
-		// install-time updates no longer exist upstream anyway.
-		sb.WriteString("    - 'mv /target/usr/bin/unattended-upgrades /target/usr/bin/unattended-upgrades.real && printf \"#!/bin/sh\\nmv /usr/bin/unattended-upgrades.real /usr/bin/unattended-upgrades 2>/dev/null\\nexit 0\\n\" > /target/usr/bin/unattended-upgrades && chmod 755 /target/usr/bin/unattended-upgrades'\n")
-	}
 	sb.WriteString("  shutdown: poweroff\n")
 	return sb.String()
 }
