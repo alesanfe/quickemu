@@ -94,7 +94,7 @@ func (e *Env) portsFind() int {
 	}
 	// Fallback: probe the band ourselves.
 	for p := portLo; p <= portHi; p++ {
-		ln, err := net.Listen("tcp", ":"+strconv.Itoa(p))
+		ln, err := net.Listen("tcp4", ":"+strconv.Itoa(p))
 		if err == nil {
 			ln.Close()
 			return p
@@ -125,7 +125,7 @@ func (e *Env) portsRelease(port int) {
 // portsFree reports whether a bind succeeds — used to revalidate
 // persisted assignments whose owner pid died.
 func portsFree(port int) bool {
-	ln, err := net.Listen("tcp", ":"+strconv.Itoa(port))
+	ln, err := net.Listen("tcp4", ":"+strconv.Itoa(port))
 	if err != nil {
 		return false
 	}
