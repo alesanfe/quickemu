@@ -830,7 +830,9 @@ mkdir -p /usr/local/sbin /etc/systemd/system/multi-user.target.wants
 cat > /usr/local/sbin/qp-repos.sh <<'REPOS'
 for repo in /etc/zypp/repos.d/*.repo; do
   grep -Eq '^baseurl=(cd|dvd):' "$repo" || continue
-  sed -i 's/^enabled=.*/enabled=0/' "$repo"
+  sed 's/^enabled=.*/enabled=0/' "$repo" > "$repo.qp-new" &&
+    cat "$repo.qp-new" > "$repo"
+  rm -f "$repo.qp-new"
 done
 . /etc/os-release
 if [ "$ID" = opensuse-leap ] && [ ! -f /etc/zypp/repos.d/repo-oss.repo ]; then

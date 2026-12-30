@@ -195,6 +195,9 @@ func TestSubiquityAutoinstallYAML(t *testing.T) {
 	if err != nil {
 		t.Skip("python3 not installed — YAML check unavailable")
 	}
+	if err := exec.Command(py, "-c", "import yaml").Run(); err != nil {
+		t.Skip("PyYAML not installed — YAML check unavailable")
+	}
 	cmd := exec.Command(py, "-c",
 		"import yaml,sys; d=yaml.safe_load(sys.stdin); "+
 			"a=d['autoinstall']; "+

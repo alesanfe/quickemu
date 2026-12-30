@@ -49,7 +49,7 @@ func fakeTool(t *testing.T, name, script string) {
 func TestToolOutRun(t *testing.T) {
 	fakeTool(t, "fakesib", `echo "line1"
 echo "line2"
-echo -n "tail-no-newline"`)
+printf '%s' "tail-no-newline"`)
 	out, err := toolOut(context.Background(), "fakesib", "x")
 	if err != nil || !strings.Contains(out, "line1") {
 		t.Fatalf("toolOut %q %v", out, err)
@@ -227,6 +227,9 @@ func TestDispatchSteps(t *testing.T) {
 // catalog lookup and ~20MiB cirros download (WAN-gated).
 func TestAcquireDownload(t *testing.T) {
 	realToolchain(t)
+	if _, err := exec.LookPath("quickget"); err != nil {
+		t.Skip("real quickget entrypoint unavailable")
+	}
 	if !tcpReachable("download.cirros-cloud.net:443", 8*time.Second) {
 		t.Skip("cirros CDN unreachable — the real download needs WAN")
 	}
@@ -258,6 +261,9 @@ func TestAcquireDownload(t *testing.T) {
 // doesn't know exits nonzero on a local lookup — no WAN needed.
 func TestAcquireDownloadFailsReal(t *testing.T) {
 	realToolchain(t)
+	if _, err := exec.LookPath("quickget"); err != nil {
+		t.Skip("real quickget entrypoint unavailable")
+	}
 	r, _ := testRunCtx(t)
 	r.artDir = filepath.Join(t.TempDir(), "art")
 	os.MkdirAll(r.artDir, 0o755)

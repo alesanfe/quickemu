@@ -211,6 +211,9 @@ func TestHarvesterConfigYAMLValid(t *testing.T) {
 	if err != nil {
 		t.Skip("python3 not installed — YAML check unavailable")
 	}
+	if err := exec.Command(py, "-c", "import yaml").Run(); err != nil {
+		t.Skip("PyYAML not installed — YAML check unavailable")
+	}
 	cmd := exec.Command(py, "-c",
 		"import yaml,sys; d=yaml.safe_load(sys.stdin); "+
 			"assert d['scheme_version']==1, d; "+
@@ -295,6 +298,9 @@ func TestKairosConfigYAMLValid(t *testing.T) {
 	py, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("python3 not installed — YAML check unavailable")
+	}
+	if err := exec.Command(py, "-c", "import yaml").Run(); err != nil {
+		t.Skip("PyYAML not installed — YAML check unavailable")
 	}
 	cmd := exec.Command(py, "-c",
 		"import yaml,sys; d=yaml.safe_load(sys.stdin); "+

@@ -5,12 +5,16 @@ package main
 // compilation across every detected manager, repairs — must PARSE
 // under the shells a guest may actually run. A syntax error inside
 // an ||-chain means the check fails with garbage instead of a
-// verdict; dash and busybox-ash catch what bash's leniency hides.
+// verdict. A pure parser exercises the strict POSIX grammar without
+// executing any generated install or repair command.
 
 import (
-	"os/exec"
+	"fmt"
+	"sort"
 	"strings"
 	"testing"
+
+	"mvdan.cc/sh/v3/syntax"
 )
 
 // posixCommands collects origin → shell text for every POSIX
@@ -97,36 +101,30 @@ func posixCommands(t *testing.T) map[string]string {
 	return cmds
 }
 
-// parseable under a POSIX sh — run each candidate against `sh -nc`
-// (dash on Debian) and busybox ash when present.
+// Parse each unique candidate with a POSIX shell grammar. This must
+// not use `sh -n`: noexec is inconsistent across shells for compound
+// multi-line scripts, and a partial execution of these generated
+// install/repair commands can have host-side effects.
 func TestPosixCommandSyntax(t *testing.T) {
-	shells := [][]string{{"sh", "-nc"}}
-	if _, err := exec.LookPath("dash"); err == nil {
-		shells = append(shells, []string{"dash", "-nc"})
-	}
-	if _, err := exec.LookPath("busybox"); err == nil {
-		shells = append(shells, []string{"busybox", "sh", "-nc"})
-	}
 	cmds := posixCommands(t)
-	fails := 0
-	for _, sh := range shells {
-		shellName := sh[0]
-		if len(sh) > 2 {
-			shellName = sh[0] + " " + sh[1]
-		}
-		args := append([]string{}, sh[1:]...)
-		for origin, cmd := range cmds {
-			out, err := exec.Command(sh[0],
-				append(append([]string{}, args...), cmd)...,
-			).CombinedOutput()
-			if err != nil {
-				t.Errorf("%s: %s does not parse: %v\n%s",
-					shellName, origin, err, out)
-				fails++
-			}
+	unique := map[string]string{} // shell text → first origin
+	for origin, cmd := range cmds {
+		if _, seen := unique[cmd]; !seen {
+			unique[cmd] = origin
 		}
 	}
-	if fails > 0 {
-		t.Fatalf("%d command/shell syntax failures", fails)
+	parser := syntax.NewParser(syntax.Variant(syntax.LangPOSIX))
+	var failures []string
+	for cmd, origin := range unique {
+		if _, err := parser.Parse(strings.NewReader(cmd), origin); err != nil {
+			failures = append(failures, fmt.Sprintf("%s does not parse: %v", origin, err))
+		}
+	}
+	sort.Strings(failures)
+	for _, failure := range failures {
+		t.Error(failure)
+	}
+	if len(failures) > 0 {
+		t.Fatalf("%d command syntax failures", len(failures))
 	}
 }

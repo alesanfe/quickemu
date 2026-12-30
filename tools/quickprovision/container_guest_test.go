@@ -63,6 +63,26 @@ func realToolchain(t *testing.T) []string {
 			dirs = append(dirs, filepath.Dir(p))
 		}
 	}
+	// Module-only CI builds leave tools/quickget-cli/quickget-cli but
+	// not the generated bin/quickget entrypoint alias. The CLI binary is
+	// the entrypoint implementation regardless of argv[0], so expose the
+	// real product under the name the acquisition pipeline resolves.
+	quickgetFound := false
+	for _, d := range dirs {
+		if st, err := os.Stat(filepath.Join(d, "quickget")); err == nil && st.Mode()&0o111 != 0 {
+			quickgetFound = true
+			break
+		}
+	}
+	if !quickgetFound {
+		cli := filepath.Join(root, "tools", "quickget-cli", "quickget-cli")
+		if st, err := os.Stat(cli); err == nil && st.Mode()&0o111 != 0 {
+			aliasDir := t.TempDir()
+			if err := os.Symlink(cli, filepath.Join(aliasDir, "quickget")); err == nil {
+				dirs = append([]string{aliasDir}, dirs...)
+			}
+		}
+	}
 	if len(dirs) == 0 {
 		t.Skip("no dev-tree tool binaries — run `go run ./tools/dev build` first")
 	}

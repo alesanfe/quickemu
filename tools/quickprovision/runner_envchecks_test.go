@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -50,6 +51,9 @@ func TestNativeBtrfsPrivilegedProbe(t *testing.T) {
 }
 
 func TestFstabUUIDSwapfile(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("fstab-uuid is a linux-guest probe")
+	}
 	for _, tc := range []struct {
 		name, entry string
 		pass        bool
