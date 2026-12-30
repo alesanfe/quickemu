@@ -13,6 +13,9 @@ import (
 // irrelevant; it must be stable for one process and distinct across
 // reincarnations of the same pid.
 func ProcStartTime(pid int) string {
+	if pid <= 0 {
+		return ""
+	}
 	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
 	if err != nil {
 		return ""

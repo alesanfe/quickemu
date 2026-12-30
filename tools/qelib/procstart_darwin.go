@@ -12,6 +12,9 @@ import (
 // from the kern.proc.pid sysctl — Darwin has no procfs. Microsecond
 // resolution makes a pid-reuse collision a non-event.
 func ProcStartTime(pid int) string {
+	if pid <= 0 {
+		return ""
+	}
 	kp, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
 	if err != nil {
 		return ""
