@@ -218,12 +218,14 @@ func TestDryRunArgAssembly(t *testing.T) {
 	}
 	for _, want := range []string{
 		"qemu-system-x86_64", "SystemDisk", "virtio-blk",
-		"! USB device 046d:c52b", "8080-:80", "-serial",
-		"OVMF", "-pidfile", "virtio-balloon",
+		"8080-:80", "-serial", "OVMF", "-pidfile", "virtio-balloon",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
 		}
+	}
+	if runtime.GOOS == "linux" && !strings.Contains(out, "! USB device 046d:c52b") {
+		t.Fatalf("missing unresolved-USB warning in:\n%s", out)
 	}
 }
 

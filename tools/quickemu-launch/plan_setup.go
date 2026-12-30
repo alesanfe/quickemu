@@ -180,13 +180,13 @@ func resolveAccel(conf Conf, arch string) (accel, hypervisor, baseModel string) 
 	// inside -machine (the two args+= paths in vm.sh). User QEMU_ACCEL
 	// override wins for native guests; cross-arch and qemu/virtualbox
 	// hypervisors force tcg.
-	// USER_QEMU_ACCEL is honoured on the non-Darwin branch only —
-	// configure_cpu forces hvf on macOS hosts regardless.
+	// An explicit user override wins on every host; absent one, macOS
+	// uses hvf and Linux defaults to kvm (with the reality-check below).
 	accel = "kvm"
-	if runtime.GOOS == "darwin" {
-		accel = "hvf"
-	} else if u := conf.get("qemu_accel", os.Getenv("QEMU_ACCEL")); u != "" {
+	if u := conf.get("qemu_accel", os.Getenv("QEMU_ACCEL")); u != "" {
 		accel = u
+	} else if runtime.GOOS == "darwin" {
+		accel = "hvf"
 	}
 	hypervisor = hostHypervisor()
 	switch {
