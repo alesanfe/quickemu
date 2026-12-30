@@ -63,6 +63,29 @@ func TestOsTweaksMatrix(t *testing.T) {
 	}
 }
 
+func TestOsTweaksArm64DropsLegacyBoot(t *testing.T) {
+	// aarch64 has no legacy BIOS — qemu-system-aarch64 only boots UEFI
+	// or a direct kernel, so the boot="legacy" pin must not survive
+	// into arm64 confs (openbsd-8.0-arm64 produced a never-executing
+	// VM in the provision matrix).
+	for _, osName := range []string{"openbsd", "netbsd", "cirros", "slackware"} {
+		got := strings.Join(osTweaks(osName, "", "", "arm64"), " ")
+		if strings.Contains(got, `boot="legacy"`) {
+			t.Fatalf("%s arm64: boot=legacy survived in %q", osName, got)
+		}
+	}
+	// amd64 keeps the pin — x86 BIOS boot is the documented shape.
+	got := strings.Join(osTweaks("openbsd", "", "", "amd64"), " ")
+	if !strings.Contains(got, `boot="legacy"`) {
+		t.Fatalf("openbsd amd64 lost boot=legacy: %q", got)
+	}
+	// no arch at all (legacy callers) keeps the pin as well.
+	got = strings.Join(osTweaks("openbsd", "", ""), " ")
+	if !strings.Contains(got, `boot="legacy"`) {
+		t.Fatalf("openbsd archless lost boot=legacy: %q", got)
+	}
+}
+
 func buildISO(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()

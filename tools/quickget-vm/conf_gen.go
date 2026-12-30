@@ -61,8 +61,22 @@ func guestFor(osName, release string) (guest, imgType string) {
 }
 
 // osTweaks: the per-OS conf append block (config.sh case ${OS}).
-func osTweaks(osName, release, edition string) []string {
+func osTweaks(osName, release, edition string, arch ...string) []string {
 	t := append(gatedTweaks(osName, release, edition), staticTweaks[osName]...)
+	if len(arch) > 0 && arch[0] == "arm64" {
+		// aarch64 has no legacy BIOS at all — qemu-system-aarch64's
+		// virt machine only boots UEFI firmware or a direct kernel,
+		// so a boot="legacy" conf produces a VM that never executes
+		// (empty serial; openbsd-8.0-arm64 in the provision matrix).
+		// Drop the pin and let the efi default carry the boot.
+		filtered := make([]string, 0, len(t))
+		for _, l := range t {
+			if l != `boot="legacy"` {
+				filtered = append(filtered, l)
+			}
+		}
+		t = filtered
+	}
 	if osName == "ubuntu" && strings.Contains(release, "daily") {
 		t = append(t, `disk_size="32G"`)
 	}
@@ -301,7 +315,7 @@ func mkconf(osName, release, edition, imageFile, isoFile, dir, arch, catTags str
 		}
 		b.WriteString("profile=\"" + profileFlag + "\"\n")
 	}
-	for _, l := range osTweaks(osName, release, edition) {
+	for _, l := range osTweaks(osName, release, edition, arch) {
 		b.WriteString(l + "\n")
 	}
 	// Museum packages can carry floppy/cdrom payloads alongside the
