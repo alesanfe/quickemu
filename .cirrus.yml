@@ -1,0 +1,53 @@
+# Native Apple Silicon (darwin/arm64) validation on Cirrus CI.
+#
+# Why this exists alongside .github/workflows/darwin-arm64.yml:
+# GitHub-hosted arm64 macOS runners are capacity-constrained — during
+# peak hours jobs are cancelled after 15 minutes without ever acquiring
+# a runner (measured on this repo), so GitHub can only offer a nightly
+# low-contention-window leg. Cirrus runs macOS on its own Apple Silicon
+# cluster (Tart VMs) with no acquisition lottery, which restores
+# per-push arm64 validation.
+#
+# ACTIVATION REQUIRED: this file is inert until someone installs the
+# Cirrus CI GitHub App on the repository:
+#   https://github.com/marketplace/cirrus-ci  (free plan for public repos)
+# Free tier: 50 compute credits/month ≈ 500 macOS minutes ≈ 20+ runs.
+# The `only_if` + `skip` guards below exist to stretch that budget.
+#
+# PostgreSQL uses this same image family for its production macOS CI.
+
+darwin_arm64_task:
+  macos_instance:
+    image: ghcr.io/cirruslabs/macos-runner:sequoia
+  timeout_in: 90m
+  # master pushes and PRs only — feature branches burn budget for nothing.
+  only_if: $CIRRUS_BRANCH == "master" || $CIRRUS_PR != ""
+  # Nothing outside the Go build graph can affect this validation.
+  skip: "!changesInclude('.cirrus.yml', 'go.work', 'go.work.sum', 'tools/**', 'vendor/**', 'bin/**', 'catalog/**', 'schemas/**', 'completions/**')"
+  env:
+    # Same sun_path constraint as the GitHub macOS legs: unix socket
+    # paths in tests must stay short.
+    TMPDIR: /tmp/qe-tests
+  setup_script:
+    - mkdir -p /tmp/qe-tests
+    - brew list qemu >/dev/null 2>&1 || brew install qemu
+    - brew list socat >/dev/null 2>&1 || brew install socat
+    - brew list go >/dev/null 2>&1 || brew install go
+    # PyYAML for the quickprovision answer-file validation — same
+    # rationale as the GitHub legs. User-site install needs no PATH
+    # juggling across Cirrus script steps; the VM is disposable, so
+    # the PEP 668 escape hatch is acceptable as a fallback.
+    - python3 -m pip install --user --quiet pyyaml || python3 -m pip install --user --break-system-packages --quiet pyyaml
+    - python3 -c 'import yaml; print("pyyaml", yaml.__version__)'
+  module_tests_script:
+    # Same per-module gate as go.yml's darwin legs, with qemu really
+    # present — image and launch tests that skip elsewhere run here.
+    - |
+      for d in tools/*/; do
+        [ -f "$d/go.mod" ] || continue
+        (cd "$d" && go build ./... && go vet ./... && \
+         case "$d" in */qespec/) true ;; *) go test -timeout 20m ./... ;; esac) || exit 1
+      done
+  spec_subset_script:
+    - go run ./tools/dev build
+    - go test ./tools/qespec/ -run 'Smoke|Contract|Schema' -v

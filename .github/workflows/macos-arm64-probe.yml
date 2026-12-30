@@ -1,7 +1,9 @@
 name: macOS arm64 capacity probe
 # Manual diagnostic: measures arm64 runner acquisition, qemu-via-brew
 # install cost, HVF availability and python/PyYAML state per label.
-# The data decides the shape of the real darwin-arm64 validation leg.
+# The real validation leg is .github/workflows/darwin-arm64.yml;
+# this probe stays as a capacity/diagnostic tool. macos-14 is retired
+# (GitHub cancelled those jobs instantly) and is not probed.
 on:
   workflow_dispatch:
 permissions:
@@ -11,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, macos-15, macos-26]
+        os: [macos-15, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
