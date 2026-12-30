@@ -48,6 +48,15 @@ func TestProcStartTime(t *testing.T) {
 	}
 }
 
+func TestProcStartFingerprint(t *testing.T) {
+	if ProcStartFingerprint(0) != 0 || ProcStartFingerprint(-1) != 0 {
+		t.Fatal("invalid pid produced a start fingerprint")
+	}
+	if (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && ProcStartFingerprint(os.Getpid()) == 0 {
+		t.Fatal("own pid start fingerprint unreadable")
+	}
+}
+
 func TestBootID(t *testing.T) {
 	if (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && BootID() == "" {
 		t.Fatal("supported host must expose a boot identity")
@@ -76,6 +85,16 @@ func TestProcComm(t *testing.T) {
 	}
 	if _, ok := ProcComm(0); ok {
 		t.Fatal("invalid pid produced a comm")
+	}
+}
+
+func TestProcArgv(t *testing.T) {
+	argv, ok := ProcArgv(os.Getpid())
+	if !ok || len(argv) == 0 || argv[0] == "" {
+		t.Fatal("own pid argv unreadable")
+	}
+	if _, ok := ProcArgv(0); ok {
+		t.Fatal("invalid pid produced argv")
 	}
 }
 

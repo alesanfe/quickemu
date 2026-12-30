@@ -84,6 +84,20 @@ func TestDaemonSockPidFallback(t *testing.T) {
 	}
 }
 
+func TestDaemonSockPidLsof(t *testing.T) {
+	// macOS has no fuser/procfs but always ships lsof: when it names
+	// the socket owner, that pid wins over the exec-fallback launcher.
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "lsof"),
+		[]byte("#!/bin/sh\nprintf '43211\\n'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	if got := daemonSockPid("/nonexistent-qe.sock", "qe-nosuchdaemon", 43210); got != 43211 {
+		t.Errorf("lsof owner pid lost: %d", got)
+	}
+}
+
 func TestPortRegistryReserveRoundtrip(t *testing.T) {
 	reg := t.TempDir()
 	t.Setenv("QE_PORT_REGISTRY", reg)

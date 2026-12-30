@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
 // ops_guard.go: admission control + retention — exclusive-type
@@ -20,15 +22,12 @@ func globVM(dir, pat string) []string {
 
 // isWorker: pid ownership proof for cancel — the process must carry
 // the ops tree (a --vmdir/vm path argument) or run a quickemu*/
-// quickget* binary. Unreadable cmdline (foreign user, kernel thread,
-// non-linux) proves nothing, so the pid is not a worker.
+// quickget* binary. Unreadable argv (foreign user, kernel thread or
+// a platform without process inspectability) proves nothing, so the
+// pid is not a worker.
 func isWorker(pid int, dir string) bool {
-	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
-	if err != nil || len(b) == 0 {
-		return false
-	}
-	argv := strings.Split(strings.TrimRight(string(b), "\x00"), "\x00")
-	if len(argv) == 0 {
+	argv, ok := qelib.ProcArgv(pid)
+	if !ok || len(argv) == 0 {
 		return false
 	}
 	if base := filepath.Base(argv[0]); strings.HasPrefix(base, "quickemu") || strings.HasPrefix(base, "quickget") {

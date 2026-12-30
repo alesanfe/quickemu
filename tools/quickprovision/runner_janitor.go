@@ -18,6 +18,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/alesanfe/quickemu/tools/qelib"
 )
 
 // spawnJanitor launches `quickprovision janitor` in a new session so
@@ -114,8 +116,8 @@ func janitorMain(args []string) int {
 }
 
 // reapRunVMs kills every qemu process named by a *.pid file under the
-// run workdir. Pid reuse is defended by checking /proc cmdline first —
-// an innocent process that recycled the pid is left alone. vmPid and
+// run workdir. Pid reuse is defended by checking the executable identity
+// first — an innocent process that recycled the pid is left alone. vmPid and
 // vmStart pin the qemu generation the dead run recorded: a pidfile
 // naming anything else belongs to a newer overlapping run sharing the
 // vmDir — signalling it would kill the retry's install, so the reap
@@ -143,8 +145,7 @@ func reapRunVMs(workdir string, vmPid int, vmStart uint64) int {
 		if pid != vmPid || qemuStartTime(pid) != vmStart {
 			return nil
 		}
-		cl, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
-		if !strings.Contains(string(cl), "qemu") {
+		if !qemuProc(pid) {
 			return nil
 		}
 		p, err := os.FindProcess(pid)
@@ -153,7 +154,7 @@ func reapRunVMs(workdir string, vmPid int, vmStart uint64) int {
 		}
 		_ = p.Signal(syscall.SIGTERM)
 		time.Sleep(2 * time.Second)
-		if _, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); err == nil {
+		if qelib.Alive(pid) {
 			_ = p.Signal(syscall.SIGKILL)
 		}
 		killed++

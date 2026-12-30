@@ -39,9 +39,9 @@ func virtiofsdFail(errB []byte) {
 
 // daemonSockPid: resolve the daemon child's pid. virtiofsd forks, so
 // cmd.Process.Pid is the launcher that exits immediately — the pidfile
-// must hold the socket owner or the reaper cannot kill it. Prefer
-// fuser (unambiguous owner); else scan /proc for comm==name whose
-// cmdline carries the socket path.
+// must hold the socket owner or the reaper cannot kill it. Prefer the
+// socket-owner tools (fuser on Linux, lsof on both Linux and macOS);
+// else scan /proc for comm==name whose cmdline carries the socket path.
 func daemonSockPid(sock, name string, fallback int) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -49,6 +49,13 @@ func daemonSockPid(sock, name string, fallback int) int {
 		pid := 0
 		if _, err := fmt.Sscanf(strings.TrimSpace(string(out)), "%d", &pid); err == nil && pid > 0 {
 			return pid
+		}
+	}
+	if out, err := exec.CommandContext(ctx, "lsof", "-t", "-a", "-U", "--", sock).Output(); err == nil {
+		for _, line := range strings.Fields(string(out)) {
+			if pid, err := strconv.Atoi(line); err == nil && pid > 0 {
+				return pid
+			}
 		}
 	}
 	entries, _ := os.ReadDir("/proc")

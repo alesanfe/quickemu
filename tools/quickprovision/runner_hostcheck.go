@@ -67,8 +67,7 @@ func (r *runCtx) hostCheck(chk VerifyCheck, d time.Duration) (string, int, error
 		// PID reuse: a live pid that isn't qemu means the VM died
 		// and the number was recycled — report it, don't claim the
 		// guest is alive. (Same defense the janitor applies.)
-		if cl, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); err == nil &&
-			!strings.Contains(string(cl), "qemu") {
+		if !qemuProc(pid) {
 			return fmt.Sprintf("pid %d is not qemu (reused)", pid), 1, nil
 		}
 		return fmt.Sprintf("pid %d alive", pid), 0, nil
