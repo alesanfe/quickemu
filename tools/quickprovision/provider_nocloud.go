@@ -257,21 +257,22 @@ func renderUbuntuAutoinstall(p *Profile, hash, keysYAML string) string {
 		// subiquity misdetects the network, and qemu-guest-agent lives in
 		// universe — the package step then exits 100 before the install can
 		// finish. Seed the release's universe pocket through the supported
-		// apt.sources input; unlike apt.conf (94curtin-config is rewritten by
-		// curthooks), sources.list.d entries survive into the install window.
+		// apt.sources input so it is available either way.
 		// focal also hits the ubuntu-advantage-tools → ubuntu-pro-client
-		// rename during unattended-upgrades: the conffile prompt makes u-u
-		// exit 1 even after every other update installs, and focal subiquity
-		// treats that as fatal (LP#1867912, LP#2063268). Pin just that
-		// transition for the installer window — curtin deliberately keeps
-		// preferences for post-curthooks package installation — then the
-		// late-command below removes both temporary files before poweroff.
-		sb.WriteString("  apt:\n    sources:\n      qp-focal-universe:\n        source: deb $MIRROR $RELEASE universe\n    preferences:\n      - package: ubuntu-advantage-tools\n        pin: \"version *\"\n        pin-priority: -1\n      - package: ubuntu-pro-client\n        pin: \"version *\"\n        pin-priority: -1\n")
+		// rename during unattended-upgrades: u-u refuses packages with an
+		// unresolved conffile prompt, exits 1 even after every other update
+		// installs, and focal subiquity treats that as fatal (LP#1867912,
+		// LP#2063268). curtin's apt.conf input lands in the configured apt
+		// tree used for package installation and u-u. Force the standard
+		// noninteractive conffile policy there — a fresh target has no
+		// user-edited conffiles — then remove the temporary apt state below
+		// before poweroff.
+		sb.WriteString("  apt:\n    conf: |\n      Dpkg::Options {\n        \"--force-confdef\";\n        \"--force-confold\";\n      };\n    sources:\n      qp-focal-universe:\n        source: deb $MIRROR $RELEASE universe\n")
 	}
 	sb.WriteString("  packages:\n    - qemu-guest-agent\n")
 	sb.WriteString("  late-commands:\n")
 	if strings.HasPrefix(p.System.Release, "20.04") {
-		sb.WriteString("    - 'rm -f /target/etc/apt/preferences.d/90curtin.pref /target/etc/apt/sources.list.d/qp-focal-universe.list'\n")
+		sb.WriteString("    - 'rm -f /target/etc/apt/apt.conf.d/94curtin-config /target/etc/apt/sources.list.d/qp-focal-universe.list'\n")
 	}
 	fmt.Fprintf(&sb, "    - 'echo \"%s ALL=(ALL) NOPASSWD:ALL\" > /target/etc/sudoers.d/%s'\n", user, user)
 	fmt.Fprintf(&sb, "    - 'chmod 440 /target/etc/sudoers.d/%s'\n", user)
