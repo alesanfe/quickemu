@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
@@ -121,44 +122,56 @@ func TestFetchOnceResumesAfterInterrupt(t *testing.T) {
 // not distinguish them). Asserts .part survives the failed write and
 // a later fetchOnce completes it once the limit is lifted.
 func TestFetchOnceWriteFailureKeepsPart(t *testing.T) {
+	if os.Getenv("QE_FETCH_RLIMIT_HELPER") == "1" {
+		// SIGXFSZ must be ignored or the kernel kills the helper at
+		// the limit instead of returning EFBIG to Write.
+		signal.Ignore(syscall.SIGXFSZ)
+		defer signal.Reset(syscall.SIGXFSZ)
+		var orig syscall.Rlimit
+		if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &orig); err != nil {
+			t.Skipf("RLIMIT_FSIZE unsupported: %v", err)
+		}
+		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE,
+			&syscall.Rlimit{Cur: 1 << 20, Max: orig.Max}); err != nil {
+			t.Skipf("cannot set RLIMIT_FSIZE: %v", err)
+		}
+		if rc := fetchOnce(os.Getenv("QE_FETCH_RLIMIT_URL"),
+			os.Getenv("QE_FETCH_RLIMIT_PART"), ""); rc != 1 {
+			t.Fatalf("over-limit write must fail, rc=%d", rc)
+		}
+		return
+	}
+
 	payload := []byte(strings.Repeat("C", 3<<20))
 	srv := httptest.NewServer(rangeHandler(payload, 0))
 	defer srv.Close()
 	dir := t.TempDir()
 	part := filepath.Join(dir, "img.iso.part")
 
-	// SIGXFSZ must be ignored or the kernel kills the test binary at
-	// the limit instead of returning EFBIG to Write.
-	signal.Ignore(syscall.SIGXFSZ)
-	defer signal.Reset(syscall.SIGXFSZ)
-	var orig syscall.Rlimit
-	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &orig); err != nil {
-		t.Skipf("RLIMIT_FSIZE unsupported: %v", err)
+	// RLIMIT_FSIZE is process-wide and the test runner's cache log
+	// lives in this process too: a fixed 1MiB cap can make the final
+	// log flush fail after every test has passed. Inject the limit in
+	// a child test binary instead; the parent only observes the file.
+	helper := exec.Command(os.Args[0], "-test.run=^TestFetchOnceWriteFailureKeepsPart$")
+	helper.Env = append(os.Environ(),
+		"QE_FETCH_RLIMIT_HELPER=1",
+		"QE_FETCH_RLIMIT_URL="+srv.URL+"/img.iso",
+		"QE_FETCH_RLIMIT_PART="+part)
+	out, err := helper.CombinedOutput()
+	if strings.Contains(string(out), "RLIMIT_FSIZE unsupported") ||
+		strings.Contains(string(out), "cannot set RLIMIT_FSIZE") {
+		t.Skipf("RLIMIT_FSIZE unavailable in helper: %s", out)
 	}
-	defer syscall.Setrlimit(syscall.RLIMIT_FSIZE, &orig)
-	// Cur caps the writes; Max must stay at the inherited hard limit —
-	// an unprivileged process can lower Max but never raise it back,
-	// so capping Max would make the test unrestorable.
-	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE,
-		&syscall.Rlimit{Cur: 1 << 20, Max: orig.Max}); err != nil {
-		t.Skipf("cannot set RLIMIT_FSIZE: %v", err)
+	if err != nil {
+		t.Fatalf("rlimited fetch helper: %v\n%s", err, out)
 	}
 
-	if rc := fetchOnce(srv.URL+"/img.iso", part, ""); rc != 1 {
-		t.Fatalf("over-limit write must fail, rc=%d", rc)
-	}
 	st, err := os.Stat(part)
 	if err != nil {
 		t.Fatalf("failed write must retain .part: %v", err)
 	}
 	if st.Size() > 1<<20 {
 		t.Fatalf(".part grew past the rlimit: %d", st.Size())
-	}
-
-	// Lift the soft limit back — the retained .part must resume.
-	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE,
-		&syscall.Rlimit{Cur: orig.Cur, Max: orig.Max}); err != nil {
-		t.Fatalf("lift rlimit: %v", err)
 	}
 	if rc := fetchOnce(srv.URL+"/img.iso", part, ""); rc != 0 {
 		t.Fatal("resume after write failure must succeed")
