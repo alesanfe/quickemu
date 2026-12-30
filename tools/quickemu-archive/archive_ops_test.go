@@ -144,6 +144,27 @@ func TestStageFileErrors(t *testing.T) {
 	}
 }
 
+func TestStageFileRootThroughSymlink(t *testing.T) {
+	base := t.TempDir()
+	realParent := filepath.Join(base, "real")
+	root := filepath.Join(realParent, "root")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	aliasParent := filepath.Join(base, "alias")
+	if err := os.Symlink(realParent, aliasParent); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	aliasedRoot := filepath.Join(aliasParent, "root")
+	dst := filepath.Join(aliasedRoot, "f")
+	if err := stageFile(strings.NewReader("x"), dst, aliasedRoot, 0o600, 1); err != nil {
+		t.Fatalf("root through symlink: %v", err)
+	}
+	if b, err := os.ReadFile(dst); err != nil || string(b) != "x" {
+		t.Fatalf("staged content %q err=%v", b, err)
+	}
+}
+
 func TestMustRel(t *testing.T) {
 	root := t.TempDir()
 	if r := mustRel(root, filepath.Join(root, "a", "b")); r != filepath.Join("a", "b") {

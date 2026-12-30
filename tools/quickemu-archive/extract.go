@@ -132,8 +132,9 @@ func (s *scan) stageArchive(arch string, ex *extracted, vm string, vmMode bool) 
 }
 
 // stageFile streams one member to dst. When root is non-empty the
-// resolved parent dir must stay under it — a symlinked component
-// escaping the lexical gates is caught by EvalSymlinks containment.
+// resolved parent dir must stay under the equally-resolved root — a
+// symlinked component escaping the lexical gates is caught by
+// EvalSymlinks containment.
 func stageFile(r io.Reader, dst, root string, mode fs.FileMode, want int64) error {
 	if mode == 0 {
 		mode = 0o600
@@ -143,7 +144,15 @@ func stageFile(r io.Reader, dst, root string, mode fs.FileMode, want int64) erro
 		return qerr("EXTRACT_FAIL", "%s", err.Error())
 	}
 	if root != "" {
-		if real, err := filepath.EvalSymlinks(dir); err == nil && !underRoot(root, mustRel(root, real)) {
+		realRoot, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			return qerr("EXTRACT_FAIL", "resolve staging root: %s", err.Error())
+		}
+		real, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return qerr("EXTRACT_FAIL", "resolve staging parent: %s", err.Error())
+		}
+		if !underRoot(realRoot, mustRel(realRoot, real)) {
 			return qerr("TAR_SLIP", "symlinked parent escapes staging: %s", dir)
 		}
 	}
