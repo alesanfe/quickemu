@@ -5,11 +5,28 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+// qemuImgPresenceStub supplies the executable the dry-run planner
+// probes for. The probe is presence-only in these paths; real image
+// transformations remain covered by tests that require qemu-img.
+func qemuImgPresenceStub(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("qemu-img"); err == nil {
+		return
+	}
+	dir := t.TempDir()
+	stub := filepath.Join(dir, "qemu-img")
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
 
 func dryRunEnv(parent, name string) []string {
 	return []string{
@@ -597,6 +614,7 @@ func TestCompactDryRunDoesNotCompact(t *testing.T) {
 }
 
 func TestRekeyDryRunDoesNotRekey(t *testing.T) {
+	qemuImgPresenceStub(t)
 	root := t.TempDir()
 	dir := filepath.Join(root, "vm1")
 	if err := os.MkdirAll(dir, 0o755); err != nil {

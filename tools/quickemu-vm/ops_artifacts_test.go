@@ -246,7 +246,11 @@ func TestAutostartShortcutInjection(t *testing.T) {
 	if err != nil {
 		t.Fatal("unit not written")
 	}
-	if !strings.Contains(string(b), `"`+conf2+`"`) {
+	wantConf := conf2
+	if resolved, err := filepath.EvalSymlinks(conf2); err == nil {
+		wantConf = resolved
+	}
+	if !strings.Contains(string(b), `"`+wantConf+`"`) {
 		t.Fatalf("conf path with spaces must be quoted in ExecStart:\n%s", b)
 	}
 }
