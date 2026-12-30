@@ -44,7 +44,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15-intel
+          - os: macos-26-intel
             label: darwin-amd64
           - os: ubuntu-24.04-arm
             label: linux-arm64
@@ -68,6 +68,11 @@ jobs:
             (cd "$d" && go build ./... && go vet ./... && \
              case "$d" in */qespec/) true ;; *) go test -timeout 20m ./... ;; esac) || exit 1
           done
+      - name: ${{ matrix.label }} — portable spec subset
+        if: startsWith(matrix.os, 'macos')
+        run: |
+          go run ./tools/dev build
+          go test ./tools/qespec/ -run 'Smoke|Contract|Schema' -v
       # Same qemu provisioning as the x86 go job — without it the gate's
       # disk-probing tests fail with 'qemu-img not found' (the arm64 leg
       # red-lit 23 tests from this single gap). qemu-system-x86 exists in

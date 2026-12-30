@@ -90,16 +90,3 @@ jobs:
           bin/quickget --version 2>/dev/null || true
           file bin/quickemu bin/quickget | grep -q ELF
           echo "entrypoint smoke OK"
-
-  specs-macos:
-    runs-on: macos-15-intel
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
-        with:
-          go-version: '1.26'
-      - name: Build Go binaries
-        run: go run ./tools/dev build
-      - name: Portable spec subset (QEMU-dependent tests self-skip)
-        run: go test ./tools/qespec/ -run 'Smoke|Contract|Schema' -v
