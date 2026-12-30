@@ -131,6 +131,20 @@ func TestInferProviderMainstream(t *testing.T) {
 	if inferProvider(&dLive) != "live-clone" {
 		t.Fatal("debian live → live-clone")
 	}
+	// debian-cloud: genericcloud carries cloud-init and takes the
+	// NoCloud seed; the nocloud edition ships neither cloud-init nor
+	// even an sshd binary (verified on the debian-11 nocloud qcow2 —
+	// serial root login only), so its honest ceiling is the
+	// appliance acquire+launch shape.
+	var dcGen, dcNo Profile
+	dcGen.System.OS, dcGen.System.Edition = "debian-cloud", "genericcloud"
+	dcNo.System.OS, dcNo.System.Edition = "debian-cloud", "nocloud"
+	if inferProvider(&dcGen) != "nocloud-image" {
+		t.Fatal("debian-cloud genericcloud → nocloud-image")
+	}
+	if inferProvider(&dcNo) != "appliance-image" {
+		t.Fatal("debian-cloud nocloud (cloud-init-less) → appliance-image")
+	}
 	// devuan: the netinst edition runs d-i; desktop-live does not.
 	var dvNet, dvLive Profile
 	dvNet.System.OS, dvNet.System.Edition = "devuan", "netinst"

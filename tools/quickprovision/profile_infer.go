@@ -463,6 +463,19 @@ func gatedProvider(p *Profile) (provider string, ok bool) {
 		default:
 			return "live-clone", true
 		}
+	case "debian-cloud":
+		// Debian's "nocloud" edition is a cloud-init-less image by
+		// upstream design ("mostly useful for testing the build
+		// process itself"): verified on the debian-11 nocloud qcow2 —
+		// no cloud-init, not even an sshd binary, serial root login
+		// only. Seeding it with a NoCloud drive would burn the full
+		// wait-ssh timeout on an unreachable VM; the honest ceiling is
+		// acquire+launch. genericcloud carries cloud-init and takes
+		// the NoCloud seed.
+		if p.System.Edition == "nocloud" {
+			return "appliance-image", true
+		}
+		return "nocloud-image", true
 	case "devuan":
 		// Only the netinstall ISO runs d-i; the desktop-live the
 		// catalog defaults to is refractainstaller on a live rootfs.

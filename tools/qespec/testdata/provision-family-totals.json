@@ -7,7 +7,7 @@
   "providers": {
     "alpine-unattended": 8,
     "anaconda-kickstart": 330,
-    "appliance-image": 103,
+    "appliance-image": 109,
     "arch-pacstrap": 2,
     "artix-basestrap": 15,
     "calculate-clinstall": 1,
@@ -29,7 +29,7 @@
     "mageia-autoinst": 0,
     "netbsd-sets": 21,
     "nixos-serial": 29,
-    "nocloud-image": 87,
+    "nocloud-image": 81,
     "openbsd-autoinstall": 5,
     "opensuse-autoyast": 19,
     "openwrt-serial": 79,
@@ -57,5 +57,5 @@
     "arm64": 268
   },
   "interactive": 557,
-  "selfCompletes": 103
+  "selfCompletes": 109
 }

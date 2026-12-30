@@ -271,20 +271,6 @@ var provisionMatrixExtraNocloudImage = []provisionCase{
 		notes: "coverage expansion — nocloud datasource image variant",
 	},
 	{
-		name: "debian-cloud-11-nocloud", os: "debian-cloud", release: "11", edition: "nocloud",
-		wantProvide: "nocloud-image",
-		wantSteps:   []string{"acquire-image", "prepare", "launch", "wait-ssh", "verify", "seal"},
-		installMin:  30, sshMin: 20,
-		notes: "coverage expansion — nocloud datasource image variant",
-	},
-	{
-		name: "debian-cloud-11-nocloud-arm64", os: "debian-cloud", release: "11", edition: "nocloud", arch: "arm64",
-		wantProvide: "nocloud-image",
-		wantSteps:   []string{"acquire-image", "prepare", "launch", "wait-ssh", "verify", "seal"},
-		installMin:  30, sshMin: 20,
-		notes: "coverage expansion — nocloud datasource image variant",
-	},
-	{
 		name: "debian-cloud-12-genericcloud", os: "debian-cloud", release: "12", edition: "genericcloud",
 		wantProvide: "nocloud-image",
 		wantSteps:   []string{"acquire-image", "prepare", "launch", "wait-ssh", "verify", "seal"},
@@ -299,20 +285,6 @@ var provisionMatrixExtraNocloudImage = []provisionCase{
 		notes: "coverage expansion — nocloud datasource image variant",
 	},
 	{
-		name: "debian-cloud-12-nocloud", os: "debian-cloud", release: "12", edition: "nocloud",
-		wantProvide: "nocloud-image",
-		wantSteps:   []string{"acquire-image", "prepare", "launch", "wait-ssh", "verify", "seal"},
-		installMin:  30, sshMin: 20,
-		notes: "coverage expansion — nocloud datasource image variant",
-	},
-	{
-		name: "debian-cloud-12-nocloud-arm64", os: "debian-cloud", release: "12", edition: "nocloud", arch: "arm64",
-		wantProvide: "nocloud-image",
-		wantSteps:   []string{"acquire-image", "prepare", "launch", "wait-ssh", "verify", "seal"},
-		installMin:  30, sshMin: 20,
-		notes: "coverage expansion — nocloud datasource image variant",
-	},
-	{
 		name: "debian-cloud-13-genericcloud", os: "debian-cloud", release: "13", edition: "genericcloud",
 		wantProvide: "nocloud-image",
 		wantSteps:   []string{"acquire-image", "prepare", "launch", "wait-ssh", "verify", "seal"},
@@ -321,20 +293,6 @@ var provisionMatrixExtraNocloudImage = []provisionCase{
 	},
 	{
 		name: "debian-cloud-13-genericcloud-arm64", os: "debian-cloud", release: "13", edition: "genericcloud", arch: "arm64",
-		wantProvide: "nocloud-image",
-		wantSteps:   []string{"acquire-image", "prepare", "launch", "wait-ssh", "verify", "seal"},
-		installMin:  30, sshMin: 20,
-		notes: "coverage expansion — nocloud datasource image variant",
-	},
-	{
-		name: "debian-cloud-13-nocloud", os: "debian-cloud", release: "13", edition: "nocloud",
-		wantProvide: "nocloud-image",
-		wantSteps:   []string{"acquire-image", "prepare", "launch", "wait-ssh", "verify", "seal"},
-		installMin:  30, sshMin: 20,
-		notes: "coverage expansion — nocloud datasource image variant",
-	},
-	{
-		name: "debian-cloud-13-nocloud-arm64", os: "debian-cloud", release: "13", edition: "nocloud", arch: "arm64",
 		wantProvide: "nocloud-image",
 		wantSteps:   []string{"acquire-image", "prepare", "launch", "wait-ssh", "verify", "seal"},
 		installMin:  30, sshMin: 20,
