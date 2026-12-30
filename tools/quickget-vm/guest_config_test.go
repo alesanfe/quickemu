@@ -86,6 +86,26 @@ func TestOsTweaksArm64DropsLegacyBoot(t *testing.T) {
 	}
 }
 
+func TestOsTweaksOpenbsdArm64PinsTcgCPU(t *testing.T) {
+	// OpenBSD/arm64 panics in cpu0 attach under TCG with the aarch64
+	// base model "max" (SVE2/BF16 FP exception — reproduced live with
+	// the 8.0 install ISO); the conf must pin a TCG model the kernel
+	// survives. The pin is arm64-only: amd64 openbsd runs qemu64/host
+	// fine, and other arm64 guests keep "max".
+	got := strings.Join(osTweaks("openbsd", "", "", "arm64"), " ")
+	if !strings.Contains(got, `tcg_cpu_model="cortex-a57"`) {
+		t.Fatalf("openbsd arm64 lacks the tcg cpu pin: %q", got)
+	}
+	got = strings.Join(osTweaks("openbsd", "", "", "amd64"), " ")
+	if strings.Contains(got, "tcg_cpu_model") {
+		t.Fatalf("openbsd amd64 must not pin the tcg cpu: %q", got)
+	}
+	got = strings.Join(osTweaks("netbsd", "", "", "arm64"), " ")
+	if strings.Contains(got, "tcg_cpu_model") {
+		t.Fatalf("netbsd arm64 must not pin the tcg cpu: %q", got)
+	}
+}
+
 func buildISO(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()

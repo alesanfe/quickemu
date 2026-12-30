@@ -76,6 +76,18 @@ func osTweaks(osName, release, edition string, arch ...string) []string {
 			}
 		}
 		t = filtered
+		if osName == "openbsd" {
+			// OpenBSD/arm64 panics during cpu0 attach under TCG with
+			// the aarch64 base model "max": the kernel enumerates the
+			// SVE2/BF16 feature set and dies with an FP exception in
+			// kernel mode before the installer ramdisk ever loads
+			// (reproduced live on qemu 6.2/10.x with the 8.0 install
+			// ISO; cortex-a57 — the documented working model — boots
+			// through to the (A)utoinstall prompt). The pin only
+			// applies under TCG, so native arm64 KVM hosts keep their
+			// host CPU.
+			t = append(t, `tcg_cpu_model="cortex-a57"`)
+		}
 	}
 	if osName == "ubuntu" && strings.Contains(release, "daily") {
 		t = append(t, `disk_size="32G"`)
