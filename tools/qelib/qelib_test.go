@@ -153,6 +153,35 @@ func TestFindToolSiblingBeatsPath(t *testing.T) {
 	}
 }
 
+func TestLayoutLookupResolvesEntrypointSymlink(t *testing.T) {
+	// Darwin reports the symlink used at exec time, not its target.
+	// Both sibling tools and catalog data must still resolve against
+	// the real packaged/dev-tree location.
+	tmp := t.TempDir()
+	realSelf := filepath.Join(tmp, "real", "bin", "entry")
+	sibling := filepath.Join(tmp, "real", "tools", "qt-foo", "qt-foo")
+	data := filepath.Join(tmp, "real", "catalog", "data", "probe.txt")
+	for _, f := range []string{realSelf, sibling, data} {
+		os.MkdirAll(filepath.Dir(f), 0o755)
+		os.WriteFile(f, []byte("x"), 0o755)
+	}
+	link := filepath.Join(tmp, "linkbin", "entry")
+	os.MkdirAll(filepath.Dir(link), 0o755)
+	if err := os.Symlink(realSelf, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	old := selfExe
+	selfExe = func() (string, error) { return link, nil }
+	t.Cleanup(func() { selfExe = old })
+
+	if got, err := FindTool("qt-foo"); err != nil || got != sibling {
+		t.Fatalf("symlinked sibling lookup got %q err %v, want %q", got, err, sibling)
+	}
+	if got := DataFile("catalog", "data", "probe.txt"); got != data {
+		t.Fatalf("symlinked data lookup got %q, want %q", got, data)
+	}
+}
+
 func TestMemMB(t *testing.T) {
 	for in, want := range map[string]int{"4G": 4096, "512M": 512, "256K": 0, "128": 128, "junk": 0, "": 0} {
 		if got := MemMB(in); got != want {

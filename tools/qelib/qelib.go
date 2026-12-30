@@ -109,6 +109,16 @@ func Fail(cmd, tool, code, msg string) {
 // resolution points at a fixture tree.
 var selfExe = os.Executable
 
+// resolveExecutable follows an executable symlink before layout
+// lookups. Darwin reports the symlink used at exec time rather than
+// the link target, unlike Linux /proc/self/exe.
+func resolveExecutable(exe string) string {
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		return resolved
+	}
+	return exe
+}
+
 // FindTool resolves a sibling tool binary: next to this executable
 // FIRST (packaged libexec/ + dev-tree layouts — a sibling is the
 // version-matched tool this build was shipped with), then ../<name>/
@@ -116,7 +126,7 @@ var selfExe = os.Executable
 // a stale or hostile earlier-PATH binary impersonate the backend.
 func FindTool(name string) (string, error) {
 	if exe, err := selfExe(); err == nil {
-		dir := filepath.Dir(exe)
+		dir := filepath.Dir(resolveExecutable(exe))
 		for _, p := range []string{
 			// Dev-tree tools first: a stray sibling binary next to the
 			// caller (e.g. a stale bin/<name> left by a manual build)
@@ -322,11 +332,11 @@ func DataFile(rel ...string) string {
 	if p := os.Getenv("QUICKEMU_DATA_DIR"); p != "" {
 		return filepath.Join(append([]string{p}, rel...)...)
 	}
-	exe, err := os.Executable()
+	exe, err := selfExe()
 	if err != nil {
 		return filepath.Join(rel...)
 	}
-	dir := filepath.Dir(exe)
+	dir := filepath.Dir(resolveExecutable(exe))
 	base := dir
 	for up := 0; up <= 3; up++ {
 		for _, pre := range []string{base, filepath.Join(base, "share", "quickemu")} {
