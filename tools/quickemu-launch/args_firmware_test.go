@@ -224,6 +224,9 @@ func TestRamArgsTiering(t *testing.T) {
 // cpu_pinning (vm.sh): ^[0-9]+(,[0-9]+)*$ and the count must equal the
 // guest logical core count (Linux-only application).
 func TestCPUPinningValidation(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("cpu pinning validation is linux-only")
+	}
 	if m, err := parseCPUPinning("0,2,4,6"); err != nil || len(m) != 4 || m[1] != 2 {
 		t.Fatalf("valid pinning rejected: %v (%v)", err, m)
 	}
@@ -518,9 +521,13 @@ func TestBiosArgsSymlinkResolution(t *testing.T) {
 	os.WriteFile(filepath.Join(fw, "OVMF_VARS_4M.fd"), []byte{1}, 0o644)
 	t.Setenv("QE_FIRMWARE_DIR", fw)
 	c := Conf{"guest_os": "linux", "_vmdir": t.TempDir()}
+	want := real
+	if resolved, err := filepath.EvalSymlinks(real); err == nil {
+		want = resolved
+	}
 	out := captureStdout(t, func() {
 		a := biosArgs(c, "linux", "x86_64")
-		if !has(a, "file="+qemuOptEsc(real)) {
+		if !has(a, "file="+qemuOptEsc(want)) {
 			t.Fatalf("pflash must use the resolved path: %v", a)
 		}
 	})

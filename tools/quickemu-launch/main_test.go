@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -47,6 +48,15 @@ func TestMain(m *testing.M) {
 	// regEnv to avoid intra-suite exhaustion).
 	reg, _ := os.MkdirTemp("", "qelaunch-test-reg")
 	os.Setenv("QE_PORT_REGISTRY", reg)
+	// macOS test tempdirs live deep under /var/folders; even the
+	// compact .s/<kind> socket names can exceed the 107-byte unix
+	// socket limit there. Launch tests use a short TMPDIR so they
+	// exercise the same relative layout real VMs use.
+	if runtime.GOOS == "darwin" {
+		if d, err := os.MkdirTemp("/tmp", "ql-"); err == nil {
+			os.Setenv("TMPDIR", d)
+		}
+	}
 	os.Exit(m.Run())
 }
 
@@ -77,6 +87,56 @@ func fwStubEnv(t *testing.T) string {
 	return "QE_FIRMWARE_DIR=" + dir
 }
 
+// qemuImgStub installs a minimal inspection-only qemu-img when the
+// real binary is absent. Dry-run launch tests need `info` to succeed
+// so storage planning reaches the behavior under test; tests that
+// depend on real image transformations still probe for qemu-img in
+// the unmodified parent environment and skip on minimal hosts.
+func qemuImgStub(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	stub := filepath.Join(dir, "qemu-img")
+	body := `#!/bin/sh
+if [ "$1" = info ]; then
+	if [ "$2" = "--output=json" ]; then
+		printf '{}\n'
+	else
+		printf 'image: stub\nfile format: qcow2\n'
+	fi
+	exit 0
+fi
+exit 0
+`
+	if err := os.WriteFile(stub, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func qemuImgStubEnv(t *testing.T, env []string) []string {
+	t.Helper()
+	if _, err := exec.LookPath("qemu-img"); err == nil {
+		return env
+	}
+	dir := qemuImgStub(t)
+	out := append([]string(nil), env...)
+	for i, e := range out {
+		if strings.HasPrefix(e, "PATH=") {
+			out[i] = "PATH=" + dir + string(os.PathListSeparator) + strings.TrimPrefix(e, "PATH=")
+			return out
+		}
+	}
+	return append(out, "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func stubQemuImgWhenMissing(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("qemu-img"); err == nil {
+		return
+	}
+	t.Setenv("PATH", qemuImgStub(t)+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
 // launch runs the binary as a helper; rc comes from the process exit.
 func launch(t *testing.T, env []string, args ...string) (string, int) {
 	t.Helper()
@@ -105,6 +165,7 @@ func launch(t *testing.T, env []string, args ...string) (string, int) {
 	if !hasReg {
 		env = append(env, "QE_PORT_REGISTRY="+t.TempDir())
 	}
+	env = qemuImgStubEnv(t, env)
 	return qetest.RunExit(t, "QL_ARGS", env, args...)
 }
 
@@ -118,12 +179,16 @@ func richConf(t *testing.T, extra string) string {
 		f.WriteAt([]byte("d"), 2<<20)
 		f.Close()
 	}
+	display := "sdl"
+	if runtime.GOOS == "darwin" {
+		display = "none"
+	}
 	os.WriteFile(conf, []byte(`guest_os="linux"
 disk_img="disk.qcow2"
 cpu_cores="4"
 ram="4G"
 machine_type="q35"
-display="sdl"
+display="`+display+`"
 usb_devices="046d:c52b"
 port_forwards="8080:80"
 ssh_port="22229"
@@ -194,8 +259,13 @@ func TestDryRunLeavesLaunchStateUntouched(t *testing.T) {
 }
 
 func TestDryRunVariants(t *testing.T) {
+	var out string
+	var rc int
 	// spice + usb passthrough + windows guest + tpm + iso + floppy.
-	conf := richConf(t, `display="spice"
+	// Spice itself is not a supported Darwin display backend, so that
+	// emission matrix is meaningful only where the backend can launch.
+	if runtime.GOOS != "darwin" {
+		conf := richConf(t, `display="spice"
 guest_os="windows"
 tpm="true"
 iso="win.iso"
@@ -206,15 +276,16 @@ spice_port="5930"
 boot="efi"
 secureboot="true"
 `)
-	dir := filepath.Dir(conf)
-	os.WriteFile(filepath.Join(dir, "win.iso"), []byte("i"), 0o600)
-	out, rc := launch(t, noLsusbEnv(t), conf, "--dry-run")
-	if rc != 0 {
-		t.Fatalf("spice rc=%d out=%s", rc, out)
-	}
-	for _, want := range []string{"spice", ".s/spice", "vfio-pci", "floppy", "drv.iso", "tpm"} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("missing %q in:\n%s", want, out)
+		dir := filepath.Dir(conf)
+		os.WriteFile(filepath.Join(dir, "win.iso"), []byte("i"), 0o600)
+		out, rc = launch(t, noLsusbEnv(t), conf, "--dry-run")
+		if rc != 0 {
+			t.Fatalf("spice rc=%d out=%s", rc, out)
+		}
+		for _, want := range []string{"spice", ".s/spice", "vfio-pci", "floppy", "drv.iso", "tpm"} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("missing %q in:\n%s", want, out)
+			}
 		}
 	}
 	// aarch64 cross → tcg + virt machine. spice_port is pinned so the
@@ -234,9 +305,13 @@ spice_port="5930"
 	}
 	// guest-OS quirk sweep — each dry-run exercises a different
 	// osQuirks branch (net device, machine, disk dev, rtc).
+	quirkDisplay := "gtk"
+	if runtime.GOOS == "darwin" {
+		quirkDisplay = "none"
+	}
 	for _, g := range []string{"freebsd", "windows-server", "ubuntu",
 		"reactos", "kolibrios", "freedos", "haiku", "solaris"} {
-		c := richConf(t, "guest_os=\""+g+"\"\nnetwork=\"bridge\"\ndisplay=\"gtk\"\n")
+		c := richConf(t, "guest_os=\""+g+"\"\nnetwork=\"bridge\"\ndisplay=\""+quirkDisplay+"\"\n")
 		if out, rc := launch(t, nil, c, "--dry-run"); rc != 0 {
 			t.Fatalf("%s rc=%d %s", g, rc, out)
 		}

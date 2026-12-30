@@ -237,6 +237,9 @@ func TestDisplayGtkHeadlessFallback(t *testing.T) {
 // rejected; gl defaults to off when glxinfo reports an old GLSL version;
 // sdl exports SDL_MOUSE_FOCUS_CLICKTHROUGH=1.
 func TestParamCheckDisplayBraille(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("braille display rewriting is linux-only")
+	}
 	c := Conf{"braille": "true", "display": "gtk", "usb_controller": "ehci"}
 	if err := paramCheckDisplay(c); err != nil {
 		t.Fatal(err)

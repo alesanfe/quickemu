@@ -480,6 +480,7 @@ func TestCheckUSBPassthrough(t *testing.T) {
 // iso/img detach (installed guests boot from disk); a small disk stays
 // unused and keeps the installer media; preallocation is whitelisted.
 func TestPrepareStorage(t *testing.T) {
+	stubQemuImgWhenMissing(t)
 	dir := t.TempDir()
 	big := filepath.Join(dir, "big.qcow2")
 	f, _ := os.Create(big)
