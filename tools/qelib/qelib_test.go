@@ -47,6 +47,15 @@ func TestProcStartTime(t *testing.T) {
 	}
 }
 
+func TestProcComm(t *testing.T) {
+	if _, ok := ProcComm(os.Getpid()); !ok {
+		t.Fatal("own pid comm unreadable")
+	}
+	if _, ok := ProcComm(0); ok {
+		t.Fatal("invalid pid produced a comm")
+	}
+}
+
 func TestProcExe(t *testing.T) {
 	if _, ok := ProcExe(0); ok {
 		t.Fatal("invalid pid produced an executable path")

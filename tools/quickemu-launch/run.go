@@ -332,7 +332,8 @@ func inventoryTouchStopped(dir, name string, pid int) {
 func alivePid(pid int) bool { return qelib.Alive(pid) }
 
 // stopDaemon: stop_virtiofsd/stop_swtpm parity — read the recorded
-// pidfile, verify /proc comm matches (PID-reuse guard), TERM then KILL.
+// pidfile, verify the kernel command name matches (PID-reuse guard),
+// TERM then KILL.
 func stopDaemon(dir, name, comm string) {
 	b, err := os.ReadFile(filepath.Join(dir, name+"."+comm+"-pid"))
 	if err != nil {
@@ -343,8 +344,7 @@ func stopDaemon(dir, name, comm string) {
 	if !alivePid(pid) {
 		return
 	}
-	if cb, err := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid)); err != nil ||
-		strings.TrimSpace(string(cb)) != comm {
+	if cb, ok := qelib.ProcComm(pid); !ok || cb != comm {
 		return
 	}
 	termPid(pid)
