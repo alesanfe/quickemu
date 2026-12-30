@@ -18,7 +18,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/alesanfe/quickemu/tools/qelib"
@@ -871,16 +870,13 @@ func runAppearsLive(vmdir string, st *runState) (bool, string) {
 
 // quickprovisionPidAlive reports whether pid is a live quickprovision
 // process — pids recycle, so a bare kill-0 could bless an unrelated
-// process and block resume forever. /proc cmdline on Linux; kill -0
-// plus comm check elsewhere.
+// process and block resume forever. Linux uses /proc cmdline; other
+// Unix hosts use the portable kernel command name.
 func quickprovisionPidAlive(pid int) bool {
 	if runtime.GOOS == "linux" {
 		b, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
 		return err == nil && strings.Contains(string(b), "quickprovision")
 	}
-	p, err := os.FindProcess(pid)
-	if err != nil {
-		return false
-	}
-	return p.Signal(syscall.Signal(0)) == nil
+	comm, ok := qelib.ProcComm(pid)
+	return ok && strings.Contains(comm, "quickprovision")
 }
