@@ -15,7 +15,7 @@ func bootID() string {
 	if b, err := os.ReadFile(procBootID); err == nil {
 		return strings.TrimSpace(string(b))
 	}
-	return ""
+	return qelib.BootID()
 }
 
 func die(code, msg string) { qelib.Fail(opsCmd(), "quickemu-ops/"+version, code, msg) }
