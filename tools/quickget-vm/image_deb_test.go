@@ -221,6 +221,7 @@ func TestVomExtractDiskNoImage(t *testing.T) {
 // the same convention get_img_name uses. All roles must land in the
 // VM dir under their quickemu-conf names (hdb → extra_disks).
 func TestVomExtractDiskRoles(t *testing.T) {
+	requireQemuImg(t)
 	deb := buildDeb(t, map[string]string{
 		"var/lib/os_museum/images/pcx86/demo/demo_config/hda.qcow2": strings.Repeat("H", 8192),
 		"var/lib/os_museum/images/pcx86/demo/demo_config/fda.img":   "FL2HDISK",

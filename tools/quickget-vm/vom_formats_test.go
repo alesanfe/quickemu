@@ -4,7 +4,7 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
-	"strings"
+	"strconv"
 	"testing"
 )
 
@@ -125,8 +125,10 @@ func TestVomContainerMagic(t *testing.T) {
 		"\xeb\x3c\x90\x00":     false, // raw boot sector
 		"\x7fELF\x02\x01":      false,
 	}
+	i := 0
 	for magic, want := range cases {
-		p := filepath.Join(dir, "m"+strings.ReplaceAll(magic[:2], "/", "_"))
+		i++
+		p := filepath.Join(dir, "m"+strconv.Itoa(i))
 		if err := os.WriteFile(p, []byte(magic), 0644); err != nil {
 			t.Fatal(err)
 		}
