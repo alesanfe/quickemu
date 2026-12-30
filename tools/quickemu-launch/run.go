@@ -28,18 +28,10 @@ func instanceUUID() string {
 	return fmt.Sprintf("%d-%d-%d", time.Now().UnixNano(), os.Getpid(), time.Now().Unix()%100000)
 }
 
-// procStartTime: vm_proc_start_time — jiffies-since-boot from
-// /proc/<pid>/stat field 22 ("" on non-Linux / unreadable).
+// procStartTime: vm_proc_start_time — the platform process start-time
+// fingerprint ("" where the platform exposes none).
 func procStartTime(pid int) string {
-	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
-	if err != nil {
-		return ""
-	}
-	f := strings.Fields(string(b))
-	if len(f) < 22 {
-		return ""
-	}
-	return f[21]
+	return qelib.ProcStartTime(pid)
 }
 
 // detach puts the child in its own session — the Bash `&` + `disown`

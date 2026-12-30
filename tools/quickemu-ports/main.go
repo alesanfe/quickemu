@@ -25,22 +25,10 @@ func ok(data map[string]any) int {
 	return 0
 }
 
-// procStartTime: /proc/<pid>/stat field 22 (jiffies since boot) — the
-// fingerprint check a recycled pid always fails. "" when unreadable.
+// procStartTime is the process start-time fingerprint a recycled pid
+// always fails. "" when the platform exposes no start-time source.
 func procStartTime(pid int) string {
-	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
-	if err != nil {
-		return ""
-	}
-	i := strings.LastIndexByte(string(b), ')')
-	if i < 0 || i+2 >= len(b) {
-		return ""
-	}
-	f := strings.Fields(string(b[i+2:]))
-	if len(f) <= 19 {
-		return ""
-	}
-	return f[19]
+	return qelib.ProcStartTime(pid)
 }
 
 func stale(meta string) bool { // "pid ts instance [lease [starttime]]" -> owner dead, lease out or pid recycled

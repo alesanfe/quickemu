@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -34,6 +35,15 @@ func TestAlive(t *testing.T) {
 	}
 	if Alive(1 << 30) {
 		t.Fatal("impossible pid reported alive")
+	}
+}
+
+func TestProcStartTime(t *testing.T) {
+	if ProcStartTime(0) != "" || ProcStartTime(-1) != "" {
+		t.Fatal("invalid pid produced a start-time token")
+	}
+	if (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && ProcStartTime(os.Getpid()) == "" {
+		t.Fatal("own pid start-time unreadable")
 	}
 }
 
