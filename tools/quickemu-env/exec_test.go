@@ -3,7 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -91,13 +91,12 @@ func TestRunToolDirAndEnv(t *testing.T) {
 	}
 	// pwd reports the requested working dir (resolve symlinks — macOS
 	// tempdirs point elsewhere).
-	want, _ := os.Readlink(dir)
-	if want == "" {
+	want, err := filepath.EvalSymlinks(dir)
+	if err != nil {
 		want = dir
 	}
 	got := strings.TrimSpace(strings.Split(out, "\n")[0])
-	gotRes, _ := os.Readlink(got)
-	if gotRes != "" {
+	if gotRes, err := filepath.EvalSymlinks(got); err == nil {
 		got = gotRes
 	}
 	if got != want {
