@@ -296,8 +296,14 @@ func TestLaunch(t *testing.T) {
 	vmDir := filepath.Join(dir, "vm")
 	os.MkdirAll(vmDir, 0o755)
 	r.vmDir = vmDir
+	// boot=legacy pins the spawn smoke off firmware availability:
+	// qemu 11.x bottles ship edk2-x86_64-code.fd WITHOUT the
+	// edk2-i386-vars.fd their own firmware descriptor references, so
+	// EFI x86_64 guests cannot boot on brew-qemu macOS hosts at all.
+	// The contract here is the spawn/pidfile/reap lifecycle — firmware
+	// selection is covered by the quickemu-launch firmware tests.
 	os.WriteFile(r.confPath, []byte(
-		"guest_os=\"linux\"\ndisk_img=\"vm/vm.qcow2\"\ndisplay=\"none\"\n"), 0o600)
+		"guest_os=\"linux\"\nboot=\"legacy\"\ndisk_img=\"vm/vm.qcow2\"\ndisplay=\"none\"\n"), 0o600)
 	stageRealDisk(t, filepath.Join(vmDir, "vm.qcow2"), "qcow2")
 	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
 	defer r.e.close()
