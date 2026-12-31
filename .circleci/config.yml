@@ -44,6 +44,27 @@ jobs:
           # as the GitHub legs.
           command: go run ./tools/dev build
       - run:
+          name: PROBE (temporary) — real qemu spawn diagnosis
+          # TestLaunch dies with "qemu died on start" and the error path
+          # hides the qemu log. Replicate the exact spawn and dump
+          # everything — diagnostic-only, never fails.
+          command: |
+            mkdir -p /tmp/probevm/vm && cd /tmp/probevm
+            { echo 'guest_os="linux"'; echo 'boot="legacy"'; echo 'disk_img="vm/disk.qcow2"'; echo 'display="none"'; } > vm.conf
+            qemu-img create -f qcow2 vm/disk.qcow2 16M
+            echo "--- quickemu spawn:"
+            "$OLDPWD/bin/quickemu" --vm vm.conf > spawn.out 2>&1
+            echo "rc=$?"; tail -20 spawn.out
+            echo "--- vm logs:"
+            for f in vm/*.log vm/.s/*.log *.log; do [ -f "$f" ] && { echo "== $f"; tail -25 "$f"; }; done
+            echo "--- qemu binary:"
+            qemu-system-x86_64 --version 2>&1 | head -2
+            echo "--- direct minimal spawn:"
+            qemu-system-x86_64 -machine q35,accel=tcg -cpu qemu64 -m 256 -drive id=d,if=none,format=qcow2,file=vm/disk.qcow2 -device virtio-blk-pci,drive=d -display none -serial none -monitor none -pidfile /tmp/q.pid -daemonize 2>&1 | head -8
+            sleep 1; { [ -f /tmp/q.pid ] && kill -0 $(cat /tmp/q.pid) 2>/dev/null; } && echo QEMU-DIRECT-ALIVE || echo QEMU-DIRECT-DEAD
+            [ -f /tmp/q.pid ] && kill $(cat /tmp/q.pid) 2>/dev/null
+            pkill -f qemu-system 2>/dev/null; true
+      - run:
           name: darwin-arm64 module gate (build + vet + test)
           command: |
             fail=0
