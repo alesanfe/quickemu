@@ -20,10 +20,6 @@ darwin_arm64_task:
   macos_instance:
     image: ghcr.io/cirruslabs/macos-runner:sequoia
   timeout_in: 90m
-  # master pushes and PRs only — feature branches burn budget for nothing.
-  only_if: $CIRRUS_BRANCH == "master" || $CIRRUS_PR != ""
-  # Nothing outside the Go build graph can affect this validation.
-  skip: "!changesInclude('.cirrus.yml', 'go.work', 'go.work.sum', 'tools/**', 'vendor/**', 'bin/**', 'catalog/**', 'schemas/**', 'completions/**')"
   env:
     # Same sun_path constraint as the GitHub macOS legs: unix socket
     # paths in tests must stay short.
