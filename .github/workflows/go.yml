@@ -10,6 +10,10 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
         with:
           go-version: '1.26'
+          cache-dependency-path: |
+            go.work
+            go.work.sum
+            tools/*/go.sum
       # qespec launcher-contract tests shell out to qemu-img for disk
       # probing and render qemu-system argv — same recipe as ci.yml.
       - name: Install qemu
@@ -56,6 +60,10 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
         with:
           go-version: '1.26'
+          cache-dependency-path: |
+            go.work
+            go.work.sum
+            tools/*/go.sum
       - name: Use short test tempdir on macOS
         if: startsWith(matrix.os, 'macos')
         # macOS Test tempdirs live deep under /var/folders, where even
