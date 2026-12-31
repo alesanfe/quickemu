@@ -1,0 +1,61 @@
+# Native Apple Silicon (darwin/arm64) validation on CircleCI — the
+# surviving free hosted arm64-macOS CI after Cirrus CI shut down in
+# June 2026 (Cirrus Labs joined OpenAI). GitHub-hosted arm64 runners
+# remain a capacity lottery until GitHub's Jan-Feb 2027 expansion
+# lands, so this complements the non-blocking nightly in
+# .github/workflows/darwin-arm64.yml with per-push validation.
+#
+# Budget: free-plan macOS credits are 30,000/month for open source;
+# m4pro.medium costs 200 credits/minute (~150 VM-minutes, roughly
+# 10-15 runs of this job). Enable the "Free and Open Source" toggle in
+# the project settings — OSS builds keep running past zero balance.
+# master-only filtering exists to stretch that budget.
+
+version: 2.1
+
+jobs:
+  darwin-arm64:
+    macos:
+      xcode: 27.1.0
+    resource_class: m4pro.medium
+    environment:
+      # Same sun_path constraint as the GitHub macOS legs: unix
+      # socket paths in tests must stay short.
+      TMPDIR: /tmp/qe-tests
+    steps:
+      - checkout
+      - run:
+          name: Install qemu, socat and PyYAML
+          command: |
+            mkdir -p /tmp/qe-tests
+            brew list qemu >/dev/null 2>&1 || brew install qemu
+            brew list socat >/dev/null 2>&1 || brew install socat
+            brew list go >/dev/null 2>&1 || brew install go
+            # PyYAML validates rendered answer files with the parser
+            # cloud-init actually consumes. User-site install needs
+            # no PATH juggling across steps; the VM is disposable.
+            python3 -m pip install --user --quiet pyyaml || \
+              python3 -m pip install --user --break-system-packages --quiet pyyaml
+            python3 -c 'import yaml; print("pyyaml", yaml.__version__)'
+      - run:
+          name: darwin-arm64 module gate (build + vet + test)
+          command: |
+            for d in tools/*/; do
+              [ -f "$d/go.mod" ] || continue
+              echo "--- module $d"
+              (cd "$d" && go build ./... && go vet ./... && \
+               case "$d" in */qespec/) true ;; *) go test -timeout 20m ./... ;; esac) || exit 1
+            done
+      - run:
+          name: portable spec subset
+          command: |
+            go run ./tools/dev build
+            go test ./tools/qespec/ -run 'Smoke|Contract|Schema' -v
+
+workflows:
+  darwin-arm64:
+    jobs:
+      - darwin-arm64:
+          filters:
+            branches:
+              only: master

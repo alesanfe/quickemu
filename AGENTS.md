@@ -232,7 +232,7 @@ fix(quickget): remove Athena OS (no longer getting updates)
 | quickprovision-quality | weekly | gremlins mutation testing (`--threshold-efficacy 80`) |
 | provision | manual / nightly | real-ISO unattended-install matrix; schedule runs smoke subset `cirros,alpine,debian-netinst,ubuntu-server,openbsd,mikrotik-chr` |
 | darwin-arm64 | nightly 01:40 UTC / manual | native Apple-Silicon module+spec gate with real qemu+PyYAML — non-blocking because hosted arm64 capacity is a lottery (GitHub adds capacity Jan-Feb 2027) |
-| cirrus (.cirrus.yml) | push master / PR | same gate on Cirrus Cloud Apple Silicon (no acquisition lottery); free tier ≈500 mac-min/mes, skips on irrelevant paths |
+| circleci (.circleci/config.yml) | push master | same gate on CircleCI Apple Silicon (m4pro.medium, no acquisition lottery); free OSS tier ≈30k mac-credits/mes (~10-15 runs) |
 | macos-arm64-probe | manual | diagnostic: per-label acquisition, brew-qemu timing, HVF — use before changing the arm64 label |
 
 ## Platform support
