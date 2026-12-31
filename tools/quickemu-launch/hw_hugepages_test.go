@@ -9,6 +9,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -108,7 +109,17 @@ func TestParseRAMSize(t *testing.T) {
 }
 
 func TestMemoryBackendComposition(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("stub script needs a POSIX shell")
+	}
 	mountFixture(t, hugetlbMounts, meminfoWith(8192, 2048))
+	// Hermetic vhost-user-fs probe — a real host QEMU is ambient
+	// state: absent on some CI runners (optimistic true), present
+	// but genuinely lacking the device on macOS.
+	stub := t.TempDir()
+	os.WriteFile(filepath.Join(stub, "qemu-system-x86_64"),
+		[]byte("#!/bin/sh\necho 'name \"vhost-user-fs-pci\", bus PCI'\n"), 0o755)
+	t.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	// Neither virtiofs nor hugepages: no backend at all (plain -m).
 	if a := memoryBackendArgs(Conf{"ram": "4G"}); a != nil {

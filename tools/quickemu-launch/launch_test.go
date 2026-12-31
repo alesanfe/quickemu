@@ -4,6 +4,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -118,6 +119,16 @@ func TestSpiceVariants(t *testing.T) {
 }
 
 func TestFileshareVirtiofs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("stub script needs a POSIX shell")
+	}
+	// The vhost-user-fs probe must be hermetic: a host QEMU is
+	// ambient state — absent on some CI runners (optimistic true),
+	// present but genuinely lacking the device on macOS. Stub it.
+	stub := t.TempDir()
+	os.WriteFile(filepath.Join(stub, "qemu-system-x86_64"),
+		[]byte("#!/bin/sh\necho 'name \"vhost-user-fs-pci\", bus PCI'\n"), 0o755)
+	t.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
 	c := Conf{
 		"guest_os": "linux", "_public": "/home/u/Public",
 		"_vmdir": "/vms/x", "_vmname": "x", "_virtiofsd": "1", "ram": "8G",

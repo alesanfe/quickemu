@@ -40,12 +40,14 @@ jobs:
       - run:
           name: darwin-arm64 module gate (build + vet + test)
           command: |
+            fail=0
             for d in tools/*/; do
               [ -f "$d/go.mod" ] || continue
               echo "--- module $d"
               (cd "$d" && go build ./... && go vet ./... && \
-               case "$d" in */qespec/) true ;; *) go test -timeout 20m ./... ;; esac) || exit 1
+               case "$d" in */qespec/) true ;; *) go test -timeout 20m ./... ;; esac) || fail=1
             done
+            exit $fail
       - run:
           name: portable spec subset
           command: |

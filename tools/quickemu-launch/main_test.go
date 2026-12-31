@@ -302,8 +302,18 @@ spice_port="5930"
 	if rc != 0 {
 		t.Fatalf("aarch64 rc=%d %s", rc, out)
 	}
-	if !strings.Contains(out, "qemu-system-aarch64") || !strings.Contains(out, "tcg") {
+	if !strings.Contains(out, "qemu-system-aarch64") {
 		t.Fatalf("aarch64 out:\n%s", out)
+	}
+	// accel is host-dependent: cross-arch hosts must emulate (tcg),
+	// while an aarch64 host accelerates natively — hvf on macOS,
+	// kvm-or-tcg on Linux depending on /dev/kvm (absent in CI
+	// containers). Pin only what the host arch decides.
+	if runtime.GOARCH != "arm64" && !strings.Contains(out, "tcg") {
+		t.Fatalf("cross-arch aarch64 must emulate with tcg:\n%s", out)
+	}
+	if runtime.GOARCH == "arm64" && runtime.GOOS == "darwin" && !strings.Contains(out, "accel=hvf") {
+		t.Fatalf("native aarch64 on darwin must accelerate with hvf:\n%s", out)
 	}
 	// guest-OS quirk sweep — each dry-run exercises a different
 	// osQuirks branch (net device, machine, disk dev, rtc).

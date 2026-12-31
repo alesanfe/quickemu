@@ -92,11 +92,14 @@ jobs:
         # darwin-only paths (hvf, cocoa, virt machine, AAVMF) are
         # exercised natively on macOS; hardware-dependent tests skip.
         run: |
+          fail=0
           for d in tools/*/; do
             [ -f "$d/go.mod" ] || continue
+            echo "--- module $d"
             (cd "$d" && go build ./... && go vet ./... && \
-             case "$d" in */qespec/) true ;; *) go test -timeout 20m ./... ;; esac) || exit 1
+             case "$d" in */qespec/) true ;; *) go test -timeout 20m ./... ;; esac) || fail=1
           done
+          exit $fail
       - name: ${{ matrix.label }} — portable spec subset
         if: startsWith(matrix.os, 'macos')
         run: |
