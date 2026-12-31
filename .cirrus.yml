@@ -28,6 +28,12 @@ darwin_arm64_task:
     # Same sun_path constraint as the GitHub macOS legs: unix socket
     # paths in tests must stay short.
     TMPDIR: /tmp/qe-tests
+  # Build-cache reuse across runs — same win as setup-go's cache on
+  # the GitHub legs; module downloads barely matter (vendored) but
+  # GOCACHE holds the compiled package archive graph.
+  gobuild_cache:
+    folder: $HOME/Library/Caches/go-build
+    fingerprint_script: cat go.work.sum 2>/dev/null || echo static
   setup_script:
     - mkdir -p /tmp/qe-tests
     - brew list qemu >/dev/null 2>&1 || brew install qemu
