@@ -9,10 +9,10 @@ import (
 // default both, per-rule protocol selection, strict validation.
 func TestParseFwdRule(t *testing.T) {
 	cases := []struct {
-		in       string
-		wantErr  bool
-		h, g     int
-		proto    string
+		in        string
+		wantErr   bool
+		h, g      int
+		proto     string
 		canonical string
 	}{
 		{"8080:80", false, 8080, 80, "both", "8080:80"},

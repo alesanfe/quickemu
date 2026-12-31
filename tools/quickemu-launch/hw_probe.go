@@ -2,12 +2,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/alesanfe/quickemu/tools/qelib"
@@ -99,6 +101,110 @@ func smbdPresent() bool {
 	}
 	return false
 }
+
+// smbdPathChar: printable chars a compile-time smbd path is built
+// from — the scanner expands backwards over these until it hits the
+// leading slash.
+func smbdPathChar(b byte) bool {
+	switch {
+	case b >= 'a' && b <= 'z', b >= 'A' && b <= 'Z', b >= '0' && b <= '9':
+		return true
+	}
+	switch b {
+	case '/', '.', '-', '_', '+':
+		return true
+	}
+	return false
+}
+
+// qemuSmbdPaths: QEMU spawns smbd from the path baked in at configure
+// time (CONFIG_SMBD_COMMAND) — there is no runtime override, and the
+// baked path varies by build: distro packages use /usr/sbin/smbd,
+// brew uses <prefix>/sbin/samba-dot-org-smbd. Probing PATH or fixed
+// locations lies on macOS, where the OS ships its own incompatible
+// /usr/sbin/smbd: QEMU still dies with "Could not find
+// '/opt/homebrew/sbin/samba-dot-org-smbd'" and every launch fails.
+// The exact path string lives in the binary verbatim, so scan it out
+// — candidates are absolute paths ending in "smbd" and NUL-terminated
+// in the .rodata. Noise matches ("/log.smbd" from a format string)
+// are harmless: the existence check filters them.
+func qemuSmbdPaths(qemu string) []string {
+	blob, err := os.ReadFile(qemu)
+	if err != nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	needle := []byte("smbd")
+	for off := 0; ; {
+		i := bytes.Index(blob[off:], needle)
+		if i < 0 {
+			break
+		}
+		i += off
+		off = i + len(needle)
+		// NUL-terminated string end right after "smbd".
+		if i+len(needle) < len(blob) && blob[i+len(needle)] != 0 {
+			continue
+		}
+		start := i
+		for start > 0 && smbdPathChar(blob[start-1]) {
+			start--
+		}
+		if start == i || blob[start] != '/' {
+			continue
+		}
+		cand := string(blob[start : i+len(needle)])
+		// One path segment minimum, no format verbs, sane length.
+		if len(cand) < len("/x/smbd") || len(cand) > 120 || strings.Contains(cand, "%") {
+			continue
+		}
+		if !seen[cand] {
+			seen[cand] = true
+			out = append(out, cand)
+		}
+	}
+	return out
+}
+
+// smbdUsableForQemu: the real gate for wiring ,smb= into the user
+// netdev — true only when the exact binary QEMU will exec exists and
+// is executable. When the scan finds no candidate (unreadable or
+// unusual binary) fall back to the legacy smbdPresent contract:
+// QEMU's own spawn error names the real problem, same as the other
+// binary probes. A var so tests can pin the outcome per arch.
+// Memoised per arch — the netdev wiring and the smbd echo both probe
+// within one launch, and the scan reads the whole QEMU binary.
+var smbdUsableForQemu = func() func(arch string) bool {
+	var mu sync.Mutex
+	memo := map[string]bool{}
+	probe := func(arch string) bool {
+		qemu, err := exec.LookPath("qemu-system-" + arch)
+		if err != nil {
+			return smbdPresent()
+		}
+		cands := qemuSmbdPaths(qemu)
+		if len(cands) == 0 {
+			return smbdPresent()
+		}
+		for _, p := range cands {
+			if st, err := os.Stat(p); err == nil && st.Mode()&0o111 != 0 {
+				return true
+			}
+		}
+		return false
+	}
+	return func(arch string) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if v, ok := memo[arch]; ok {
+			return v
+		}
+		v := probe(arch)
+		memo[arch] = v
+		return v
+	}
+}()
 
 // hostArch maps GOARCH to the qemu arch token (x86_64|aarch64).
 func hostArch() string { return qelib.HostArch() }

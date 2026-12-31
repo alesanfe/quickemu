@@ -373,8 +373,11 @@ func fileshareArgs(c Conf, dir string) []string {
 	// their own 9p pairs (fsdev1+), independent of the primary share.
 	a = append(a, extraShareArgs(c)...)
 	// configure_file_sharing's smbd echo runs last for every guest —
-	// the ,smb= option itself is already on the user netdev.
-	if smbdPresent() {
+	// the ,smb= option itself is already on the user netdev. The echo
+	// must follow the same probe as the netdev wiring: a bare PATH
+	// lookup lies on macOS, where the OS ships an smbd QEMU never
+	// execs (brew builds bake <prefix>/sbin/samba-dot-org-smbd).
+	if smbdUsableForQemu(c.get("arch", "x86_64")) {
 		fmt.Printf(" - smbd:     On guest: smb://10.0.2.4/qemu\n")
 	}
 	return a
