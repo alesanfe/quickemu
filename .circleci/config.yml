@@ -44,27 +44,19 @@ jobs:
           # as the GitHub legs.
           command: go run ./tools/dev build
       - run:
-          name: PROBE (temporary) — real qemu spawn diagnosis
-          # Diagnostic-only: every command guarded against the shell's
-          # errexit so the step always completes and always prints.
+          name: darwin-arm64 module gate (build + vet + test)
           command: |
-            mkdir -p /tmp/probevm/vm && cd /tmp/probevm || true
-            { echo 'guest_os="linux"'; echo 'boot="legacy"'; echo 'disk_img="vm/disk.qcow2"'; echo 'display="none"'; } > vm.conf
-            qemu-img create -f qcow2 vm/disk.qcow2 16M || true
-            echo "--- quickemu spawn:"
-            "$OLDPWD/bin/quickemu" --vm vm.conf > spawn.out 2>&1 || echo "spawn rc=$?"
-            echo "--- spawn.out:"; tail -25 spawn.out || true
-            echo "--- vm logs:"
-            for f in vm/*.log vm/.s/*.log *.log; do [ -f "$f" ] && { echo "== $f"; tail -25 "$f"; }; done; true
-            echo "--- qemu binary:"
-            qemu-system-x86_64 --version 2>&1 | head -2 || true
-            echo "--- direct minimal spawn:"
-            qemu-system-x86_64 -machine q35,accel=tcg -cpu qemu64 -m 256 -drive id=d,if=none,format=qcow2,file=vm/disk.qcow2 -device virtio-blk-pci,drive=d -display none -serial none -monitor none -pidfile /tmp/q.pid -daemonize > direct.out 2>&1 || echo "direct rc=$?"
-            cat direct.out || true
-            sleep 1; { [ -f /tmp/q.pid ] && kill -0 $(cat /tmp/q.pid) 2>/dev/null; } && echo QEMU-DIRECT-ALIVE || echo QEMU-DIRECT-DEAD
-            [ -f /tmp/q.pid ] && kill $(cat /tmp/q.pid) 2>/dev/null || true
-            pkill -f qemu-system 2>/dev/null || true
-            true
+            fail=0
+            for d in tools/*/; do
+              [ -f "$d/go.mod" ] || continue
+              echo "--- module $d"
+              (cd "$d" && go build ./... && go vet ./... &&                case "$d" in */qespec/) true ;; *) go test -timeout 20m ./... ;; esac) || fail=1
+            done
+            exit $fail
+      - run:
+          name: portable spec subset
+          command: |
+            go test ./tools/qespec/ -run 'Smoke|Contract|Schema' -v
 
 workflows:
   darwin-arm64:

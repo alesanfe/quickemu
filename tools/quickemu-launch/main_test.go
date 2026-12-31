@@ -17,6 +17,15 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	// Pin the SPICE probe suite-wide: brew/macports QEMU builds lack
+	// spice-server entirely, so on macOS CI hosts the real probe
+	// degrades the -spice stack away and every dry-run golden that
+	// asserts it becomes environment-dependent — meaningless as a
+	// render-path assertion (same rationale as the gtkAvailable pin).
+	// Tests for the spiceless degradation pin the var false locally.
+	// The pin precedes the helper-exec dispatch because the re-exec'd
+	// main() assembles the same argv the goldens assert.
+	qemuHasSpice = func(string) bool { return true }
 	// Fake virtiofsd for the fileshare fallback test: the copy of this
 	// binary is launched under the name "virtiofsd" and must simply
 	// stay alive until stopDaemon kills it. A copied /bin/sleep does

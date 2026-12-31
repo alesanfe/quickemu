@@ -140,12 +140,45 @@ func spiceTLSSuffix(c Conf, dir, vmname string) (opts, caFile string) {
 	return suffix, filepath.Join(tlsDir, "ca-cert.pem")
 }
 
+// qemuHasSpice: `-spice help` probe — brew and macports QEMU builds
+// compile without spice-server entirely (the formula has no such
+// dependency), so the -spice stack and every spicevmc/spiceport
+// chardev kill the guest on start. The probe is output-based, not
+// exit-code: spiceless QEMU answers "spice support is disabled",
+// a spiced one prints the "spice options" list (verified against
+// both module-stripped and full builds; `-chardev help` is useless
+// here — spicevmc registers outside the static backend list).
+// Ambiguous output degrades to spiceless: a false negative costs a
+// console channel, a false positive costs the whole boot. A var so
+// tests can pin the outcome. An unresolvable binary keeps the SPICE
+// stack (same contract as qemuDeviceHelp: QEMU will name the real
+// problem).
+var qemuHasSpice = func(arch string) bool {
+	qemu, err := exec.LookPath("qemu-system-" + arch)
+	if err != nil {
+		return true
+	}
+	out, _ := execCommand(qemu, "-spice", "help").CombinedOutput()
+	s := string(out)
+	if strings.Contains(s, "spice support is disabled") {
+		return false
+	}
+	return strings.Contains(s, "spice options")
+}
+
 func spiceArgs(c Conf, dir, vmname, osName string) []string {
 	d := c.get("display", "none")
 	var a []string
 	// -spice + agent/vdagent/webdav channels only in the spice gate;
 	// usbredir/smartcard below are emitted for every display mode.
-	if d == "none" || spiceLike(d) {
+	// brew/macports QEMU ships no SPICE at all — emitting the stack
+	// there made every macOS display=none launch die on start, so a
+	// spiceless probe degrades to a plain headless guest: the monitor,
+	// serial and qga unix sockets still give full out-of-band control.
+	if (d == "none" || spiceLike(d)) && !qemuHasSpice(c.get("arch", "x86_64")) {
+		fmt.Printf(" - SPICE:    unavailable — qemu-system-%s was built without SPICE support.\n", c.get("arch", "x86_64"))
+		fmt.Println("             headless console stays reachable on the monitor/serial sockets.")
+	} else if d == "none" || spiceLike(d) {
 		spice := "disable-ticketing=on"
 		// spicy hint tail: --spice-shared-dir (non-macOS, PUBLIC set)
 		// plus the --fullscreen flag's --full-screen suffix.

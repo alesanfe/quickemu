@@ -398,7 +398,14 @@ func audioArgs(c Conf, osName string, t OsTuning) []string {
 	case "cocoa":
 		backend = "coreaudio,id=audio0"
 	case "none", "spice", "spice-app", "spice+vnc":
-		backend = "spice,id=audio0"
+		// The spice audio channel dies with the rest of the SPICE
+		// stack on spiceless builds (brew/macports) — the null
+		// backend keeps the guest sound card visible, silent.
+		if qemuHasSpice(c.get("arch", "x86_64")) {
+			backend = "spice,id=audio0"
+		} else {
+			backend = "none,id=audio0"
+		}
 	default:
 		backend = audioDriver(c.get("arch", "x86_64")) + ",id=audio0"
 	}
