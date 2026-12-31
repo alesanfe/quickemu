@@ -38,6 +38,12 @@ jobs:
               python3 -m pip install --user --break-system-packages --quiet pyyaml
             python3 -c 'import yaml; print("pyyaml", yaml.__version__)'
       - run:
+          name: Build bin/ entries
+          # quickprovision's real-launch tests resolve quickemu through
+          # bin/, which a fresh checkout does not have — same ordering
+          # as the GitHub legs.
+          command: go run ./tools/dev build
+      - run:
           name: darwin-arm64 module gate (build + vet + test)
           command: |
             fail=0
@@ -51,7 +57,6 @@ jobs:
       - run:
           name: portable spec subset
           command: |
-            go run ./tools/dev build
             go test ./tools/qespec/ -run 'Smoke|Contract|Schema' -v
 
 workflows:

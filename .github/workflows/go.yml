@@ -85,6 +85,14 @@ jobs:
           /tmp/qe-pyenv/bin/pip install --quiet pyyaml
           echo "/tmp/qe-pyenv/bin" >> "$GITHUB_PATH"
           /tmp/qe-pyenv/bin/python3 -c 'import yaml; print("pyyaml", yaml.__version__)'
+      - name: ${{ matrix.label }} — build bin/ entries
+        if: startsWith(matrix.os, 'macos')
+        # quickprovision's real-launch tests resolve quickemu through
+        # bin/ exactly like the linux legs — which build the entries
+        # before testing for the same reason. bin/ is gitignored, so a
+        # fresh checkout has none; harmless duplication of the spec
+        # subset's own build is avoided by keeping this the only one.
+        run: go run ./tools/dev build
       - name: ${{ matrix.label }} — build + vet all modules (darwin gate)
         if: startsWith(matrix.os, 'macos')
         # go.work modules don't match ./tools/... — enumerate like
@@ -103,7 +111,6 @@ jobs:
       - name: ${{ matrix.label }} — portable spec subset
         if: startsWith(matrix.os, 'macos')
         run: |
-          go run ./tools/dev build
           go test ./tools/qespec/ -run 'Smoke|Contract|Schema' -v
       # Same qemu provisioning as the x86 go job — without it the gate's
       # disk-probing tests fail with 'qemu-img not found' (the arm64 leg

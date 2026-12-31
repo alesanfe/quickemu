@@ -52,6 +52,11 @@ jobs:
           /tmp/qe-pyenv/bin/pip install --quiet pyyaml
           echo "/tmp/qe-pyenv/bin" >> "$GITHUB_PATH"
           /tmp/qe-pyenv/bin/python3 -c 'import yaml; print("pyyaml", yaml.__version__)'
+      - name: Build bin/ entries
+        # Same ordering fix as go.yml — quickprovision's real-launch
+        # tests resolve quickemu through bin/, which a fresh checkout
+        # does not have.
+        run: go run ./tools/dev build
       - name: darwin-arm64 — build + vet + test all modules
         # Same per-module loop as go.yml's darwin gate, but with qemu
         # on PATH the image-manipulation and launch tests that skip on
@@ -69,5 +74,4 @@ jobs:
           exit $fail
       - name: darwin-arm64 — portable spec subset
         run: |
-          go run ./tools/dev build
           go test ./tools/qespec/ -run 'Smoke|Contract|Schema' -v
