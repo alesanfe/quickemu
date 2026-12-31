@@ -244,6 +244,31 @@ fix(quickget): remove Athena OS (no longer getting updates)
 - OVMF/UEFI firmware: Linux only (`QE_FIRMWARE_DIR` overrides the
   distro search paths)
 
+### brew QEMU caveats (macOS)
+
+Every macOS QEMU formula (brew, macports) diverges from distro builds
+in ways that kill guests on start if assumed otherwise — all three are
+probe-gated in quickemu-launch, extend the probes rather than adding
+ad-hoc platform checks:
+
+- **No SPICE**: `spice-protocol` is only a build-time header dep, the
+  formula has no spice-server — `-spice`, `spicevmc`/`spiceport`
+  chardevs and `-audiodev spice` all die instantly. `qemuHasSpice`
+  probes `-spice help` output ("spice support is disabled" vs the
+  options list; `-chardev help` is useless — spicevmc is a dynamic
+  module). Degrades to headless monitor/serial/qga sockets + null
+  audio.
+- **smbd path is compile-time**: QEMU execs smbd only from the path
+  baked at configure time (brew: `<prefix>/sbin/samba-dot-org-smbd`),
+  never from PATH. macOS ships its own incompatible `/usr/sbin/smbd`,
+  so a host PATH probe lies — `smbdUsableForQemu` scans the QEMU
+  binary strings for the baked path instead.
+- **x86 EFI firmware broken upstream**: qemu 11.x bottles ship
+  `edk2-x86_64-code.fd` but not the `edk2-i386-vars.fd` their own
+  firmware descriptor references — x86_64 EFI guests cannot boot on
+  brew QEMU at all (packaging gap, not a quickemu bug). aarch64
+  firmware ships both pieces.
+
 ## Key dependencies
 
 Runtime (exec'd by the Go tools): qemu-system-*, qemu-img, swtpm,
