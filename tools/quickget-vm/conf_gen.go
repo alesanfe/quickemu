@@ -460,6 +460,13 @@ func writeProvisionProfile(qp, osName, release, edition, profilePath string) boo
 	if err != nil || len(out) == 0 {
 		return false
 	}
+	// A "visual" inference means the provider boots the SAME
+	// interactive installer the plain quickemu launch would — the
+	// auto-drive adds pipeline weight for zero automation. Only
+	// real unattended providers earn the first-boot handoff.
+	if strings.Contains(string(out), "inferred automation provider: visual") {
+		return false
+	}
 	return os.WriteFile(profilePath, out, 0o644) == nil
 }
 
