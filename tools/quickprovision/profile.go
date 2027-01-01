@@ -209,6 +209,12 @@ type VerifyCheck struct {
 	Type   string `toml:"type"`
 	Run    string `toml:"run"`
 	Expect string `toml:"expect"`
+	// MatchExact pins the expectation to exact equality against the
+	// trimmed output instead of the default substring semantics —
+	// substring is right for noisy probe lines but wrong for identity
+	// values: expect "void" substring-matches a guest still running
+	// as "void-live" and the verification greenlights a wrong system.
+	MatchExact bool `toml:"match_exact"`
 	// Typed parameters — only meaningful for their type.
 	Package string `toml:"package"` // package name (type package)
 	Process string `toml:"process"` // pgrep -f pattern (type process)

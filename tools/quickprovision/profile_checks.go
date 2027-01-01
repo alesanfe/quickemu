@@ -341,7 +341,7 @@ func verifyPreset(name string, p *Profile) []VerifyCheck {
 			Severity: "required", Needs: []string{"ssh-port-open"},
 			Platforms: posixish},
 		{Name: "hostname", Type: "command", Run: "uname -n",
-			Expect: p.Identity.Hostname, Needs: []string{"ssh-alive"},
+			Expect: p.Identity.Hostname, MatchExact: true, Needs: []string{"ssh-alive"},
 			Platforms: posixish},
 		{Name: "os-detected", Type: "file", Path: "/etc/os-release",
 			Needs: []string{"ssh-alive"}, Platforms: linuxOnly},
@@ -494,7 +494,7 @@ func smokeChecks(p *Profile) []VerifyCheck {
 			Severity: "required", Needs: []string{"ssh-port-open"},
 			Platforms: posixish},
 		{Name: "hostname", Type: "command", Run: "uname -n",
-			Expect: p.Identity.Hostname, Needs: []string{"ssh-alive"},
+			Expect: p.Identity.Hostname, MatchExact: true, Needs: []string{"ssh-alive"},
 			Platforms: posixish},
 		{Name: "os-detected", Type: "file", Path: "/etc/os-release",
 			Needs: []string{"ssh-alive"}, Platforms: linuxOnly},
@@ -519,7 +519,7 @@ func certifyChecks(p *Profile) []VerifyCheck {
 	linuxOnly := []string{"linux"}
 	return []VerifyCheck{
 		{Name: "hostname-persists", Type: "command", Run: "uname -n",
-			Expect: p.Identity.Hostname, Phase: "post-reboot",
+			Expect: p.Identity.Hostname, MatchExact: true, Phase: "post-reboot",
 			Needs: []string{"ssh-alive"}, Platforms: posixish},
 		{Name: "machine-id-persists", Type: "file",
 			Path: "/etc/machine-id", Phase: "post-reboot",

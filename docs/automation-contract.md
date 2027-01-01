@@ -73,7 +73,11 @@ must accept `unknown`.
 `verify.result`: `pass` is `rc==0 && matched`; `matched` is false only
 when `expect` was set and the output lacked it — consumers can tell
 "command failed" from "output didn't contain the expectation" without
-parsing `output`. `status` is the structured verdict: `passed`,
+parsing `output`. `expect` substring-matches by default (probe output
+carries noise); `match_exact = true` pins exact equality against the
+trimmed output instead — the right semantics for identity values
+(a substring `void` must never greenlight a guest still running as
+`void-live`). `status` is the structured verdict: `passed`,
 `failed`, `timedOut` (deadline hit after all retries), `blocked`
 (a `needs` dependency did not pass — never executed), or
 `needsManualReview` (`type = "manual"` — a human review point; its

@@ -790,3 +790,35 @@ func TestRebootGuestCmd(t *testing.T) {
 		t.Fatalf("bsd reboot: %s", g)
 	}
 }
+
+// expectMatched: the default substring semantics must keep matching
+// noisy probe output, while match_exact pins identity values — the
+// void-live regression: expect "void" substring-matched a guest
+// still running as "void-live" and verification greenlit a wrong
+// system.
+func TestExpectMatchedSemantics(t *testing.T) {
+	cases := []struct {
+		name   string
+		expect string
+		exact  bool
+		out    string
+		want   bool
+	}{
+		{"substring default", "void", false, "void-live\n", true},
+		{"exact rejects prefix", "void", true, "void-live\n", false},
+		{"exact accepts match", "void", true, "void\n", true},
+		{"exact trims whitespace", "void", true, "  void \n", true},
+		{"exact rejects suffix", "void", true, "void.example.com\n", false},
+		{"empty expect always matches", "", true, "anything", true},
+		{"empty expect always matches substring", "", false, "anything", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			chk := VerifyCheck{Expect: tc.expect, MatchExact: tc.exact}
+			if got := expectMatched(chk, tc.out); got != tc.want {
+				t.Fatalf("expectMatched(%q exact=%v, %q) = %v, want %v",
+					tc.expect, tc.exact, tc.out, got, tc.want)
+			}
+		})
+	}
+}

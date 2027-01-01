@@ -2034,14 +2034,14 @@ func writeProvisionProfile(t *testing.T, tc provisionCase) string {
 		b.WriteString("[[verify]]\nname = \"ssh-alive\"\nrun = \"true\"\n")
 		// uname -n over hostname — minimal images (arch-cloud) lack the
 		// hostname binary entirely.
-		fmt.Fprintf(&b, "[[verify]]\nname = \"hostname\"\nrun = \"uname -n\"\nexpect = %q\n",
+		fmt.Fprintf(&b, "[[verify]]\nname = \"hostname\"\nrun = \"uname -n\"\nexpect = %q\nmatch_exact = true\n",
 			host)
 	}
 	if tc.postReboot && !strings.HasPrefix(tc.os, "windows") && tc.os != "mikrotik-chr" {
 		// Certify depth: hostname is written at install time, so
 		// uname -n answering it after a real reboot proves the
 		// sealed image keeps its identity — not just a fresh boot.
-		fmt.Fprintf(&b, "[[verify]]\nname = \"post-reboot-hostname\"\nrun = \"uname -n\"\nexpect = %q\nphase = \"post-reboot\"\n",
+		fmt.Fprintf(&b, "[[verify]]\nname = \"post-reboot-hostname\"\nrun = \"uname -n\"\nexpect = %q\nmatch_exact = true\nphase = \"post-reboot\"\n",
 			host)
 	}
 	b.WriteString("[finalize]\nshutdown = true\nsnapshot = \"prepared\"\n")

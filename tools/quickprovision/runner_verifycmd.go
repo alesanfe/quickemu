@@ -123,6 +123,20 @@ func metricCmd(name string) string {
 
 // cmpOp applies a metric comparison — op is validated to one of the
 // six operators by the profile loader.
+// expectMatched applies the check's expectation semantics: exact
+// equality against the trimmed output when match_exact is set,
+// substring containment otherwise (the documented default — probe
+// lines carry noise an exact compare could never survive).
+func expectMatched(chk VerifyCheck, out string) bool {
+	if chk.Expect == "" {
+		return true
+	}
+	if chk.MatchExact {
+		return strings.TrimSpace(out) == chk.Expect
+	}
+	return strings.Contains(out, chk.Expect)
+}
+
 func cmpOp(v float64, op string, want float64) bool {
 	switch op {
 	case "<":

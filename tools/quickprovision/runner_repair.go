@@ -5,7 +5,6 @@ import (
 	"golang.org/x/crypto/ssh"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -56,7 +55,7 @@ func (r *runCtx) runVerifyCheck(c *ssh.Client, i int) verifyRuns {
 			// output substring — the rc IS the verdict.
 			matched = true
 		} else {
-			matched = chk.Expect == "" || strings.Contains(out, chk.Expect)
+			matched = expectMatched(chk, out)
 		}
 		pass = execErr == nil && rc == 0 && matched
 		if pass {
@@ -138,7 +137,7 @@ func (r *runCtx) runVerifyCheck(c *ssh.Client, i int) verifyRuns {
 				v, ok := metricValue(reout)
 				reMatched = ok && cmpOp(v, chk.Op, chk.Value)
 			} else if chk.Expect != "" {
-				reMatched = strings.Contains(reout, chk.Expect)
+				reMatched = expectMatched(chk, reout)
 			}
 			if reErr == nil && rerc == 0 && reMatched {
 				st, pass, rc, out = "passed", true, rerc, reout
@@ -329,7 +328,7 @@ func (r *runCtx) reprobeCheck(c *ssh.Client, i int, repairedBy string) verifyRun
 		v, ok := metricValue(out)
 		matched = ok && cmpOp(v, chk.Op, chk.Value)
 	} else {
-		matched = chk.Expect == "" || strings.Contains(out, chk.Expect)
+		matched = expectMatched(chk, out)
 	}
 	pass := execErr == nil && rc == 0 && matched
 	st := "passed"
