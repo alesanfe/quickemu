@@ -1,0 +1,202 @@
+# Backlog — escritorio sin configuración (desktop zero-config)
+
+Documento vivo. Creado: 2027-01-01. Método: verificado contra el código
+del repo, no suposiciones.
+
+## Visión
+
+```
+quickget ubuntu-desktop   # o un click en quickgui
+→ la VM arranca sola en un escritorio usable y verificado
+→ el usuario no configura NADA: ni instalador, ni usuario,
+  ni login, ni red, ni resolución, ni agentes
+```
+
+**Definición testeable de "llegar al escritorio"** (el criterio que
+verifica la máquina, no el marketing):
+
+1. Sesión gráfica activa con la identidad provisionada (no greeter)
+2. Píxeles reales en el framebuffer, no negro ni plano
+3. Input funcional — la inyección de tecla/ratón produce efecto
+   observable en el guest
+4. Resolución y agentes de integración operativos (spice/clipboard)
+5. Todo verificado automáticamente — el pipeline *demuestra* el
+   escritorio, no lo presume
+
+## Estado actual verificado (2027-01-01)
+
+| Pieza | Estado | Evidencia |
+|---|---|---|
+| Autologin en perfil (`identity.autologin`) | PARCIAL | implementado para gdm/sddm/lightdm/lxdm/nodm/greetd (runner_guest.go:832), Winlogon (runner_win_ros.go:215), solus (provider_serial_solus.go:519) — cobertura por familia sin auditar |
+| Verificación visual framebuffer | PARCIAL | opt-in `provision.visual_check` — screendump HMP + análisis de frame (envchecks_visual.go): detecta negro/plano, guarda screen-final.ppm. No detecta greeter-vs-sesión ni input |
+| envchecks gráficos | PARCIAL | session-up (loginctl), display-out (xrandr), graphical-target (envchecks_tables.go:1173-1181) — claims del guest, no pruebas |
+| Matriz plan-level | OK | 172 filas, ~100 familias — incluye sabores desktop ubuntu |
+| Matriz real-boot nightly | PARCIAL | smoke de 6 (cirros/alpine/debian-netinst/ubuntu-server/openbsd/mikrotik-chr) + piernas rotativas — ninguna desktop |
+| Flujo zero-config | AUSENTE | quickprovision es herramienta explícita separada; quickget no encadena a provision; autologin/visual_check off por defecto |
+
+---
+
+## DP-01 — Consolidación del pipeline (PREREQUISITO)
+
+Nada de lo demás importa si la base no es fiable. En curso ahora mismo.
+
+- [x] ubuntu-server crash subiquity + disco sucio en resume (301adacf/2b38a1a0)
+- [x] rocky-cloud mirrorlist roto → repin metalink (2bbb339b)
+- [x] settle gate pre-envchecks (b91931ac)
+- [x] match_exact en checks de identidad (b79c5e18)
+- [ ] **DP-01.1** Nightly smoke verde 5 corridas consecutivas
+  Criterio: cirros/alpine/debian/ubuntu-server/openbsd/mikrotik sin
+  fallo ni flake durante una semana de nightly
+- [ ] **DP-01.2** Misterio void-live hostname cerrado con evidencia del
+  readback — el fix sea cual sea queda verificado en nightly
+- [ ] **DP-01.3** Sistema de cuarentena de flakes: un fallo intermitente
+  documentado no bloquea el pipeline pero tampoco se olvida
+  (registro de flakes conocidos con contador de ocurrencias)
+
+## DP-02 — Verificación profunda de escritorio
+
+De "hay píxeles" a "el escritorio es usable". Hoy visual_check detecta
+pantalla negra; no distingue greeter de sesión ni prueba input.
+
+- [ ] **DP-02.1** Discriminación greeter-vs-sesión: combinar loginctl
+  (session type/state) + lectura de frame (un greeter y un desktop
+  tienen firmas de paleta/layout distintas) — el veredicto "en
+  escritorio" exige ambos
+  Criterio: una VM que arranca en gdm sin autologin FALLA la
+  verificación; una con sesión activa la pasa
+- [ ] **DP-02.2** Input round-trip: inyectar tecla vía HMP sendkey y
+  verificar efecto observable (frame cambia, o mejor: abrir
+  xev/notificación instrumentada) — hoy se inyecta shift solo para
+  despertar DPMS, nunca se verifica que el input llega
+  Criterio: sendkey produce cambio de frame medible en un escritorio
+  sano; ausencia de cambio = fallo input-dead
+- [ ] **DP-02.3** Detección de escritorio congelado: dos screendumps
+  separados N segundos + input — frame idéntico byte a byte tras input
+  = DE congelado (negro-con-cursor incluido)
+- [ ] **DP-02.4** Resolución/DRM sana: xrandr reporta modo ≥1024x768 en
+  el conector activo — un 640x480 heredado del POST es defecto
+- [ ] **DP-02.5** visual_check pasa de opt-in a obligatorio para
+  cualquier OS con edición desktop en la matriz
+
+## DP-03 — Cobertura autologin/zero-interacción por familia
+
+Autologin existe pero nadie ha auditado familia por familia qué falta
+para que el primer boot abra escritorio sin tocar nada.
+
+- [ ] **DP-03.1** Auditoría de la matriz: tabla familia × {instalador
+  desatendido ok, usuario creado sin interacción, DM instalado, DM
+  habilitado, autologin configurado, primer boot en sesión}
+  — estado inicial esperado: la mayoría de filas en rojo/amarillo
+- [ ] **DP-03.2** Display manager ausente: provisioning detecta DE sin
+  DM e instala+habilita uno ligero (nodm/lightdm) — hoy si la ISO no
+  trae DM configurado, el boot cae en TTY aunque la sesión X exista
+- [ ] **DP-03.3** Debian-family desktop: preseed cubre autologin del
+  instalador pero el DM resultante (gdm3/sddm) no queda en autologin —
+  cerrar el gap post-install
+- [ ] **DP-03.4** Password policy zero-config: autologin on +
+  password efímero documentado + ssh key — el usuario nunca necesita
+  saber la password para usar el escritorio
+- [ ] **DP-03.5** Windows autologon: cobertura de ediciones desktop en
+  answerfiles (hoy provisionWinAutologin existe — verificar qué
+  ediciones lo reciben realmente)
+- [ ] **DP-03.6** openbsd/freebsd desktop: xdm/xenodm autologin — BSDs
+  sin cobertura alguna hoy
+
+## DP-04 — Integración de agentes para usabilidad
+
+Llegar al escritorio no basta si el ratón no se integra o la ventana
+no redimensiona.
+
+- [ ] **DP-04.1** spice-vdagent instalado+habilitado en provisioning de
+  cualquier OS desktop (hoy qemu-guest-agent sí, vdagent no auditado)
+- [ ] **DP-04.2** Verificación de resize: cambiar geometría del display
+  host-side y comprobar que xrandr en el guest sigue — el check existe
+  como claim, falta la prueba bidireccional
+- [ ] **DP-04.3** Clipboard round-trip verificado vía QGA/spice donde
+  el canal lo permita
+- [ ] **DP-04.4** virtio-win drivers en guests Windows: instalación
+  desatendida desde el virtio-win.iso adjunto durante provisioning
+- [ ] **DP-04.5** xrandr auto-resolución al arrancar spice — sin
+  vdagent el usuario redimensiona y nada pasa: defecto detectado, no
+  sorpresa
+
+## DP-05 — Matriz desktop real-boot
+
+Hoy ninguna variante desktop arranca de verdad en CI — toda la
+validación desktop es plan-level.
+
+- [ ] **DP-05.1** Lane desktop en nightly: rotación diaria de al menos
+  {ubuntu-desktop, xubuntu|void-xfce, fedora workstation, una KDE} —
+  instalación ISO real + verificación DP-02 completa
+- [ ] **DP-05.2** Automatización de shards: la matriz ~100 casos corre
+  completa repartida en noches sin intervención manual (hoy shard es
+  input manual del workflow)
+- [ ] **DP-05.3** Presupuesto de tiempo: TCG hace una fila desktop de
+  ~30-60min — decidir KVM-only para lane desktop y requisitos de
+  runner self-hosted
+- [ ] **DP-05.4** Métricas de tasa de éxito por familia publicadas
+  (badge o informe semanal) — la cobertura real es un número visible,
+  no una creencia
+
+## DP-06 — Flujo zero-config (la pieza que el usuario ve)
+
+La visión no se cumple aunque todo lo demás funcione si el usuario
+tiene que saber que quickprovision existe.
+
+- [ ] **DP-06.1** `quickget` encadena: tras descargar una ISO con
+  soporte de provisioning, ofrece/ejecuta el pipeline
+  automáticamente — o al menos imprime el siguiente comando exacto
+- [ ] **DP-06.2** Defaults inteligentes del perfil generado:
+  autologin=true para OSes desktop, visual_check on, usuario
+  razonable, hostname derivado — el perfil correcto sin que nadie
+  edite TOML
+- [ ] **DP-06.3** First-boot integration: quickemu detecta conf creado
+  por quickget sin provisionar y arranca el pipeline en el primer
+  boot automáticamente (flag conf `provision=auto`)
+- [ ] **DP-06.4** quickgui one-click: descargar → barra de progreso
+  del pipeline (consume el journal v1) → la VM se abre en el
+  escritorio al terminar
+- [ ] **DP-06.5** Modo `--desktop` sugar: `quickget ubuntu-desktop
+  --desktop` = todo lo anterior con defaults opinionated
+
+## DP-07 — Windows desktop
+
+- [ ] **DP-07.1** Answerfile coverage ediciones desktop (10/11 Home/
+  Pro) — hoy la cobertura real por edición no está auditada
+- [ ] **DP-07.2** Autologon + primera sesión sin OOBE interactivo —
+  verificado con DP-02 (screendump + input)
+- [ ] **DP-07.3** Windows Update/Defender interference: el primer boot
+  desktop no debe quedar bloqueado 20min en "getting things ready" —
+  answerfile lo desactiva o la verificación lo tolera con timeout
+  extendido documentado
+
+## DP-08 — macOS
+
+- [ ] **DP-08.1** El watcher de staging existe (macos_direct.go) —
+  evaluar hasta dónde llega la automatización del instalador visual y
+  documentar el límite real
+- [ ] **DP-08.2** autoLoginUser vía perfil existe en diseño — verificar
+  implementación real y cobertura
+
+---
+
+## Orden de ejecución propuesto
+
+```
+DP-01 (ya en curso) — sin base fiable todo lo demás miente
+DP-02 + DP-03 en paralelo — verificación y cobertura se informan
+DP-04 — usabilidad tras demostrar llegada
+DP-05 — la matriz crece cuando hay algo que medir
+DP-06 — el UX zero-config cuando el motor lo sostiene
+DP-07/08 — continuous, por edición
+```
+
+## Lo que NO es este backlog
+
+- No es "todas las VMs del catálogo" — ~370 familias incluyen routers,
+  appliances y OSes server-only donde "escritorio" no aplica. El
+  objetivo son las familias con edición desktop real (~40-60)
+- No es performance de escritorio — TCG vs KVM es problema del host,
+  no de provisioning
+- No es personalización del escritorio — zero-config significa defaults
+  opinioned correctos, no opciones
