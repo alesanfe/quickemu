@@ -72,6 +72,7 @@ func usage() {
 	fmt.Println(`quickprovision ` + version + ` — automated VM install/provision/verify for Quickemu
 
 Usage:
+  quickprovision profile <os> <release> [edition]  Generate a zero-config profile TOML on stdout
   quickprovision plan   --profile <file.toml>   Resolve a profile into a step plan (v1 envelope)
                    [--attach <vm|dir|conf>]   preview the attach pipeline instead
   quickprovision validate --profile <file.toml> Validate a profile; coded issues (v1 envelope, exit 1 when invalid)
