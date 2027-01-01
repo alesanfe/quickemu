@@ -348,6 +348,17 @@ func actLaunch() int {
 		}
 		return conf[k]
 	}
+	// First-boot zero-config (DP-06.3): a <confbase>.provision.toml
+	// next to the conf means quickget left an unattended-install
+	// profile and the VM has never been provisioned — drive the
+	// pipeline instead of booting the installer interactively. On
+	// success the flow falls through to the normal launch below:
+	// one command, download to desktop, nothing to answer.
+	if rc, driven := driveFirstBootProvision(); driven {
+		if rc != 0 {
+			return rc
+		}
+	}
 	// Already-running parity: a second `quickemu --vm x.conf` never
 	// spawns a second QEMU — Bash attaches the viewer to the live
 	// instance instead. Without this the two QEMU processes race over

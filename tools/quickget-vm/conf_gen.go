@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -400,7 +401,7 @@ func mkconf(osName, release, edition, imageFile, isoFile, dir, arch, catTags str
 	} else {
 		fmt.Println("    quickemu --vm " + confFile)
 	}
-	printProvisionHint(osName, release, edition)
+	printProvisionHint(osName, release, edition, confFile)
 	return 0
 }
 
@@ -411,21 +412,55 @@ func mkconf(osName, release, edition, imageFile, isoFile, dir, arch, catTags str
 // Gated on the sibling tool resolving (a bare quickget install
 // without quickprovision stays quiet) and skipped for windows/macos
 // — those carry their own answer-file/zero-touch flows.
-func printProvisionHint(osName, release, edition string) {
+//
+// DP-06.1/6.3: when the sibling is present we go beyond the hint —
+// the profile is generated in place as <confbase>.provision.toml,
+// which quickemu's launch path picks up on the first boot: the user
+// types `quickemu --vm x.conf` and the install drives itself. The
+// file is plain TOML the user can edit before that first boot.
+func printProvisionHint(osName, release, edition, confFile string) {
 	if strings.HasPrefix(osName, "windows") || strings.HasPrefix(osName, "macos") {
 		return
 	}
-	if _, err := qelib.FindTool("quickprovision"); err != nil {
+	qp, err := qelib.FindTool("quickprovision")
+	if err != nil {
 		return
 	}
 	args := osName + " " + release
 	if edition != "" {
 		args += " " + edition
 	}
+	profilePath := strings.TrimSuffix(confFile, ".conf") + ".provision.toml"
+	if writeProvisionProfile(qp, osName, release, edition, profilePath) {
+		fmt.Println()
+		fmt.Println("Unattended install profile written to " + profilePath)
+		fmt.Println("Boot with `quickemu --vm " + confFile + "` and the install drives itself,")
+		fmt.Println("or run it explicitly: quickprovision run --profile " + profilePath)
+		return
+	}
 	fmt.Println()
 	fmt.Println("Unattended install (supported distros) — no installer questions:")
 	fmt.Println("    quickprovision profile " + args + " > " + osName + ".toml")
 	fmt.Println("    quickprovision run --profile " + osName + ".toml")
+}
+
+// writeProvisionProfile renders the zero-config profile through the
+// quickprovision sibling itself — the generator validates provider
+// support at generation time, so an unsupported OS simply yields no
+// file (and the generic hint above stays the fallback). Returns
+// false on any failure — profile generation must never break the
+// download flow it decorates.
+func writeProvisionProfile(qp, osName, release, edition, profilePath string) bool {
+	args := []string{"profile", osName, release}
+	if edition != "" {
+		args = append(args, edition)
+	}
+	cmd := exec.Command(qp, args...)
+	out, err := cmd.Output()
+	if err != nil || len(out) == 0 {
+		return false
+	}
+	return os.WriteFile(profilePath, out, 0o644) == nil
 }
 
 // mediaLines resolves the conf's disk lines: disk-image downloads

@@ -189,7 +189,7 @@ tiene que saber que quickprovision existe.
   autologin=true para OSes desktop, visual_check on, usuario
   razonable, hostname derivado — el perfil correcto sin que nadie
   edite TOML
-- [ ] **DP-06.3** First-boot integration: quickemu detecta conf creado
+- [x] **DP-06.3** First-boot integration: quickemu detecta conf creado
   por quickget sin provisionar y arranca el pipeline en el primer
   boot automáticamente (flag conf `provision=auto`)
 - [ ] **DP-06.4** quickgui one-click: descargar → barra de progreso
@@ -198,12 +198,12 @@ tiene que saber que quickprovision existe.
 - [ ] **DP-06.5** Modo `--desktop` sugar: `quickget ubuntu-desktop
   --desktop` = todo lo anterior con defaults opinionated
 
-> **Nota de estado 2027-01-01 noche:** DP-06.3 queda como la pieza
-> arquitectónica grande pendiente (quickemu launch conduce quickprovision
-> en primer boot). Decisión documentada: con DP-06.1 el flujo zero-config
-> ya existe vía `quickprovision profile` + `run` — el auto-drive es polish,
-> no prerrequisito. Prioridad reducida hasta que la evidencia nightly de
-> las lanes desktop justifique la inversión.
+> **Nota de estado 2027-01-01 noche:** DP-06.3 IMPLEMENTADO en la misma
+> sesión — quickget escribe `<confbase>.provision.toml` vía el sibling
+> `quickprovision profile`; `quickemu --vm x.conf` detecta el perfil en
+> primer boot (sin state completed) y conduce el pipeline con stdio
+> passthrough, cayendo al boot normal al completar. Escape hatch:
+> `QE_PROVISION=off`. Gate exhaustivamente testeado (6 escenarios).
 
 
 ## DP-07 — Windows desktop
