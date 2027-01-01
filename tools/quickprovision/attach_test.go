@@ -428,9 +428,9 @@ func TestDesktopZeroConfigDefaults(t *testing.T) {
 	}
 	desktop := func(extra string) string {
 		return "[system]\n" +
-		"os = \"ubuntu\"\n" +
-		"release = \"24.04\"\n" +
-		"edition = \"desktop\"\n" + extra
+			"os = \"ubuntu\"\n" +
+			"release = \"24.04\"\n" +
+			"edition = \"desktop\"\n" + extra
 	}
 	// Absent keys -> defaults on for desktop.
 	p, err := loadProfile(write(desktop("")))
