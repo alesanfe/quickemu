@@ -971,6 +971,7 @@ func TestInstallGuestAgentSkips(t *testing.T) {
 		})
 	}
 }
+
 // The rocky-cloud-10 nightly failure (2027-01-01): dnf died with
 // "No URLs in mirrorlist" because the EL mirrorlist CGI has no
 // registered mirrors for the moving major path — the provision must
