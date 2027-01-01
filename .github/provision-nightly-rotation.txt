@@ -4,6 +4,10 @@
 # media (<~2GB) so the 360min budget holds; rotate provider families
 # the smoke set does not cover. Case names must exist in
 # tools/qespec provisionMatrix (name or provider also matches ONLY).
+#
+# Lines 1-7: server/deep lane. Lines 8-14: desktop lane (DP-05.1 —
+# graphical real-boot evidence every night; heavier media accepted —
+# these are the cases the desktop zero-config campaign is judged by).
 ubuntu-cloud
 debian-cloud
 void
@@ -11,3 +15,10 @@ nixos
 rocky-cloud
 archlinux
 opensuse-cloud
+void-xfce
+xubuntu-current
+lubuntu-2404
+linuxmint
+zorin
+ubuntu-mate-current
+ubuntu-desktop

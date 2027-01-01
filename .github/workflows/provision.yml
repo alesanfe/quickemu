@@ -88,8 +88,17 @@ jobs:
           # only the same 6 cases forever.
           ONLY="$QESPEC_PROVISION_ONLY"
           if [ "${{ github.event_name }}" = "schedule" ]; then
-            ROT="$(grep -vE '^\s*(#|$)' .github/provision-nightly-rotation.txt | sed -n "$(( $(date +%u) ))p" | tr -d '[:space:]')"
+            DOW=$(( $(date +%u) ))
+            LINES="$(grep -vE '^\s*(#|$)' .github/provision-nightly-rotation.txt)"
+            ROT="$(echo "$LINES" | sed -n "${DOW}p" | tr -d '[:space:]')"
             if [ -n "$ROT" ]; then ONLY="$ONLY,$ROT"; fi
+            # Desktop lane (DP-05.1): lines 8-14 of the rotation file
+            # carry graphical cases — real-boot desktop evidence lands
+            # every night instead of never. Cost is real (heavier
+            # media, longer installs) and deliberate: the desktop
+            # zero-config campaign is judged by exactly this evidence.
+            DROT="$(echo "$LINES" | sed -n "$(( DOW + 7 ))p" | tr -d '[:space:]')"
+            if [ -n "$DROT" ]; then ONLY="$ONLY,$DROT"; fi
           fi
           QESPEC_PROVISION_ONLY="$ONLY" go test -count=1 -timeout 6h -v \
             -run 'TestProvisionRunE2E' ./tools/qespec/
