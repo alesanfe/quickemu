@@ -10,6 +10,7 @@ package main
 
 import (
 	"context"
+	crand "crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -35,6 +36,8 @@ func dispatch(args []string) int {
 	switch args[1] {
 	case "plan":
 		return cmdPlan(args[2:])
+	case "profile":
+		return cmdProfile(args[2:])
 	case "validate":
 		return cmdValidate(args[2:])
 	case "janitor":
@@ -879,4 +882,91 @@ func quickprovisionPidAlive(pid int) bool {
 	}
 	comm, ok := qelib.ProcComm(pid)
 	return ok && strings.Contains(comm, "quickprovision")
+}
+
+// cmdProfile generates a ready-to-run zero-config profile for an OS
+// triple — the user-facing answer to "what do I even put in the TOML".
+// Everything the loader/provider can default stays out; the generated
+// file carries the system triple plus an identity with a per-profile
+// random password (never needed interactively — autologin + the
+// ephemeral run key cover access — but sudo inside the guest wants
+// it, so the file documents it in place). Provider support is
+// validated at generation time: an OS without an automation provider
+// fails here, not twenty minutes into a download.
+func cmdProfile(args []string) int {
+	var pos []string
+	for _, a := range args {
+		if !strings.HasPrefix(a, "-") {
+			pos = append(pos, a)
+		}
+	}
+	if len(pos) < 2 || len(pos) > 3 {
+		emitErr("BAD_ARGS", "usage: quickprovision profile <os> <release> [edition]")
+		return 1
+	}
+	p := &Profile{}
+	p.System.OS = pos[0]
+	p.System.Release = pos[1]
+	if len(pos) == 3 {
+		p.System.Edition = pos[2]
+	}
+	p.System.Arch = "amd64"
+	p.Profile.Name = strings.Trim(p.System.OS+"-"+p.System.Release, "-")
+	if p.System.Edition != "" {
+		p.Profile.Name += "-" + strings.ToLower(p.System.Edition)
+	}
+	p.Identity.Hostname = p.Profile.Name
+	p.Identity.Username = "quickemu"
+	p.Identity.Password = ephemeralProfilePassword()
+	// The loader normally fills this in — cmdProfile builds the struct
+	// by hand, so run the same inference before probing support.
+	p.Automation.Provider = inferProvider(p)
+	if _, err := pickProvider(p); err != nil {
+		emitErr("NO_PROVIDER", err.Error())
+		return 1
+	}
+	// Minimal TOML — the loader defaults everything else (locale,
+	// desktop autologin/visual_check, machine sizing). Comments carry
+	// the two facts the user needs: edit freely, false means greeter.
+	var b strings.Builder
+	b.WriteString("# quickprovision profile — generated; every line is\n")
+	b.WriteString("# overridable, nothing else is required. Run with:\n")
+	b.WriteString("#   quickprovision run --profile <this-file> --dir <vm-dir>\n")
+	b.WriteString("[system]\n")
+	fmt.Fprintf(&b, "os = %q\n", p.System.OS)
+	fmt.Fprintf(&b, "release = %q\n", p.System.Release)
+	if p.System.Edition != "" {
+		fmt.Fprintf(&b, "edition = %q\n", p.System.Edition)
+	}
+	fmt.Fprintf(&b, "arch = %q\n\n", p.System.Arch)
+	b.WriteString("[identity]\n")
+	fmt.Fprintf(&b, "hostname = %q\n", p.Identity.Hostname)
+	fmt.Fprintf(&b, "username = %q\n", p.Identity.Username)
+	fmt.Fprintf(&b, "password = %q\n", p.Identity.Password)
+	fmt.Fprintf(&b, "\n# inferred automation provider: %s\n", p.Automation.Provider)
+	if desktopExpected(p.System.OS, p.System.Edition) {
+		b.WriteString("\n# desktop edition: autologin + visual verification default ON;\n")
+		b.WriteString("# autologin = false under [identity] keeps the greeter instead.\n")
+	}
+	fmt.Print(b.String())
+	return 0
+}
+
+// ephemeralProfilePassword mints a per-profile random password —
+// printable, shell-safe (no quotes/spaces/backticks — the same
+// charset the answerfile renderers survive unescaped), long enough
+// that a leaked artifact is not a brute-force gift.
+func ephemeralProfilePassword() string {
+	const alphabet = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789"
+	buf := make([]byte, 16)
+	raw := make([]byte, 16)
+	if _, err := crand.Read(raw); err != nil {
+		// crypto/rand failure is a host defect — fall back to a
+		// time-seeded shape rather than emitting a constant password.
+		return fmt.Sprintf("qp%x", time.Now().UnixNano())
+	}
+	for i, r := range raw {
+		buf[i] = alphabet[int(r)%len(alphabet)]
+	}
+	return string(buf)
 }

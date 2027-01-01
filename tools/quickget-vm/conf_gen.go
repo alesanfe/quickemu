@@ -400,7 +400,32 @@ func mkconf(osName, release, edition, imageFile, isoFile, dir, arch, catTags str
 	} else {
 		fmt.Println("    quickemu --vm " + confFile)
 	}
+	printProvisionHint(osName, release, edition)
 	return 0
+}
+
+// printProvisionHint points at the unattended path when it exists —
+// the zero-config answer to "download, then what": for distros with
+// an automation provider, quickprovision drives the installer and
+// verifies the result, so the user never types into a boot menu.
+// Gated on the sibling tool resolving (a bare quickget install
+// without quickprovision stays quiet) and skipped for windows/macos
+// — those carry their own answer-file/zero-touch flows.
+func printProvisionHint(osName, release, edition string) {
+	if strings.HasPrefix(osName, "windows") || strings.HasPrefix(osName, "macos") {
+		return
+	}
+	if _, err := qelib.FindTool("quickprovision"); err != nil {
+		return
+	}
+	args := osName + " " + release
+	if edition != "" {
+		args += " " + edition
+	}
+	fmt.Println()
+	fmt.Println("Unattended install (supported distros) — no installer questions:")
+	fmt.Println("    quickprovision profile " + args + " > " + osName + ".toml")
+	fmt.Println("    quickprovision run --profile " + osName + ".toml")
 }
 
 // mediaLines resolves the conf's disk lines: disk-image downloads

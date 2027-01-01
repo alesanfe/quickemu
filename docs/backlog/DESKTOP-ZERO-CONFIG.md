@@ -58,25 +58,31 @@ Nada de lo demás importa si la base no es fiable. En curso ahora mismo.
 De "hay píxeles" a "el escritorio es usable". Hoy visual_check detecta
 pantalla negra; no distingue greeter de sesión ni prueba input.
 
-- [ ] **DP-02.1** Discriminación greeter-vs-sesión: combinar loginctl
+- [x] **DP-02.1** Discriminación greeter-vs-sesión (HECHO: session-user
+  check — DE procesos como identity user, gated en autologin): combinar loginctl
   (session type/state) + lectura de frame (un greeter y un desktop
   tienen firmas de paleta/layout distintas) — el veredicto "en
   escritorio" exige ambos
   Criterio: una VM que arranca en gdm sin autologin FALLA la
   verificación; una con sesión activa la pasa
-- [ ] **DP-02.2** Input round-trip: inyectar tecla vía HMP sendkey y
+- [x] **DP-02.2** Input round-trip (HECHO sesión 2027-01-01: burst
+  mouse_move+sendkey + segundo screendump, evidencia inputProbe —
+  veredicto calibrado, no hard-fail): inyectar tecla vía HMP sendkey y
   verificar efecto observable (frame cambia, o mejor: abrir
   xev/notificación instrumentada) — hoy se inyecta shift solo para
   despertar DPMS, nunca se verifica que el input llega
   Criterio: sendkey produce cambio de frame medible en un escritorio
   sano; ausencia de cambio = fallo input-dead
-- [ ] **DP-02.3** Detección de escritorio congelado: dos screendumps
+- [x] **DP-02.3** Detección de escritorio congelado (HECHO: comparación
+  byte-exacta screen-final vs screen-probe — screen-static evidence
+  tier pendiente de calibración nightly antes de promoción a fallo): dos screendumps
   separados N segundos + input — frame idéntico byte a byte tras input
   = DE congelado (negro-con-cursor incluido)
-- [ ] **DP-02.4** Resolución/DRM sana: xrandr reporta modo ≥1024x768 en
+- [x] **DP-02.4** Resolución/DRM sana (HECHO: screen-res fail en
+  frames desktop <1024px — el modo fallback del firmware sobreviviendo): xrandr reporta modo ≥1024x768 en
   el conector activo — un 640x480 heredado del POST es defecto
-- [ ] **DP-02.5** visual_check pasa de opt-in a obligatorio para
-  cualquier OS con edición desktop en la matriz
+- [x] **DP-02.5** visual_check auto-enabled para ediciones desktop
+  (sesión 2027-01-01: visualEvidence + loader defaults)
 
 ## DP-03 — Cobertura autologin/zero-interacción por familia
 
@@ -107,8 +113,10 @@ para que el primer boot abra escritorio sin tocar nada.
 Llegar al escritorio no basta si el ratón no se integra o la ventana
 no redimensiona.
 
-- [ ] **DP-04.1** spice-vdagent instalado+habilitado en provisioning de
-  cualquier OS desktop (hoy qemu-guest-agent sí, vdagent no auditado)
+- [x] **DP-04.1** spice-vdagent instalado+habilitado en provisioning de
+  cualquier OS desktop — YA EXISTÍA: installDesktopAgent (runner_guest.go:651)
+  con detección de stack gráfico X11+Wayland, enable systemd/openrc y
+  manejo del paquete split de Artix. También precreateXdgDirs
 - [ ] **DP-04.2** Verificación de resize: cambiar geometría del display
   host-side y comprobar que xrandr en el guest sigue — el check existe
   como claim, falta la prueba bidireccional
@@ -146,7 +154,9 @@ tiene que saber que quickprovision existe.
 - [ ] **DP-06.1** `quickget` encadena: tras descargar una ISO con
   soporte de provisioning, ofrece/ejecuta el pipeline
   automáticamente — o al menos imprime el siguiente comando exacto
-- [ ] **DP-06.2** Defaults inteligentes del perfil generado:
+- [x] **DP-06.2** Defaults inteligentes del perfil generado (HECHO:
+  loader — autologin+visual_check default-on en ediciones desktop,
+  IsDefined distingue ausente de false explícito):
   autologin=true para OSes desktop, visual_check on, usuario
   razonable, hostname derivado — el perfil correcto sin que nadie
   edite TOML
