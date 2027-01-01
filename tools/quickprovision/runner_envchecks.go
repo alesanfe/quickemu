@@ -772,6 +772,21 @@ func serialIdentity(chunk string) (osID, user string, health map[string]string) 
 func (r *runCtx) envChecksEvidence(ctx context.Context, ev map[string]any, q *qga, c *ssh.Client) {
 	checks, fam := r.envPlanFor()
 	summary := map[string]any{"family": fam}
+	// Settle gate: the probes measure once, so they must not run
+	// against a system still booting — cloud images reach SSH long
+	// before cloud-init finishes and systemd leaves 'starting'
+	// (rocky-cloud measured at t+7s reported cloud-init/systemd
+	// transient states as hard failures). Bounded best-effort: the
+	// gate never blocks the battery on its own errors, and systems
+	// without systemd/cloud-init fall through instantly.
+	if c != nil && fam != "windows" && fam != "routeros" {
+		gate := "i=0; while [ $i -lt 40 ]; do b=; " +
+			"{ command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ] && " +
+			"[ \"$(systemctl is-system-running 2>/dev/null)\" = starting ]; } && b=1; " +
+			"{ command -v cloud-init >/dev/null 2>&1 && ! cloud-init status 2>/dev/null | grep -qE 'status: (done|disabled|not run)'; } && b=1; " +
+			"[ -z \"$b\" ] && break; i=$((i+1)); sleep 2; done; exit 0"
+		_, _, _ = sshExecDeadline(c, gate, r.tcgEnvTimeoutScale()*100*time.Second)
+	}
 	pass, fail, skip := 0, 0, 0
 	var failures []string
 	var res []envResult
