@@ -1337,3 +1337,60 @@ func TestRouterOSCheckDialect(t *testing.T) {
 		}
 	}
 }
+
+// session-user is the greeter-vs-session discriminator: it must
+// appear only when autologin intent meets a desktop expectation AND
+// carry the identity user — a greeter-only box must never greenlight
+// "desktop reached". Off for servers, off without autologin (a
+// greeter is then the correct end state), off without a username.
+func TestSessionUserCheckGating(t *testing.T) {
+	has := func(p *Profile) bool {
+		r := &runCtx{p: p}
+		checks, _ := r.envPlanFor()
+		for _, c := range checks {
+			if c.id == "session-user" {
+				if !strings.Contains(c.sh, `pgrep -u "dev"`) {
+					t.Fatalf("session-user must probe the identity user: %s", c.sh)
+				}
+				return true
+			}
+		}
+		return false
+	}
+	mk := func(os, edition string, autologin bool, user string) *Profile {
+		p := &Profile{}
+		p.System.OS = os
+		p.System.Edition = edition
+		p.Identity.Autologin = autologin
+		p.Identity.Username = user
+		return p
+	}
+	if !has(mk("ubuntu", "desktop", true, "dev")) {
+		t.Fatal("autologin desktop with user must carry session-user")
+	}
+	if has(mk("ubuntu", "desktop", false, "dev")) {
+		t.Fatal("no autologin — a greeter is the correct end state")
+	}
+	if has(mk("ubuntu", "server", true, "dev")) {
+		t.Fatal("server edition carries no session proof")
+	}
+	if has(mk("ubuntu", "desktop", true, "")) {
+		t.Fatal("no identity user — nothing to discriminate")
+	}
+	// de-proc must keep the shared pattern — the extraction into
+	// deProcPattern must not have broken the battery row.
+	r := &runCtx{p: mk("ubuntu", "desktop", false, "dev")}
+	found := false
+	chks, _ := r.envPlanFor()
+	for _, c := range chks {
+		if c.id == "de-proc" {
+			found = true
+			if !strings.Contains(c.sh, "gnome-shell") {
+				t.Fatalf("de-proc lost its pattern: %s", c.sh)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("desktop battery lost de-proc")
+	}
+}

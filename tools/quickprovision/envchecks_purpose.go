@@ -282,6 +282,10 @@ const (
 	soakDriftRatio  = 0.5              // MemAvailable drop vs first sample
 	bootTrialsCap   = 5                // each trial is a full boot cycle
 	visualWakeDelay = 800 * time.Millisecond
+	// inputProbeDelay is the repaint window between the input burst
+	// and the probe screendump — compositors animate wake/cursor
+	// visibly inside a second; longer just taxes every desktop run.
+	visualInputProbeDelay = 1500 * time.Millisecond
 )
 
 // deviceEnvChecks turns machine.devices into HARD checks — the

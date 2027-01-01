@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,13 +17,15 @@ import (
 // text or a rich palette. Plus the frame itself lands in the
 // artifacts dir as screen-final.ppm, so the residual judgement a
 // script can't make stays one `display screen-final.ppm` away.
-// Opt-in: provision.visual_check.
+// Opt-in: provision.visual_check — auto-enabled for desktop-edition
+// profiles, where a boot without pixels is definitionally broken.
 
 // visualEvidence screendumps the framebuffer once, analyses it and
 // folds the verdicts into envChecks — a flat or pure-black frame on
 // a provisioned VM is a defect, not a shrug.
 func (r *runCtx) visualEvidence(ev map[string]any) {
-	if !r.p.Provision.VisualCheck {
+	desktop := desktopExpected(r.p.System.OS, r.p.System.Edition)
+	if !r.p.Provision.VisualCheck && !desktop {
 		return
 	}
 	vis := map[string]any{"enabled": true}
@@ -78,6 +81,48 @@ func (r *runCtx) visualEvidence(ev map[string]any) {
 	for id, rc := range checks {
 		if rc != 0 && id != "screen-content" { // content is advisory
 			fails = append(fails, id)
+		}
+	}
+	// Resolution floor: a desktop frame below 1024x768 is the
+	// firmware fallback mode surviving into the session — readable
+	// in a pinch, broken as a desktop. Text consoles (servers)
+	// legitimately run 720x400, so this verdict is desktop-only.
+	if desktop && st.w > 0 && st.w < 1024 {
+		checks["screen-res"] = 1
+		r.envFailNote(ev, "screen-res")
+	} else if st.w > 0 {
+		checks["screen-res"] = 0
+	}
+	vis["checks"] = checks
+
+	// Input round-trip + freeze probe: perturb the console and
+	// re-dump. A compositor that repaints (cursor movement, blink,
+	// clock, the wake animation itself) proves input reaches the
+	// guest AND the display stack is alive. A byte-identical frame
+	// after the burst is suspicious but not proof — a truly static
+	// healthy desktop can repaint nothing — so screen-static is
+	// evidence tier, never a hard fail: the verdict a script can't
+	// make stays with the paired artifacts screen-final/screen-probe.
+	if st.w > 0 {
+		_ = s.cmd("mouse_move 300 300")
+		s.sendkey("shift")
+		_ = s.cmd("mouse_move -300 -300")
+		s.sendkey("ctrl")
+		time.Sleep(visualInputProbeDelay)
+		probe := filepath.Join(r.artDir, "screen-probe.ppm")
+		if size2 := s.dump(probe); size2 > 0 {
+			if b2, err := os.ReadFile(probe); err == nil {
+				same := bytes.Equal(b, b2)
+				vis["inputProbe"] = map[string]any{
+					"artifact":  filepath.Base(probe),
+					"identical": same,
+				}
+				checks["screen-static"] = 0
+				if same {
+					checks["screen-static"] = 1
+				}
+				vis["checks"] = checks
+			}
 		}
 	}
 	for _, f := range fails {

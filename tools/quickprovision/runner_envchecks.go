@@ -179,6 +179,19 @@ func (r *runCtx) envPlanFor() ([]envCheck, string) {
 	if r.p.Identity.Autologin {
 		checks = append(checks, envCheck{"autologin-conf",
 			`grep -rqsE "AutomaticLoginEnable *= *(T|t)rue|AutomaticLogin *=|autologin" /etc/gdm3 /etc/gdm /etc/sddm.conf /etc/sddm.conf.d /etc/lightdm /etc/nodm.conf /etc/greetd /etc/lxdm /etc/ly /etc/sysconfig 2>/dev/null`})
+		// session-user is the greeter-vs-session discriminator:
+		// desktopChecks' session-up passes on ANY session — the
+		// greeter's own included — so a box sitting at the login
+		// screen greenlights "desktop reached". DE processes running
+		// AS the identity user are the honest proof: greeters run
+		// as their own system user (Debian-gdm, lightdm, sddm),
+		// never as the provisioned identity. Gated on autologin
+		// intent — without it a greeter is the correct end state
+		// and the check would punish a deliberate configuration.
+		if u := r.p.Identity.Username; u != "" && desktopExpected(r.p.System.OS, r.p.System.Edition) {
+			checks = append(checks, envCheck{"session-user",
+				`pgrep -u "` + u + `" -f "` + deProcPattern + `" >/dev/null 2>&1`})
+		}
 	}
 	return checks, fam
 }

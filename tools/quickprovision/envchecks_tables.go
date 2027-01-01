@@ -1168,10 +1168,16 @@ var svcChecks = []envCheck{
 // graphical session (DE-named edition, desktop-only OS, and no
 // server/minimal/cloud marker). They are the concrete "booted into
 // the desktop" evidence complementing the framebuffer dump.
+// deProcPattern matches the processes that prove a graphical
+// session compositor/shell exists — shared by the de-proc battery
+// probe (any user) and the session-user discriminator (the identity
+// user specifically — the greeter-vs-session proof).
+const deProcPattern = "gnome-shell|plasmashell|xfce4-session|xfce4-panel|mate-session|lxqt-session|lxsession|cinnamon|budgie|wingpanel|ukui|cosmic|kwin_wayland|kwin_x11|weston|wayfire|sway|hyprland|labwc|river|dwl|cage|niri|Xorg|Xwayland|openbox|icewm|jwm|fluxbox|pekwm|qtile|awesome|herbstluftwm|enlightenment|wmaker|fvwm|afterstep|blackbox|matchbox|zorin|phoc|phosh|muffin|marco|mutter|trinity|lumina|kdeinit|dde-|gamescope"
+
 var desktopChecks = []envCheck{
 	{"dm-running", `systemctl is-active gdm gdm3 sddm lightdm lxdm nodm greetd ly emptty slim xdm 2>/dev/null | grep -q active || pgrep -f "gdm|sddm|lightdm|lxdm|greetd|nodm|entrance|emptty" >/dev/null 2>&1`},
 	{"session-up", `loginctl list-sessions --no-legend 2>/dev/null | grep -q . || who 2>/dev/null | grep -q . || last -1 2>/dev/null | grep -qi "still logged in"`},
-	{"de-proc", `pgrep -f "gnome-shell|plasmashell|xfce4-session|xfce4-panel|mate-session|lxqt-session|lxsession|cinnamon|budgie|wingpanel|ukui|cosmic|kwin_wayland|kwin_x11|weston|wayfire|sway|hyprland|labwc|river|dwl|cage|niri|Xorg|Xwayland|openbox|icewm|jwm|fluxbox|pekwm|qtile|awesome|herbstluftwm|enlightenment|wmaker|fvwm|afterstep|blackbox|matchbox|zorin|phoc|phosh|muffin|marco|mutter|trinity|lumina|kdeinit|dde-|gamescope" >/dev/null 2>&1`},
+	{"de-proc", `pgrep -f "` + deProcPattern + `" >/dev/null 2>&1`},
 	{"dri-device", `ls /dev/dri/card* /dev/drm/* 2>/dev/null | grep -q .`},
 	// §15 a display output is actually CONNECTED (LISA resolution
 	// family): X11 xrandr or the kernel DRM status files — a DM can
