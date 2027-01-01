@@ -114,6 +114,16 @@ func (w *statusWriter) WriteHeader(code int) {
 // instead of a poweroff or serial scrape. The server lives until the
 // run closes it at reconfigure (or exits).
 func startSeedHTTPServer(dir string) (int, *http.Server, error) {
+	return startSeedHTTPServerPref(dir, 0)
+}
+
+// startSeedHTTPServerPref is startSeedHTTPServer with a preferred
+// port: resume rebinds the port the previous incarnation recorded so
+// answer-file media (whose fetch URL was baked at prepare time) keeps
+// resolving. When the preferred port is taken the bind falls back to
+// an ephemeral one — serial providers re-type the fresh URL into the
+// guest, so only baked-media installs depend on the exact port.
+func startSeedHTTPServerPref(dir string, prefPort int) (int, *http.Server, error) {
 	mux := http.NewServeMux()
 	mux.Handle("/", seedHandler(dir))
 	mux.HandleFunc("/done", func(w http.ResponseWriter, r *http.Request) {
@@ -138,7 +148,15 @@ func startSeedHTTPServer(dir string) (int, *http.Server, error) {
 			http.Error(w, "marker", http.StatusInternalServerError)
 		}
 	})
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	var ln net.Listener
+	var err error
+	if prefPort > 0 {
+		ln, err = net.Listen("tcp",
+			fmt.Sprintf("127.0.0.1:%d", prefPort))
+	}
+	if ln == nil {
+		ln, err = net.Listen("tcp", "127.0.0.1:0")
+	}
 	if err != nil {
 		return 0, nil, err
 	}

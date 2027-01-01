@@ -250,6 +250,14 @@ type runState struct {
 	// the cleanup intent would silently die with it).
 	OwnsVM   bool `json:"ownsVM,omitempty"`
 	DeleteVM bool `json:"deleteVM,omitempty"`
+	// ArtPort is the seed HTTP server's port as prepare bound it —
+	// the server dies with the runner process, so a resume must
+	// re-serve the artifacts or every guest fetch lands on a dead
+	// port (or worse: the zero value types literally ":0" into the
+	// serial fetch line — nixos-unstable e2e 2026-12-31). Answer-file
+	// media carry the port baked into the ISO/volume, which is why
+	// the exact value rides state instead of a fresh ephemeral bind.
+	ArtPort int `json:"artPort,omitempty"`
 }
 
 // profileHashOf returns the sha256 of the profile file — empty when
@@ -317,12 +325,44 @@ func (r *runCtx) saveState(completed int, status string) {
 		DeleteVM:        r.deleteVM,
 		VMPID:           r.vmPID,
 		VMStart:         r.vmStart,
+		ArtPort:         r.artPort,
 	}
 	if !r.installLaunchedAt.IsZero() {
 		st.InstallLaunchedAt = r.installLaunchedAt.Format(time.RFC3339)
 	}
 	if b, err := json.MarshalIndent(st, "", "  "); err == nil {
 		_ = os.WriteFile(filepath.Join(r.artDir, "state.json"), b, 0o600)
+	}
+}
+
+// resumeSeedServer re-serves the run's artifact directory when the
+// previous incarnation recorded a seed port. The seed HTTP server is
+// process-local — it died with the previous runner even when its port
+// survives in state. A resume whose tail retypes the fetch line
+// (serial providers) or reboots the installer (answer-file media
+// re-request the baked URL) needs the artifacts served again, on the
+// recorded port when it is still free so baked media keep resolving.
+// Without this every resumed serial run typed ":0" into the guest and
+// every answer-file refetch hit a dead port (nixos-unstable e2e
+// 2026-12-31: the retry's serial line read literally
+// "http://10.0.2.2:0/install.sh").
+func (r *runCtx) resumeSeedServer(prior *runState) {
+	if prior.ArtPort <= 0 || r.seedSrv != nil {
+		return
+	}
+	port, srv, err := startSeedHTTPServerPref(r.artDir, prior.ArtPort)
+	if err != nil {
+		return
+	}
+	r.seedSrv = srv
+	r.artPort = port
+	if port != prior.ArtPort {
+		r.e.emit("warning", map[string]any{
+			"code": "RESUME_SEED_PORT",
+			"message": fmt.Sprintf(
+				"seed port %d from the previous run is taken — "+
+					"re-serving on %d; baked-media installs cannot "+
+					"follow the move", prior.ArtPort, port)})
 	}
 }
 
@@ -523,6 +563,7 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM, deleteVM bool, pri
 			return r.failRun("KEYPAIR", err)
 		}
 		r.sshPort = prior.SSHPort
+		r.resumeSeedServer(prior)
 		if t, perr := time.Parse(time.RFC3339, prior.InstallLaunchedAt); perr == nil {
 			r.installLaunchedAt = t
 		}
