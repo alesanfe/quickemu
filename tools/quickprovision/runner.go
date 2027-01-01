@@ -96,19 +96,20 @@ type runCtx struct {
 	// verify both before signalling: a newer run's qemu is never this
 	// run's to kill (deepin v4/v5 — the dying v4 runner SIGTERMed the
 	// v5 install seconds in).
-	vmPID      int
-	vmStart    uint64
-	srcHash    map[string]string // AUT-FILE-004: dest → "size:sha256" at run start
-	privPrefix string            // cached "sudo "|"doas " probed on first priv() call
-	pkgMgrName string            // cached detectPkgMgr result ("" = none found)
-	svcMgrName string            // cached detectSvcMgr result
-	capsProbed bool              // pkgMgrName/svcMgrName already resolved
-	escProbed  bool              // privPrefix resolved (may be "" for root)
-	dialect    string            // guest shell dialect: "" unprobed, posix|windows|routeros
-	detectMu   sync.Mutex        // serializes the lazy caps/esc/dialect probes — verify runs 4-way concurrent
-	skipsMu    sync.Mutex        // guards provSkips — provision paths append from several sections
-	provSkips  []provisionSkip   // ignored provision items → provision-results.json
-	vs         *verifyShared     // live scheduler state — set for the duration of verify()
+	vmPID       int
+	vmStart     uint64
+	srcHash     map[string]string // AUT-FILE-004: dest → "size:sha256" at run start
+	privPrefix  string            // cached "sudo "|"doas " probed on first priv() call
+	pkgMgrName  string            // cached detectPkgMgr result ("" = none found)
+	svcMgrName  string            // cached detectSvcMgr result
+	capsProbed  bool              // pkgMgrName/svcMgrName already resolved
+	escProbed   bool              // privPrefix resolved (may be "" for root)
+	dnfRepinned bool              // EL mirrorlist→baseurl repin already attempted this run
+	dialect     string            // guest shell dialect: "" unprobed, posix|windows|routeros
+	detectMu    sync.Mutex        // serializes the lazy caps/esc/dialect probes — verify runs 4-way concurrent
+	skipsMu     sync.Mutex        // guards provSkips — provision paths append from several sections
+	provSkips   []provisionSkip   // ignored provision items → provision-results.json
+	vs          *verifyShared     // live scheduler state — set for the duration of verify()
 }
 
 // verifyShared is the scheduler state verify() exposes to

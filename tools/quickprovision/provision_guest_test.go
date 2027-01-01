@@ -971,3 +971,91 @@ func TestInstallGuestAgentSkips(t *testing.T) {
 		})
 	}
 }
+// The rocky-cloud-10 nightly failure (2027-01-01): dnf died with
+// "No URLs in mirrorlist" because the EL mirrorlist CGI has no
+// registered mirrors for the moving major path — the provision must
+// repin the repo files onto their shipped baseurl and retry instead
+// of degrading every install to a skip.
+func TestInstallGuestAgentMirrorlistRepin(t *testing.T) {
+	var cmds []string
+	dnfFails := true
+	handler := func(cmd string) (string, int) {
+		if strings.Contains(cmd, "pm:${PM") {
+			return "pm:dnf svc:systemd esc:sudo\n", 0
+		}
+		cmds = append(cmds, cmd)
+		if strings.Contains(cmd, "sed -i.qpbak") {
+			return "", 0
+		}
+		if strings.Contains(cmd, "dnf install") {
+			if dnfFails {
+				dnfFails = false
+				return "Error: Failed to download metadata for repo 'baseos': " +
+					"Cannot prepare internal mirrorlist: No URLs in mirrorlist\n", 1
+			}
+			return "", 0
+		}
+		return "", 0
+	}
+	srv := startSSHServer(t, handler)
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	r.sshPort = srv.port()
+	c := guestClient(t, r)
+	r.installGuestAgent(c, "sudo ")
+	sawSed, installCount := false, 0
+	for _, cmd := range cmds {
+		if strings.Contains(cmd, "sed -i.qpbak") &&
+			strings.Contains(cmd, "yum.repos.d") {
+			sawSed = true
+		}
+		if strings.Contains(cmd, "dnf install") {
+			installCount++
+		}
+	}
+	if !sawSed {
+		t.Fatalf("repin sed never issued: %q", cmds)
+	}
+	if installCount != 2 {
+		t.Fatalf("install ran %d times, want first-failure + one retry", installCount)
+	}
+	for _, s := range r.provSkips {
+		if s.Section == "tools" && s.Item == "qemu-guest-agent" &&
+			strings.Contains(s.Reason, "package not installable") {
+			t.Fatalf("install still skipped after repin: %+v", s)
+		}
+	}
+}
+
+// A non-mirrorlist dnf failure must not trigger the repin — mutating
+// repo files on an unrelated error would corrupt healthy guests.
+func TestInstallGuestAgentNoRepinOnOtherFailure(t *testing.T) {
+	var cmds []string
+	handler := func(cmd string) (string, int) {
+		if strings.Contains(cmd, "pm:${PM") {
+			return "pm:dnf svc:systemd esc:sudo\n", 0
+		}
+		cmds = append(cmds, cmd)
+		if strings.Contains(cmd, "dnf install") {
+			return "No package qemu-guest-agent available.\n", 1
+		}
+		return "", 0
+	}
+	srv := startSSHServer(t, handler)
+	r, dir := testRunCtx(t)
+	r.artDir = filepath.Join(dir, "art")
+	os.MkdirAll(r.artDir, 0o755)
+	r.e = newEmitter(r.runID, r.vmName, r.vmDir, r.artDir, true)
+	defer r.e.close()
+	r.sshPort = srv.port()
+	c := guestClient(t, r)
+	r.installGuestAgent(c, "sudo ")
+	for _, cmd := range cmds {
+		if strings.Contains(cmd, "sed -i.qpbak") {
+			t.Fatalf("repin fired on a non-mirrorlist failure: %q", cmd)
+		}
+	}
+}

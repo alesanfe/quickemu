@@ -620,6 +620,34 @@ func (r *runCtx) svcMgr(c *ssh.Client) string {
 	return r.svcMgrName
 }
 
+// sshExecPkgInstall runs one package-manager install command with the
+// standard bounded deadline, and — exactly once per run, only when the
+// failure carries the EL mirrorlist-infrastructure signature — repins
+// the guest's repo files from mirrorlist= onto the canonical baseurl
+// each file ships commented, then retries the install. Rocky-10 era
+// evidence (2027-01-01 nightly): the mirrorlist CGI answers
+// "FAILED TO CONSTRUCT FALLBACK" for repo=*-10 because mirrors
+// register their physical 10.x trees, never the moving "10" path —
+// while dl.rockylinux.org itself carries the content — so every dnf
+// call died with "No URLs in mirrorlist" and the provision degraded
+// to skips. Healthy guests never enter the repair path, and the repin
+// persists in-guest, so the pm-* acceptance checks downstream benefit
+// without any further wiring.
+func (r *runCtx) sshExecPkgInstall(c *ssh.Client, pm, cmd, priv string) (string, int, error) {
+	out, rc, err := sshExecDeadline(c, cmd+" 2>&1", 8*time.Minute)
+	if (err != nil || rc != 0) && pm == "dnf" && !r.dnfRepinned &&
+		(strings.Contains(out, "No URLs in mirrorlist") ||
+			strings.Contains(out, "Cannot prepare internal mirrorlist")) {
+		r.dnfRepinned = true
+		if _, rrc, _ := sshExecDeadline(c, priv+"sed -i.qpbak -e 's/^mirrorlist=/#mirrorlist=/'"+
+			" -e 's/^#baseurl=/baseurl=/' /etc/yum.repos.d/*.repo 2>/dev/null", 30*time.Second); rrc == 0 {
+			r.e.progress("provision", "dnf mirrorlist empty — repo files repinned to canonical baseurl, retrying")
+			out, rc, err = sshExecDeadline(c, cmd+" 2>&1", 8*time.Minute)
+		}
+	}
+	return out, rc, err
+}
+
 // installDesktopAgent lands spice-vdagent on guests that run a real
 // graphical stack — clipboard sharing and display-resize for SPICE
 // sessions. Detection covers X (Xorg//etc/X11/startx, /usr/share/xsessions)
@@ -651,7 +679,7 @@ func (r *runCtx) installDesktopAgent(c *ssh.Client, priv string) {
 	// package install wedges the whole provision run when the guest
 	// network stalls (observed on starved arm64 runners: one sshExec
 	// parked 4+ minutes inside apt with no way out).
-	out, rc, err := sshExecDeadline(c, cmd+" 2>&1", 8*time.Minute)
+	out, rc, err := r.sshExecPkgInstall(c, pm, cmd, priv)
 	if err != nil || rc != 0 {
 		r.e.progress("provision",
 			"spice-vdagent not installable — skipping: "+tailLines(out, 1))
@@ -743,7 +771,7 @@ func (r *runCtx) installGuestAgent(c *ssh.Client, priv string) {
 	}
 	// Same bound as the spice-vdagent install above — a wedged apt
 	// must degrade to the documented best-effort skip, never hang.
-	out, rc, err := sshExecDeadline(c, cmd+" 2>&1", 8*time.Minute)
+	out, rc, err := r.sshExecPkgInstall(c, pm, cmd, priv)
 	if err != nil || rc != 0 {
 		r.e.progress("provision",
 			"qemu-guest-agent not installable — skipping: "+tailLines(out, 1))
