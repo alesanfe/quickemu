@@ -46,7 +46,8 @@ func parseProfileMode(path string, attach bool) (*Profile, error) {
 		return nil, err
 	}
 	var p Profile
-	if err := toml.Unmarshal(b, &p); err != nil {
+	md, err := toml.Decode(string(b), &p)
+	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if abs, err := filepath.Abs(path); err == nil {
@@ -81,6 +82,23 @@ func parseProfileMode(path string, attach bool) (*Profile, error) {
 	// (useradd, preseed late_command), Nix attrnames, sudoers paths
 	// and JSON — keep only the POSIX-login subset everywhere.
 	p.Identity.Username = safeUsername(p.Identity.Username)
+	// Desktop zero-config defaults — opinionated but overridable:
+	// IsDefined tells "absent" apart from an explicit false, so a
+	// desktop-edition profile that never mentions autologin boots
+	// straight into the session while `autologin = false` stays a
+	// deliberate greeter. visual_check rides along: a desktop boot
+	// without pixels is definitionally broken and the frame artifact
+	// is the evidence — the loader pins the intent so `plan` output
+	// shows it honestly (the visual probe also self-enables as a
+	// safety net for programmatically built profiles).
+	if desktopExpected(p.System.OS, p.System.Edition) {
+		if !md.IsDefined("identity", "autologin") {
+			p.Identity.Autologin = true
+		}
+		if !md.IsDefined("provision", "visual_check") {
+			p.Provision.VisualCheck = true
+		}
+	}
 	// Locale fields reach shell (zoneinfo ln -sf), YAML answer files,
 	// Nix strings, kickstart and the quickemu conf — all unquoted.
 	// Restrict each to its real-world charset (QP-SEC-004/005).

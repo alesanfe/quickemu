@@ -412,3 +412,60 @@ func TestShutdownVMAttachNoop(t *testing.T) {
 		[]byte(fmt.Sprint(os.Getpid())), 0o600)
 	r.shutdownVM() // returns silently — no ssh, no signal
 }
+
+// Desktop zero-config defaults: a desktop-edition profile that never
+// mentions autologin or visual_check loads with both ON (the VM boots
+// to a session and the framebuffer is verified); explicit false in
+// the TOML is a deliberate choice the loader must respect. Server
+// editions get neither default.
+func TestDesktopZeroConfigDefaults(t *testing.T) {
+	write := func(body string) string {
+		f := filepath.Join(t.TempDir(), "p.toml")
+		if err := os.WriteFile(f, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	desktop := func(extra string) string {
+		return "[system]\n" +
+		"os = \"ubuntu\"\n" +
+		"release = \"24.04\"\n" +
+		"edition = \"desktop\"\n" + extra
+	}
+	// Absent keys -> defaults on for desktop.
+	p, err := loadProfile(write(desktop("")))
+	if err != nil {
+		t.Fatalf("desktop profile rejected: %v", err)
+	}
+	if !p.Identity.Autologin {
+		t.Fatal("desktop profile without the key must default autologin on")
+	}
+	if !p.Provision.VisualCheck {
+		t.Fatal("desktop profile without the key must default visual_check on")
+	}
+	// Explicit false survives — IsDefined tells it apart from absent.
+	explicit := "[identity]\nautologin = false\n" +
+		"[provision]\nvisual_check = false\n"
+	p, err = loadProfile(write(desktop(explicit)))
+	if err != nil {
+		t.Fatalf("explicit-false desktop profile rejected: %v", err)
+	}
+	if p.Identity.Autologin {
+		t.Fatal("explicit autologin=false must be respected")
+	}
+	if p.Provision.VisualCheck {
+		t.Fatal("explicit visual_check=false must be respected")
+	}
+	// Server edition — no desktop defaults at all.
+	server := "[system]\n" +
+		"os = \"ubuntu\"\n" +
+		"release = \"24.04\"\n" +
+		"edition = \"server\"\n"
+	p, err = loadProfile(write(server))
+	if err != nil {
+		t.Fatalf("server profile rejected: %v", err)
+	}
+	if p.Identity.Autologin || p.Provision.VisualCheck {
+		t.Fatal("server edition must not inherit desktop defaults")
+	}
+}
