@@ -548,6 +548,7 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM, deleteVM bool, pri
 					" so the VM boots before " + steps[start]})
 			start = li
 		}
+		r.resetInstallDiskIfReinstalling(steps, start)
 		r.e.emit("run.resumed", map[string]any{
 			"profile": p.Profile.Name, "fromStep": start,
 			"steps": steps, "profileHash": r.profileHash,
@@ -726,6 +727,51 @@ func lastLaunchBefore(steps []string, start int) int {
 		}
 	}
 	return -1
+}
+
+// resetInstallDiskIfReinstalling blanks the install target when a
+// resume is about to re-run launch-install. Rebooting the installer
+// over the previous attempt's half-written system is undefined
+// behaviour — the initramfs scans dirty LVM/ext4 partitions it then
+// has to journal-recover, subiquity's storage probe trips over the
+// existing layout, and the ubuntu-server-20.04.6 e2e (2026-12-30)
+// showed the reinstall never recovering: two full timeouts, one per
+// attempt. The disk is pipeline-created, so the reset loses nothing —
+// quickemu recreates the blank image at the relaunch. Rewinds past
+// launch-install (launch-installed boots) must keep the disk: its
+// content IS the installed system.
+func (r *runCtx) resetInstallDiskIfReinstalling(steps []string, start int) {
+	reinstall := false
+	for _, s := range steps[start:] {
+		if s == "launch-install" {
+			reinstall = true
+			break
+		}
+	}
+	if !reinstall {
+		return
+	}
+	d := confGet(r.confPath, "disk_img")
+	if d == "" {
+		return
+	}
+	p := resolveConfPath(r.confPath, d)
+	if _, err := os.Stat(p); err != nil {
+		return // nothing written yet — the launch creates it blank
+	}
+	if err := os.Remove(p); err != nil {
+		r.e.emit("warning", map[string]any{
+			"code": "RESUME_DISK_RESET_FAILED",
+			"message": fmt.Sprintf(
+				"could not blank %s before the installer relaunch: %v — "+
+					"the reinstall runs over the previous attempt's disk",
+				p, err)})
+		return
+	}
+	r.e.emit("warning", map[string]any{
+		"code": "RESUME_DISK_RESET",
+		"message": "blanked " + d + " for the installer relaunch — the " +
+			"previous attempt's half-installed system is discarded"})
 }
 
 // resumeRewindTarget decides where a resume starting at index start
