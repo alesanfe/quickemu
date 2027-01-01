@@ -89,11 +89,11 @@ pantalla negra; no distingue greeter de sesión ni prueba input.
 Autologin existe pero nadie ha auditado familia por familia qué falta
 para que el primer boot abra escritorio sin tocar nada.
 
-- [ ] **DP-03.1** Auditoría de la matriz: tabla familia × {instalador
+- [x] **DP-03.1** Auditoría de la matriz: tabla familia × {instalador
   desatendido ok, usuario creado sin interacción, DM instalado, DM
   habilitado, autologin configurado, primer boot en sesión}
   — estado inicial esperado: la mayoría de filas en rojo/amarillo
-- [ ] **DP-03.2** Display manager ausente: provisioning detecta DE sin
+- [x] **DP-03.2** (YA EXISTÍA: ensureDesktopDM/ensureDesktopSession/convergeDesktopDeps) Display manager ausente: provisioning detecta DE sin
   DM e instala+habilita uno ligero (nodm/lightdm) — hoy si la ISO no
   trae DM configurado, el boot cae en TTY aunque la sesión X exista
 - [ ] **DP-03.3** Debian-family desktop: preseed cubre autologin del
@@ -107,6 +107,35 @@ para que el primer boot abra escritorio sin tocar nada.
   ediciones lo reciben realmente)
 - [ ] **DP-03.6** openbsd/freebsd desktop: xdm/xenodm autologin — BSDs
   sin cobertura alguna hoy
+
+#### Auditoría DP-03.1 — mapa de cobertura real (2027-01-01)
+
+Verificación estática contra código, no suposición. El motor es
+mucho más profundo de lo que el backlog asumió al escribirse:
+
+| capa | cobertura real | ubicación |
+|---|---|---|
+| Detección desktop | token-based en editions + ~40 familias desktop-only | `desktopExpected` envchecks_family.go |
+| Config autologin por DM | gdm, sddm, lightdm, lxdm, nodm, greetd, xenodm, slim, emptty, ly (10) + fallback getty tty1 + winlogon + autoLoginUser macOS | `provisionDesktop` runner_guest.go |
+| DM ausente → instalar | lightdm sets en apt/dnf/zypper/pacman/apk/xbps/pkg/pkgin/emerge/eopkg + bootstrap EPEL en RHEL-family | `ensureDesktopDM` |
+| Sesión ausente → instalar | icewm (xsession entry en todas las familias pm) | `ensureDesktopSession` |
+| Convergencia de stack | X server, seat manager, udev tagging, bus | `convergeDesktopDeps` |
+| Init systems | systemd (+set-default graphical.target), openrc (incl. wrapper display-manager de Gentoo), runit, freebsd rc.conf, openbsd rcctl, split-init artix | svcEnableCmd + ensureSplitInitScript |
+| Creación de usuario | provisionDesktopUser materializa la cuenta si el installer la nombró distinto | runner_guest.go |
+
+**Gaps honestos que quedan:**
+
+1. **swupd (clearlinux) y nix sin instalación de DM** — nixos lo cubre
+   su provider declarativo; clearlinux queda sin fallback.
+2. **greetd parcial** — la config de autologin depende del greeter
+   concreto (tuigreet/gtkgreet/…) sin matriz de cobertura.
+3. **Calibración pendiente** — los veredictos nuevos de DP-02
+   (screen-static, input probe) aterrizan como evidencia hasta que el
+   nightly acumule frames para promoverlos a fallo duro.
+4. **La verificación gráfica no se ha ejercido NUNCA en CI** — la lane
+   desktop de DP-05.1 es la primera corrida real; esperar sorpresas
+   las primeras noches.
+
 
 ## DP-04 — Integración de agentes para usabilidad
 
