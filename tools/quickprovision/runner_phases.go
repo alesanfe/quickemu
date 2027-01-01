@@ -262,6 +262,19 @@ func (r *runCtx) provisionIdentity(c *ssh.Client, priv string) {
 		out, rc, _ := sshExec(c, priv+"sh -c "+shellQ(cmd)+" 2>&1")
 		if rc == 0 {
 			r.e.progress("provision", "hostname: "+h)
+			// Read-back: the write must survive on disk, not just apply
+			// to the live kernel name — void's boot-time re-read of
+			// /etc/hostname once reverted a write the pipeline believed
+			// landed, and the failure only surfaced post-reboot as an
+			// acceptance mystery. Log the on-disk state so the events
+			// stream carries decisive evidence either way.
+			verify := "printf 'etc-hostname=%s rccfg=%s running=%s' " +
+				"\"$(cat /etc/hostname 2>/dev/null)\" " +
+				"\"$(grep '^hostname=' /etc/rc.conf 2>/dev/null | tail -1)\" " +
+				"\"$(uname -n)\""
+			if vout, _, verr := sshExec(c, priv+"sh -c "+shellQ(verify)+" 2>&1"); verr == nil {
+				r.e.progress("provision", "hostname readback: "+tailLines(vout, 1))
+			}
 		} else {
 			r.e.progress("provision", "hostname "+h+" not applied: "+tailLines(out, 1))
 		}

@@ -483,7 +483,7 @@ chroot /mnt chown -R ` + user + ` /home/` + user + `/.ssh
 # the target, which has no devfs — openssl/pkg die silently. Mount
 # devfs and chroot instead (resolv.conf gives the chroot working DNS;
 # errors stay visible in the serial log on purpose).
-cp /etc/resolv.conf /mnt/etc/resolv.conf
+cp /etc/resolv.conf /mnt/etc/resolv.conf 2>/dev/null || true
 mkdir -p /mnt/dev
 mount -t devfs devfs /mnt/dev
 chroot /mnt env ASSUME_ALWAYS_YES=yes pkg bootstrap -f
@@ -633,7 +633,7 @@ mkdir -p /mnt/var/db/xbps/keys
 cp -a /var/db/xbps/keys/* /mnt/var/db/xbps/keys/
 xbps-install -Sy -R $REPO -r /mnt base-system openssh sudo dhcpcd grub grub-x86_64-efi qemu-ga` + desktop + `
 for d in dev proc sys run; do mount --rbind /$d /mnt/$d; done
-cp /etc/resolv.conf /mnt/etc/ 2>/dev/null
+cp /etc/resolv.conf /mnt/etc/ 2>/dev/null || true
 echo 'nameserver ` + hostUpstreamDNS() + `' > /mnt/etc/resolv.conf
 mkdir -p /mnt/etc/dhcp /mnt/etc/systemd/resolved.conf.d 2>/dev/null || true
 printf 'supersede domain-name-servers ` + hostUpstreamDNS() + `;\n' > /mnt/etc/dhcp/dhclient.conf 2>/dev/null || true
@@ -733,7 +733,7 @@ curl -fLO $STAGE3
 tar xpf stage3-*.tar.xz --xattrs-include='*.*' --numeric-owner
 rm stage3-*.tar.xz
 for d in proc sys dev run; do mount --rbind /$d /mnt/$d; done
-cp /etc/resolv.conf /mnt/etc/ 2>/dev/null
+cp /etc/resolv.conf /mnt/etc/ 2>/dev/null || true
 echo 'nameserver ` + hostUpstreamDNS() + `' > /mnt/etc/resolv.conf
 mkdir -p /mnt/etc/dhcp /mnt/etc/systemd/resolved.conf.d 2>/dev/null || true
 printf 'supersede domain-name-servers ` + hostUpstreamDNS() + `;\n' > /mnt/etc/dhcp/dhclient.conf 2>/dev/null || true
@@ -1007,7 +1007,7 @@ cl-install -d /dev/vda -u root || cl-install --disk /dev/vda
 mount /dev/vda1 /mnt 2>/dev/null || mount /dev/vda3 /mnt
 for d in proc sys dev run; do mount --rbind /$d /mnt/$d; done
 chroot /mnt ssh-keygen -A 2>/dev/null || true
-cp /etc/resolv.conf /mnt/etc/ 2>/dev/null
+cp /etc/resolv.conf /mnt/etc/ 2>/dev/null || true
 echo 'nameserver ` + hostUpstreamDNS() + `' > /mnt/etc/resolv.conf
 mkdir -p /mnt/etc/dhcp /mnt/etc/systemd/resolved.conf.d 2>/dev/null || true
 printf 'supersede domain-name-servers ` + hostUpstreamDNS() + `;\n' > /mnt/etc/dhcp/dhclient.conf 2>/dev/null || true
