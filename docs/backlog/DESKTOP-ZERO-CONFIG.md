@@ -198,6 +198,14 @@ tiene que saber que quickprovision existe.
 - [ ] **DP-06.5** Modo `--desktop` sugar: `quickget ubuntu-desktop
   --desktop` = todo lo anterior con defaults opinionated
 
+> **Nota de estado 2027-01-01 noche:** DP-06.3 queda como la pieza
+> arquitectónica grande pendiente (quickemu launch conduce quickprovision
+> en primer boot). Decisión documentada: con DP-06.1 el flujo zero-config
+> ya existe vía `quickprovision profile` + `run` — el auto-drive es polish,
+> no prerrequisito. Prioridad reducida hasta que la evidencia nightly de
+> las lanes desktop justifique la inversión.
+
+
 ## DP-07 — Windows desktop
 
 - [ ] **DP-07.1** Answerfile coverage ediciones desktop (10/11 Home/
