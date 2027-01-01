@@ -213,12 +213,23 @@ func driveSerialScript(ctx context.Context, r *runCtx, sp serialPrompt) error {
 		// mxlinux-25.4: trace died after blockdev with the disk
 		// untouched — wr_bytes=4096 total). --speed-time/--speed-limit
 		// cut stalls at 15s so the next fetcher in the chain can try.
+		// The whole chain sits inside a bounded retry loop: the command
+		// is typed the moment the shell prompt appears, but minimal
+		// installers finish DHCP seconds to minutes later — a single
+		// shot fails every fetcher in silence (curl -sf) and the run
+		// dies as "no network route" even though the network was simply
+		// late (nixos-unstable e2e flake pattern, 2026-12). Retrying
+		// in-guest is strictly stronger than host-side resends, which
+		// only cover serial input loss. The loop is sh-portable — no
+		// bashisms, no seq — and a \x03 from the host resend path still
+		// interrupts it cleanly if the typed line itself fragments.
 		line = fmt.Sprintf(
-			`sh -c 'f=/tmp/qp-install.sh; rm -f $f; `+
+			`sh -c 'f=/tmp/qp-install.sh; for i in 1 2 3 4 5 6; do rm -f $f; `+
 				`curl -sf --speed-time 15 --speed-limit 100 -o $f "$1" || `+
 				`wget -q -T 25 -O $f "$1" || `+
 				`busybox wget -T 25 -q -O $f "$1" || `+
 				`python3 -c "import sys,urllib.request;open(sys.argv[2],\"wb\").write(urllib.request.urlopen(sys.argv[1],timeout=30).read())" "$1" $f; `+
+				`[ -s $f ] && break; sleep 10; done; `+
 				`[ -s $f ] && exec sh $f' _ http://10.0.2.2:%d/install.sh`, r.artPort)
 	} else {
 		line = fmt.Sprintf(
