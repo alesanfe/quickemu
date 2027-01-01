@@ -106,6 +106,17 @@ func waitSSHDown(ctx context.Context, e *emitter, port int, timeout time.Duratio
 // stuck in firmware (OVMF DVD timeout, dead bootloader) shows zero
 // block activity and would otherwise burn the whole install window.
 func waitPIDGone(ctx context.Context, e *emitter, vmDir, vm string, timeout time.Duration) error {
+	return waitPIDGoneScan(ctx, e, vmDir, vm, timeout, nil)
+}
+
+// waitPIDGoneScan is waitPIDGone plus a fatal-scan hook polled on the
+// same cadence: scan returning a non-empty string aborts the wait
+// with that text as the error. The install-completion path uses it
+// to watch serial.log for installer-crash markers — a subiquity error
+// shell or casper's netboot fallback never powers the guest off, so
+// without the scan the wait burns the whole install timeout on a VM
+// whose install is already unrecoverable.
+func waitPIDGoneScan(ctx context.Context, e *emitter, vmDir, vm string, timeout time.Duration, scan func() string) error {
 	pidFile := filepath.Join(vmDir, vm+".pid")
 	deadline := time.Now().Add(timeout)
 	stall := newBootStallGuard(ctx, vmDir, vm, timeout)
@@ -114,6 +125,11 @@ func waitPIDGone(ctx context.Context, e *emitter, vmDir, vm string, timeout time
 		case <-ctx.Done():
 			return ctx.Err()
 		default:
+		}
+		if scan != nil {
+			if fatal := scan(); fatal != "" {
+				return fmt.Errorf("%s", fatal)
+			}
 		}
 		b, err := os.ReadFile(pidFile)
 		if err != nil {

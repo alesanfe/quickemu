@@ -646,6 +646,56 @@ func (r *runCtx) captureScreen() string {
 	return ""
 }
 
+// serialAbortScan builds the fatal-output scan hook for the poweroff
+// wait: kernel panics (same signature fatalSerialRe catches on the
+// serial-marker path) plus the provider's abortRegex — installer-crash
+// markers that leave the guest sitting at an interactive prompt
+// neither powering off nor finishing. Incremental: each poll scans
+// only the bytes appended since the previous one.
+func (r *runCtx) serialAbortScan() func() string {
+	log := filepath.Join(r.artDir, "serial.log")
+	var abort *regexp.Regexp
+	if r.prov != nil {
+		if pat := r.prov.completion().abortRegex; pat != "" {
+			if re, err := regexp.Compile(pat); err == nil {
+				abort = re
+			}
+		}
+	}
+	var off int64
+	lineOf := func(b []byte, abs int64) string {
+		start := abs
+		for start > 0 && b[start-1] != '\n' {
+			start--
+		}
+		end := abs
+		for end < int64(len(b)) && b[end] != '\n' {
+			end++
+		}
+		return r.redact(strings.TrimSpace(string(b[start:end])))
+	}
+	return func() string {
+		b, err := os.ReadFile(log)
+		if err != nil || int64(len(b)) <= off {
+			return ""
+		}
+		chunk := b[off:]
+		base := off
+		off = int64(len(b))
+		if abort != nil {
+			if loc := abort.FindIndex(chunk); loc != nil {
+				return "installer crashed — serial reports: " +
+					lineOf(b, base+int64(loc[0]))
+			}
+		}
+		if loc := fatalSerialRe.FindIndex(chunk); loc != nil {
+			return "guest fatal on serial: " +
+				lineOf(b, base+int64(loc[0]))
+		}
+		return ""
+	}
+}
+
 // awaitPoweroff is the completePoweroff wait plus the dwell floor —
 // split out so awaitInstall can attach diagnostics uniformly.
 func (r *runCtx) awaitPoweroff(ctx context.Context, timeout time.Duration) error {
@@ -667,7 +717,8 @@ func (r *runCtx) awaitPoweroff(ctx context.Context, timeout time.Duration) error
 	//     here long after launch-install, so entry-time would read ~0
 	//     and false-fail "too early" on a legitimately completed
 	//     install.
-	if err := waitPIDGone(ctx, r.e, r.vmDir, r.vmName, timeout); err != nil {
+	if err := waitPIDGoneScan(ctx, r.e, r.vmDir, r.vmName, timeout,
+		r.serialAbortScan()); err != nil {
 		return err
 	}
 	if why := qemuAbnormalExit(r.vmDir, r.vmName); why != "" {
@@ -884,6 +935,18 @@ func (r *runCtx) waitSerialMatch(ctx context.Context, pattern string, timeout ti
 	}
 	log := filepath.Join(r.artDir, "serial.log")
 	deadline := time.Now().Add(timeout)
+	// The provider's abortRegex rides the same scan as the kernel-panic
+	// catch: an installer crashed into its interactive error shell
+	// never prints the finish marker either, so the wait must fail on
+	// the crash line instead of timing out over a dead install.
+	var abort *regexp.Regexp
+	if r.prov != nil {
+		if pat := r.prov.completion().abortRegex; pat != "" {
+			if are, err := regexp.Compile(pat); err == nil {
+				abort = are
+			}
+		}
+	}
 	// lineOf extracts the whole line containing loc[0] from b for
 	// reporting — same trim/redact the marker path applies.
 	lineOf := func(b []byte, abs int64) string {
@@ -917,7 +980,14 @@ func (r *runCtx) waitSerialMatch(ctx context.Context, pattern string, timeout ti
 				return line, true, ""
 			}
 			if loc := fatalSerialRe.FindIndex(chunk); loc != nil {
-				return "", false, lineOf(b, r.serMark+int64(loc[0]))
+				return "", false, "guest fatal on serial: " +
+					lineOf(b, r.serMark+int64(loc[0]))
+			}
+			if abort != nil {
+				if loc := abort.FindIndex(chunk); loc != nil {
+					return "", false, "installer crashed — serial reports: " +
+						lineOf(b, r.serMark+int64(loc[0]))
+				}
 			}
 		}
 		return "", false, ""
@@ -928,7 +998,7 @@ func (r *runCtx) waitSerialMatch(ctx context.Context, pattern string, timeout ti
 		// Solus clone path, where `poweroff -f` killed qemu within
 		// the same poll tick that delivered QP-SOLUS-DONE.
 		if line, ok, fatal := scan(); fatal != "" {
-			return "", fmt.Errorf("guest fatal on serial: %s", fatal)
+			return "", fmt.Errorf("%s", fatal)
 		} else if ok {
 			return line, nil
 		}
@@ -939,7 +1009,7 @@ func (r *runCtx) waitSerialMatch(ctx context.Context, pattern string, timeout ti
 		if pid := int(r.qemuPID.Load()); pid > 0 && !pidAlive(pid) {
 			for i := 0; i < 30; i++ {
 				if line, ok, fatal := scan(); fatal != "" {
-					return "", fmt.Errorf("guest fatal on serial: %s", fatal)
+					return "", fmt.Errorf("%s", fatal)
 				} else if ok {
 					return line, nil
 				}

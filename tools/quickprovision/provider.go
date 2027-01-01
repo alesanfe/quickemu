@@ -81,11 +81,17 @@ const (
 // the completion wait returns — a match means the installer aborted
 // and its poweroff must not count as success (anaconda's
 // non-interactive failure path powers off exactly like a finished
-// install does).
+// install does). abortRegex, when set, is scanned in serial.log
+// DURING the completion wait itself — a match means the installer
+// has crashed into an unrecoverable interactive state (subiquity's
+// error shell, casper's netboot fallback) that neither powers off
+// nor prints the finish marker, so the wait fails immediately
+// instead of burning the whole install timeout on a dead guest.
 type completion struct {
 	kind        completionKind
 	serialRegex string
 	failRegex   string
+	abortRegex  string
 	// minDwell overrides the global minPoweroffDwell floor for
 	// installers that legitimately finish faster than 30s — k3os's
 	// config-url install partitions+copies the squashfs and powers

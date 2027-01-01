@@ -9,16 +9,31 @@ import (
 
 // --- ubuntu-server autoinstall ------------------------------------------
 
+// subiquityAbortRegex matches the two unrecoverable interactive
+// states the subiquity/casper install lane can die into — neither
+// powers the guest off nor prints the finish marker, so both used
+// to burn the whole install timeout before the run noticed:
+//   - subiquity's unhandled-exception shell ("install_qemu-guest-agent"
+//     apt failures end here — ubuntu-server-20.04.6 e2e 2026-12-30,
+//     where the prompt idled a full hour per attempt), and
+//   - casper's live-media scan exhaustion, which drops to the
+//     "interactive netboot" prompt (the typo'd "container" is
+//     verbatim casper source).
+const subiquityAbortRegex = `An error occurred\. Press enter to start a shell` +
+	`|Unable to find a medium container a live file system`
+
 // ubuntuAutoinstall drives the subiquity installer: casper kernel +
 // initrd extracted from the ISO, an autoinstall answer file on the
 // cidata seed, and `shutdown: poweroff` so the end of the install is
 // an observable qemu exit rather than a serial-regex guess.
 type ubuntuAutoinstall struct{}
 
-func (u *ubuntuAutoinstall) id() string                 { return "ubuntu-autoinstall" }
-func (u *ubuntuAutoinstall) needsSecondBoot() bool      { return true }
-func (u *ubuntuAutoinstall) interactive() bool          { return false }
-func (u *ubuntuAutoinstall) completion() completion     { return completion{kind: completePoweroff} }
+func (u *ubuntuAutoinstall) id() string            { return "ubuntu-autoinstall" }
+func (u *ubuntuAutoinstall) needsSecondBoot() bool { return true }
+func (u *ubuntuAutoinstall) interactive() bool     { return false }
+func (u *ubuntuAutoinstall) completion() completion {
+	return completion{kind: completePoweroff, abortRegex: subiquityAbortRegex}
+}
 func (u *ubuntuAutoinstall) postInstallFiles() []string { return nil }
 
 func (u *ubuntuAutoinstall) dropConfKeys() []string {
@@ -118,7 +133,8 @@ func (u *ubuntuDesktopAutoinstall) completion() completion {
 		// \b on every alternative: "ApplicationState.DONEe" or
 		// "reboot: Restarting systemd-…" must not complete a run —
 		// the corpus test pins the boundary.
-		serialRegex: `ApplicationState\.DONE\b|reboot: Restarting system\b|reboot: Power down\b`}
+		serialRegex: `ApplicationState\.DONE\b|reboot: Restarting system\b|reboot: Power down\b`,
+		abortRegex:  subiquityAbortRegex}
 }
 func (u *ubuntuDesktopAutoinstall) postInstallFiles() []string { return nil }
 
