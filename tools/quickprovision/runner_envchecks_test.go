@@ -1160,6 +1160,57 @@ func TestEnvFailNote(t *testing.T) {
 	r.envFailNote(map[string]any{}, "x")
 }
 
+// fakeHmpLive serves the ppm with one pixel byte mutated per
+// screendump — the honest simulation of a live compositor, whose
+// framebuffer NEVER sits byte-identical across seconds (cursor
+// blink, clock, compositor noise). The input-probe verdict
+// (screen-static) keys on exactly that byte difference; a fixture
+// that returns the same bytes forever would false-positive it.
+func fakeHmpLive(t *testing.T, ln net.Listener, ppm []byte) {
+	t.Helper()
+	go func() {
+		dumps := 0
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				if _, err := c.Write([]byte("(qemu) ")); err != nil {
+					return
+				}
+				sc := bufio.NewScanner(c)
+				sc.Buffer(make([]byte, 64<<10), 1<<20)
+				for sc.Scan() {
+					f := strings.Fields(sc.Text())
+					if len(f) >= 2 && f[0] == "screendump" {
+						frame := append([]byte(nil), ppm...)
+						// Mutate inside the pixel payload (past the
+						// ASCII header) at a rotating offset — one
+						// channel of one pixel per dump.
+						hdr := 0
+						for i, nl := 0, 0; i < len(frame) && nl < 3; i++ {
+							if frame[i] == '\n' {
+								nl++
+								hdr = i + 1
+							}
+						}
+						if hdr+20 < len(frame) {
+							frame[hdr+20+dumps%50] ^= 0xff
+						}
+						dumps++
+						_ = os.WriteFile(f[1], frame, 0o644)
+					}
+					if _, err := c.Write([]byte("(qemu) ")); err != nil {
+						return
+					}
+				}
+			}(c)
+		}
+	}()
+}
+
 // visualEvidence against a real (fake) HMP monitor on a unix
 // socket: a noisy frame passes every verdict and lands the
 // artifact; a flat frame fails screen-render into the envChecks
@@ -1180,7 +1231,7 @@ func TestVisualEvidence(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { ln.Close() })
-			fakeHmp(t, ln, ppm)
+			fakeHmpLive(t, ln, ppm)
 		}
 		r := &runCtx{
 			artDir: dir, vmDir: dir, vmName: "vm",
