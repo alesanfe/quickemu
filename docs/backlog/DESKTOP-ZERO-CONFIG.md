@@ -631,3 +631,17 @@ otro cfg vacío. Tests verdes; validación end-to-end pendiente en el
 fedora-retry encadenado al final de la lane.
 
 Cadena activa: void-reval (18:12) → kubuntu-retry → fedora-retry.
+
+## void-xfce REVALIDADO — fix sesión confirmado end-to-end (18:36)
+
+Revalidación formal con binarios post-fix (6e7cd1fb): rc=0 en 24min.
+Batería honesta de 233 envchecks: fail=0 pass=165 skip=68 complete —
+los 6 discriminadores desktop TODOS rc=0 (dm-running, session-up,
+de-proc, de-apps, autologin-conf y session-user, el discriminador
+greeter-vs-sesión que antes del fix era rc=1). Frame final: escritorio
+XFCE vivo — panel Applications, iconos Home/File System, indicador de
+usuario dev arriba-derecha, hora correcta — contra el 90.7%-negro del
+greeter lightdm permanente pre-fix. La cadena causal queda cerrada:
+ls-sort aplanaba la prioridad xsessions/wayland-sessions → pin a
+xfce-wayland (experimental, moría al instante) → greeter permanente;
+con la prioridad explícita lightdm pinea xfce X11 → sesión viva.
