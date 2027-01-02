@@ -645,3 +645,37 @@ greeter lightdm permanente pre-fix. La cadena causal queda cerrada:
 ls-sort aplanaba la prioridad xsessions/wayland-sessions → pin a
 xfce-wayland (experimental, moría al instante) → greeter permanente;
 con la prioridad explícita lightdm pinea xfce X11 → sesión viva.
+
+## kubuntu-24.04.5 — anomalía frame resuelta: de-live incompleto (19:05)
+
+El RETRY pasó formal (rc=0 18:55) con la batería honesta plasma verde
+(dm-running/session-up/de-proc/de-apps/autologin-conf/session-user
+todos rc=0) — pero el frame final mostraba la ventana del instalador
+live ("Try/Install Kubuntu") en vez del escritorio. La investigación
+descartó las hipótesis de harness:
+
+- verify corrió como paso formal post-provision contra el sistema
+  INSTALADO (secuencia de pasos en events.jsonl; user-1000.slice con
+  sesión de dev en el shutdown final; los checks honestos son
+  imposibles en el entorno live, donde no existe el usuario dev)
+- el frame de verify-time (18:54:31) muestra la MISMA ventana — no es
+  artefacto de timing de captura
+
+Root cause real — defecto de-live del producto: el serial del install
+muestra la cadena causal completa. La purga eliminó calamares,
+calamares-settings-kubuntu y casper correctamente, pero
+kubuntu-installer-prompt NO entraba en la regex de purga — y ese
+paquete hard-depende de calamares-settings-kubuntu. Resultado: el
+primer apt-get install falló con "unmet dependencies", y el paso
+apt --fix-broken "sanó" el árbol REINSTALANDO calamares +
+calamares-settings-kubuntu + calamares-settings-ubuntu-common. El
+sistema provisionado arranca la sesión plasma como dev (autologin
+correcto — por eso la batería da verde) pero el autostart del
+installer-prompt lanza la ventana de bienvenida del instalador dentro
+de la sesión del usuario — la promesa zero-config rota de la forma
+más visible posible.
+
+Fix e085bccc: la regex de purga cubre la familia *-installer-prompt,
+manteniendo el árbol de dependencias consistente — nada reinstala el
+stack del instalador. Validación end-to-end encadenada en la lane
+kubdeliv tras el fedora-retry.
