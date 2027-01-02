@@ -129,6 +129,23 @@ var envFailByOS = map[string][]string{
 	// cannot carry per-case envFail, which is exactly what this
 	// registry exists for.
 	"cirros": {"net-https", "net-selfname"},
+	// Ubuntu desktop flavors share one platform fact: the stock
+	// install ships ufw present-but-inactive (fw-active honestly
+	// reports it) and qemu's rtc wakealarm dry-run fails even though
+	// the kernel advertises mem — neither is fixable in provision
+	// (the profile declares no firewall policy, and guest S3 in a
+	// qemu VM is host-driven by design). First evidence: xubuntu
+	// 24.04 real-boot run 20270102-090046 — 231/233 envchecks green
+	// with the desktop session verified, exactly these two red.
+	"ubuntu":        {"fw-active", "power-s3"},
+	"xubuntu":       {"fw-active", "power-s3"},
+	"kubuntu":       {"fw-active", "power-s3"},
+	"lubuntu":       {"fw-active", "power-s3"},
+	"ubuntu-mate":   {"fw-active", "power-s3"},
+	"ubuntu-budgie": {"fw-active", "power-s3"},
+	"ubuntustudio":  {"fw-active", "power-s3"},
+	"edubuntu":      {"fw-active", "power-s3"},
+	"ubuntukylin":   {"fw-active", "power-s3"},
 }
 
 // envFailByOSRelease scopes excuses to a release prefix of a family —

@@ -436,6 +436,11 @@ func printProvisionHint(osName, release, edition, confFile string) {
 		fmt.Println("Unattended install profile written to " + profilePath)
 		fmt.Println("Boot with `quickemu --vm " + confFile + "` and the install drives itself,")
 		fmt.Println("or run it explicitly: quickprovision run --profile " + profilePath)
+		// DP-03.4: the generated profile carries a random password —
+		// the user should know where it lives; desktop editions
+		// autologin, so it is never needed at the glass.
+		fmt.Println("(the random password in the TOML's [identity] section is for sudo/ssh —")
+		fmt.Println(" desktop editions log in automatically, so you never need it at the desktop)")
 		return
 	}
 	fmt.Println()
