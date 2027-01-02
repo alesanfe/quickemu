@@ -276,6 +276,8 @@ method=auto
 EOF
 chmod 600 /mnt/dst/etc/NetworkManager/system-connections/quickprovision.nmconnection
 
+# ROOTUUID feeds the ESP chainload stubs written in the chroot.
+export ROOTUUID
 chroot /mnt/dst /bin/bash -s <<'CHROOT'
 set -ex
 `)
@@ -295,6 +297,19 @@ grub-install --target=x86_64-efi --efi-directory=/boot/efi \
 # the ESP fallback image is the only thing OVMF will find — no
 # BOOTX64.EFI means an unbootable disk, fail loudly instead.
 [ -f /boot/efi/EFI/BOOT/BOOTX64.EFI ] || { echo "__PARROT_INSTALL_FAIL__ nobootloader"; exit 1; }
+# Same grub-probe chroot mis-resolution class as casper-clone
+# (kubuntu-24.04.5: embedded prefix pointed at the ESP itself, boot
+# died at the grub prompt with the rootfs perfectly readable). Write
+# uuid-search chainload stubs at every location any boot-chain member
+# consults — boot is deterministic whether the prefix is right or wrong.
+mkdir -p /boot/efi/EFI/parrot /boot/efi/EFI/BOOT /boot/efi/boot/grub
+for stub in /boot/efi/EFI/parrot/grub.cfg /boot/efi/EFI/BOOT/grub.cfg /boot/efi/boot/grub/grub.cfg; do
+  cat > "$stub" <<STUBEOF
+search --no-floppy --fs-uuid --set=rootfs $ROOTUUID
+set prefix=(\$rootfs)/boot/grub
+configfile (\$rootfs)/boot/grub/grub.cfg
+STUBEOF
+done
 update-grub 2>&1 | tail -5 || grub-mkconfig -o /boot/grub/grub.cfg 2>&1 | tail -3 || true
 [ -s /boot/grub/grub.cfg ] || { echo "__PARROT_INSTALL_FAIL__ nogrubcfg"; exit 1; }
 # A cfg with no linux entry (memtest-only or stale) boots nowhere.
