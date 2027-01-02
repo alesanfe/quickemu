@@ -413,7 +413,7 @@ ERROR en serial debería cortar antes.
 | familia | mecanismo | veredicto |
 |---|---|---|
 | xubuntu 24.04 | ubuntu-desktop-autoinstall | ✅ escritorio xfce verificado (sesión anterior) |
-| void-xfce | void-xbps | ❌ **FALLO REAL CONFIRMADO** — greeter permanente en boot1 Y boot2 del boot fiel-quickemu; session-user honesto rc=1; autologin no funciona pese a config escrita |
+| void-xfce | void-xbps | 🔧 **ROOT-CAUSED + FIX** — xfce-wayland pin roto (ls alpha-sort); fix 6e7cd1fb; revalidación encadenada |
 | lubuntu-2404 | casper-clone | ✅ VERIFICADO FORMAL+HONESTO rc=0 (20270102-162527): batería honesta verde (session-user/de-proc/de-apps/autologin-conf rc=0 — fix sddm confirmado en producción), frame LXQt vivo con sesión del usuario dev |
 | linuxmint 22.1 | ubiquity-preseed | ✅ Cinnamon verificado |
 | zorin 17 | ubiquity-preseed | ✅ GNOME verificado |
@@ -453,6 +453,35 @@ El fix probable: escribir también/directamente en
 /etc/lightdm/lightdm.conf en void (o ambos) + verificación post-write
 de que lightdm parsea la config. Necesita evidencia in-guest
 (lightdm --show-config o logs) — item de follow-up.
+
+### void-xfce — ROOT CAUSE ENCONTRADO Y CORREGIDO (2027-01-02 tramo 4)
+
+El diagnóstico in-guest definitivo vía qemu-guest-agent sobre el boot
+fiel-quickemu (canal .s/agent — guest-ping vivo en el boot real)
+demuele las hipótesis y revela la cadena causal completa:
+
+1. void's lightdm **SÍ lee** lightdm.conf.d — el log muestra
+   `Loading configuration from .../99-quickprovision-autologin.conf`
+   (hipótesis 1 muerta)
+2. el autologin **DISPARA**: `Started with service 'lightdm-autologin',
+   username 'dev'` — no es fallo de config ni de usuario
+3. la sesión pineada es **xfce-wayland** — experimental en void —
+   muere instantáneamente y lightdm vuelve al greeter, en cada boot
+4. el mecanismo del bug: el template resolvía la sesión con UN ls
+   multi-path — y ls ordena la salida combinada alfabéticamente,
+   así que wayland-sessions (w) ganaba siempre a xsessions (x),
+   derrotando la prioridad xsessions-first que los argumentos
+   expresaban. Bug latente en TODO sistema con ambos dirs — void
+   solo fue el primero en evidenciarlo
+
+Dato adicional: el usuario provisionado real es `dev` (uid 1000) —
+el quickemu del perfil no existe en el guest; el provider void-xbps
+materializa la identidad como dev. Coherente con el greeter.
+
+**Fix 6e7cd1fb**: qp_firstsess resuelve dirs estrictamente en orden
+de argumentos — lightdm mantiene X11-first (el pin fiable en su
+familia de DEs), sddm mantiene wayland-first. Validado contra el
+layout real de void. Revalidación end-to-end encadenada en la lane.
 
 ### ubuntu-desktop — cierre del episodio retry (2027-01-02 tramo 2)
 
