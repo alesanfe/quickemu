@@ -198,7 +198,7 @@ func (r *runCtx) envPlanFor() ([]envCheck, string) {
 		// and the check would punish a deliberate configuration.
 		if u := r.p.Identity.Username; u != "" && desktopExpected(r.p.System.OS, r.p.System.Edition) {
 			checks = append(checks, envCheck{"session-user",
-				`pgrep -u "` + u + `" -f "` + deProcPattern + `" >/dev/null 2>&1`})
+				`pgrep -u "` + u + `" -f "` + deProcPatternSafe + `" >/dev/null 2>&1`})
 		}
 	}
 	return checks, fam
@@ -390,7 +390,18 @@ func ramMB(s string) int {
 // round-trip or one guest-exec call carries the whole battery.
 func envScript(checks []envCheck) string {
 	var b strings.Builder
-	b.WriteString("probe() { id=\"$1\"; shift; out=\"$(\"$@\" 2>&1 </dev/null)\"; rc=$?; " +
+	// The script rides sh -c 'eval "$QPEV_SCRIPT"' rather than
+	// sh -c '<script>': a direct embedding leaves the probe text —
+	// regex patterns included — sitting in the carrier process's
+	// /proc cmdline, so every `pgrep -f`/`ps|grep` probe self-matches
+	// its own wrapper and reports vacuous green. Proven on the
+	// void-xfce run 20270102-104922: session-user rc=0 while the
+	// framebuffer showed the lightdm greeter. The environment does
+	// not enter cmdlines, so the measurement is honest for ANY
+	// pattern — user-supplied verify checks included — and eval
+	// re-parses the same text once (heredocs, multiline, exit-rc
+	// semantics validated across bash/dash/ash).
+	b.WriteString("probe() { id=\"$1\"; shift; out=\"$(QPEV_SCRIPT=\"$1\" sh -c 'eval \"$QPEV_SCRIPT\"' 2>&1 </dev/null)\"; rc=$?; " +
 		"printf '@@PROBE:%s:RC=%d\\n' \"$id\" \"$rc\"; " +
 		"printf '%s\\n' \"$out\" | tail -3 | sed 's/^/@@OUT:'\"$id\"':/'; }\n")
 	// Last-chance conffile-debris sweep before measuring: first-boot
@@ -405,7 +416,7 @@ func envScript(checks []envCheck) string {
 		"-o -name '*.dpkg-new' -o -name '*.dpkg-dist' -o -name '*.ucf-dist' " +
 		"-o -name '*.pacnew' -o -name '*.pacsave' -o -name '*.apk-new' \\) -delete 2>/dev/null || true\n")
 	for _, c := range checks {
-		b.WriteString("probe " + c.id + " sh -c '" +
+		b.WriteString("probe " + c.id + " '" +
 			strings.ReplaceAll(c.sh, "'", "'\\''") + "'\n")
 	}
 	return b.String()

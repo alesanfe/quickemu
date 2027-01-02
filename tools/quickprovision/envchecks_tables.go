@@ -1,5 +1,7 @@
 package main
 
+import "strings"
+
 // envchecks_tables.go — the check catalogues: universal probes,
 // service-manager checks and the desktop session stack.
 
@@ -33,7 +35,7 @@ var universalChecks = []envCheck{
 		// for the unprivileged probe user (neptune-7, netrunner).
 		// sudo -n fallback keeps the same reachability semantic.
 		`ping -c1 -W3 "$gw" >/dev/null 2>&1 || sudo -n ping -c1 -W3 "$gw" >/dev/null 2>&1 || ping -c1 "$gw" >/dev/null 2>&1 || sudo -n ping -c1 "$gw" >/dev/null 2>&1`},
-	{"net-client", `command -v pgrep >/dev/null 2>&1 || exit 77; pgrep -f "NetworkManager|systemd-networkd|dhcpcd|dhclient|udhcpc|connmand|wicd|netifd|ifplugd|wpa_supplicant|networkd-dispatcher|dnclient|dhclient-script|mDNSResponder" >/dev/null 2>&1`},
+	{"net-client", `command -v pgrep >/dev/null 2>&1 || exit 77; pgrep -f "` + pgrepSelfSafe("NetworkManager|systemd-networkd|dhcpcd|dhclient|udhcpc|connmand|wicd|netifd|ifplugd|wpa_supplicant|networkd-dispatcher|dnclient|dhclient-script|mDNSResponder") + `" >/dev/null 2>&1`},
 	{"net-https", `tried=0; rc=77; for attempt in 1 2 3; do for u in https://example.com https://www.google.com https://www.kernel.org; do for c in curl wget fetch python3 python; do command -v "$c" >/dev/null 2>&1 || continue; case $c in wget) wget --help 2>&1 | grep -qi 'ssl\|tls\|https' || continue;; esac; tried=1; case $c in curl) curl -fsI --max-time 10 "$u" >/dev/null 2>&1;; wget) wget -q --timeout=10 --spider "$u" >/dev/null 2>&1;; fetch) fetch -qo /dev/null --timeout=10 "$u" >/dev/null 2>&1;; python*) "$c" -c 'import urllib.request,sys; urllib.request.urlopen(sys.argv[1], timeout=10)' "$u" >/dev/null 2>&1;; esac; rc=$?; [ $rc -eq 0 ] && exit 0; done; done; sleep 1; done; [ $tried = 1 ] || exit 77; exit $rc`},
 	{"clock-sync", `{ command -v timedatectl || command -v chronyc || command -v ntpq || command -v ntpd; } >/dev/null 2>&1 || exit 77; timedatectl show -p NTPSynchronized --value 2>/dev/null | grep -qiE "yes|true" || timedatectl show -p NTP --value 2>/dev/null | grep -qiE "yes|true" || chronyc -n tracking 2>/dev/null | grep -qi "leap status.*normal" || ntpq -pn 2>/dev/null | grep -q "^\*" || { pidof ntpd chronyd 2>/dev/null || rcctl check ntpd 2>/dev/null || pgrep -q ntpd 2>/dev/null; }`},
 	{"entropy", `[ -e /dev/random ] || exit 77; [ ! -r /proc/sys/kernel/random/entropy_avail ] || [ "$(cat /proc/sys/kernel/random/entropy_avail)" -ge 128 ]`},
@@ -60,7 +62,7 @@ var universalChecks = []envCheck{
 	// the same constructs parse fine without the substitution or
 	// without the case). Accumulate directly at top level instead.
 	{"virtio-bound", `if [ -d /sys/bus/virtio/devices ]; then u=; for d in /sys/bus/virtio/devices/*/; do [ -e "${d}device" ] || continue; dev=$(cat "${d}device" 2>/dev/null); case "$dev" in 0x0004|0x0005|0x0009|0x0010) continue;; esac; [ -e "${d}driver" ] || u="$u $(basename "$d") device=$dev"; done; tot=$(ls -d /sys/bus/virtio/devices/*/ 2>/dev/null | wc -l); [ -n "$u" ] && { printf '%s\n' "$u"; exit 1; }; [ "$tot" -gt 0 ] && exit 0; exit 77; elif command -v dmesg >/dev/null 2>&1 || command -v pciconf >/dev/null 2>&1; then o=$(sudo -n dmesg 2>/dev/null || dmesg 2>/dev/null); printf '%s\n' "$o" | grep -qiE 'at virtio[0-9]|on virtio|virtio_pci' && exit 0; pciconf -lv 2>/dev/null | grep -qi virtio && exit 0; echo "no virtio attach:" >&2; printf '%s\n' "$o" | grep -i virtio | head -2 >&2; exit 1; else exit 77; fi`},
-	{"ga-running", `pgrep -f "qemu-ga|qemu-guest-agent" >/dev/null 2>&1 || systemctl is-active qemu-guest-agent 2>/dev/null | grep -q active || exit 77`},
+	{"ga-running", `pgrep -f "` + pgrepSelfSafe("qemu-ga|qemu-guest-agent") + `" >/dev/null 2>&1 || systemctl is-active qemu-guest-agent 2>/dev/null | grep -q active || exit 77`},
 	{"sshd-enabled", `systemctl is-enabled sshd 2>/dev/null | grep -qE "enabled|static" || systemctl is-enabled ssh 2>/dev/null | grep -qE "enabled|static" || rc-update show default 2>/dev/null | grep -q sshd || ls /etc/rc[2345S].d/S*ssh* 2>/dev/null | grep -q . || rcctl ls on 2>/dev/null | grep -q sshd || sysrc -n sshd_enable 2>/dev/null | grep -qi yes || exit 77`},
 	// §3 storage: a block device exists and root is writable — the
 	// matrix's "detecta discos" baseline.
@@ -479,7 +481,7 @@ var universalChecks = []envCheck{
 	// serial channel) exists. Binary present but no process → real
 	// defect; nothing installed at all → honest n/a.
 	{"getty",
-		`pgrep -fE 'getty|agetty|mgetty' >/dev/null 2>&1 && exit 0; ` +
+		`pgrep -fE '` + pgrepSelfSafe("getty|agetty|mgetty") + `' >/dev/null 2>&1 && exit 0; ` +
 			`{ service getty status 2>/dev/null | grep -qi 'running\|started'; } && exit 0; ` +
 			`ls /sbin/*getty* /usr/sbin/*getty* /usr/libexec/getty /sbin/agetty 2>/dev/null | grep -qc . || exit 77`},
 	// §3 storage stacks: LVM volumes visible when the installer
@@ -1174,10 +1176,38 @@ var svcChecks = []envCheck{
 // user specifically — the greeter-vs-session proof).
 const deProcPattern = "gnome-shell|plasmashell|xfce4-session|xfce4-panel|mate-session|lxqt-session|lxsession|cinnamon|budgie|wingpanel|ukui|cosmic|kwin_wayland|kwin_x11|weston|wayfire|sway|hyprland|labwc|river|dwl|cage|niri|Xorg|Xwayland|openbox|icewm|jwm|fluxbox|pekwm|qtile|awesome|herbstluftwm|enlightenment|wmaker|fvwm|afterstep|blackbox|matchbox|zorin|phoc|phosh|muffin|marco|mutter|trinity|lumina|kdeinit|dde-|gamescope"
 
+// pgrepSelfSafe rewrites a pgrep alternation so the probe's own
+// `sh -c '<script>'` carrier — whose /proc cmdline embeds the script
+// text verbatim, pattern included — can never self-match. `[x]` is
+// a regex matching exactly the literal `x`, so the rewritten pattern
+// accepts the same language for real target processes, but the
+// carrier's literal `[x]foo` text no longer satisfies it. Without
+// this every `pgrep -f` probe is vacuously green regardless of the
+// guest's truth — proven on the void-xfce run 20270102-104922, where
+// session-user reported rc=0 while the framebuffer showed the
+// lightdm greeter. Alternatives not starting with an alphanumeric
+// are left untouched (none today — all are process-name literals).
+func pgrepSelfSafe(pat string) string {
+	alts := strings.Split(pat, "|")
+	for i, a := range alts {
+		if len(a) == 0 {
+			continue
+		}
+		if c := a[0]; c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' {
+			alts[i] = "[" + a[:1] + "]" + a[1:]
+		}
+	}
+	return strings.Join(alts, "|")
+}
+
+// deProcPatternSafe is deProcPattern in carrier-proof form — the
+// only form pgrep probes may consume.
+var deProcPatternSafe = pgrepSelfSafe(deProcPattern)
+
 var desktopChecks = []envCheck{
-	{"dm-running", `systemctl is-active gdm gdm3 sddm lightdm lxdm nodm greetd ly emptty slim xdm 2>/dev/null | grep -q active || pgrep -f "gdm|sddm|lightdm|lxdm|greetd|nodm|entrance|emptty" >/dev/null 2>&1`},
+	{"dm-running", `systemctl is-active gdm gdm3 sddm lightdm lxdm nodm greetd ly emptty slim xdm 2>/dev/null | grep -q active || pgrep -f "` + pgrepSelfSafe("gdm|sddm|lightdm|lxdm|greetd|nodm|entrance|emptty") + `" >/dev/null 2>&1`},
 	{"session-up", `loginctl list-sessions --no-legend 2>/dev/null | grep -q . || who 2>/dev/null | grep -q . || last -1 2>/dev/null | grep -qi "still logged in"`},
-	{"de-proc", `pgrep -f "` + deProcPattern + `" >/dev/null 2>&1`},
+	{"de-proc", `pgrep -f "` + deProcPatternSafe + `" >/dev/null 2>&1`},
 	{"dri-device", `ls /dev/dri/card* /dev/drm/* 2>/dev/null | grep -q .`},
 	// §15 a display output is actually CONNECTED (LISA resolution
 	// family): X11 xrandr or the kernel DRM status files — a DM can
@@ -1185,8 +1215,8 @@ var desktopChecks = []envCheck{
 	{"display-out", `xrandr 2>/dev/null | grep -q ' connected' || ` +
 		`{ for s in /sys/class/drm/*/status; do [ -f "$s" ] && grep -q connected "$s" && exit 0; done; exit 1; }`},
 	{"graphical-target", `systemctl get-default 2>/dev/null | grep -q graphical || exit 77`},
-	{"audio", `pgrep -f "pipewire|pulseaudio|wireplumber|sndiod|artsd|esd" >/dev/null 2>&1 || exit 77`},
-	{"vdagent", `pgrep -f "spice-vdagent" >/dev/null 2>&1 || exit 77`},
+	{"audio", `pgrep -f "` + pgrepSelfSafe("pipewire|pulseaudio|wireplumber|sndiod|artsd|esd") + `" >/dev/null 2>&1 || exit 77`},
+	{"vdagent", `pgrep -f "` + pgrepSelfSafe("spice-vdagent") + `" >/dev/null 2>&1 || exit 77`},
 	// §9 the win-apps POSIX mirror: a desktop image with zero
 	// .desktop entries never finished installing apps — menus
 	// and file associations are dead.

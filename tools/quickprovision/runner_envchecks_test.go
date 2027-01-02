@@ -227,6 +227,41 @@ func TestEnvironmentScriptOutputBoundaries(t *testing.T) {
 	}
 }
 
+// pgrep -f probes must measure the guest, not themselves: the
+// battery's own carrier processes embed the probe text in their
+// /proc cmdline, so a naive transport self-matches and every
+// process probe is vacuously green (void-xfce run 20270102-104922:
+// session-user rc=0 while the framebuffer showed the greeter).
+// Executed the way production ssh rides it — the script on stdin,
+// no argv carrier — a probe for a process that does not exist
+// MUST come back rc=1.
+func TestEnvironmentScriptPgrepHonesty(t *testing.T) {
+	if _, err := exec.LookPath("pgrep"); err != nil {
+		t.Skip("pgrep unavailable")
+	}
+	plan := []envCheck{
+		{"no-such-proc", `pgrep -f "qzz-nonexistent-proc-9f3a" >/dev/null 2>&1`},
+		{"real-proc", `pgrep -f "` + pgrepSelfSafe("sh|bash") + `" >/dev/null 2>&1`},
+	}
+	cmd := exec.Command("sh")
+	cmd.Stdin = strings.NewReader(envScript(plan))
+	b, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := parseProbeOut(string(b))
+	if len(rows) != 2 {
+		t.Fatalf("missing rows: %q", b)
+	}
+	if rows[0].RC != 1 {
+		t.Fatalf("nonexistent process must probe rc=1 (vacuous-green regression), got rc=%d out=%q",
+			rows[0].RC, rows[0].Out)
+	}
+	if rows[1].RC != 0 {
+		t.Fatalf("the battery shell itself must match the real-proc control, got rc=%d", rows[1].RC)
+	}
+}
+
 func TestEnvironmentCommandDialect(t *testing.T) {
 	checks := []envCheck{{"skip", "exit /b 77"}}
 	win := environmentCommand(checks, "windows")
@@ -326,8 +361,17 @@ func TestParseProbeOut(t *testing.T) {
 func TestEnvScriptMarkers(t *testing.T) {
 	checks := []envCheck{{"a", `echo hi`}, {"b", `ls "it's"`}}
 	s := envScript(checks)
-	if !strings.Contains(s, "probe a sh -c '") {
-		t.Fatalf("script missing probe marker: %s", s)
+	if !strings.Contains(s, "probe a 'echo hi'") {
+		t.Fatalf("script missing probe row: %s", s)
+	}
+	// The probe body must ride the eval transport — a bare
+	// `sh -c '<script>'` embedding would put the pattern text in
+	// the carrier's /proc cmdline and self-match every pgrep -f.
+	if strings.Contains(s, "probe a sh -c") {
+		t.Fatalf("probe regressed to the self-matching carrier: %s", s)
+	}
+	if !strings.Contains(s, `eval "$QPEV_SCRIPT"`) {
+		t.Fatalf("probe lost the eval transport: %s", s)
 	}
 	// The embedded single quote must be splice-escaped ('\''), not
 	// left bare to break the wrapping quote.
@@ -1429,19 +1473,63 @@ func TestSessionUserCheckGating(t *testing.T) {
 		t.Fatal("no identity user — nothing to discriminate")
 	}
 	// de-proc must keep the shared pattern — the extraction into
-	// deProcPattern must not have broken the battery row.
+	// deProcPattern must not have broken the battery row. The
+	// carrier-proof spelling brackets the first letter, so the
+	// literal text is [g]nome-shell.
 	r := &runCtx{p: mk("ubuntu", "desktop", false, "dev")}
 	found := false
 	chks, _ := r.envPlanFor()
 	for _, c := range chks {
 		if c.id == "de-proc" {
 			found = true
-			if !strings.Contains(c.sh, "gnome-shell") {
-				t.Fatalf("de-proc lost its pattern: %s", c.sh)
+			if !strings.Contains(c.sh, "[g]nome-shell") {
+				t.Fatalf("de-proc lost its carrier-proof pattern: %s", c.sh)
 			}
 		}
 	}
 	if !found {
 		t.Fatal("desktop battery lost de-proc")
+	}
+}
+
+// pgrepSelfSafe must rewrite alternations into the carrier-proof
+// form without changing the accepted language: [x] matches exactly
+// the literal x, so real target names still match while the probe's
+// own `sh -c` cmdline — which embeds the script text verbatim —
+// no longer does. Proven necessary on the void-xfce real-boot run
+// 20270102-104922: session-user greenlit rc=0 while the framebuffer
+// showed the lightdm greeter.
+func TestPgrepSelfSafe(t *testing.T) {
+	got := pgrepSelfSafe("xfce4-session|Xorg|dde-")
+	want := "[x]fce4-session|[X]org|[d]de-"
+	if got != want {
+		t.Fatalf("rewrite mismatch:\n got %q\nwant %q", got, want)
+	}
+	// Language preservation: the rewritten regex must still match
+	// the bare process names it targets.
+	for _, target := range []string{"xfce4-session", "Xorg", "dde-lock"} {
+		re := regexp.MustCompile(pgrepSelfSafe("xfce4-session|Xorg|dde-"))
+		if !re.MatchString(target) {
+			t.Fatalf("safe pattern no longer matches target %q", target)
+		}
+	}
+	// Carrier rejection: the literal text of a probe wrapper —
+	// `sh -c 'pgrep -u "dev" -f "<pattern>" ...'` — must NOT match,
+	// or pgrep -f self-matches and the probe is vacuously green.
+	re := regexp.MustCompile(pgrepSelfSafe(deProcPattern))
+	carrier := `sh -c 'pgrep -u "dev" -f "` + deProcPatternSafe + `" >/dev/null 2>&1'`
+	if re.MatchString(carrier) {
+		t.Fatal("carrier text still self-matches the safe pattern")
+	}
+	// And the unsafeguarded form WOULD have matched it — the bug
+	// this guards against, asserted so a future simplification
+	// cannot silently reintroduce it.
+	unsafe := regexp.MustCompile(deProcPattern)
+	if !unsafe.MatchString(`sh -c 'pgrep -f "xfce4-session"'`) {
+		t.Fatal("test premise broken: bare pattern must self-match carrier text")
+	}
+	// Empty and non-alphanumeric alternatives survive untouched.
+	if got := pgrepSelfSafe("|weston"); got != "|[w]eston" {
+		t.Fatalf("empty alternative mangled: %q", got)
 	}
 }
