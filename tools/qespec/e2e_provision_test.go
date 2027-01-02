@@ -2741,7 +2741,14 @@ func stashProvisionArtifacts(work, dest string, includeLogs bool) int {
 			base == "guest-evidence.json" ||
 			base == "events.jsonl" || base == "state.json" ||
 			strings.HasSuffix(base, ".events.jsonl")
-		if !keep && includeLogs && (base == "serial.log" || base == "launch.log") {
+		// The desktop lane's terminal proof is the frame itself — a
+		// pass without the pixels is belief, not evidence (DP-02).
+		// screen-final rides every package; the probe comparison frame
+		// joins on failure like the logs.
+		if base == "screen-final.ppm" {
+			keep = true
+		}
+		if !keep && includeLogs && (base == "serial.log" || base == "launch.log" || base == "screen-probe.ppm") {
 			keep = true
 		}
 		if !keep {
