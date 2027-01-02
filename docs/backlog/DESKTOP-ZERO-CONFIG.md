@@ -323,3 +323,43 @@ DP-07/08 — continuous, por edición
   no de provisioning
 - No es personalización del escritorio — zero-config significa defaults
   opinioned correctos, no opciones
+
+## Campaña de validación por familias (2027-01-02) — resultados reales
+
+Tras la validación zeroflow de xubuntu, campaña local secuencial de
+los 6 casos restantes de la lane desktop nightly (void-xfce,
+lubuntu-2404, linuxmint, zorin, ubuntu-mate-current, ubuntu-desktop)
+con evidencia visual por familia.
+
+### void-xfce (void-xbps) — ⚠️ CHECKS VERDES, PÍXELES GREETER
+
+Pipeline completo en 27min, `fail: 0` en 233 envchecks incluyendo
+dm-running/session-up/de-proc/de-apps/**session-user rc=0** — pero el
+frame final es **el greeter de lightdm pidiendo password** (blackPct
+90.6), no un escritorio. La verificación automatizada y la evidencia
+visual se contradicen — exactamente el tipo de fallo que session-user
+debía imposibilitar. Hipótesis ordenadas:
+
+1. **Artefacto de primer boot**: lightdm arranca en el primer arranque
+   del sistema instalado ANTES de que provision escriba la config de
+   autologin; el restart mid-boot (svcRestartByMgr) es silencioso
+   (`_, _, _`) — si falla en runit, el greeter pre-config persiste en
+   ese boot pero el boot SIGUIENTE (el que ve el usuario) sí entra
+   directo. Experimento decisivo pendiente: boot del sellado ×2.
+2. **Sesión xfce en crash-loop**: la sesión autologin arranca (los
+   checks la vieron viva) y muere antes del screendump — lightdm
+   respawnea greeter. En void xfce necesita dbus+elogind+polkitd
+   activos (void-linux/void-mklive#371); si convergen tarde la sesión
+   es frágil.
+3. **PAM/sesión void-específico**: pam_turnstile/elogind en el stack
+   lightdm-autologin de void — posible fallo silencioso de sesión.
+
+Acciones derivadas:
+- [ ] El restart del DM no puede ser silencioso: registrar rc/output
+  en el evento provision.desktop (hoy es invisible)
+- [ ] session-user necesita cross-check con píxeles: si el frame es
+  greeter-like y session-user pasó, uno de los dos miente — emitir
+  discrepancia explícita en vez de PASS mudo
+- [ ] void-xfce: experimento boot-del-sellado (¿el usuario final ve
+  escritorio o greeter?) — decide si es artefacto de medida o fallo
+  real de la visión para esta familia
