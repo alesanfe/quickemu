@@ -177,8 +177,16 @@ func (r *runCtx) envPlanFor() ([]envCheck, string) {
 				`readlink /etc/localtime 2>/dev/null | grep -qi "` + tz + `"`})
 	}
 	if r.p.Identity.Autologin {
+		// [Aa]utologin: sddm's drop-in section header is the
+		// capitalized `[Autologin]` (with bare `User=`/`Session=`
+		// keys — no lowercase autologin text anywhere), while every
+		// other DM spells the key lowercase. A lowercase-only
+		// catch-all false-failed sddm guests with rc=2 — proven on
+		// the lubuntu-2404 real-boot run 20270102-111230, where the
+		// desktop session was live (session-user green) and the
+		// check still red.
 		checks = append(checks, envCheck{"autologin-conf",
-			`grep -rqsE "AutomaticLoginEnable *= *(T|t)rue|AutomaticLogin *=|autologin" /etc/gdm3 /etc/gdm /etc/sddm.conf /etc/sddm.conf.d /etc/lightdm /etc/nodm.conf /etc/greetd /etc/lxdm /etc/ly /etc/sysconfig 2>/dev/null`})
+			`grep -rqsE "AutomaticLoginEnable *= *(T|t)rue|AutomaticLogin *=|[Aa]utologin" /etc/gdm3 /etc/gdm /etc/sddm.conf /etc/sddm.conf.d /etc/lightdm /etc/nodm.conf /etc/greetd /etc/lxdm /etc/ly /etc/sysconfig 2>/dev/null`})
 		// session-user is the greeter-vs-session discriminator:
 		// desktopChecks' session-up passes on ANY session — the
 		// greeter's own included — so a box sitting at the login
