@@ -391,3 +391,28 @@ El único fallo de aceptación era autologin-conf rc=2 — bug del check
 (no matcheaba la sección `[Autologin]` capitalizada de sddm) corregido
 en 4545e5a8; los píxeles ya mostraban escritorio LXQt vivo con sesión
 del usuario provisionado. Revalidación en cola al final de la campaña.
+
+### zorin 17 core64 (ubiquity-preseed) — ✅ DESKTOP VERIFICADO
+
+Batería desktop completa verde (autologin-conf + session-user rc=0) y
+frame final con el escritorio GNOME de zorin vivo — la welcome tour
+corriendo en sesión de usuario. Reds residuales: fw-active (verdad de
+plataforma ubuntu-family, calibración pendiente) y **pm-refresh** —
+`apt-get update` falló contra los repos vivos (zorinos.com). No
+bloquea la visión desktop pero es evidencia a vigilar: si es sistemático
+(keyring/sources rotos out-of-box en zorin 17.3) es un defecto real
+del sellado, no solo flaky de red. La evidencia mínima por check
+(solo rc, sin stdout) hace este post-mortem más ciego de lo necesario
+— candidato a enriquecer guest-evidence con el output de los checks
+fallidos.
+
+### Aprendizaje operativo de la campaña
+
+- El token ONLY matchea por nombre-caso, provider Y FAMILIA — lanzar
+  `linuxmint`/`zorin` sin QESPEC_PROVISION_FAMILY=1 barre TODAS las
+  filas de la familia (39 mint, 12 zorin). Corregido en el batch tras
+  detectarlo en la fila mint nº2.
+- El pipeline crea inicialmente el rundir bajo el nombre sin edición
+  (zorin-17/) mientras quickget trabaja en zorin-17-core64/ — los
+  events tempranos van al dir equivocado; el estado real hay que
+  buscarlo en el dir con edición. Paper-cut de observabilidad.
