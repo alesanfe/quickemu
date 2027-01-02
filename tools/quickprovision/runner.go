@@ -414,6 +414,11 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM, deleteVM bool, pri
 		if r.confPath != "" &&
 			!strings.HasPrefix(r.confPath, r.vmDir+string(os.PathSeparator)) {
 			os.Remove(r.confPath)
+			// The adjacent first-boot profile quickget generated
+			// describes a VM that no longer exists — leak it and a
+			// future quickemu launch beside a same-named conf would
+			// drive provisioning against stale identity.
+			os.Remove(strings.TrimSuffix(r.confPath, ".conf") + ".provision.toml")
 		}
 	}()
 	// AUT-TOML-001: the profile's content hash travels with the run —
