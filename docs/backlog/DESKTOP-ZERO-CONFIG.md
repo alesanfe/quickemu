@@ -483,6 +483,23 @@ de argumentos — lightdm mantiene X11-first (el pin fiable en su
 familia de DEs), sddm mantiene wayland-first. Validado contra el
 layout real de void. Revalidación end-to-end encadenada en la lane.
 
+### kubuntu-24.04.5 — instalación casper-clone no arranca: grub sin /boot (2027-01-02 tramo 4)
+
+El clone completa (grub.cfg existe y contiene vmlinuz — los checks
+del install pasan), grub-install reporta `Installation finished.
+No error reported` con flags x86_64-efi + --removable --no-nvram,
+pero el boot UEFI cae al prompt mínimo de GRUB 2.12 con
+`error: file '/boot/' not found` — el core de grub carga desde el
+ESP pero no puede leer la partición rootfs. Frame en vivo capturado:
+pantalla de texto GNU GRUB minimal BASH-like. wait-ssh timeoutea
+porque el sistema nunca boota — evidencia concluyente, no flaky-ssh.
+
+Puzle: lubuntu-24.04 usa EL MISMO mecanismo casper-clone con los
+mismos flags y bootó perfectamente. Hipótesis abiertas: (a) flake
+de grub-install/chroot, (b) contenido específico de kubuntu 24.04.5,
+(c) carrera en el umount/regeneración del initrd. Necesita retry +
+comparación de serials — item de follow-up tras la lane.
+
 ### ubuntu-desktop — cierre del episodio retry (2027-01-02 tramo 2)
 
 El retry completó end-to-end VERDE: escritorio GNOME vivo validado
