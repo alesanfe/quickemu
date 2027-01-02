@@ -264,6 +264,22 @@ tiene que saber que quickprovision existe.
 > state.json. Lección ya aplicada: el flujo zero-config exige preflight
 > local real-boot antes de evidencia CI — los unit tests del gate no
 > ejercitaban la composición quickget→quickprovision→quickemu.
+>
+> **Nota de estado 2027-01-02 mediodía — LA VISIÓN ES REAL:** validación
+> del flujo de usuario literal en `/tmp/zeroflow` — exactamente dos
+> comandos: `quickget xubuntu 24.04` (descarga + verifica sha256 +
+> escribe conf y provision.toml) y `quickemu --vm xubuntu-24.04.conf`
+> (drive auto-enganchado con pin --conf → install desatendido →
+> autologin → verificación → seal → boot de la VM sellada). Frame final
+> capturado: escritorio xfce completamente renderizado — panel con hora
+> correcta, iconos Trash/File System/Home, sesión del usuario del perfil
+> y update-notifier corriendo (servicios de sesión vivos). 12/12 pasos,
+> run.completed, artefactos sellados con sha256. Los envchecks fw-active/
+> power-s3/power-freeze rojos son hechos de plataforma calibrados — el
+> pipeline los tolera correctamente como evidencia. La campaña DP-01…06
+> queda demostrada end-to-end en la familia ubuntu-desktop-autoinstall;
+> la generalización a otras familias es el trabajo de evidencia nightly
+> que queda (DP-05).
 
 
 ## DP-07 — Windows desktop
