@@ -495,10 +495,29 @@ pantalla de texto GNU GRUB minimal BASH-like. wait-ssh timeoutea
 porque el sistema nunca boota — evidencia concluyente, no flaky-ssh.
 
 Puzle: lubuntu-24.04 usa EL MISMO mecanismo casper-clone con los
-mismos flags y bootó perfectamente. Hipótesis abiertas: (a) flake
-de grub-install/chroot, (b) contenido específico de kubuntu 24.04.5,
-(c) carrera en el umount/regeneración del initrd. Necesita retry +
-comparación de serials — item de follow-up tras la lane.
+mismos flags y bootó perfectamente.
+
+**ROOT CAUSE capturado en vivo vía sendkey al grub prompt** (la VM
+quedó idle en wait-ssh — interrogar grub directamente era gratis):
+- `ls` muestra (hd0) (hd0,gpt2) (hd0,gpt1) (cd0) — devices visibles
+- `ls (hd0,gpt2)/` lista el rootfs PERFECTAMENTE (boot/ etc/ home/…)
+  — el filesystem es legible, no hay corrupción
+- `echo $prefix` → **(hd0,gpt1)/boot/grub** — el prefix embebido
+  apunta a gpt1 = LA ESP (fat32), donde no hay /boot/grub — de ahí
+  el `error: file '/boot/' not found`
+
+grub-install --removable embedió un prefix device-based al dispositivo
+INCORRECTO (la ESP en vez del rootfs) — el patrón clásico de grub-probe
+resolviendo mal el device dentro del chroot bind-mounted del instalador.
+No es flake de contenido: el estado es determinista una vez escrito.
+Si el retry reproduce el mismo prefix roto → bug determinista del
+mecanismo casper-clone en kubuntu (¿por qué lubuntu escapó? — pendiente
+comparar: ¿mismo prefix roto pero la numeración de particiones difiere?).
+
+Fix probable del mecanismo: escribir en la ESP el stub estándar ubuntu
+/boot/efi/EFI/ubuntu/grub.cfg (o EFI/BOOT/grub.cfg) que haga
+search --fs-uuid + configfile al grub.cfg real — inmune al device
+prefix. Item de follow-up con el retry encadenado en la lane.
 
 ### ubuntu-desktop — cierre del episodio retry (2027-01-02 tramo 2)
 
