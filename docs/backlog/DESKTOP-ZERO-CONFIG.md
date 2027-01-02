@@ -192,7 +192,14 @@ validación desktop es plan-level.
   instalación ISO real + verificación DP-02 completa
 - [ ] **DP-05.2** Automatización de shards: la matriz ~100 casos corre
   completa repartida en noches sin intervención manual (hoy shard es
-  input manual del workflow)
+  input manual del workflow).
+  **Dimensionado 2027-01-02:** ~100 casos × 20-40min/fila ≈ 33-66h de
+  cómputo por sweep completo; a 360min/noche de presupuesto son 6-11
+  noches por sweep (cobertura total semanal-bisemanal). Diseño natural:
+  extender la rotación a shards generados (night-of-year mod N) en vez
+  del fichero manual — requiere primero datos reales de coste por fila
+  de la lane desktop (los installs desktop KVM observados: ~25-35min
+  local, TCG en runner GH probablemente 1.5-2x)
 - [ ] **DP-05.3** Presupuesto de tiempo: TCG hace una fila desktop de
   ~30-60min — decidir KVM-only para lane desktop y requisitos de
   runner self-hosted
@@ -220,11 +227,19 @@ tiene que saber que quickprovision existe.
 - [x] **DP-06.3** First-boot integration: quickemu detecta conf creado
   por quickget sin provisionar y arranca el pipeline en el primer
   boot automáticamente (flag conf `provision=auto`)
-- [ ] **DP-06.4** quickgui one-click: descargar → barra de progreso
+- [ ] **DP-06.4** quickgui one-click (FUERA DE ESTE REPO — quickgui es
+  proyecto separado; lo que este repo ya expone: journal v1 consumible,
+  eventos JSONL, per-file progress): descargar → barra de progreso
   del pipeline (consume el journal v1) → la VM se abre en el
   escritorio al terminar
-- [ ] **DP-06.5** Modo `--desktop` sugar: `quickget ubuntu-desktop
-  --desktop` = todo lo anterior con defaults opinionated
+- [x] **DP-06.5** (CERRADO como redundante 2027-01-02: el flujo
+  zero-config YA existe sin flag — `quickget xubuntu 24.04` escribe
+  el perfil para cualquier caso unattended-capable y quickemu
+  auto-conduce; para OSes desktop-default (ubuntu, xubuntu, mint…)
+  no hay edición que seleccionar, y para los que la tienen la edición
+  es input explícito del usuario de todos modos. Un flag `--desktop`
+  sería azúcar sobre azúcar)
+  ~~Modo `--desktop` sugar~~
 
 > **Nota de estado 2027-01-01 noche:** DP-06.3 IMPLEMENTADO en la misma
 > sesión — quickget escribe `<confbase>.provision.toml` vía el sibling
