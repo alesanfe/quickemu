@@ -146,6 +146,16 @@ var envFailByOS = map[string][]string{
 	"ubuntustudio":  {"fw-active", "power-s3"},
 	"edubuntu":      {"fw-active", "power-s3"},
 	"ubuntukylin":   {"fw-active", "power-s3"},
+	// Same ubuntu-family platform truths in the derivatives: mint
+	// and zorin ship ufw inactive by design, and the qemu rtc
+	// wakealarm dry-run fails host-side regardless of guest config.
+	// mint reds power-freeze instead of power-s3 — the freeze vs mem
+	// subset of /sys/power/state varies by kernel config, both are
+	// the same host-driven evidence. Real-boot evidence: mint 22.1
+	// (20270102-112806) and zorin 17 (20270102-120818), both with
+	// the desktop session verified green on checks AND pixels.
+	"linuxmint": {"fw-active", "power-freeze"},
+	"zorin":     {"fw-active"},
 }
 
 // envFailByOSRelease scopes excuses to a release prefix of a family —
