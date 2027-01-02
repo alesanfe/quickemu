@@ -379,6 +379,96 @@ Acciones derivadas:
 - [ ] Validación formal del fix: lubuntu-reval en la lane corriente ya
   ejercita los checks honestos (compila el árbol actual)
 
+### ubuntu-mate-current (ubuntu-desktop-autoinstall) — ✅ VERIFICADO (rc=0)
+
+73min end-to-end. 233/233 envchecks complete, fail=2 — los dos son
+exactamente fw-active+power-s3, las verdades de plataforma ubuntu ya
+calibradas (el harness las tolera: rc=0 formal). Batería desktop toda
+verde: dm-running/session-up/de-proc/de-apps/autologin-conf/session-user.
+Frame final: escritorio MATE completamente vivo — panel con hora
+correcta, icono "dev's Home" (la sesión del usuario provisionado),
+update-notifier ofreciendo upgrade en sesión — evidencia visual
+completa en /tmp/frames/ubuntu-mate-current.png.
+
+### ubuntu-desktop (ubuntu-desktop-autoinstall) — ⚠️ crash FLAKY del instalador
+
+Boot 1: el ubuntu-desktop-bootstrap (flutter) crasheó a los [533s] de
+kernel — estado ERROR en subiquity durante apply_autoinstall_config
+(Mirror/Filesystem), pantalla modal "Something went wrong" + apport
+"System program problem detected" — la instalación nunca arrancó
+(disco vacío). El pipeline esperó en await-install ~40min hasta que se
+mató el qemu manualmente. Análisis del seed: el autoinstall YAML es
+idéntico al de xubuntu (que completó end-to-end) salvo identidad —
+el crash NO es de configuración. Al matar qemu la lógica de resilencia
+respawneó el install — y el boot 2 pasó el punto del crash sin
+problema ([164s] ya en curtin/install, [695s] en unattended-upgrades):
+**fallo flaky del instalador flutter bajo autoinstall, no determinista**.
+Lección de observabilidad: await-install no tenía visibilidad del
+crash — un pipeline esperando 90min ante una pantalla de error modal
+es tiempo quemado; el screendump periódico o la detección de estado
+ERROR en serial debería cortar antes.
+
+### Estado de la lane al cierre del tramo
+
+| familia | mecanismo | veredicto |
+|---|---|---|
+| xubuntu 24.04 | ubuntu-desktop-autoinstall | ✅ escritorio xfce verificado (sesión anterior) |
+| void-xfce | void-xbps | ❌ **FALLO REAL CONFIRMADO** — greeter permanente en boot1 Y boot2 del boot fiel-quickemu; session-user honesto rc=1; autologin no funciona pese a config escrita |
+| lubuntu-2404 | casper-clone | ✅ VERIFICADO FORMAL+HONESTO rc=0 (20270102-162527): batería honesta verde (session-user/de-proc/de-apps/autologin-conf rc=0 — fix sddm confirmado en producción), frame LXQt vivo con sesión del usuario dev |
+| linuxmint 22.1 | ubiquity-preseed | ✅ Cinnamon verificado |
+| zorin 17 | ubiquity-preseed | ✅ GNOME verificado |
+| ubuntu-mate | autoinstall | ✅ MATE verificado (rc=0 formal) |
+| ubuntu-desktop | autoinstall | ✅ GNOME verificado en retry — falsonegativo del shape-validator corregido (ca707cba) |
+
+### void-xfce — veredicto final: FALLO REAL del autologin (2027-01-02 tramo 3)
+
+El rerun con batería honesta (post-4c3f1770) dio rc=1 con evidencia
+coherente: `session-user rc=1` (fallo honesto), dm-running/session-up/
+de-proc/de-apps/autologin-conf rc=0 — la config de autologin SE ESCRIBE
+correctamente y lightdm corre, pero la sesión del usuario nunca se
+establece. El frame del run: 90.7% negro — greeter.
+
+El experimento decisivo descartó el artefacto de primer boot: el disco
+sellado bootado dos veces EXACTAMENTE como lo haría el usuario
+(`QE_PROVISION=off quickemu --vm <conf>` — los intentos qemu hand-rolled
+fallaron por firmware: SeaBIOS no arranca un disco UEFI, y OVMF
+mismatch crasheaba cargando el bootloader — lección: los experimentos
+de boot deben usar el propio quickemu). Resultado: boot1 Y boot2
+muestran el mismo greeter lightdm pidiendo password (frame 1280x800,
+90.7% negro, usuario "dev" preseleccionado). **El greeter es el estado
+permanente — void-xfce NO cumple la visión zero-config hoy.**
+
+Hipótesis de raíz ordenadas (sin evidencia in-guest directa — el
+diagnóstico serial/qga quedó fuera de alcance del tramo):
+1. **void's lightdm no lee lightdm.conf.d** — la receta void-específica
+   documentada escribe autologin-user en lightdm.conf DIRECTO; si el
+   paquete void no incluye el dropin dir, nuestra config es correcta
+   pero nunca se lee (autologin-conf rc=0 mide existencia del archivo,
+   no que lightdm la haya cargado — gap de medición real)
+2. autologin-session no pineado a xfce en el dropin de void
+3. PAM/elogind ordering en runit — improbable: el greeter SALE, así que
+   dbus/elogind/lightdm arrancan bien
+
+El fix probable: escribir también/directamente en
+/etc/lightdm/lightdm.conf en void (o ambos) + verificación post-write
+de que lightdm parsea la config. Necesita evidencia in-guest
+(lightdm --show-config o logs) — item de follow-up.
+
+### ubuntu-desktop — cierre del episodio retry (2027-01-02 tramo 2)
+
+El retry completó end-to-end VERDE: escritorio GNOME vivo validado
+visualmente (welcome app en sesión de usuario, dock, hora correcta —
+frame en artifacts/TestProvisionRunE2E-ubuntu-desktop-20270102-160600).
+El caso reportó rc=1 pese a ello: el merge first+resume del harness
+(diseñado para conservar la historia pre-rewind) carrya launch-install
+dos veces — y el shape-validator, que prohíbe duplicados en un pipeline
+single-attempt, rechazó la forma que el propio harness había construido.
+Auto-contradicción del harness, no fallo del pipeline. Fix ca707cba:
+dedupeResumedSteps colapsa los duplicados SOLO cuando hubo merge de
+retry (última ocurrencia = ejecución autoritativa); el contrato estricto
+se mantiene para runs single-attempt. Test TestDedupeResumedSteps pinea
+la secuencia real del incidente.
+
 ### rocky-cloud CI (53280061617) — ✅ REPIN VALIDADO en amd64
 
 El primer run con código sano confirma la reparación de los mirrors:
