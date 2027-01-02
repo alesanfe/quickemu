@@ -139,9 +139,25 @@ mucho más profundo de lo que el backlog asumió al escribirse:
 3. **Calibración pendiente** — los veredictos nuevos de DP-02
    (screen-static, input probe) aterrizan como evidencia hasta que el
    nightly acumule frames para promoverlos a fallo duro.
-4. **La verificación gráfica no se ha ejercido NUNCA en CI** — la lane
-   desktop de DP-05.1 es la primera corrida real; esperar sorpresas
-   las primeras noches.
+   **Análisis 2027-01-02 (evidencia xubuntu real-boot): el input probe
+   es estructuralmente incapaz de detectar un desktop idle sano** —
+   mouse_move no altera el framebuffer (qemu renderiza el cursor como
+   sprite hardware fuera del screendump) y shift/ctrl solos no cambian
+   píxeles en ningún DE. `inputProbe.identical=true` es lo ESPERADO en
+   un escritorio sano sin foco de entrada — screen-static debe quedar
+   evidence-tier permanentemente, nunca promoverse a hard fail. La
+   liveness autoritativa es guest-side (session-user/de-proc, ambos
+   verdes en el mismo run); la capa visual cubre lo suyo: dark/content/
+   res/render. No invertir en mejores keystrokes — cualquier combo es
+   DE-dependiente y igual de ruidoso.
+4. **La verificación gráfica se ejerció por primera vez el 2027-01-02
+   en el preflight local xubuntu** (run 20270102-090046): 231/233
+   envchecks verdes, session-user/de-proc/de-apps/session-up verifican
+   sesión de usuario real activa, frame capturado no-negro 1280x800 —
+   primer boot real a escritorio verificado de la historia del proyecto.
+   Los dos rojos (fw-active/power-s3) calibrados como hechos de
+   plataforma en envFailByOS. En CI la lane desktop de DP-05.1 aún no
+   ha corrido — esperar sorpresas las primeras noches igualmente.
 
 
 ## DP-04 — Integración de agentes para usabilidad
