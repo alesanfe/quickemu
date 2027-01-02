@@ -51,6 +51,12 @@ func TestCasperScriptInvariants(t *testing.T) {
 		"update-initramfs -c -k \"$KVER\"",
 		"[ -s \"/boot/initrd.img-$KVER\" ]",
 		"live-boot|live-config|live-tools",
+		// installer-prompt packages (kubuntu-installer-prompt) hard-depend
+		// on the calamares settings — purging calamares without them breaks
+		// the dependency tree and apt --fix-broken reinstalls the whole live
+		// installer stack, which then autostarts its welcome window inside
+		// the provisioned desktop session (kubuntu-24.04.5 evidence).
+		"installer-prompt",
 		"authorized_keys", "console=ttyS0",
 		"qemu-guest-agent",
 		// ESP chainload stubs: the embedded grub prefix can point at

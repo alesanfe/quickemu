@@ -325,7 +325,14 @@ set -ex
 # rebuild — the casper hook must be gone so the real boot doesn't go
 # hunting for install media. dpkg --purge works offline; apt is only
 # used afterwards for the networked package install.
-for pkg in $(dpkg -l | awk '/^ii/ && $2 ~ /^(casper|ubiquity|calamares|oem-config|live-boot|live-config|live-tools|toram)/ {print $2}'); do
+# The *-installer-prompt packages (kubuntu-installer-prompt et al.)
+# hard-depend on the calamares settings: leaving them installed breaks
+# the dependency tree at the first apt pass, and apt --fix-broken then
+# "heals" it by reinstalling calamares + its settings — so the live
+# installer welcome autostarts inside the provisioned desktop session.
+# Purging the prompts in the same pass keeps the tree consistent and
+# the de-live complete.
+for pkg in $(dpkg -l | awk '/^ii/ && ($2 ~ /^(casper|ubiquity|calamares|oem-config|live-boot|live-config|live-tools|toram)/ || $2 ~ /installer-prompt/) {print $2}'); do
   dpkg --purge --force-depends "$pkg" || true
 done
 # uid-999 live-session user (named 'ubuntu' on every flavour).
