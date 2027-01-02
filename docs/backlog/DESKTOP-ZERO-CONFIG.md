@@ -204,6 +204,23 @@ tiene que saber que quickprovision existe.
 > primer boot (sin state completed) y conduce el pipeline con stdio
 > passthrough, cayendo al boot normal al completar. Escape hatch:
 > `QE_PROVISION=off`. Gate exhaustivamente testeado (6 escenarios).
+>
+> **Nota de estado 2027-01-02 mañana — bug de recursión (commit
+> 1d30948d):** el preflight local xubuntu destapó la interacción fatal
+> de DP-06.1+DP-06.3 en su primer arranque real: quickget escribe el
+> provision.toml en acquire → launch-install spawnea quickemu → quickemu
+> ve el perfil adyacente y auto-conduce un NUEVO quickprovision →
+> recursión infinita con ciclo de ~8min, cada nivel re-adquiriendo la
+> ISO un directorio más profundo (14GB antes de matarla). El misterioso
+> SIGTERM a los 5min del run rocky-cloud 53271082235 y los runs CI
+> eternos eran este bug — afecta a TODOS los casos unattended-capable,
+> no solo desktop. Fixes: (1) quickprovision inocula su árbol con
+> QE_PROVISION=off desde main; (2) `run --conf` pinea el target exacto
+> en vez del scan newest-conf de findVMConf (que en un dir multi-VM
+> provisiona la VM equivocada); el pin sobrevive al resume vía
+> state.json. Lección ya aplicada: el flujo zero-config exige preflight
+> local real-boot antes de evidencia CI — los unit tests del gate no
+> ejercitaban la composición quickget→quickprovision→quickemu.
 
 
 ## DP-07 — Windows desktop
