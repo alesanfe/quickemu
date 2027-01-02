@@ -38,8 +38,8 @@ func TestDriveFirstBootProvision(t *testing.T) {
 	if rc, driven := driveFirstBootProvision(); !driven || rc != 0 {
 		t.Fatalf("profile + no state must drive: rc=%d driven=%v", rc, driven)
 	}
-	if len(ranWith) != 3 || ranWith[1] != profilePath || ranWith[2] != vd {
-		t.Fatalf("drive args = %v, want profile+vmDir", ranWith)
+	if len(ranWith) != 3 || ranWith[1] != profilePath || ranWith[2] != cli.vmConf {
+		t.Fatalf("drive args = %v, want profile+confPath", ranWith)
 	}
 
 	// 3. Failure rc propagates — the launch must NOT continue into a

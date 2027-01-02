@@ -25,7 +25,20 @@ import (
 )
 
 func main() {
+	inoculateAutoProvision()
 	os.Exit(dispatch(qelib.NormArgs(os.Args)))
+}
+
+// inoculateAutoProvision marks the whole process tree as
+// provisioner-driven: quickemu's first-boot auto-provisioning gate
+// (DP-06.3) must never fire for quickemu instances quickprovision
+// itself spawns — the launcher IS the provisioner. Without this the
+// launch-install spawn re-drives quickprovision recursively: observed
+// live as an 8-minute cycle of nested runs, each re-acquiring the
+// ISO one directory level deeper. Forced unconditionally — a stray
+// non-"off" value in the environment would re-open the recursion.
+func inoculateAutoProvision() {
+	os.Setenv("QE_PROVISION", "off")
 }
 
 func dispatch(args []string) int {
@@ -78,6 +91,8 @@ Usage:
   quickprovision validate --profile <file.toml> Validate a profile; coded issues (v1 envelope, exit 1 when invalid)
   quickprovision run    --profile <file.toml>   Execute a run; JSONL events on stdout
                    [--dir <workdir>]         where quickget places the VM (default: .)
+                   [--conf <vm.conf>]        pin the exact install-target conf
+                                             (default: newest conf in workdir)
                    [--keep]                  leave the VM running on failure
                    [--delete-vm]             delete the VM dir+conf when the run
                                              ends (created VMs only — CI/matrix)
@@ -418,6 +433,11 @@ func cmdRun(args []string) int {
 				"--attach borrows the user's VM — --delete-vm would destroy it")
 			return 2
 		}
+		if flag(args, "--conf", "") != "" {
+			emitErr("BAD_ARGS",
+				"--attach already pins its target — --conf is redundant")
+			return 2
+		}
 		return runAttach(p, filepath.Dir(abs), dir, attachArg, hasFlag(args, "--keep"))
 	}
 	if hasFlag(args, "--keep") && hasFlag(args, "--delete-vm") {
@@ -425,12 +445,34 @@ func cmdRun(args []string) int {
 			"--keep (leave the VM running on failure) and --delete-vm are mutually exclusive")
 		return 2
 	}
+	// --conf pins the exact install target — without it the run binds
+	// the newest conf in the workdir, which is the wrong lottery when
+	// the dir holds several VMs (zero-config first-boot drive).
+	pinConf := flag(args, "--conf", "")
+	if pinConf != "" {
+		if hasFlag(args, "--delete-vm") {
+			emitErr("BAD_ARGS",
+				"--conf borrows the user's VM — --delete-vm would destroy it")
+			return 2
+		}
+		if !strings.HasSuffix(pinConf, ".conf") {
+			emitErr("BAD_ARGS", "--conf must name a .conf file")
+			return 2
+		}
+		if st, err := os.Stat(pinConf); err != nil || st.IsDir() {
+			emitErr("BAD_ARGS", "--conf: no such conf: "+pinConf)
+			return 2
+		}
+		if absConf, err := filepath.Abs(pinConf); err == nil {
+			pinConf = absConf
+		}
+	}
 	if _, err := pickProvider(p); err != nil {
 		emitErr("NO_PROVIDER", err.Error())
 		return 1
 	}
 	return run(p, filepath.Dir(abs), dir,
-		hasFlag(args, "--keep"), hasFlag(args, "--delete-vm"))
+		hasFlag(args, "--keep"), hasFlag(args, "--delete-vm"), pinConf)
 }
 
 func cmdStatus(args []string) int {

@@ -188,8 +188,8 @@ func hasPostRebootChecks(p *Profile) bool {
 
 // run executes the pipeline. Errors are reported via run.failed +
 // opFail; cancel is checked at every step boundary.
-func run(p *Profile, profileDir, workdir string, keepVM, deleteVM bool) int {
-	return runSteps(p, profileDir, workdir, keepVM, deleteVM, nil, nil)
+func run(p *Profile, profileDir, workdir string, keepVM, deleteVM bool, pinConf string) int {
+	return runSteps(p, profileDir, workdir, keepVM, deleteVM, nil, nil, pinConf)
 }
 
 // runState is the resume checkpoint — persisted to the artifacts dir
@@ -371,7 +371,7 @@ func (r *runCtx) resumeSeedServer(prior *runState) {
 // set, the run keeps its id, artifacts, key and SSH port, and the loop
 // starts at the first step that never completed. provOverride, when
 // set, replaces the profile's inferred provider (attach runs).
-func runSteps(p *Profile, profileDir, workdir string, keepVM, deleteVM bool, prior *runState, provOverride provider) (rc int) {
+func runSteps(p *Profile, profileDir, workdir string, keepVM, deleteVM bool, prior *runState, provOverride provider, pinConf ...string) (rc int) {
 	prov, err := pickProvider(p)
 	if provOverride != nil {
 		prov, err = provOverride, nil
@@ -473,6 +473,26 @@ func runSteps(p *Profile, profileDir, workdir string, keepVM, deleteVM bool, pri
 		// --attach pins the exact VM the flag named — findVMConf
 		// would otherwise pick the newest conf in the dir.
 		confPath = ap.confPath
+		vmName = strings.TrimSuffix(filepath.Base(confPath), ".conf")
+		vmDir = deriveVMDir(confPath)
+		ferr = nil
+	}
+	if len(pinConf) > 0 && pinConf[0] != "" && provOverride == nil {
+		// --conf pins the install target exactly — the zero-config
+		// first-boot drive (quickemu DP-06.3) must provision the VM
+		// the user launched, never the newest conf in a workdir that
+		// typically holds several unrelated VMs.
+		confPath = pinConf[0]
+		vmName = strings.TrimSuffix(filepath.Base(confPath), ".conf")
+		vmDir = deriveVMDir(confPath)
+		ferr = nil
+	}
+	if prior != nil && prior.ConfPath != "" && provOverride == nil {
+		// Resume re-pins whatever conf the original run bound to —
+		// state carries it for every run, and findVMConf's newest-conf
+		// scan could land on a different VM if the workdir gained a
+		// conf between the failure and the resume.
+		confPath = prior.ConfPath
 		vmName = strings.TrimSuffix(filepath.Base(confPath), ".conf")
 		vmDir = deriveVMDir(confPath)
 		ferr = nil

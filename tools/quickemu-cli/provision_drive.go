@@ -21,9 +21,11 @@ import (
 // provisionRun seams the pipeline invocation for tests — production
 // execs the sibling with stdio passthrough so the user watches the
 // JSONL event stream exactly as a direct `quickprovision run` would
-// print it.
-var provisionRun = func(qp, profilePath, vmDir string) int {
-	cmd := exec.Command(qp, "run", "--profile", profilePath, "--dir", vmDir)
+// print it. --conf pins the exact VM the user launched: a workdir
+// scan (findVMConf's newest-conf pick) would provision whichever VM
+// happened to be modified last in a dir that typically holds several.
+var provisionRun = func(qp, profilePath, confPath string) int {
+	cmd := exec.Command(qp, "run", "--profile", profilePath, "--conf", confPath)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	cmd.Stdin = os.Stdin
@@ -71,7 +73,7 @@ func driveFirstBootProvision() (int, bool) {
 	}
 	fmt.Println("first boot — unattended install profile detected, driving quickprovision")
 	fmt.Println("(boot interactively instead: QE_PROVISION=off quickemu --vm " + confPath + ")")
-	rc := provisionRun(qp, profilePath, vmdir())
+	rc := provisionRun(qp, profilePath, confPath)
 	if rc != 0 {
 		fmt.Printf("unattended install failed (rc=%d) — evidence under %s; relaunching resumes the pipeline\n",
 			rc, filepath.Join(vmdir(), ".quickprovision"))
