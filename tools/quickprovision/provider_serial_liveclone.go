@@ -1366,6 +1366,18 @@ case "$OSNAME" in
     done
     ;;
 esac
+# fedora defaults GRUB_ENABLE_BLSCFG=true: grub2-mkconfig then emits a
+# config whose ONLY entry is "UEFI Firmware Settings" — the real boot
+# entries are expected as BLS snippets under /boot/loader/entries that
+# the flat live clone does not reliably carry (fedora-43 died here at
+# nogrubentry with both kernels sitting in /boot). Force inline
+# entries so the legacy boot config is self-contained; the key is
+# absent or false already on non-BLS families, so this is inert there.
+if [ -f /etc/default/grub ]; then
+  sed -i 's/^GRUB_ENABLE_BLSCFG=.*/GRUB_ENABLE_BLSCFG=false/' /etc/default/grub
+  grep -q '^GRUB_ENABLE_BLSCFG=' /etc/default/grub || \
+    echo 'GRUB_ENABLE_BLSCFG=false' >> /etc/default/grub
+fi
 (update-grub 2>&1 || grub-mkconfig -o /boot/grub/grub.cfg 2>&1 || \
   grub2-mkconfig -o /boot/grub2/grub.cfg 2>&1 || \
   grub-mkconfig -o /boot/grub2/grub.cfg 2>&1) | tail -5 || true
@@ -1379,12 +1391,29 @@ esac
 # failing here. LABEL=livecloneroot is the deterministic label the
 # pipeline formats the target with, so the root spec needs no
 # device-name or UUID plumbing inside the chroot.
-if [ ! -s /boot/grub/grub.cfg ] && [ ! -s /boot/grub2/grub.cfg ]; then
-  mkdir -p /boot/grub
+# The static fallback must fire not only when no cfg exists at all
+# (deepin immutable) but also when generation produced a cfg with zero
+# linux entries — fedora's blscfg-only output is structurally valid
+# yet boots nothing, and overwriting it with working entries is
+# strictly better than failing nogrubentry. Write both locations: the
+# boot core reads /boot/grub on upstream-layout families but
+# /boot/grub2 on fedora's patched grub2 — the unread copy is inert.
+HASENT=
+for CFG in /boot/grub/grub.cfg /boot/grub2/grub.cfg; do
+  [ -s "$CFG" ] && \
+    grep -qiE '^[[:space:]]*(linux|linuxefi|linux16)[[:space:]]+[^[:space:]]*(vmlinuz|bzimage|kernel|linux|image|zimage)' "$CFG" && \
+    HASENT=1
+done
+if [ -z "$HASENT" ]; then
+  mkdir -p /boot/grub /boot/grub2
   {
     echo 'set default=0'
     echo 'set timeout=5'
-    for K in /boot/vmlinuz-*; do
+    # rescue kernels sort first alphabetically (vmlinuz-0-rescue-* on
+    # fedora) but are the worst default — host-baked dracut images.
+    # Real versioned kernels first, rescue copies last as a fallback.
+    for K in $(ls /boot/vmlinuz-* 2>/dev/null | grep -v -- '-rescue' ; \
+               ls /boot/vmlinuz-*rescue* 2>/dev/null); do
       [ -f "$K" ] || continue
       V=${K##*/vmlinuz-}
       INIR=
@@ -1398,6 +1427,7 @@ if [ ! -s /boot/grub/grub.cfg ] && [ ! -s /boot/grub2/grub.cfg ]; then
       echo '}'
     done
   } > /boot/grub/grub.cfg
+  cp /boot/grub/grub.cfg /boot/grub2/grub.cfg 2>/dev/null || true
   [ -s /boot/grub/grub.cfg ] &&     echo "static grub.cfg synthesized — immutable/ostree fallback"
 fi
 [ -s /boot/grub/grub.cfg ] || [ -s /boot/grub2/grub.cfg ] || \
@@ -1509,6 +1539,39 @@ if [ -n "$IR_OK" ]; then
   (update-grub 2>&1 || grub-mkconfig -o /boot/grub/grub.cfg 2>&1 || \
     grub2-mkconfig -o /boot/grub2/grub.cfg 2>&1 || \
     grub-mkconfig -o /boot/grub2/grub.cfg 2>&1) | tail -3 || true
+fi
+# The re-run can CLOBBER a working config: when the generator emits a
+# blscfg-only or otherwise entry-less cfg it overwrites the static
+# synthesis written before the regen — and now the regen-ed initrd is
+# exactly what the static entries should pair with. Re-synthesize when
+# entries are missing, same logic as the pre-regen pass.
+HASENT=
+for CFG in /boot/grub/grub.cfg /boot/grub2/grub.cfg; do
+  [ -s "$CFG" ] && \
+    grep -qiE '^[[:space:]]*(linux|linuxefi|linux16)[[:space:]]+[^[:space:]]*(vmlinuz|bzimage|kernel|linux|image|zimage)' "$CFG" && \
+    HASENT=1
+done
+if [ -z "$HASENT" ]; then
+  mkdir -p /boot/grub /boot/grub2
+  {
+    echo 'set default=0'
+    echo 'set timeout=5'
+    for K in $(ls /boot/vmlinuz-* 2>/dev/null | grep -v -- '-rescue' ; \
+               ls /boot/vmlinuz-*rescue* 2>/dev/null); do
+      [ -f "$K" ] || continue
+      V=${K##*/vmlinuz-}
+      INIR=
+      for IC in "/boot/initrd.img-$V" "/boot/initramfs-$V.img"                 "/boot/initrd-$V" "/boot/initramfs-$V"; do
+        [ -f "$IC" ] && { INIR=$IC; break; }
+      done
+      [ -n "$INIR" ] || continue
+      echo "menuentry 'linux-$V' {"
+      echo "  linux $K root=LABEL=livecloneroot rw console=ttyS0"
+      echo "  initrd $INIR"
+      echo '}'
+    done
+  } > /boot/grub/grub.cfg
+  cp /boot/grub/grub.cfg /boot/grub2/grub.cfg 2>/dev/null || true
 fi
 sync
 CHROOT

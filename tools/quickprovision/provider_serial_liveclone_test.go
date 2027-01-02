@@ -59,10 +59,24 @@ func TestLiveCloneScriptInvariants(t *testing.T) {
 		"live-config.service", "live/config.d", "rc.local",
 		"mkinitcpio.d", "dracut.conf.d", "livenet",
 		"demo guest slax porteus",
+		// fedora-43: GRUB_ENABLE_BLSCFG=true makes grub2-mkconfig emit
+		// a cfg whose only entry is the UEFI firmware menu — the real
+		// entries are BLS snippets the flat clone doesn't carry. Force
+		// inline entries, and let the static synthesis fire whenever
+		// entries are missing (not only when no cfg exists at all),
+		// in both the pre-regen and post-regen passes.
+		"GRUB_ENABLE_BLSCFG=false",
+		"HASENT",
+		"static grub.cfg synthesized",
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("install script missing %q", want)
 		}
+	}
+	// The post-regen re-synthesis must exist: the generator re-run can
+	// clobber the pre-regen static entries with another entry-less cfg.
+	if strings.Count(script, "menuentry 'linux-$V' {") < 2 {
+		t.Fatal("static-entry synthesis must guard both grub passes")
 	}
 }
 
@@ -340,7 +354,11 @@ func TestLiveCloneStaticGrubFallback(t *testing.T) {
 	script := renderLiveCloneInstall(p, "$6$x$deadbeef",
 		[]string{"k"}, "modular", "http://10.0.2.2:8000/install.sh")
 	for _, want := range []string{
-		"if [ ! -s /boot/grub/grub.cfg ] && [ ! -s /boot/grub2/grub.cfg ]; then",
+		// The trigger widened from "no cfg at all" to "no cfg carries a
+		// linux entry" — fedora's blscfg-only output is structurally
+		// present yet boots nothing (fedora-43 nogrubentry).
+		"HASENT=",
+		"if [ -z \"$HASENT\" ]; then",
 		"menuentry 'linux-$V' {",
 		"root=LABEL=livecloneroot rw console=ttyS0",
 		`echo "  initrd $INIR"`,
