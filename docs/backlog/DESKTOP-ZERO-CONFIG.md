@@ -96,17 +96,24 @@ para que el primer boot abra escritorio sin tocar nada.
 - [x] **DP-03.2** (YA EXISTÍA: ensureDesktopDM/ensureDesktopSession/convergeDesktopDeps) Display manager ausente: provisioning detecta DE sin
   DM e instala+habilita uno ligero (nodm/lightdm) — hoy si la ISO no
   trae DM configurado, el boot cae en TTY aunque la sesión X exista
-- [ ] **DP-03.3** Debian-family desktop: preseed cubre autologin del
-  instalador pero el DM resultante (gdm3/sddm) no queda en autologin —
-  cerrar el gap post-install
-- [ ] **DP-03.4** Password policy zero-config: autologin on +
-  password efímero documentado + ssh key — el usuario nunca necesita
-  saber la password para usar el escritorio
-- [ ] **DP-03.5** Windows autologon: cobertura de ediciones desktop en
-  answerfiles (hoy provisionWinAutologin existe — verificar qué
-  ediciones lo reciben realmente)
-- [ ] **DP-03.6** openbsd/freebsd desktop: xdm/xenodm autologin — BSDs
-  sin cobertura alguna hoy
+- [ ] **DP-03.3** (REFORMULADO 2027-01-02: la premisa era anterior a la
+  auditoría — provisionDesktop corre en TODA la fase provision de
+  guests no-windows/routeros, runner_phases.go:153, así que el gap
+  post-install de DM autologin está cerrado en código) Validación
+  por evidencia: la lane desktop nightly debe confirmar familia por
+  familia que la sesión abre sola — cualquier fallo reabre esto como
+  bug concreto, no como épico
+- [ ] **DP-03.4** Password policy zero-config (PARCIAL: el generador
+  DP-06.1 ya crea password aleatoria por perfil; falta documentar al
+  usuario dónde está y que NO la necesita para el escritorio):
+  autologin on + password efímero documentado + ssh key
+- [ ] **DP-03.5** (REFORMULADO: es item de evidencia, no de código —
+  provisionWinAutologin existe; validar por edición en runs reales)
+  Windows autologon: cobertura de ediciones desktop en answerfiles
+- [ ] **DP-03.6** openbsd/freebsd desktop: xenodm está en la tabla de
+  DMs pero NO soporta autologin nativamente — el mecanismo real sería
+  otro (xdm-config o session por defecto). Agua profunda, pospuesto
+  tras evidencia de la lane desktop Linux
 
 #### Auditoría DP-03.1 — mapa de cobertura real (2027-01-01)
 
@@ -162,7 +169,9 @@ no redimensiona.
 Hoy ninguna variante desktop arranca de verdad en CI — toda la
 validación desktop es plan-level.
 
-- [ ] **DP-05.1** Lane desktop en nightly: rotación diaria de al menos
+- [x] **DP-05.1** Lane desktop en nightly (HECHO: provision-nightly-rotation.txt
+  con 14 líneas — 7 server/deep + 7 desktop gráficas; el workflow empareja
+  DOW y DOW+7 en scheduled): rotación diaria de al menos
   {ubuntu-desktop, xubuntu|void-xfce, fedora workstation, una KDE} —
   instalación ISO real + verificación DP-02 completa
 - [ ] **DP-05.2** Automatización de shards: la matriz ~100 casos corre
@@ -180,7 +189,10 @@ validación desktop es plan-level.
 La visión no se cumple aunque todo lo demás funcione si el usuario
 tiene que saber que quickprovision existe.
 
-- [ ] **DP-06.1** `quickget` encadena: tras descargar una ISO con
+- [x] **DP-06.1** `quickget` encadena (HECHO: conf_gen escribe
+  `<confbase>.provision.toml` vía `quickprovision profile` para casos
+  unattended-capable no-visuales + hint del camino desatendido tras la
+  descarga): tras descargar una ISO con
   soporte de provisioning, ofrece/ejecuta el pipeline
   automáticamente — o al menos imprime el siguiente comando exacto
 - [x] **DP-06.2** Defaults inteligentes del perfil generado (HECHO:
