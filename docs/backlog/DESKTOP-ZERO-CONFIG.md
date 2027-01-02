@@ -331,38 +331,53 @@ los 6 casos restantes de la lane desktop nightly (void-xfce,
 lubuntu-2404, linuxmint, zorin, ubuntu-mate-current, ubuntu-desktop)
 con evidencia visual por familia.
 
-### void-xfce (void-xbps) — ⚠️ CHECKS VERDES, PÍXELES GREETER
+### void-xfce (void-xbps) — RESUELTO el misterio: la medición mentía
 
 Pipeline completo en 27min, `fail: 0` en 233 envchecks incluyendo
 dm-running/session-up/de-proc/de-apps/**session-user rc=0** — pero el
 frame final es **el greeter de lightdm pidiendo password** (blackPct
-90.6), no un escritorio. La verificación automatizada y la evidencia
-visual se contradicen — exactamente el tipo de fallo que session-user
-debía imposibilitar. Hipótesis ordenadas:
+90.6), no un escritorio. La contradicción se resolvió al revés de lo
+esperado: **los checks nunca midieron nada**.
 
-1. **Artefacto de primer boot**: lightdm arranca en el primer arranque
-   del sistema instalado ANTES de que provision escriba la config de
-   autologin; el restart mid-boot (svcRestartByMgr) es silencioso
-   (`_, _, _`) — si falla en runit, el greeter pre-config persiste en
-   ese boot pero el boot SIGUIENTE (el que ve el usuario) sí entra
-   directo. Experimento decisivo pendiente: boot del sellado ×2.
-2. **Sesión xfce en crash-loop**: la sesión autologin arranca (los
-   checks la vieron viva) y muere antes del screendump — lightdm
-   respawnea greeter. En void xfce necesita dbus+elogind+polkitd
-   activos (void-linux/void-mklive#371); si convergen tarde la sesión
-   es frágil.
-3. **PAM/sesión void-específico**: pam_turnstile/elogind en el stack
-   lightdm-autologin de void — posible fallo silencioso de sesión.
+**Causa raíz (verificación-integridad, commit `4c3f1770`)**: la batería
+transportaba cada check embebido en el cmdline de un proceso wrapper —
+el texto del script, regex incluida, visible en /proc — así que
+`pgrep -f` matcheaba SIEMPRE a su propio portador: verde vacuo en
+cualquier guest, cualquier familia. Reproducido en local (rc=0 sin
+ningún proceso xfce existiendo). de-proc y session-user eran ciegos
+desde su concepción; dm-running/audio/vdagent/ga-running/net-client/
+getty igual. Las validaciones de las demás familias se sostienen por
+los píxeles (evidencia independiente), pero void nunca tuvo evidencia
+de sesión — el greeter es simplemente la verdad: en el boot de
+verificación no había sesión de usuario.
+
+**Fix en dos capas**: (1) el transporte ahora pasa el script por
+variable de entorno y lo evalúa — ningún cmdline porta el texto del
+probe (cubre patrones arbitrarios del usuario en ssh/serial;
+heredocs/multilínea/rc validados en bash/dash/ash); (2) los patrones
+embebidos se reescriben `[x]foo` — mismo lenguaje para objetivos
+reales, sin self-match — cubriendo el carrier residual de script-
+entero del canal qga. Tests de regresión: lenguaje preservado +
+carrier rechazado + honestidad end-to-end (proceso inexistente debe
+dar rc=1 por el transporte real).
+
+**Lo que queda por responder de void** — ahora con batería honesta:
+¿entra el autologin en boots posteriores (el que ve el usuario) o el
+greeter es el estado real? El rerun con checks honestos + experimento
+boot-del-sellado están en cola tras la lane. Hipótesis técnicas
+pendientes: race de primer boot (lightdm arranca antes de la config),
+sesión xfce frágil (dbus/elogind/turnstile en void-linux/void-mklive#371),
+o que el lightdm de void no lea lightdm.conf.d como se asume.
 
 Acciones derivadas:
+- [x] El discriminador greeter-vs-sesión debe ser honesto — HECHO
+  (`4c3f1770`, transporte eval + pgrepSelfSafe)
 - [ ] El restart del DM no puede ser silencioso: registrar rc/output
   en el evento provision.desktop (hoy es invisible)
-- [ ] session-user necesita cross-check con píxeles: si el frame es
-  greeter-like y session-user pasó, uno de los dos miente — emitir
-  discrepancia explícita en vez de PASS mudo
-- [ ] void-xfce: experimento boot-del-sellado (¿el usuario final ve
-  escritorio o greeter?) — decide si es artefacto de medida o fallo
-  real de la visión para esta familia
+- [ ] void-xfce: rerun con batería honesta + experimento
+  boot-del-sellado — decide si void entrega la visión o hay fallo real
+- [ ] Validación formal del fix: lubuntu-reval en la lane corriente ya
+  ejercita los checks honestos (compila el árbol actual)
 
 ### rocky-cloud CI (53280061617) — ✅ REPIN VALIDADO en amd64
 
