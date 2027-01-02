@@ -28,6 +28,19 @@ ok() { grep -q "$1" "$2" 2>/dev/null && found="$found $3"; }
 # installed, no DE, probe reported sessions present). It never
 # qualifies as "a session exists" nor as the pinned autologin target.
 qpreal() { grep -v '/lightdm-xsession\.desktop$'; }
+# qp_firstsess DIR...: echo the first session file found across the
+# given dirs, evaluated strictly in argument order — never a single
+# multi-path ls (its alphabetical sort would flatten the priority).
+qp_firstsess() {
+  for qp_d in "$@"; do
+    qp_f=$(ls "$qp_d"/*.desktop 2>/dev/null | qpreal | head -n 1)
+    if [ -n "$qp_f" ]; then
+      echo "$qp_f"
+      return 0
+    fi
+  done
+  return 1
+}
 # A leftover config dir is not a DM: apt-get remove lightdm leaves
 # /etc/lightdm behind while the binary is gone (seen on the real
 # debdesk run — the probe claimed lightdm while ensureDesktopDM was
@@ -57,8 +70,8 @@ for d in $gdmdir; do
   fi
 done
 if qbin sddm; then
-  sess=$(basename "$(ls $sharedir/wayland-sessions/*.desktop $sharedir/xsessions/*.desktop \
-    /usr/share/wayland-sessions/*.desktop /usr/share/xsessions/*.desktop 2>/dev/null | qpreal | head -n 1)")
+  sess=$(basename "$(qp_firstsess $sharedir/wayland-sessions /usr/share/wayland-sessions \
+    $sharedir/xsessions /usr/share/xsessions)")
   mkdir -p "$etcdir/sddm.conf.d" 2>/dev/null
   dropin="$etcdir/sddm.conf.d/99-quickprovision-autologin.conf"
   { echo '[Autologin]'; echo "User=$user"; [ -n "$sess" ] && echo "Session=$sess"; } \
@@ -71,9 +84,8 @@ if qbin lightdm; then
   # only e.g. xfce.desktop answer "Can't find session 'default'" and
   # fall back to the greeter — proven on a real Alpine run. The first
   # session file on disk is the honest pin.
-  sess=$(basename "$(ls $sharedir/xsessions/*.desktop /usr/share/xsessions/*.desktop \
-    $sharedir/wayland-sessions/*.desktop /usr/share/wayland-sessions/*.desktop \
-    2>/dev/null | qpreal | head -n 1)" .desktop)
+  sess=$(basename "$(qp_firstsess $sharedir/xsessions /usr/share/xsessions \
+    $sharedir/wayland-sessions /usr/share/wayland-sessions)" .desktop)
   mkdir -p "$etcdir/lightdm/lightdm.conf.d" 2>/dev/null
   dropin="$etcdir/lightdm/lightdm.conf.d/99-quickprovision-autologin.conf"
   printf '[Seat:*]\nautologin-user=%s\nautologin-user-timeout=0\n' "$user" \
