@@ -514,6 +514,26 @@ Si el retry reproduce el mismo prefix roto → bug determinista del
 mecanismo casper-clone en kubuntu (¿por qué lubuntu escapó? — pendiente
 comparar: ¿mismo prefix roto pero la numeración de particiones difiere?).
 
+**RESUELTO 17:55 — fix implementado+validado (commit 5de7ab24)**:
+stubs chainload uuid-search escritos en EFI/ubuntu/grub.cfg,
+EFI/BOOT/grub.cfg y boot/grub/grub.cfg de la ESP — cada uno re-enraíza
+al rootfs real por UUID y configfilea el grub.cfg genuino, haciendo el
+boot determinista con prefix correcto O roto. Validación offline
+end-to-end: inyección de los stubs en la ESP del disco fallido +
+reboot → el guest bootó COMPLETO hasta login prompt systemd (serial:
+"Ubuntu 24.04.5 LTS kubuntu-24-04-5 ttyS0 login:") donde antes moría
+en el grub prompt. El retry encadenado al final de la lane validará
+el camino pipeline-completo. Evidencia adicional ESP (mtools offline):
+BOOTX64.EFI=shim(966K)+GRUBX64.EFI(2.3M)+mmx64 — cadena shim firmada,
+sin grub.cfg en ningún sitio ni dir EFI/ubuntu — la búsqueda embebida
+no hallaba nada y caía al prefix compilado roto.
+
+Nota sobre el presunto mismatch de usuario void (quickemu vs dev):
+RESUELTO como no-bug — el harness qespec escribe su propio perfil con
+user="dev" (e2e_provision_test.go:2093-2095) sobreescribiendo el
+provision.toml default de quickget que lleva quickemu. dev es la
+identidad intencional de TODOS los tests e2e.
+
 Fix probable del mecanismo: escribir en la ESP el stub estándar ubuntu
 /boot/efi/EFI/ubuntu/grub.cfg (o EFI/BOOT/grub.cfg) que haga
 search --fs-uuid + configfile al grub.cfg real — inmune al device
