@@ -1817,6 +1817,31 @@ func assertStepSubset(t *testing.T, got, want []string) {
 // pipeline shape, else a description of the deviation. The shapes are
 // the closed contract planSteps declares: base(3) + middle + tail(5),
 // middle ∈ {[launch], second-boot quad}, interactive = base+launch.
+// dedupeResumedSteps collapses the duplicate steps a resume-retry
+// merge produces: the resume rewinds to a boundary (say launch-install)
+// and re-executes from there, so the merged first+resume history carries
+// those steps twice — once per physical attempt. The LAST occurrence is
+// the authoritative execution; the shape contract applies to the logical
+// pipeline. Only invoked on merged retry histories — a duplicate in a
+// single-attempt run is a real pipeline bug and must keep failing the
+// shape check. Proven necessary on the ubuntu-desktop real-boot run
+// 20270102-135108: the flutter installer crashed flaky on attempt one,
+// the retry completed end-to-end green, and the step validator still
+// failed the case on [launch-install launch-install ...].
+func dedupeResumedSteps(ids []string) []string {
+	last := map[string]int{}
+	for i, s := range ids {
+		last[s] = i
+	}
+	var out []string
+	for i, s := range ids {
+		if last[s] == i {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 func pipelineShapeViolation(ids []string, interactive, postReboot bool) string {
 	base := []string{"resolve", "acquire-image", "prepare"}
 	tail := []string{"wait-ssh", "provision", "verify", "shutdown", "seal"}
@@ -1865,6 +1890,41 @@ func pipelineShapeViolation(ids []string, interactive, postReboot bool) string {
 		seen[s] = true
 	}
 	return ""
+}
+
+// dedupeResumedSteps must collapse the retry-merge duplicates into
+// the logical pipeline: the ubuntu-desktop real-boot run merged
+// [.. launch-install launch-install await-install reconfigure
+// launch-installed ..] after the flaky flutter-installer retry, and
+// the shape validator failed a pipeline that had actually completed
+// green. Post-dedupe the shape must validate clean; ordering across
+// the rewind boundary must survive.
+func TestDedupeResumedSteps(t *testing.T) {
+	merged := []string{
+		"resolve", "acquire-image", "prepare",
+		"launch-install", "launch-install", "await-install",
+		"reconfigure", "launch-installed",
+		"wait-ssh", "provision", "verify",
+		"guest-reboot", "await-reboot", "verify-post", "shutdown", "seal",
+	}
+	got := dedupeResumedSteps(merged)
+	if v := pipelineShapeViolation(got, false, true); v != "" {
+		t.Fatalf("deduped retry shape must validate: %v", v)
+	}
+	want := []string{
+		"resolve", "acquire-image", "prepare",
+		"launch-install", "await-install", "reconfigure", "launch-installed",
+		"wait-ssh", "provision", "verify",
+		"guest-reboot", "await-reboot", "verify-post", "shutdown", "seal",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("dedupe reordered or lost steps:\n got %v\nwant %v", got, want)
+	}
+	// A duplicate-free input is the identity — single-attempt shape
+	// checking keeps its strictness by construction.
+	if got := dedupeResumedSteps(want); !slices.Equal(got, want) {
+		t.Fatalf("identity broken: %v", got)
+	}
 }
 
 // assertPipelineShape enforces the closed step contract — rejects
@@ -2389,6 +2449,7 @@ func TestProvisionRunE2E(t *testing.T) {
 				}
 				return r, evs, fail
 			}
+			var resumed bool
 			r, evs, fail := runOnce()
 			// One retry on recoverable failures: transient flakes —
 			// DNS blips, mirror hiccups, host-resume network gaps —
@@ -2428,6 +2489,7 @@ func TestProvisionRunE2E(t *testing.T) {
 						}
 					}
 					evs = append(evsFirst, evsResume...)
+					resumed = true
 				} else {
 					r, evs, fail = runOnce()
 				}
@@ -2452,6 +2514,9 @@ func TestProvisionRunE2E(t *testing.T) {
 				if e["event"] == "step.completed" {
 					done = append(done, eventStep(e))
 				}
+			}
+			if resumed {
+				done = dedupeResumedSteps(done)
 			}
 			// A run that ended early without run.failed (killed,
 			// panicked) leaves the cause only on the child's stderr —
