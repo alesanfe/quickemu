@@ -315,8 +315,10 @@ EOF
 chmod 600 /mnt/dst/etc/NetworkManager/system-connections/quickprovision.nmconnection
 
 # chroot starts a fresh shell — DISK must be exported or the
-# grub-install target inside resolves empty.
+# grub-install target inside resolves empty. ROOTUUID feeds the ESP
+# chainload stubs written in the EFI branch.
 export DISK
+export ROOTUUID
 chroot /mnt/dst /bin/bash -s <<'CHROOT'
 set -ex
 # Live-session plumbing out of the cloned system BEFORE the initramfs
@@ -407,6 +409,25 @@ if [ "$CHROOT_EFI" = 1 ]; then
   grub-install --target=x86_64-efi --efi-directory=/boot/efi \
     --removable --bootloader-id=ubuntu --no-nvram 2>&1 | tail -8 || true
   [ -f /boot/efi/EFI/BOOT/BOOTX64.EFI ] || { echo "__CASPER_INSTALL_FAIL__ nobootloader"; exit 1; }
+  # grub-probe inside the bind-mounted chroot can mis-resolve which
+  # device backs /boot/grub: the BOOTX64.EFI then embeds a prefix of
+  # (hd0,gpt1)/boot/grub — the ESP itself, where no grub.cfg exists —
+  # and every boot drops to the grub prompt with "file '/boot/' not
+  # found" (seen live on kubuntu-24.04.5: prefix confirmed at the
+  # interactive prompt while ls (hd0,gpt2)/ listed the rootfs fine).
+  # Signed-shim chains look for grub.cfg in additional locations, none
+  # of which grub-install populates either. Write uuid-search chainload
+  # stubs at every location any member of the boot chain consults; each
+  # re-roots onto the real rootfs and loads the genuine config, so boot
+  # is deterministic whether the embedded prefix is right or wrong.
+  mkdir -p /boot/efi/EFI/ubuntu /boot/efi/EFI/BOOT /boot/efi/boot/grub
+  for stub in /boot/efi/EFI/ubuntu/grub.cfg /boot/efi/EFI/BOOT/grub.cfg /boot/efi/boot/grub/grub.cfg; do
+    cat > "$stub" <<STUBEOF
+search --no-floppy --fs-uuid --set=rootfs $ROOTUUID
+set prefix=(\$rootfs)/boot/grub
+configfile (\$rootfs)/boot/grub/grub.cfg
+STUBEOF
+  done
 else
   # BIOS: grub-pc embeds core.img in the post-MBR gap and writes the
   # stage files under /boot/grub on the root filesystem. The chroot's

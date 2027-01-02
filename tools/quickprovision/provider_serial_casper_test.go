@@ -53,6 +53,18 @@ func TestCasperScriptInvariants(t *testing.T) {
 		"live-boot|live-config|live-tools",
 		"authorized_keys", "console=ttyS0",
 		"qemu-guest-agent",
+		// ESP chainload stubs: the embedded grub prefix can point at
+		// the ESP itself when grub-probe mis-resolves inside the chroot
+		// (kubuntu-24.04.5 dropped to the grub prompt with the rootfs
+		// perfectly readable). Every location any boot-chain member
+		// consults must carry a uuid-search chainload to the real
+		// rootfs config.
+		"/boot/efi/EFI/ubuntu/grub.cfg",
+		"/boot/efi/EFI/BOOT/grub.cfg",
+		"/boot/efi/boot/grub/grub.cfg",
+		"search --no-floppy --fs-uuid --set=rootfs $ROOTUUID",
+		"configfile (\\$rootfs)/boot/grub/grub.cfg",
+		"export ROOTUUID",
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("install script missing %q", want)
