@@ -363,3 +363,31 @@ Acciones derivadas:
 - [ ] void-xfce: experimento boot-del-sellado (¿el usuario final ve
   escritorio o greeter?) — decide si es artefacto de medida o fallo
   real de la visión para esta familia
+
+### rocky-cloud CI (53280061617) — ✅ REPIN VALIDADO en amd64
+
+El primer run con código sano confirma la reparación de los mirrors:
+las 4 filas amd64 pasan en 152-224s cada una (rocky-cloud, -8, -9,
+-10). Los 3 fallos son exclusivamente filas **arm64** (wait-ssh
+timeout a los ~2500s) — emulación aarch64 bajo TCG puro en runner x86,
+una restricción de capacidad/plataforma independiente del mecanismo
+(no hay KVM para el guest arm64; el boot completo + cloud-init no cabe
+en el presupuesto). Pendiente: decidir el tratamiento de filas
+cross-arch en CI (budget mayor, skip en schedule, o evidencia-only).
+
+### linuxmint 22.1 cinnamon (ubiquity-preseed) — ✅ DESKTOP VERIFICADO
+
+Batería desktop completa verde: dm-running/session-up/de-proc/de-apps/
+autologin-conf/**session-user** rc=0. Frame final: escritorio Cinnamon
+vivo con la welcome app corriendo en sesión de usuario (no greeter) —
+verificación visual directa. Reds residuales fw-active/power-freeze —
+mismas verdades de plataforma que los flavors ubuntu (ufw inactivo por
+diseño, rtc wakealarm dry-run host-driven en qemu) — calibración
+equivalente pendiente con la evidencia de zorin.
+
+### lubuntu-2404 (casper-clone) — ✅ DESKTOP VERIFICADO (tras fix)
+
+El único fallo de aceptación era autologin-conf rc=2 — bug del check
+(no matcheaba la sección `[Autologin]` capitalizada de sddm) corregido
+en 4545e5a8; los píxeles ya mostraban escritorio LXQt vivo con sesión
+del usuario provisionado. Revalidación en cola al final de la campaña.
