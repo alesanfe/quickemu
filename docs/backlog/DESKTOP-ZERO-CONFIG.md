@@ -606,3 +606,28 @@ fallidos.
   (zorin-17/) mientras quickget trabaja en zorin-17-core64/ — los
   events tempranos van al dir equivocado; el estado real hay que
   buscarlo en el dir con edición. Paper-cut de observabilidad.
+
+## fedora-43 live-clone: nogrubentry root-caused + fixed (2027-01-02 ~18:30)
+
+Primer caso del mecanismo live-clone en la campaña — fallo rápido
+(14min) en await-install con __LIVECLONE_FAIL__ rc=1. Autopsia del
+serial (artefactos preservados en artifacts/TestProvisionRunE2E-
+fedora-43-workstation-20270102-181222):
+
+- grub2-install --target=i386-pc OK ("Installing for i386-pc platform")
+- grub2-mkconfig generó /boot/grub2/grub.cfg — pero con UNICA entrada
+  "UEFI Firmware Settings": fedora lleva GRUB_ENABLE_BLSCFG=true y las
+  entries reales se esperan como snippets BLS en /boot/loader/entries
+  que el clone plano live no porta — nogrubentry pese a tener AMBOS
+  kernels (vmlinuz-6.17.1-300.fc43 + rescue) en /boot
+
+Fix e342fb07 (3 piezas): (1) GRUB_ENABLE_BLSCFG=false antes de generar
+— config autocontenido; (2) síntesis estática disparada cuando faltan
+entries (no solo cuando falta cfg), escribiendo AMBOS layouts grub y
+grub2 porque el core parcheado de fedora lee /boot/grub2, con kernels
+rescue ordenados al final; (3) re-síntesis tras el segundo pass del
+generador post-regen, que si no clobbera las entries estáticas con
+otro cfg vacío. Tests verdes; validación end-to-end pendiente en el
+fedora-retry encadenado al final de la lane.
+
+Cadena activa: void-reval (18:12) → kubuntu-retry → fedora-retry.
